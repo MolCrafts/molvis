@@ -3,6 +3,7 @@ import type { MolvisConfig } from "./config";
 
 import type { MolvisSetting } from "./settings";
 
+export { MeasureMode } from "./mode/measure";
 export { MOLVIS_VERSION } from "./version";
 
 /**
@@ -346,6 +347,7 @@ export {
   cameraFacingBasis,
   identityPlacementBasis,
   intersectRayWithPlane,
+  KEY_TO_MODE,
   type ManipulateTool,
   type ModeId,
   ModeManager,
@@ -359,6 +361,7 @@ export {
   screenAlignedPlaneOrigin,
   selectionCentroid,
 } from "./mode";
+export { EditMode } from "./mode/edit";
 export { CommonMenuItems } from "./mode/menu_items";
 export type { MenuItem, SceneHit } from "./mode/types";
 export {

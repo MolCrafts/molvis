@@ -1,14 +1,31 @@
 {
-  "mode": "unpublished-fixed-package-artifacts",
   "repository": "https://github.com/MolCrafts/molcrafts-ui",
-  "commit": "2b58e32902abeba5490c4361f1bc9c04c5c6280b",
-  "note": "Packed from the molcrafts-ui working tree on top of this commit, with the preview header (.changeset/preview-header.md). Replace with the published release.",
+  "baseCommit": "b631552",
+  "state": "uncommitted-working-tree",
   "packages": [
     {
       "name": "@molcrafts/ui",
-      "version": "0.1.0-alpha.1",
-      "file": "molcrafts-ui-0.1.0-alpha.1.tgz",
-      "sha256": "c41d1d71b5c3207e1dc224a140e672ad2fe75b9354cd304223dd27e2902fb1b3"
+      "file": "molcrafts-ui-0.2.0-alpha.0.tgz",
+      "version": "0.2.0-alpha.0",
+      "sha256": "787d3301e9e2ca1ec87210deb2553630d5a621fa91dcb153669bb26b0e6b513f"
+    },
+    {
+      "name": "@molcrafts/ui-vega",
+      "file": "molcrafts-ui-vega-0.2.0-alpha.0.tgz",
+      "version": "0.2.0-alpha.0",
+      "sha256": "1a69780cbfeeffb62e398890739643dc30cd481c3bc131e20b260135a13707d5"
+    },
+    {
+      "name": "@molcrafts/ui-vega-lite",
+      "file": "molcrafts-ui-vega-lite-0.2.0-alpha.0.tgz",
+      "version": "0.2.0-alpha.0",
+      "sha256": "0e88249a7161d9a113bba7cffcc6d7d17382e60e40c6996f022cf3ef338e93ab"
+    },
+    {
+      "name": "@molcrafts/ui-conformance",
+      "file": "molcrafts-ui-conformance-0.2.0-alpha.0.tgz",
+      "version": "0.2.0-alpha.0",
+      "sha256": "2565b65925041ad321a829ba3630d861f43fd41a86f5f7d4c7d47d7a7b1f8def"
     }
   ]
 }

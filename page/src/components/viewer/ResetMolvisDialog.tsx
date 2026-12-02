@@ -2,12 +2,18 @@ import {
   Button,
   Checkbox,
   Dialog,
+  DialogActions,
+  DialogBody,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
+  DialogSurface,
   DialogTitle,
-} from "@molcrafts/ui";
+  DialogTrigger,
+  makeStyles,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+
 import type React from "react";
 import { useEffect, useState } from "react";
 import {
@@ -17,6 +23,51 @@ import {
   type StorageTier,
   storageGroups,
 } from "@/lib/molvis-storage";
+
+const useStyles = makeStyles({
+  dialogSurface: { maxWidth: "32rem" },
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+  },
+  row: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: tokens.spacingHorizontalS,
+    borderRadius: tokens.borderRadiusMedium,
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalSNudge,
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 40%, transparent)`,
+    },
+  },
+  checkbox: { marginTop: tokens.spacingVerticalXXS },
+  label: { minWidth: "0px", flex: "1", cursor: "pointer" },
+  row2: {
+    display: "flex",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  content: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  text: {
+    flexShrink: "0",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  text2: {
+    display: "block",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 const TIER_NOTE: Record<StorageTier, string> = {
   cache: "Also removed by Clear cache.",
@@ -43,6 +94,8 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
   onOpenChange,
   onCleared,
 }) => {
+  const styles = useStyles();
+
   const [details, setDetails] = useState<
     Array<{ group: StorageGroup; detail: string }>
   >([]);
@@ -82,57 +135,70 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Reset MolVis</DialogTitle>
-          <DialogDescription>
-            Erase stored data, then restart the viewer. Nothing on disk is
-            touched — only what MolVis saved in this browser.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-2 py-1">
-          {details.map(({ group, detail }) => (
-            <div
-              key={group.id}
-              className="flex items-start gap-2 rounded-control px-2 py-1.5 hover:bg-muted/40"
-            >
-              <Checkbox
-                id={`reset-${group.id}`}
-                checked={selected.has(group.id)}
-                onCheckedChange={() => toggle(group.id)}
-                className="mt-0.5"
-              />
-              {/* Explicit htmlFor: Radix renders a button, so a wrapping
-                  label would not reliably associate with it. */}
-              <label
-                htmlFor={`reset-${group.id}`}
-                className="min-w-0 flex-1 cursor-pointer"
-              >
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="text-body">{group.label}</span>
-                  <span className="shrink-0 text-micro text-muted-foreground">
-                    {detail}
-                  </span>
-                </span>
-                <span className="block text-micro text-muted-foreground">
-                  {TIER_NOTE[group.tier]}
-                </span>
-              </label>
+    <Dialog
+      open={open}
+      onOpenChange={(_, { open }) => onOpenChange(open)}
+      modalType="alert"
+    >
+      <DialogSurface className={styles.dialogSurface}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
+          >
+            Reset MolVis
+          </DialogTitle>
+          <DialogContent>
+            <p>
+              Erase stored data, then restart the viewer. Nothing on disk is
+              touched — only what MolVis saved in this browser.
+            </p>
+            <div className={styles.column}>
+              {details.map(({ group, detail }) => (
+                <div key={group.id} className={styles.row}>
+                  <Checkbox
+                    id={`reset-${group.id}`}
+                    checked={selected.has(group.id)}
+                    className={styles.checkbox}
+                    onChange={() => toggle(group.id)}
+                  />
+                  <label htmlFor={`reset-${group.id}`} className={styles.label}>
+                    <span className={styles.row2}>
+                      <span className={styles.content}>{group.label}</span>
+                      <span className={styles.text}>{detail}</span>
+                    </span>
+                    <span className={styles.text2}>
+                      {TIER_NOTE[group.tier]}
+                    </span>
+                  </label>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={() => void onConfirm()} disabled={busy}>
-            {busy ? "Resetting…" : "Reset and restart"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() => onOpenChange(false)}
+              appearance="subtle"
+              size="small"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void onConfirm()}
+              disabled={busy}
+              appearance="secondary"
+              size="small"
+            >
+              {busy ? "Resetting…" : "Reset and restart"}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

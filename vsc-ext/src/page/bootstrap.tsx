@@ -8,7 +8,6 @@
  * with `null` when the page reloads the viewer.
  */
 
-import { bootstrapTheme } from "@/hooks/useTheme";
 import { mountMolvisApp } from "@/lib/mount";
 import { readMountOptsFromHost } from "@/lib/mount-opts";
 import type { WebviewToHostMessage } from "../protocol";
@@ -20,7 +19,6 @@ import {
   DEFAULT_STAGE_CAPABILITIES,
 } from "../webview/capabilities";
 import { installGlobalErrorHandlers } from "../webview/errorBoundary";
-import "./main.css";
 
 declare const acquireVsCodeApi: () => {
   postMessage: (message: WebviewToHostMessage) => void;
@@ -37,9 +35,6 @@ export function bootstrapPage(
   container: HTMLElement,
   options: BootstrapPageOptions = {},
 ): void {
-  bootstrapTheme();
-  document.documentElement.classList.add("dark");
-
   const host = acquireVsCodeApi();
   installGlobalErrorHandlers(host);
 
@@ -54,7 +49,6 @@ export function bootstrapPage(
 
   const mounted = mountMolvisApp(container, {
     surface: boot.surface ?? "full",
-    useShadowDOM: false,
     // A drag from the Explorer carries workspace URIs and no `File`; only the
     // host can read those, so it claims the drop. Without this, migrating a
     // panel to this bundle silently loses Explorer drag-and-drop.

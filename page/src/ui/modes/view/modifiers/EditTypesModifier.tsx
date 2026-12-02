@@ -1,10 +1,30 @@
+import { Field, Input, makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   EditTypesModifier as Core,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -17,6 +37,8 @@ export const EditTypesModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -27,14 +49,14 @@ export const EditTypesModifier: React.FC<Props> = ({
     },
   );
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
-    >
-      <div className="space-y-1.5">
-        <Label className="text-micro">Element</Label>
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
+      <Field
+        className={styles.content}
+        label={{ children: "Element", className: styles.label }}
+      >
         <Input
-          className="h-control-compact text-label"
+          appearance="underline"
+          className={styles.input}
           defaultValue={modifier.element ?? ""}
           placeholder="C"
           onBlur={(e) => {
@@ -42,11 +64,14 @@ export const EditTypesModifier: React.FC<Props> = ({
             void applyPipeline();
           }}
         />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-micro">Type</Label>
+      </Field>
+      <Field
+        className={styles.content}
+        label={{ children: "Type", className: styles.label }}
+      >
         <Input
-          className="h-control-compact text-label"
+          appearance="underline"
+          className={styles.input}
           defaultValue={modifier.typeValue ?? ""}
           placeholder="optional"
           onBlur={(e) => {
@@ -54,7 +79,7 @@ export const EditTypesModifier: React.FC<Props> = ({
             void applyPipeline();
           }}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

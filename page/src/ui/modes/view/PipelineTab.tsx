@@ -1,3 +1,5 @@
+import { makeStyles } from "@fluentui/react-components";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { DeleteConfirmDialog } from "./pipeline/DeleteConfirmDialog";
@@ -5,11 +7,25 @@ import { PipelineList } from "./pipeline/PipelineList";
 import { PipelinePropertiesPane } from "./pipeline/PipelinePropertiesPane";
 import { usePipelineTabState } from "./pipeline/usePipelineTabState";
 
+const useStyles = makeStyles({
+  fieldset: {
+    display: "flex",
+    height: "100%",
+    minHeight: "0px",
+    minWidth: "0px",
+    flex: "1",
+    flexDirection: "column",
+    overflow: "hidden",
+  },
+});
+
 interface PipelineTabProps {
   app: Molvis | null;
 }
 
 export const PipelineTab: React.FC<PipelineTabProps> = ({ app }) => {
+  const styles = useStyles();
+
   const {
     entries,
     selectedId,
@@ -28,7 +44,7 @@ export const PipelineTab: React.FC<PipelineTabProps> = ({ app }) => {
     handleAddModifier,
     handleRemoveModifier,
     handleToggleModifier,
-    handleDragEnd,
+    handleReorder,
     handleToggleExpand,
     handleConfirmDelete,
     handleCancelDelete,
@@ -38,9 +54,9 @@ export const PipelineTab: React.FC<PipelineTabProps> = ({ app }) => {
   return (
     <fieldset
       ref={setContainerEl}
-      disabled={!app || pipelineRunning}
+      disabled={!app}
       aria-busy={pipelineRunning}
-      className="m-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-0 p-0"
+      className={styles.fieldset}
     >
       <PipelineList
         app={app}
@@ -51,22 +67,25 @@ export const PipelineTab: React.FC<PipelineTabProps> = ({ app }) => {
         onToggleModifier={handleToggleModifier}
         onRemoveModifier={handleRemoveModifier}
         onAddModifier={handleAddModifier}
-        onDragEnd={handleDragEnd}
+        onReorder={handleReorder}
         onToggleExpand={handleToggleExpand}
       />
 
-      <PipelinePropertiesPane
-        app={app}
-        selectedModifier={selectedModifier}
-        allEntries={entries}
-        propertiesHeight={propertiesHeight}
-        onPropertiesEl={setPropertiesEl}
-        propertiesMaxHeight={propertiesMaxHeight}
-        isResizing={isResizing}
-        onResizeStart={startResizing}
-        onResizeBy={resizePropertiesBy}
-        onUpdate={refreshModifiers}
-      />
+      {entries.length > 0 && (
+        <PipelinePropertiesPane
+          app={app}
+          busy={pipelineRunning}
+          selectedModifier={selectedModifier}
+          allEntries={entries}
+          propertiesHeight={propertiesHeight}
+          onPropertiesEl={setPropertiesEl}
+          propertiesMaxHeight={propertiesMaxHeight}
+          isResizing={isResizing}
+          onResizeStart={startResizing}
+          onResizeBy={resizePropertiesBy}
+          onUpdate={refreshModifiers}
+        />
+      )}
 
       {pendingDelete && (
         <DeleteConfirmDialog

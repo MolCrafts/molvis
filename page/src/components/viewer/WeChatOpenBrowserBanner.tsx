@@ -1,5 +1,12 @@
-import { DismissRegular as X } from "@fluentui/react-icons";
-import { IconAction } from "@molcrafts/ui";
+import {
+  Button,
+  MessageBar,
+  MessageBarActions,
+  MessageBarBody,
+  Tooltip,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+
 import { useState } from "react";
 import { isWeChatBrowser, weChatOpenBrowserHint } from "@/lib/wechat";
 
@@ -31,17 +38,20 @@ export function WeChatOpenBrowserBanner(): React.ReactElement | null {
   };
 
   return (
-    <div
-      role="status"
-      className="flex shrink-0 items-start gap-2 border-b border-status-warning/40 bg-status-warning-soft px-3 py-2 text-label text-status-warning-foreground safe-area-x"
-    >
-      <p className="min-w-0 flex-1 leading-snug">{weChatOpenBrowserHint()}</p>
-      <IconAction
-        icon={<X />}
-        label="Dismiss"
-        onClick={dismiss}
-        className="-mr-1 -mt-0.5 text-status-warning-foreground/80"
+    <MessageBar intent="warning">
+      <MessageBarBody>{weChatOpenBrowserHint()}</MessageBarBody>
+      <MessageBarActions
+        containerAction={
+          <Tooltip content="Dismiss" relationship="label">
+            <Button
+              aria-label="Dismiss"
+              appearance="transparent"
+              icon={<DismissRegular />}
+              onClick={dismiss}
+            />
+          </Tooltip>
+        }
       />
-    </div>
+    </MessageBar>
   );
 }

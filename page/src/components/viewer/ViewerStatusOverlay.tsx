@@ -1,26 +1,95 @@
 import {
-  ErrorCircleRegular as AlertCircle,
-  WarningRegular as AlertTriangle,
-  CheckmarkRegular as Check,
-  InfoRegular as Info,
-  SpinnerIosRegular as Loader2,
+  Button,
+  makeStyles,
+  mergeClasses,
+  shorthands,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  CheckmarkRegular,
+  InfoRegular,
+  SpinnerIosRegular,
+  WarningRegular,
 } from "@fluentui/react-icons";
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { Button } from "@molcrafts/ui";
-import type React from "react";
+import { ErrorBar } from "@/components/ErrorBar";
+
 import { useStatusMessage } from "@/hooks/useStatusMessage";
 import type { StatusReportType } from "@/lib/status-report";
-import { cn } from "@/lib/utils";
 
-export interface ViewerStatusOverlayProps {
-  app: Molvis | null;
-  className?: string;
-  /**
-   * When true, the host already centers the overlay in a bottom HUD stack —
-   * only the chip is rendered (no absolute positioning).
-   */
-  embedded?: boolean;
-}
+const useStyles = makeStyles({
+  content: { width: "12px", height: "12px", flexShrink: "0" },
+  alertTriangle: { color: tokens.colorStatusWarningForeground1 },
+  check: { color: tokens.colorStatusSuccessForeground1 },
+  loader2: {
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+    color: tokens.colorNeutralForeground2,
+  },
+  info: { color: tokens.colorNeutralForeground2 },
+  column: {
+    display: "inline-flex",
+    maxWidth: "min(36rem, 100%)",
+    boxSizing: "border-box",
+    minWidth: "0px",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalXS,
+  },
+  content2: {
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    paddingInline: tokens.spacingHorizontalM,
+    paddingBlock: tokens.spacingVerticalSNudge,
+  },
+
+  surface2: { backgroundColor: tokens.colorStatusWarningBackground1 },
+  surface3: { backgroundColor: tokens.colorStatusSuccessBackground1 },
+  surface4: { backgroundColor: tokens.colorNeutralBackground1 },
+  content3: {
+    display: "inline-flex",
+    minWidth: "0px",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: tokens.spacingHorizontalSNudge,
+    textAlign: "center",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: "1.4",
+  },
+  message: { minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" },
+  surface5: {
+    marginInline: "auto",
+    height: "1px",
+    width: "100%",
+    maxWidth: "12rem",
+    backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralForeground1} 15%, transparent)`,
+  },
+  surface6: {
+    height: "1px",
+    backgroundColor: `color-mix(in oklab, ${tokens.colorBrandForeground1} 80%, transparent)`,
+    transitionProperty: "width",
+    transitionTimingFunction: tokens.curveDecelerateMid,
+    transitionDuration: "150ms",
+  },
+  button: {
+    pointerEvents: "auto",
+    height: "auto",
+    maxWidth: "100%",
+    cursor: "pointer",
+    backgroundColor: "transparent",
+    padding: 0,
+    fontWeight: tokens.fontWeightRegular,
+    ":hover": { backgroundColor: "transparent" },
+  },
+  row: {
+    pointerEvents: "none",
+    display: "flex",
+    width: "100%",
+    justifyContent: "center",
+  },
+});
 
 function ActivityIcon({
   type,
@@ -29,37 +98,27 @@ function ActivityIcon({
   type: StatusReportType;
   progress?: number;
 }) {
-  const className = "size-3 shrink-0";
-  if (type === "error") {
-    return <AlertCircle className={cn(className, "text-status-failed")} />;
-  }
+  const styles = useStyles();
+
+  const className = styles.content;
   if (type === "warning") {
-    return <AlertTriangle className={cn(className, "text-status-warning")} />;
-  }
-  if (type === "success") {
-    return <Check className={cn(className, "text-status-completed")} />;
-  }
-  if (progress !== undefined) {
     return (
-      <Loader2
-        className={cn(className, "animate-spin text-muted-foreground")}
+      <WarningRegular
+        className={mergeClasses(className, styles.alertTriangle)}
       />
     );
   }
-  return <Info className={cn(className, "text-muted-foreground")} />;
-}
-
-function chipTone(type: StatusReportType): string {
-  switch (type) {
-    case "error":
-      return "border-status-failed/30 bg-status-failed-soft text-status-failed-foreground";
-    case "warning":
-      return "border-status-warning/30 bg-status-warning-soft text-status-warning-foreground";
-    case "success":
-      return "border-status-completed/30 bg-status-completed-soft text-status-completed-foreground";
-    default:
-      return "border-border bg-background text-foreground";
+  if (type === "success") {
+    return (
+      <CheckmarkRegular className={mergeClasses(className, styles.check)} />
+    );
   }
+  if (progress !== undefined) {
+    return (
+      <SpinnerIosRegular className={mergeClasses(className, styles.loader2)} />
+    );
+  }
+  return <InfoRegular className={mergeClasses(className, styles.info)} />;
 }
 
 /**
@@ -69,16 +128,28 @@ function chipTone(type: StatusReportType): string {
  * so text never double-exposes against the canvas. Host should place this in
  * the bottom HUD stack so it cannot collide with the trajectory filmstrip.
  */
-export const ViewerStatusOverlay: React.FC<ViewerStatusOverlayProps> = ({
-  app,
-  className,
-  embedded = false,
-}) => {
+export function ViewerStatusOverlay({ app }: { app: Molvis | null }) {
+  const styles = useStyles();
+
   const { activity, dismissActivity } = useStatusMessage(app);
 
   if (!activity.text) return null;
 
-  const isAlert = activity.type === "error" || activity.type === "warning";
+  if (activity.type === "error")
+    return (
+      <ErrorBar
+        key={activity.pulse}
+        message={
+          activity.detail
+            ? activity.text.replace(/([^.?!])$/, "$1.")
+            : "The viewer operation failed."
+        }
+        explanation={activity.explanation}
+        detail={activity.detail ?? activity.text}
+        onDismiss={dismissActivity}
+      />
+    );
+  const isAlert = activity.type === "warning";
   const pct =
     activity.progress !== undefined && Number.isFinite(activity.progress)
       ? Math.max(0, Math.min(100, activity.progress))
@@ -87,25 +158,23 @@ export const ViewerStatusOverlay: React.FC<ViewerStatusOverlayProps> = ({
   const chip = (
     <div
       key={activity.pulse}
-      className={cn(
-        "inline-flex max-w-[min(36rem,calc(100vw-2rem))] min-w-0 flex-col gap-1",
-        "rounded-control border px-3 py-1.5",
-        chipTone(activity.type),
+      className={mergeClasses(
+        styles.column,
+        styles.content2,
+        activity.type === "warning"
+          ? styles.surface2
+          : activity.type === "success"
+            ? styles.surface3
+            : styles.surface4,
       )}
     >
-      <span className="inline-flex min-w-0 items-center justify-center gap-1.5 text-center text-label leading-snug">
+      <span className={styles.content3}>
         <ActivityIcon type={activity.type} progress={activity.progress} />
-        <span className="min-w-0 truncate">{activity.text}</span>
+        <span className={styles.message}>{activity.text}</span>
       </span>
       {pct !== null && (
-        <div
-          className="mx-auto h-px w-full max-w-[12rem] bg-foreground/15"
-          aria-hidden
-        >
-          <div
-            className="h-px bg-accent/80 transition-[width] duration-150 ease-out"
-            style={{ width: `${pct}%` }}
-          />
+        <div className={styles.surface5} aria-hidden>
+          <div className={styles.surface6} style={{ width: `${pct}%` }} />
         </div>
       )}
     </div>
@@ -113,11 +182,11 @@ export const ViewerStatusOverlay: React.FC<ViewerStatusOverlayProps> = ({
 
   const content = isAlert ? (
     <Button
-      variant="ghost"
-      size="content"
-      className="pointer-events-auto h-auto max-w-full cursor-pointer bg-transparent p-0 font-normal hover:bg-transparent"
+      className={styles.button}
       title="Click to dismiss"
       onClick={dismissActivity}
+      appearance="subtle"
+      size="small"
     >
       {chip}
     </Button>
@@ -126,18 +195,8 @@ export const ViewerStatusOverlay: React.FC<ViewerStatusOverlayProps> = ({
   );
 
   return (
-    <div
-      role="status"
-      aria-live={activity.type === "error" ? "assertive" : "polite"}
-      className={cn(
-        embedded
-          ? "pointer-events-none flex w-full justify-center"
-          : // Standalone: bottom center of the relative canvas host.
-            "pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 safe-area-bottom",
-        className,
-      )}
-    >
+    <div role="status" aria-live="polite" className={styles.row}>
       {content}
     </div>
   );
-};
+}

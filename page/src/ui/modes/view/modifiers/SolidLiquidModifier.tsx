@@ -1,12 +1,54 @@
+import {
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
 import type {
   SolidLiquidModifier as CoreSolidLiquidModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label, Switch } from "@molcrafts/ui";
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
+import { ModifierColor } from "./ModifierColor";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    width: "64px",
+    flexShrink: "0",
+  },
+});
 
 interface Props {
   modifier: CoreSolidLiquidModifier;
@@ -27,6 +69,8 @@ export const SolidLiquidModifier: React.FC<Props> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -39,32 +83,35 @@ export const SolidLiquidModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
       {showCompute && (
         <>
-          <div className="space-y-1.5">
-            <Label className="text-micro" htmlFor="sl-l">
-              ℓ
-            </Label>
+          <Field
+            className={styles.content}
+            label={{ children: "ℓ", className: styles.label }}
+          >
             <Input
+              appearance="underline"
               id="sl-l"
+              input={{ style: { textAlign: "end" } }}
               type="number"
               min={0}
               max={20}
               step={1}
-              className="h-control-compact text-label"
-              value={modifier.l}
+              className={styles.input}
+              value={String(modifier.l)}
               onChange={(e) => {
                 modifier.setL(Number(e.target.value));
                 onUpdate();
               }}
               onBlur={() => void applyPipeline()}
             />
-          </div>
+          </Field>
 
           <ScalarSliderRow
-            label="Neighbor cutoff (Å)"
+            label="Neighbor cutoff"
+            unit="Å"
             value={modifier.cutoff}
             min={0.5}
             max={12}
@@ -78,59 +125,55 @@ export const SolidLiquidModifier: React.FC<Props> = ({
             }}
           />
 
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Normalize Q</Label>
+          <Field
+            className={styles.row}
+            label={{ children: "Normalize Q", className: styles.label }}
+          >
             <Switch
               checked={modifier.normalizeQ}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setNormalizeQ(on);
                 void applyPipeline();
               }}
             />
-          </div>
+          </Field>
         </>
       )}
 
       {showDraw && (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Color scene</Label>
+          <Field
+            className={styles.row}
+            label={{ children: "Color scene", className: styles.label }}
+          >
             <Switch
               checked={modifier.colorScene}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setColorScene(on);
                 void applyPipeline();
               }}
             />
-          </div>
-          <div className="flex items-center gap-2">
-            <Label className="text-micro text-muted-foreground w-16 shrink-0">
-              Liquid
-            </Label>
-            <input
-              type="color"
+          </Field>
+          <div className={styles.row2}>
+            <Label className={styles.label2}>Liquid</Label>
+            <ModifierColor
               value={modifier.liquidColor}
-              onChange={(e) => {
-                modifier.setLiquidColor(e.target.value);
+              onChange={(hex) => {
+                modifier.setLiquidColor(hex);
                 void applyPipeline();
               }}
-              className="size-control-compact rounded-control cursor-pointer border-0 p-0"
-              aria-label="Liquid color"
+              label="Liquid color"
             />
           </div>
-          <div className="flex items-center gap-2">
-            <Label className="text-micro text-muted-foreground w-16 shrink-0">
-              Solid
-            </Label>
-            <input
-              type="color"
+          <div className={styles.row2}>
+            <Label className={styles.label2}>Solid</Label>
+            <ModifierColor
               value={modifier.solidColor}
-              onChange={(e) => {
-                modifier.setSolidColor(e.target.value);
+              onChange={(hex) => {
+                modifier.setSolidColor(hex);
                 void applyPipeline();
               }}
-              className="size-control-compact rounded-control cursor-pointer border-0 p-0"
-              aria-label="Solid color"
+              label="Solid color"
             />
           </div>
         </>

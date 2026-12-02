@@ -1,12 +1,42 @@
+import { Field, Input, makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   ExpressionSelectionModifier as CoreExpressionModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label } from "@molcrafts/ui";
+
 import type React from "react";
 import { useState } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { SelectionHighlightColor } from "./SelectionHighlightColor";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+    paddingInline: tokens.spacingHorizontalXS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input2: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface ModifierProps {
   modifier: CoreExpressionModifier;
@@ -25,6 +55,8 @@ export const ExpressionSelectionModifier: React.FC<ModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const [expression, setExpression] = useState(modifier.expression);
   const [name, setName] = useState(modifier.selectionName || "");
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
@@ -44,18 +76,19 @@ export const ExpressionSelectionModifier: React.FC<ModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-2 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="space-y-1 px-1">
-        <Label htmlFor="expr-input" className="text-micro">
-          Expression
-        </Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Expression", className: styles.label }}
+      >
         <Input
+          appearance="underline"
           id="expr-input"
           value={expression}
           onChange={(e) => setExpression(e.target.value)}
           placeholder="element == 'C'"
-          className="h-control-compact font-mono text-label"
+          className={styles.input}
           title="Variables: x, y, z, element, id, index"
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -65,18 +98,19 @@ export const ExpressionSelectionModifier: React.FC<ModifierProps> = ({
           }}
           onBlur={handleApply}
         />
-      </div>
+      </Field>
 
-      <div className="space-y-1 px-1">
-        <Label htmlFor="name-input" className="text-micro">
-          Name
-        </Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Name", className: styles.label }}
+      >
         <Input
+          appearance="underline"
           id="name-input"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Optional"
-          className="h-control-compact text-label"
+          className={styles.input2}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               handleApply();
@@ -85,7 +119,7 @@ export const ExpressionSelectionModifier: React.FC<ModifierProps> = ({
           }}
           onBlur={handleApply}
         />
-      </div>
+      </Field>
 
       <SelectionHighlightColor
         modifier={modifier}

@@ -1,22 +1,56 @@
 import {
+  Field,
+  makeStyles,
+  Select,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
+
+import {
   type IsosurfaceModifier as CoreIsosurfaceModifier,
   channelStats,
   gridChannels,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Switch,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useEffect, useState } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    flex: "1",
+    minWidth: "0px",
+  },
+});
 
 interface Props {
   modifier: CoreIsosurfaceModifier;
@@ -55,6 +89,8 @@ export const IsosurfaceModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -94,32 +130,29 @@ export const IsosurfaceModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-3 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="space-y-1">
-        <Label className="text-label font-semibold">Channel</Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Channel", className: styles.label }}
+      >
         <Select
+          appearance="underline"
           value={channel ?? ""}
-          onValueChange={(v) => {
+          onChange={(_, { value: v }) => {
             modifier.setChannel(v);
             void applyPipeline();
           }}
+          aria-label="Isosurface channel"
+          className={styles.select}
         >
-          <SelectTrigger
-            aria-label="Isosurface channel"
-            className="h-control-compact text-label"
-          >
-            <SelectValue placeholder="Auto" />
-          </SelectTrigger>
-          <SelectContent>
-            {channels.map((name) => (
-              <SelectItem key={name} value={name}>
-                {channelLabel(name)}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {channels.map((name) => (
+            <option key={name} value={name}>
+              {channelLabel(name)}
+            </option>
+          ))}
         </Select>
-      </div>
+      </Field>
 
       <ScalarSliderRow
         label="Isovalue"
@@ -142,23 +175,20 @@ export const IsosurfaceModifier: React.FC<Props> = ({
       />
 
       {stats.signed && (
-        <div className="flex items-center gap-2">
-          <Label
-            htmlFor={`iso-neg-${modifier.id}`}
-            className="text-micro text-muted-foreground flex-1 min-w-0"
-          >
-            Negative lobe
-          </Label>
+        <Field
+          className={styles.row}
+          label={{ children: "Negative lobe", className: styles.label2 }}
+        >
           <Switch
             id={`iso-neg-${modifier.id}`}
             aria-label="Draw the negative lobe"
             checked={modifier.showNegative}
-            onCheckedChange={(checked) => {
+            onChange={(_, { checked }) => {
               modifier.setShowNegative(checked);
               void applyPipeline();
             }}
           />
-        </div>
+        </Field>
       )}
     </fieldset>
   );

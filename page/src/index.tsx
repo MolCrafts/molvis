@@ -1,4 +1,5 @@
 import {
+  documentMountSelector,
   type MountedApp,
   type MountHostOpts,
   mountMolvisApp,
@@ -9,9 +10,6 @@ applyAssetPublicPath();
 
 import { readMountOptsFromHost, readMountOptsFromUrl } from "@/lib/mount-opts";
 import { registerMolvisServiceWorker } from "@/lib/pwa";
-import "@molcrafts/ui/styles.css";
-import "@/styles/tailwind.css";
-import { bootstrapTheme } from "./hooks/useTheme";
 
 declare global {
   interface Window {
@@ -31,21 +29,19 @@ if (typeof window !== "undefined") {
   window.MolvisApp = { mount: mountMolvisApp };
 }
 
-// Standalone bootstrap: when an HTML host page exposes `<div id="root">`
-// (i.e. our own `index.html`), mount automatically using URL params.
-// Service worker + PWA install only attach to this path — notebook /
-// VSCode embeds call `MolvisApp.mount` without a full-document root.
+// A notebook may have its own #root. Only the standalone document opts into
+// automatic mounting, URL options and service worker registration.
 if (typeof document !== "undefined") {
-  const rootEl = document.getElementById("root");
+  const rootEl = document.querySelector<HTMLElement>(documentMountSelector);
   if (rootEl) {
     const themeParam = new URLSearchParams(window.location.search).get("theme");
-    bootstrapTheme(
-      themeParam === "light" || themeParam === "dark" ? themeParam : undefined,
-    );
     mountMolvisApp(rootEl, {
       ...readMountOptsFromUrl(),
       ...readMountOptsFromHost(),
-      useShadowDOM: false,
+      theme:
+        themeParam === "light" || themeParam === "dark"
+          ? themeParam
+          : undefined,
     });
     void registerMolvisServiceWorker();
   }

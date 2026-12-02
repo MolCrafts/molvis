@@ -194,14 +194,12 @@ export async function sendLoadedFile(
       ...(mode ? { mode } : {}),
     });
   } catch (error) {
-    logger.error(`MolVis: Failed to load file: ${error}`);
+    logger.error(`Could not open ${getDisplayName(uri)}.`, String(error));
     sendToWebview(webview, {
       type: "loadPhase",
       phase: "cancelled",
       filename: getDisplayName(uri),
     });
-    const message = error instanceof Error ? error.message : String(error);
-    void vscode.window.showErrorMessage(`MolVis: ${message}`);
   }
 }
 
@@ -230,7 +228,6 @@ export function onWebviewMessage(
 export async function handleRangeMessage(
   webview: vscode.Webview,
   message: WebviewToHostMessage,
-  logger: Logger,
 ): Promise<boolean> {
   if (message.type === "cancelRange") {
     rangeReader.cancel(message.fetchId);
@@ -274,7 +271,6 @@ export async function handleRangeMessage(
     // buffer serializer can extract the ArrayBuffer instead of JSON.
     sendToWebview(webview, { type: "bytes", fetchId: message.fetchId, data });
   } catch (error) {
-    logger.error(`MolVis: range read failed: ${error}`);
     sendToWebview(webview, {
       type: "bytes",
       fetchId: message.fetchId,
@@ -312,7 +308,10 @@ export async function handleSaveFile(
     const binary = Buffer.from(base64Data, "base64");
     await vscode.workspace.fs.writeFile(uri, binary);
   } catch (error) {
-    logger.error(`MolVis: Failed to save file: ${error}`);
+    logger.error(
+      `Could not save ${path.basename(suggestedName)}.`,
+      String(error),
+    );
   }
 }
 
@@ -368,10 +367,8 @@ export async function handleDropUri(
   // anything else instead of failing obscurely deeper in the load path.
   if (uri.scheme !== "file") {
     logger.error(
-      `MolVis: drop is only supported for file: URIs (${uri.scheme})`,
-    );
-    void vscode.window.showErrorMessage(
-      `MolVis: cannot open a ${uri.scheme}: URI — it is not readable from the extension host.`,
+      `Could not open ${getDisplayName(uri)}.`,
+      `The extension cannot read the ${uri.scheme}: URI scheme.`,
     );
     return;
   }
@@ -379,9 +376,9 @@ export async function handleDropUri(
     !isAllowedWebviewPath(webview, uri.fsPath) &&
     !isWorkspacePath(uri.fsPath)
   ) {
-    logger.error(`MolVis: drop refused for path outside the workspace`);
-    void vscode.window.showErrorMessage(
-      "MolVis: can only open files inside the workspace from the viewer.",
+    logger.error(
+      `Could not open ${getDisplayName(uri)}.`,
+      "The file must be inside the workspace.",
     );
     return;
   }

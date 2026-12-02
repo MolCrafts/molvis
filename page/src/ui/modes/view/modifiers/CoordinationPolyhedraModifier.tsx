@@ -1,12 +1,40 @@
+import {
+  Field,
+  Input,
+  makeStyles,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
+
 import type {
   CoordinationPolyhedraModifier as Core,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label, Switch } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  input: { height: "24px", width: "100%", padding: tokens.spacingHorizontalXS },
+});
 
 interface Props {
   modifier: Core;
@@ -21,6 +49,8 @@ export const CoordinationPolyhedraModifier: React.FC<Props> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -34,14 +64,12 @@ export const CoordinationPolyhedraModifier: React.FC<Props> = ({
   const showDraw = surface === "full" || surface === "draw";
 
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
-    >
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
       {showCompute && (
         <>
           <ScalarSliderRow
-            label="Cutoff (Å)"
+            label="Cutoff"
+            unit="Å"
             value={modifier.cutoff}
             min={0.5}
             max={8}
@@ -52,32 +80,40 @@ export const CoordinationPolyhedraModifier: React.FC<Props> = ({
             }}
             onCommit={() => void applyPipeline()}
           />
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Only selection as centers</Label>
+          <Field
+            className={styles.row}
+            label={{
+              children: "Only selection as centers",
+              className: styles.label,
+            }}
+          >
             <Switch
               checked={modifier.onlySelection}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setOnlySelection(on);
                 void applyPipeline();
               }}
             />
-          </div>
+          </Field>
         </>
       )}
       {showDraw && (
         <>
-          <div className="space-y-1.5">
-            <Label className="text-micro">Color</Label>
+          <Field
+            className={styles.content}
+            label={{ children: "Color", className: styles.label }}
+          >
             <Input
-              type="color"
-              className="h-control-compact w-full p-1"
+              appearance="underline"
+              className={styles.input}
               value={modifier.color}
               onChange={(e) => {
                 modifier.setColor(e.target.value);
                 void applyPipeline();
               }}
+              input={{ type: "color" }}
             />
-          </div>
+          </Field>
           <ScalarSliderRow
             label="Opacity"
             value={modifier.opacity}

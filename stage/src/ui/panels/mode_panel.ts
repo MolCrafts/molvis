@@ -1,4 +1,3 @@
-import type { MolvisApp } from "../../app";
 import type { ModeId } from "../../mode";
 import { pluginIdLeaf } from "../../plugin_id";
 import type { GUIComponent } from "../types";
@@ -10,7 +9,7 @@ import type { GUIComponent } from "../types";
  */
 export class ModePanel implements GUIComponent {
   public element: HTMLElement;
-  constructor(_app: MolvisApp) {
+  constructor() {
     this.element = this.createPanel();
   }
 

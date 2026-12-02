@@ -125,7 +125,7 @@ export function activate(context: vscode.ExtensionContext): void {
       } catch (err) {
         const detail =
           err instanceof Error ? (err.stack ?? err.message) : String(err);
-        logger.error(`MolVis: command ${id} failed — ${detail}`);
+        logger.error(`Could not run ${id}.`, detail);
       }
     });
 
@@ -481,8 +481,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidChangeConfiguration(async (event) => {
       if (!affectsMolvisSettings(event)) return;
       const message = createApplySettingsMessage();
-      // biome-ignore lint/complexity/noForEach: custom async iterator
-      await panelRegistry.forEach((panel) => {
+      await panelRegistry.visitPanels((panel) => {
         sendToWebview(panel.webview, message);
       });
     }),

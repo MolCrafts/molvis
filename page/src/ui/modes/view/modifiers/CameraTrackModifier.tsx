@@ -1,12 +1,38 @@
+import { Field, makeStyles, Switch, tokens } from "@fluentui/react-components";
+
 import type {
   CameraTrackModifier as Core,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Label, Switch } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+  text: {
+    paddingInline: tokens.spacingHorizontalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+    paddingInline: tokens.spacingHorizontalXS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -25,6 +51,8 @@ export const CameraTrackModifier: React.FC<Props> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -39,26 +67,25 @@ export const CameraTrackModifier: React.FC<Props> = ({
   if (surface === "compute") return null;
 
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-2 border-0 p-0"
-    >
-      <p className="px-1 text-micro tabular-nums text-muted-foreground">
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
+      <p className={styles.text}>
         {modifier.keys.length} keys
         {modifier.isPlaying ? " · playing" : " · stopped"}
         {" · "}
         {(modifier.duration / Math.max(modifier.rate, 1e-6)).toFixed(1)}s/lap
       </p>
-      <div className="flex items-center justify-between gap-2 px-1">
-        <Label className="text-micro">Loop</Label>
+      <Field
+        className={styles.row}
+        label={{ children: "Loop", className: styles.label }}
+      >
         <Switch
           checked={modifier.loop}
-          onCheckedChange={(on) => {
+          onChange={(_, { checked: on }) => {
             modifier.setLoop(on);
             void applyPipeline();
           }}
         />
-      </div>
+      </Field>
       <ScalarSliderRow
         label="Duration (content s)"
         value={modifier.duration}
@@ -77,7 +104,7 @@ export const CameraTrackModifier: React.FC<Props> = ({
         min={0.1}
         max={4}
         step={0.1}
-        format={(v) => `${v.toFixed(1)}×`}
+        unit="×"
         onPreview={(v) => {
           modifier.setRate(v);
           onUpdate();

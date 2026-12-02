@@ -1,8 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-38.2 -156.7 1032.5 1032.5" role="img" aria-label="MolVis">
   <style>
-    svg { --logo: #1e4a34; }
-    g { fill: var(--logo); }
-    @media (prefers-color-scheme: dark) { svg { --logo: #8fc79f; } }
+    svg { color-scheme: light dark; }
+    g { fill: light-dark(#1e4a34, #8fc79f); }
   </style>
   <g transform="translate(0.000000,719.000000) scale(0.100000,-0.100000)" stroke="none">
 <path d="M3400 7184 c-323 -27 -594 -101 -875 -239 -381 -187 -702 -467 -954

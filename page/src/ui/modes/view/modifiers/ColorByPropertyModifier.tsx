@@ -1,21 +1,81 @@
+import {
+  Divider,
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  Select,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
 import type {
   ColorByPropertyModifier as CoreModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Checkbox,
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Separator,
-} from "@molcrafts/ui";
 import type React from "react";
 import { ColorScaleLegend } from "@/components/scientific/ColorScaleLegend";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { modifierFieldGrid } from "./modifier-field-grid";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+
+  content3: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  text3: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    fontFamily: tokens.fontFamilyMonospace,
+  },
+  grid: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalS,
+  },
+  input: {
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+  label3: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: CoreModifier;
@@ -34,6 +94,8 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -71,54 +133,46 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-4 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
       {/* Column selector */}
-      <div className="space-y-1">
-        <Label className="text-label font-semibold">Column</Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Column", className: styles.label }}
+      >
         <Select
+          appearance="underline"
           value={modifier.columnName || "__none__"}
-          onValueChange={(v) => {
+          onChange={(_, { value: v }) => {
             modifier.columnName = v === "__none__" ? "" : v;
             modifier.range = null;
             triggerUpdate();
           }}
+          aria-label="Color property column"
+          className={styles.select}
         >
-          <SelectTrigger
-            aria-label="Color property column"
-            className="h-control-compact text-label"
-          >
-            <SelectValue placeholder="Select column..." />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__none__">
-              <span className="text-muted-foreground">(default colors)</span>
-            </SelectItem>
-            {columns.map((col) => (
-              <SelectItem key={col.name} value={col.name}>
-                <span className="font-mono">{col.name}</span>
-                <span className="ml-2 text-micro text-muted-foreground">
-                  {col.dtype}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
+          <option value="__none__">(default colors)</option>
+          {columns.map((col) => (
+            <option key={col.name} value={col.name}>
+              {col.name} {col.dtype}
+            </option>
+          ))}
         </Select>
-      </div>
+      </Field>
 
       {modifier.columnName && isNumeric && (
         <>
           {/* Range controls */}
-          <Separator />
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label className="text-label font-semibold">Range</Label>
-              <div className="flex items-center gap-2">
-                <Label className="text-micro text-muted-foreground">Auto</Label>
-                <Checkbox
+          <Divider />
+          <div className={styles.content3}>
+            <div className={styles.row}>
+              <Label className={styles.label}>Range</Label>
+              <div className={styles.row2}>
+                <Label className={styles.label2}>Auto</Label>
+                <Switch
                   aria-label="Use automatic color range"
                   checked={!hasManualRange}
-                  onCheckedChange={(checked) => {
+                  onChange={(_, { checked }) => {
                     if (checked) {
                       modifier.range = null;
                     } else {
@@ -131,7 +185,7 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
             </div>
 
             {detected && (
-              <div className="text-micro text-muted-foreground font-mono">
+              <div className={styles.text3}>
                 Detected: [{detected.min.toFixed(3)}, {detected.max.toFixed(3)}]
               </div>
             )}
@@ -144,19 +198,18 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
             />
 
             {hasManualRange && modifier.range && (
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <Label
-                    htmlFor={`${modifier.id}-color-range-min`}
-                    className="text-micro text-muted-foreground"
-                  >
-                    Min
-                  </Label>
+              <div className={styles.grid}>
+                <Field
+                  className={styles.content}
+                  label={{ children: "Min", className: styles.label2 }}
+                >
                   <Input
+                    appearance="underline"
                     id={`${modifier.id}-color-range-min`}
+                    input={{ style: { textAlign: "end" } }}
                     type="number"
                     step="0.1"
-                    value={modifier.range.min}
+                    value={String(modifier.range.min)}
                     onChange={(e) => {
                       const v = Number(e.target.value);
                       if (!Number.isNaN(v) && modifier.range) {
@@ -164,21 +217,20 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
                         triggerUpdate();
                       }
                     }}
-                    className="h-control-compact px-2 text-label"
+                    className={styles.input}
                   />
-                </div>
-                <div className="space-y-1">
-                  <Label
-                    htmlFor={`${modifier.id}-color-range-max`}
-                    className="text-micro text-muted-foreground"
-                  >
-                    Max
-                  </Label>
+                </Field>
+                <Field
+                  className={styles.content}
+                  label={{ children: "Max", className: styles.label2 }}
+                >
                   <Input
+                    appearance="underline"
                     id={`${modifier.id}-color-range-max`}
+                    input={{ style: { textAlign: "end" } }}
                     type="number"
                     step="0.1"
-                    value={modifier.range.max}
+                    value={String(modifier.range.max)}
                     onChange={(e) => {
                       const v = Number(e.target.value);
                       if (!Number.isNaN(v) && modifier.range) {
@@ -186,25 +238,25 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
                         triggerUpdate();
                       }
                     }}
-                    className="h-control-compact px-2 text-label"
+                    className={styles.input}
                   />
-                </div>
+                </Field>
               </div>
             )}
           </div>
 
           {/* Clamp toggle */}
-          <div className="flex items-center justify-between">
+          <div className={styles.row}>
             <Label
               htmlFor={`${modifier.id}-clamp-color-range`}
-              className="text-label"
+              className={styles.label3}
             >
               Clamp out-of-range
             </Label>
-            <Checkbox
+            <Switch
               id={`${modifier.id}-clamp-color-range`}
               checked={modifier.clampOutOfRange}
-              onCheckedChange={(checked) => {
+              onChange={(_, { checked }) => {
                 modifier.clampOutOfRange = checked === true;
                 triggerUpdate();
               }}

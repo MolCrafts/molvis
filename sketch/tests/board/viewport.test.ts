@@ -22,6 +22,21 @@ describe("ViewportController", () => {
     expect(after.y).toBeCloseTo(before.y, 6);
   });
 
+  it("honors host zoom limits without jumping from a fitted view outside them", () => {
+    const coords = new ViewportCoords();
+    coords.resize(200, 200, 1);
+    const ctrl = new ViewportController(coords, [12, 160]);
+    coords.setScale(4);
+    ctrl.zoomAtScreen(100, 100, 0.5);
+    expect(coords.getScale()).toBe(4);
+    ctrl.zoomAtScreen(100, 100, 2);
+    expect(coords.getScale()).toBe(8);
+    ctrl.zoomAtScreen(100, 100, 40);
+    expect(coords.getScale()).toBe(160);
+    ctrl.zoomAtScreen(100, 100, 0.01);
+    expect(coords.getScale()).toBe(12);
+  });
+
   it("fitToAtoms does not blow a single hexagon past MAX_SCALE", () => {
     const coords = new ViewportCoords();
     // Tiny sidebar canvas where old fit would use scale > 100

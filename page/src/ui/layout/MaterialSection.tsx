@@ -1,3 +1,5 @@
+import { Field, Select } from "@fluentui/react-components";
+
 import {
   MATERIAL_PRESETS,
   type MaterialInput,
@@ -5,18 +7,9 @@ import {
   type MaterialTarget,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  NumberField,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  SettingsRow,
-  SettingsSection,
-} from "@molcrafts/ui";
 import { useEffect, useState } from "react";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+import { NumericSetting } from "./NumericSetting";
 
 function SurfaceControl({
   target,
@@ -38,71 +31,48 @@ function SurfaceControl({
     )?.[0] ?? "custom";
   const label = target === "atom" ? "Atoms" : "Bonds";
   return (
-    <fieldset
-      disabled={disabled}
-      className="m-0 min-w-0 space-y-3 border-0 p-0"
-    >
-      <legend className="mb-3 text-label font-medium">{label}</legend>
-      <SettingsRow
-        className="flex-col items-stretch sm:flex-row sm:items-center"
-        label="Material"
-      >
+    <fieldset disabled={disabled}>
+      <legend>{label}</legend>
+      <Field label="Material">
         <Select
+          appearance="underline"
           value={selected}
-          onValueChange={(id) => {
+          onChange={(_, { value: id }) => {
             if (Object.hasOwn(MATERIAL_PRESETS, id))
               update({ preset: id as keyof typeof MATERIAL_PRESETS });
           }}
         >
-          <SelectTrigger
-            className="w-full sm:w-40"
-            aria-label={`${label} material`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.keys(MATERIAL_PRESETS).map((id) => (
-              <SelectItem key={id} value={id}>
-                {id === "unlit"
-                  ? "Unlit"
-                  : id.charAt(0).toUpperCase() + id.slice(1)}
-              </SelectItem>
-            ))}
-            {selected === "custom" && (
-              <SelectItem value="custom" disabled>
-                Custom
-              </SelectItem>
-            )}
-          </SelectContent>
+          {Object.keys(MATERIAL_PRESETS).map((id) => (
+            <option key={id} value={id}>
+              {id === "unlit"
+                ? "Unlit"
+                : id.charAt(0).toUpperCase() + id.slice(1)}
+            </option>
+          ))}
+          {selected === "custom" && (
+            <option value="custom" disabled>
+              Custom
+            </option>
+          )}
         </Select>
-      </SettingsRow>
+      </Field>
       {value.shading === "lit" && (
         <>
-          <SettingsRow
-            className="flex-col items-stretch sm:flex-row sm:items-center"
-            label="Highlight strength"
-          >
-            <NumberField
-              aria-label={`${label} highlight strength`}
-              value={value.specular}
-              min={0}
-              step={0.05}
-              onChange={(specular) => update({ ...value, specular })}
-            />
-          </SettingsRow>
-          <SettingsRow
-            className="flex-col items-stretch sm:flex-row sm:items-center"
-            label="Highlight sharpness"
-            tooltip="Higher values produce a smaller, sharper highlight."
-          >
-            <NumberField
-              aria-label={`${label} highlight sharpness`}
-              value={value.specularPower}
-              min={0}
-              step={1}
-              onChange={(specularPower) => update({ ...value, specularPower })}
-            />
-          </SettingsRow>
+          <NumericSetting
+            label={`${label} highlight strength`}
+            value={value.specular}
+            min={0}
+            step={0.05}
+            onCommit={(specular) => update({ ...value, specular })}
+          />
+          <NumericSetting
+            label={`${label} highlight sharpness`}
+            hint="Higher values produce a smaller, sharper highlight."
+            value={value.specularPower}
+            min={0}
+            step={1}
+            onCommit={(specularPower) => update({ ...value, specularPower })}
+          />
         </>
       )}
     </fieldset>
@@ -136,11 +106,11 @@ export function MaterialSection({
     return () => app.events.off("material-change", sync);
   }, [app]);
   return (
-    <SettingsSection id={sectionId} title="Material">
+    <section id={sectionId}>
       {!app || !state ? (
-        <p className="text-micro text-muted-foreground">Viewer not ready.</p>
+        <p>Viewer not ready.</p>
       ) : (
-        <div className="space-y-6">
+        <div>
           {(["atom", "bond"] as const).map((target) => (
             <SurfaceControl
               key={target}
@@ -158,6 +128,6 @@ export function MaterialSection({
           ))}
         </div>
       )}
-    </SettingsSection>
+    </section>
   );
 }

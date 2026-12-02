@@ -1,11 +1,40 @@
+import { Label, makeStyles, Switch, tokens } from "@fluentui/react-components";
+
 import type {
   SelectModifier as CoreSelectModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Checkbox, Label } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { SelectionHighlightColor } from "./SelectionHighlightColor";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontFamily: tokens.fontFamilyMonospace,
+    color: tokens.colorNeutralForeground2,
+  },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface ModifierProps {
   modifier: CoreSelectModifier;
@@ -24,6 +53,8 @@ export const SelectModifierProps: React.FC<ModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -39,31 +70,29 @@ export const SelectModifierProps: React.FC<ModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-4 border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="flex items-center justify-between text-label">
+      <div className={styles.row}>
         <Label>ID</Label>
-        <span className="font-mono text-muted-foreground">{modifier.id}</span>
+        <span className={styles.text}>{modifier.id}</span>
       </div>
 
-      <div className="flex items-center justify-between text-label">
+      <div className={styles.row}>
         <Label>Selection</Label>
-        <span className="font-mono text-muted-foreground">
-          {modifier.selectionSummary}
-        </span>
+        <span className={styles.text}>{modifier.selectionSummary}</span>
       </div>
 
-      <div className="flex items-center justify-between text-label">
+      <div className={styles.row}>
         <Label>Mode</Label>
-        <span className="font-mono text-muted-foreground">{modifier.mode}</span>
+        <span className={styles.text}>{modifier.mode}</span>
       </div>
 
-      <div className="flex items-center justify-between">
-        <Label className="text-label">Show Highlight</Label>
-        <Checkbox
+      <div className={styles.row2}>
+        <Label className={styles.label}>Show highlight</Label>
+        <Switch
           aria-label="Show selection highlight"
           checked={modifier.highlight}
-          onCheckedChange={(checked) => handleToggleHighlight(checked === true)}
+          onChange={(_, { checked }) => handleToggleHighlight(checked === true)}
         />
       </div>
 

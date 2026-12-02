@@ -86,14 +86,6 @@ export abstract class ContextMenuController {
     this.host.hide();
   }
 
-  public getIsVisible(): boolean {
-    return this.host.isVisible;
-  }
-
-  public setOnCloseCallback(callback: () => void): void {
-    this.host.setOnCloseCallback(callback);
-  }
-
   public dispose(): void {
     this.host.dispose();
   }

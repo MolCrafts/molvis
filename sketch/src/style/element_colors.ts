@@ -3,7 +3,7 @@
  * Matches common ChemDraw / ACS 2D conventions for heteroatoms.
  *
  * These are **scientific domain colors**, not product UI tokens. UI chrome /
- * selection / paper come from `--msk-*` ({@link SKETCH_TOKEN_DEFAULTS}).
+ * selection / paper come from the canvas theme.
  */
 export const SKETCH_ELEMENT_COLORS: Readonly<Record<string, string>> = {
   H: "#111111",

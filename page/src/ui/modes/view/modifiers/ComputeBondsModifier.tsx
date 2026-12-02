@@ -1,21 +1,77 @@
 import {
+  Divider,
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  Select,
+  Slider,
+  tokens,
+} from "@fluentui/react-components";
+
+import {
   type BondCriterion,
   ComputeBondsModifier as CoreComputeBondsModifier,
   type ComputeBondsModifier as CoreModifier,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Separator,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorStatusDangerForeground1,
+  },
+  row: { display: "flex", justifyContent: "space-between" },
+  text2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    fontFamily: tokens.fontFamilyMonospace,
+  },
+  row2: {
+    display: "flex",
+    gap: tokens.spacingHorizontalS,
+    alignItems: "center",
+  },
+  input: { height: "24px" },
+  input2: {
+    width: "64px",
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+  input3: {
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 interface Props {
   modifier: CoreModifier;
@@ -34,6 +90,8 @@ export const ComputeBondsModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -70,101 +128,109 @@ export const ComputeBondsModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-4 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="space-y-1">
-        <Label className="text-label font-semibold">Criterion</Label>
+      <div className={styles.content}>
+        <Label className={styles.label}>Criterion</Label>
         <Select
+          appearance="underline"
           value={modifier.criterion}
-          onValueChange={(v) => {
+          onChange={(_, { value: v }) => {
             modifier.criterion = v as BondCriterion;
             triggerUpdate();
           }}
+          aria-label="Bond criterion"
+          className={styles.select}
         >
-          <SelectTrigger
-            aria-label="Bond criterion"
-            className="h-control-compact text-label"
+          <option
+            value="covalent"
+            disabled={!hasElementData}
+            title={hasElementData ? undefined : covalentDisabledReason}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="covalent" disabled={!hasElementData}>
-              <span title={hasElementData ? undefined : covalentDisabledReason}>
-                Covalent radii
-              </span>
-            </SelectItem>
-            <SelectItem value="distance">Fixed distance</SelectItem>
-          </SelectContent>
+            Covalent radii
+          </option>
+          <option value="distance">Fixed distance</option>
         </Select>
         {isCovalent && !hasElementData && (
-          <p className="text-micro text-status-failed-foreground">
+          <p className={styles.text}>
             No element column — switch to Fixed distance
           </p>
         )}
       </div>
 
-      <Separator />
+      <Divider />
 
       {isCovalent ? (
-        <div className="space-y-1">
-          <div className="flex justify-between">
-            <Label className="text-label font-semibold">Tolerance</Label>
-            <span className="text-micro text-muted-foreground font-mono">
+        <div className={styles.content}>
+          <div className={styles.row}>
+            <Label className={styles.label}>Tolerance</Label>
+            <span className={styles.text2}>
               {modifier.tolerance.toFixed(2)}
             </span>
           </div>
-          <div className="flex gap-2 items-center">
-            <Input
+          <div className={styles.row2}>
+            <Slider
               aria-label="Covalent tolerance"
-              type="range"
               min={0.8}
               max={1.6}
-              step={0.01}
+              input={{ step: 0.01 }}
               value={modifier.tolerance}
-              onChange={(e) => updateNumber("tolerance", e.target.value)}
-              className="h-control-compact"
+              onChange={(_, data) =>
+                updateNumber("tolerance", String(data.value))
+              }
+              className={styles.input}
             />
             <Input
+              appearance="underline"
               aria-label="Covalent tolerance value"
+              input={{ style: { textAlign: "end" } }}
               type="number"
               step="0.05"
-              value={modifier.tolerance}
+              value={String(modifier.tolerance)}
               onChange={(e) => updateNumber("tolerance", e.target.value)}
-              className="w-16 h-control-compact px-2 text-label"
+              className={styles.input2}
             />
           </div>
         </div>
       ) : (
-        <div className="space-y-1">
-          <Label className="text-label font-semibold">Cutoff (Å)</Label>
+        <Field
+          className={styles.content}
+          label={{ children: "Cutoff", className: styles.label }}
+        >
           <Input
+            appearance="underline"
+            contentAfter="Å"
             aria-label="Bond cutoff in angstroms"
+            input={{ style: { textAlign: "end" } }}
             type="number"
             min="0.1"
             step="0.1"
-            value={modifier.cutoff}
+            value={String(modifier.cutoff)}
             onChange={(e) => updateNumber("cutoff", e.target.value)}
-            className="h-control-compact px-2 text-label"
+            className={styles.input3}
           />
-        </div>
+        </Field>
       )}
 
-      <Separator />
+      <Divider />
 
-      <div className="space-y-1">
-        <Label className="text-micro text-muted-foreground">
-          Min distance (Å)
-        </Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Min distance", className: styles.label2 }}
+      >
         <Input
+          appearance="underline"
+          contentAfter="Å"
           aria-label="Minimum bond distance in angstroms"
+          input={{ style: { textAlign: "end" } }}
           type="number"
           min="0"
           step="0.1"
-          value={modifier.minDistance}
+          value={String(modifier.minDistance)}
           onChange={(e) => updateNumber("minDistance", e.target.value)}
-          className="h-control-compact px-2 text-label"
+          className={styles.input3}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

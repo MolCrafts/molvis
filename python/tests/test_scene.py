@@ -54,7 +54,6 @@ class FakeTransport:
             session=session,
             token="t0k",
             scripts=(f"{base}js/lib.abc.js", f"{base}js/index.abc.js"),
-            css=(f"{base}css/index.abc.css",),
             standalone_url=f"{base}?ws_url=ws&token=t0k&session={session}",
         )
 
@@ -381,9 +380,8 @@ def test_repr_mimebundle_emits_inline_mount() -> None:
     assert "height:800px" in html_body
     # Loader script ships the assets and the mount opts inline:
     assert "MolvisApp.mount" in html_body
-    assert "useShadowDOM" in html_body
     assert "lib.abc.js" in html_body
-    assert "index.abc.css" in html_body
+    assert "index.abc.js" in html_body
     assert '"session": "cell"' in html_body
     assert '"wsUrl": "ws://localhost:1234/ws"' in html_body
 

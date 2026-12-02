@@ -4,9 +4,8 @@ Authoring SDK for MolVis page plugins. Import this package — never monorepo
 `page/` paths:
 
 ```ts
-import { MolvisPlugin, type PluginAPI, pluginExternals, token } from "@molcrafts/molvis-plugin";
-import { Button, Checkbox } from "@molcrafts/molvis-plugin/ui";
-import "@molcrafts/molvis-plugin/css"; // shadcn CLI anchor only
+import { MolvisPlugin, type PluginAPI, pluginExternals } from "@molcrafts/molvis-plugin";
+import { Button, Checkbox } from "@fluentui/react-components";
 ```
 
 The umbrella re-exports the same values under `@molcrafts/molvis/plugin*`.
@@ -21,9 +20,6 @@ Scaffold a new plugin from
 
 | Path | Contents |
 |------|----------|
-| `@molcrafts/molvis-plugin` | `MolvisPlugin`, contract types, tokens, `cn`, `pluginExternals` |
-| `@molcrafts/molvis-plugin/ui` | Host-aligned shadcn (`Button`, `Checkbox`, `Select`, …) |
-| `@molcrafts/molvis-plugin/css` | CSS anchor for shadcn CLI (theme is host-owned) |
-| `@molcrafts/molvis-plugin/components.json` | shadcn config |
+| `@molcrafts/molvis-plugin` | `MolvisPlugin`, contract types, `pluginExternals` |
 
-Runtime theme tokens (`--molvis-*`) are provided by the MolVis host; do not ship a second palette.
+Import controls and tokens from `@fluentui/react-components` 9.75.3. The host supplies this module through `pluginExternals` and renders contributions under its active provider.

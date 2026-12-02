@@ -1,4 +1,5 @@
 import type { Observer, Scene } from "@babylonjs/core";
+import { frameHasStructure } from "../../analysis/requirements";
 import type { MolvisApp } from "../../app";
 import type { MenuItem } from "../../mode/types";
 import { ContextMenuHost } from "../menus/host";
@@ -13,6 +14,7 @@ export class ViewPanel implements GUIComponent {
   private static readonly MENU_ID = "molvis-view-panel-menu";
 
   public element: HTMLElement;
+  private releaseVisibility?: () => void;
   private app: MolvisApp;
   private readonly menuHost: ContextMenuHost;
   private cameraObserver: Observer<Scene> | null = null;
@@ -23,19 +25,32 @@ export class ViewPanel implements GUIComponent {
     this.menuHost = new ContextMenuHost(app, ViewPanel.MENU_ID, {
       ignoreCloseTargets: () => [this.element],
     });
+    this.menuHost.setOnCloseCallback(() =>
+      this.element.setAttribute("aria-expanded", "false"),
+    );
     this.updateDisplay();
   }
 
   private createPanel(): HTMLElement {
-    const panel = document.createElement("div");
+    const panel = document.createElement("fluent-menu-button");
     panel.className = "molvis-panel molvis-view-panel";
-    panel.style.cursor = "pointer";
-    panel.title = "Click to potential view options";
+    panel.setAttribute("size", "small");
+    panel.setAttribute("appearance", "transparent");
+    panel.setAttribute("role", "button");
+    panel.setAttribute("aria-label", "Camera view");
+    panel.setAttribute("aria-haspopup", "menu");
+    panel.setAttribute("aria-expanded", "false");
 
     const handleToggle = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      this.menuHost.toggle(e.clientX, e.clientY, this.buildMenuItems());
+      const rect = panel.getBoundingClientRect();
+      const opened = this.menuHost.toggle(
+        e.detail ? e.clientX : rect.left,
+        e.detail ? e.clientY : rect.bottom,
+        this.buildMenuItems(),
+      );
+      panel.setAttribute("aria-expanded", String(opened));
     };
 
     panel.addEventListener("click", handleToggle);
@@ -156,13 +171,16 @@ export class ViewPanel implements GUIComponent {
   }
 
   private updateDisplay(): void {
-    const camera = this.app.world.camera;
+    const label = this.viewLabel();
+    if (label !== this.element.textContent) this.element.textContent = label;
+  }
 
+  private viewLabel(): string {
+    const camera = this.app.world.camera;
     const isOrtho = camera.mode === 1; // ORTHOGRAPHIC_CAMERA = 1
 
     if (isOrtho) {
-      this.element.textContent = "Ortho";
-      return;
+      return "Orthographic";
     }
 
     const alpha = this.normalizeAngle(camera.alpha);
@@ -173,19 +191,17 @@ export class ViewPanel implements GUIComponent {
       Math.abs(alpha - Math.PI / 2) < 0.1 &&
       Math.abs(beta - Math.PI / 2) < 0.1
     ) {
-      this.element.textContent = "Front";
-      return;
+      return "Front";
     }
 
     if (
       Math.abs(alpha + Math.PI / 2) < 0.1 &&
       Math.abs(beta - Math.PI / 2) < 0.1
     ) {
-      this.element.textContent = "Back";
-      return;
+      return "Back";
     }
 
-    this.element.textContent = "Persp";
+    return "Perspective";
   }
 
   private normalizeAngle(value: number): number {
@@ -201,6 +217,13 @@ export class ViewPanel implements GUIComponent {
 
   public mount(container: HTMLElement): void {
     container.appendChild(this.element);
+    const setVisible = (visible: boolean) => {
+      this.element.hidden = !visible;
+    };
+    setVisible(frameHasStructure(this.app.system.frame));
+    this.releaseVisibility = this.app.events.on("frame-rendered", ({ frame }) =>
+      setVisible(frameHasStructure(frame)),
+    );
 
     this.cameraObserver = this.app.world.scene.onBeforeRenderObservable.add(
       () => {
@@ -214,6 +237,7 @@ export class ViewPanel implements GUIComponent {
       this.app.world.scene.onBeforeRenderObservable.remove(this.cameraObserver);
       this.cameraObserver = null;
     }
+    this.releaseVisibility?.();
     this.menuHost.dispose();
     this.element.remove();
   }

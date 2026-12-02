@@ -1,9 +1,134 @@
-import { LineChart, type SeriesPoint } from "@molcrafts/molplot";
+import {
+  Button,
+  makeStyles,
+  shorthands,
+  tokens,
+} from "@fluentui/react-components";
+
+import type { SeriesPoint } from "@molcrafts/molplot";
 import type { AnalysisResultKind } from "@molcrafts/molvis-stage";
-import { Button } from "@molcrafts/ui";
 import type React from "react";
 import { useMemo } from "react";
+import { WorkbenchLineChart } from "@/ui/layout/analysis/chart-typography";
 import { AnalysisChart, type AnalysisChartController } from "./AnalysisChart";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalXS,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  text: {
+    width: "32px",
+    flexShrink: "0",
+    textAlign: "right",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  surface: {
+    height: "12px",
+    flex: "1",
+    overflow: "hidden",
+    borderRadius: tokens.borderRadiusSmall,
+    backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 40%, transparent)`,
+  },
+  surface2: {
+    height: "100%",
+    borderRadius: tokens.borderRadiusSmall,
+    backgroundColor: `color-mix(in oklab, ${tokens.colorBrandForeground1} 70%, transparent)`,
+  },
+  content: {
+    width: "40px",
+    flexShrink: "0",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+  },
+  text2: {
+    paddingTop: tokens.spacingVerticalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalS,
+  },
+  surface3: {
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 15%, transparent)`,
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalS,
+  },
+  truncated: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  content2: {
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+  },
+  column2: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+  },
+  dl: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    columnGap: tokens.spacingHorizontalM,
+    rowGap: tokens.spacingVerticalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row2: {
+    display: "flex",
+    minWidth: "0px",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  dt: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    color: tokens.colorNeutralForeground2,
+  },
+  dd: {
+    flexShrink: "0",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontVariantNumeric: "tabular-nums",
+  },
+  button: {
+    alignSelf: "flex-start",
+    fontWeight: tokens.fontWeightRegular,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  text3: {
+    paddingInline: tokens.spacingHorizontalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 /**
  * Render an analysis payload by its catalog `resultKind`.
@@ -73,7 +198,8 @@ function LineResult({ payload, label }: { payload: Payload; label: string }) {
     }));
     return {
       mount: (el) => {
-        const chart = new LineChart(el, {
+        const chart = new WorkbenchLineChart(el, {
+          theme: "light",
           series: [{ id: "result", label, initialPoints, mode: "lines" }],
           xAxis: { rangemode: "tozero" },
           yAxis: { label, rangemode: "tozero" },
@@ -100,6 +226,8 @@ function LineResult({ payload, label }: { payload: Payload; label: string }) {
 }
 
 function BarResult({ payload }: { payload: Payload }) {
+  const styles = useStyles();
+
   const sizes = pick(payload, [
     "cluster_sizes",
     "clusterSizes",
@@ -109,28 +237,23 @@ function BarResult({ payload }: { payload: Payload }) {
   if (sizes.length === 0)
     return <EmptyResult reason="no bar data in the payload" />;
   const max = Math.max(...sizes);
-  const shown = sizes.slice(0, 40);
+  const shown = sizes.slice(0, 40).map((size, cluster) => ({ size, cluster }));
   return (
-    <div className="flex flex-col gap-1">
-      {shown.map((size, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: the bin index is the datum's identity
-        <div key={i} className="flex items-center gap-2">
-          <span className="w-8 shrink-0 text-right font-mono text-micro text-muted-foreground">
-            {i}
-          </span>
-          <div className="h-3 flex-1 overflow-hidden rounded-sm bg-muted/40">
+    <div className={styles.column}>
+      {shown.map(({ size, cluster }) => (
+        <div key={cluster} className={styles.row}>
+          <span className={styles.text}>{cluster}</span>
+          <div className={styles.surface}>
             <div
-              className="h-full rounded-sm bg-accent/70"
+              className={styles.surface2}
               style={{ width: `${(size / max) * 100}%` }}
             />
           </div>
-          <span className="w-10 shrink-0 font-mono text-micro tabular-nums">
-            {size}
-          </span>
+          <span className={styles.content}>{size}</span>
         </div>
       ))}
       {sizes.length > shown.length && (
-        <p className="pt-1 text-micro text-muted-foreground">
+        <p className={styles.text2}>
           showing {shown.length} of {sizes.length}
         </p>
       )}
@@ -139,17 +262,19 @@ function BarResult({ payload }: { payload: Payload }) {
 }
 
 function ScalarResult({ payload }: { payload: Payload }) {
+  const styles = useStyles();
+
   const entries = Object.entries(payload).filter(
     ([, value]) => typeof value === "number",
   ) as [string, number][];
   if (entries.length === 0)
     return <EmptyResult reason="no scalar fields in the payload" />;
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <div className={styles.grid}>
       {entries.map(([key, value]) => (
-        <div key={key} className="rounded-control border bg-muted/15 px-2 py-2">
-          <div className="truncate text-micro text-muted-foreground">{key}</div>
-          <div className="font-mono text-label tabular-nums">
+        <div key={key} className={styles.surface3}>
+          <div className={styles.truncated}>{key}</div>
+          <div className={styles.content2}>
             {Number.isInteger(value) ? value : value.toPrecision(6)}
           </div>
         </div>
@@ -171,6 +296,8 @@ function stats(values: number[]): { min: number; max: number; mean: number } {
 }
 
 function MatrixResult({ payload }: { payload: Payload }) {
+  const styles = useStyles();
+
   const shape = isNumericArray(payload.shape)
     ? toArray(payload.shape)
     : Array.isArray(payload.shape)
@@ -192,8 +319,8 @@ function MatrixResult({ payload }: { payload: Payload }) {
     return <EmptyResult reason="no matrix data in the payload" />;
   const { min, max, mean } = stats(data);
   return (
-    <div className="flex flex-col gap-2">
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-micro">
+    <div className={styles.column2}>
+      <dl className={styles.dl}>
         <Stat
           label="shape"
           value={shape.length ? shape.join(" × ") : String(data.length)}
@@ -216,6 +343,8 @@ function cellText(value: unknown): string | null {
 }
 
 function TableResult({ payload }: { payload: Payload }) {
+  const styles = useStyles();
+
   const rows = Object.entries(payload)
     .filter(([, value]) => !isNumericArray(value))
     .map(([key, value]) => [key, cellText(value)] as const)
@@ -224,16 +353,16 @@ function TableResult({ payload }: { payload: Payload }) {
     isNumericArray(value),
   );
   return (
-    <div className="flex flex-col gap-2">
+    <div className={styles.column2}>
       {rows.length > 0 && (
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-micro">
+        <dl className={styles.dl}>
           {rows.map(([key, value]) => (
             <Stat key={key} label={key} value={value} />
           ))}
         </dl>
       )}
       {columns.length > 0 && (
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-micro">
+        <dl className={styles.dl}>
           {columns.map(([key, value]) => {
             const array = toArray(value);
             return (
@@ -248,15 +377,19 @@ function TableResult({ payload }: { payload: Payload }) {
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
+
   return (
-    <div className="flex min-w-0 justify-between gap-2">
-      <dt className="truncate text-muted-foreground">{label}</dt>
-      <dd className="shrink-0 font-mono tabular-nums">{value}</dd>
+    <div className={styles.row2}>
+      <dt className={styles.dt}>{label}</dt>
+      <dd className={styles.dd}>{value}</dd>
     </div>
   );
 }
 
 function DownloadJson({ payload }: { payload: Payload }) {
+  const styles = useStyles();
+
   const download = () => {
     const plain = Object.fromEntries(
       Object.entries(payload).map(([key, value]) => [
@@ -276,10 +409,10 @@ function DownloadJson({ payload }: { payload: Payload }) {
   };
   return (
     <Button
-      variant="ghost"
-      size="sm"
       onClick={download}
-      className="self-start font-normal text-micro text-muted-foreground"
+      className={styles.button}
+      appearance="subtle"
+      size="small"
     >
       Download JSON
     </Button>
@@ -287,11 +420,9 @@ function DownloadJson({ payload }: { payload: Payload }) {
 }
 
 function EmptyResult({ reason }: { reason: string }) {
-  return (
-    <p className="px-1 text-micro text-muted-foreground">
-      Nothing to show — {reason}.
-    </p>
-  );
+  const styles = useStyles();
+
+  return <p className={styles.text3}>Nothing to show — {reason}.</p>;
 }
 
 interface ResultViewProps {

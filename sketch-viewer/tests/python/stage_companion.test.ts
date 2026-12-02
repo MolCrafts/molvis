@@ -105,6 +105,8 @@ const fake = rstest.hoisted(() => {
 rstest.mock("@molcrafts/molvis-sketch", () => ({ MoleculeGraph: fake.Graph }));
 rstest.mock("@molcrafts/molvis-stage", () => ({
   Molvis: fake.Molvis,
+  Frame: fake.Frame,
+  fillAtomicNumbers: rstest.fn(),
   Conformer: fake.Conformer,
   Trajectory: fake.Trajectory,
   ModeType: { Edit: "edit" },
@@ -201,8 +203,14 @@ describe("StageCompanion", () => {
   });
 
   it("uses stable source ids after a 3D deletion and keeps newly added atoms", async () => {
-    const companion = new StageCompanion({} as HTMLElement, () => molecule);
-    await companion.write(molecule);
+    const drawing = {
+      ...molecule,
+      atoms: molecule.atoms.map((atom, index) =>
+        index === 1 ? { ...atom, label: "Amine" } : atom,
+      ),
+    };
+    const companion = new StageCompanion({} as HTMLElement, () => drawing);
+    await companion.write(drawing);
     const stage = fake.Molvis.latest;
     stage.frame.data = {
       atoms: [
@@ -214,7 +222,7 @@ describe("StageCompanion", () => {
     stage.frame.ids = new BigUint64Array([1n, 7n]);
     const data = await companion.read();
     expect(data.atoms[0]).toEqual({
-      ...molecule.atoms[1],
+      ...drawing.atoms[1],
       x: 5,
       y: 6,
       color: undefined,

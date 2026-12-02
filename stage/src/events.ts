@@ -41,12 +41,15 @@ export interface MolvisEventMap extends AppEventMap {
     length: number | null;
   };
   "mode-change": ModeId;
+  "measurements-change": undefined;
+  "edit-tool-change": undefined;
   "info-text-change": string;
   "fps-change": number;
   "show-fps-change": boolean;
   "dirty-change": boolean;
   "status-message": {
     text: string;
+    detail?: string;
     type: "info" | "error" | "success" | "warning";
     /** Optional 0–100 for long-running work (optimize, analysis, …). */
     progress?: number;

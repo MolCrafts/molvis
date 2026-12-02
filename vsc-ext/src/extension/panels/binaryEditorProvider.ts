@@ -127,16 +127,10 @@ export class MolvisBinaryEditorProvider
             webviewPanel.title = message.isDirty ? `● ${baseTitle}` : baseTitle;
             break;
           case "error":
-            this.logger.error(`MolVis: ${message.message}`);
+            this.logger.error(message.message, message.detail);
             break;
           default:
-            if (
-              await handleRangeMessage(
-                webviewPanel.webview,
-                message,
-                this.logger,
-              )
-            ) {
+            if (await handleRangeMessage(webviewPanel.webview, message)) {
               break;
             }
             break;

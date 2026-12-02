@@ -1,14 +1,50 @@
-import { ArrowDownloadRegular as Download } from "@fluentui/react-icons";
 import {
-  Callout,
-  IconAction,
-  InspectorSection,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@molcrafts/ui";
+  Button,
+  Caption1Strong,
+  MessageBar,
+  MessageBarBody,
+  makeStyles,
+  shorthands,
+  Tab,
+  TabList,
+  Tooltip,
+  tokens,
+  useId,
+} from "@fluentui/react-components";
+import { ArrowDownloadRegular } from "@fluentui/react-icons";
 import type React from "react";
+import { createContext, useState } from "react";
+
+export const ResultCommands = createContext<HTMLElement | null>(null);
+
+const useStyles = makeStyles({
+  messageBar: { marginTop: 0, marginBottom: tokens.spacingVerticalS },
+  section: {
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlockStart: tokens.spacingVerticalS,
+  },
+  row: {
+    marginBottom: tokens.spacingVerticalS,
+    display: "flex",
+
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+  heading: {
+    minHeight: "32px",
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+  },
+  title: { flex: 1 },
+  commands: { display: "flex", alignItems: "center" },
+  content2: { marginTop: 0 },
+  messageBar2: { marginTop: tokens.spacingVerticalS },
+});
 
 interface ResultSectionProps {
   /** When true, show an "outdated" alert — params/scope changed since last run. */
@@ -24,7 +60,6 @@ interface ResultSectionProps {
   data?: React.ReactNode;
   /** Fallback single body when not using chart/data tabs. */
   children?: React.ReactNode;
-  defaultOpen?: boolean;
 }
 
 /**
@@ -38,74 +73,95 @@ export const ResultSection: React.FC<ResultSectionProps> = ({
   chart,
   data,
   children,
-  defaultOpen = true,
 }) => {
+  const styles = useStyles();
+  const id = useId();
+
+  const [commands, setCommands] = useState<HTMLDivElement | null>(null);
+  const [tab, setTab] = useState("chart");
   const useTabs = chart !== undefined && data !== undefined;
 
   return (
-    <InspectorSection title="Result" defaultOpen={defaultOpen}>
-      {stale && (
-        <Callout tone="warning" className="mt-0 mb-2">
-          Parameters or scope changed — re-run to refresh this result.
-        </Callout>
-      )}
+    <section className={styles.section}>
+      <div className={styles.heading}>
+        <Caption1Strong as="h3" className={styles.title}>
+          Result
+        </Caption1Strong>
+        {onExport && (
+          <Tooltip content={exportLabel} relationship="label">
+            <Button
+              icon={<ArrowDownloadRegular />}
+              onClick={onExport}
+              appearance="subtle"
+              size="small"
+            />
+          </Tooltip>
+        )}
+        <div className={styles.commands} ref={setCommands} />
+      </div>
 
-      {useTabs ? (
-        <Tabs defaultValue="chart" className="w-full gap-0">
-          <div className="mb-2 flex h-control-compact items-end justify-between gap-2 border-b border-border">
-            <TabsList
-              variant="line"
-              className="h-full min-w-0 flex-1 items-stretch justify-start gap-0 rounded-none bg-transparent p-0"
-            >
-              <TabsTrigger
-                value="chart"
-                className="h-full flex-none rounded-none px-2.5 text-micro after:inset-x-0 after:bottom-0 after:h-px group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:h-px"
+      <ResultCommands.Provider value={commands}>
+        {stale && (
+          <MessageBar intent="warning" className={styles.messageBar}>
+            <MessageBarBody>
+              Parameters or scope changed — re-run to refresh this result.
+            </MessageBarBody>
+          </MessageBar>
+        )}
+        {useTabs ? (
+          <div>
+            <div className={styles.row}>
+              <TabList
+                aria-label="Result view"
+                selectedValue={tab}
+                onTabSelect={(_, { value }) => setTab(String(value))}
               >
-                Chart
-              </TabsTrigger>
-              <TabsTrigger
-                value="data"
-                className="h-full flex-none rounded-none px-2.5 text-micro after:inset-x-0 after:bottom-0 after:h-px group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:h-px"
-              >
-                Data
-              </TabsTrigger>
-            </TabsList>
-            {onExport && (
-              <IconAction
-                icon={<Download />}
-                label={exportLabel}
-                onClick={onExport}
-                className="mb-0.5"
-              />
-            )}
-          </div>
-          <TabsContent value="chart" className="mt-0">
-            {chart}
-          </TabsContent>
-          <TabsContent value="data" className="mt-0">
-            {data}
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <>
-          {onExport && (
-            <div className="mb-2 flex justify-end">
-              <IconAction
-                icon={<Download />}
-                label={exportLabel}
-                onClick={onExport}
-              />
+                <Tab
+                  id={`${id}chart`}
+                  aria-controls={`${id}chart-panel`}
+                  value="chart"
+                >
+                  Chart
+                </Tab>
+                <Tab
+                  id={`${id}data`}
+                  aria-controls={`${id}data-panel`}
+                  value="data"
+                >
+                  Data
+                </Tab>
+              </TabList>
             </div>
-          )}
-          {chart ?? children}
-        </>
-      )}
-
-      {failures > 0 && (
-        <Callout tone="info" className="mt-2">
-          {failures} frame{failures === 1 ? "" : "s"} skipped
-        </Callout>
-      )}
-    </InspectorSection>
+            <div
+              id={`${id}chart-panel`}
+              aria-labelledby={`${id}chart`}
+              role="tabpanel"
+              className={styles.content2}
+              hidden={tab !== "chart"}
+            >
+              {chart}
+            </div>
+            <div
+              id={`${id}data-panel`}
+              aria-labelledby={`${id}data`}
+              role="tabpanel"
+              className={styles.content2}
+              hidden={tab !== "data"}
+            >
+              {data}
+            </div>
+          </div>
+        ) : (
+          (chart ?? children)
+        )}
+        {failures > 0 && (
+          <MessageBar intent="info" className={styles.messageBar2}>
+            <MessageBarBody>
+              {failures} frame{failures === 1 ? "" : "s"} skipped
+            </MessageBarBody>
+          </MessageBar>
+        )}
+      </ResultCommands.Provider>
+    </section>
   );
 };

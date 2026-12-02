@@ -1,12 +1,29 @@
+import { Button, makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   DrawBondModifier as CoreDrawBondModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Button } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { RepresentationSelectRow } from "./RepresentationSelectRow";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  button: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 interface DrawBondModifierProps {
   modifier: CoreDrawBondModifier;
@@ -25,6 +42,8 @@ export const DrawBondModifier: React.FC<DrawBondModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -44,7 +63,7 @@ export const DrawBondModifier: React.FC<DrawBondModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-2 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
       <RepresentationSelectRow app={app} />
 
@@ -65,12 +84,12 @@ export const DrawBondModifier: React.FC<DrawBondModifierProps> = ({
         }}
         accessory={
           <Button
-            variant="ghost"
-            size="sm"
             onClick={reset}
             disabled={!isOverride}
-            className="text-micro font-normal text-muted-foreground"
+            className={styles.button}
             title="Use representation default"
+            appearance="subtle"
+            size="small"
           >
             {isOverride ? "reset" : "default"}
           </Button>

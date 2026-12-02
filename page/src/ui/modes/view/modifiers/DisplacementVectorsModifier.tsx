@@ -1,4 +1,12 @@
 import {
+  Button,
+  Field,
+  Input,
+  makeStyles,
+  tokens,
+} from "@fluentui/react-components";
+
+import {
   type DisplacementVectorsModifier as Core,
   DISPLACEMENT_X,
   DISPLACEMENT_Y,
@@ -7,9 +15,31 @@ import {
   nextModifierId,
   VectorFieldModifier,
 } from "@molcrafts/molvis-stage";
-import { Button, Input, Label } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+  },
+  button: {
+    height: "24px",
+    width: "100%",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -22,6 +52,8 @@ export const DisplacementVectorsModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -54,32 +86,33 @@ export const DisplacementVectorsModifier: React.FC<Props> = ({
   };
 
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
-    >
-      <div className="space-y-1.5">
-        <Label className="text-micro">Reference frame index</Label>
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
+      <Field
+        className={styles.content}
+        label={{ children: "Reference frame index", className: styles.label }}
+      >
         <Input
+          appearance="underline"
+          input={{ style: { textAlign: "end" } }}
           type="number"
           min={0}
           step={1}
-          className="h-control-compact text-label"
-          value={modifier.referenceFrame}
+          className={styles.input}
+          value={String(modifier.referenceFrame)}
           onChange={(e) => {
             modifier.setReferenceFrame(Number(e.target.value));
             onUpdate();
           }}
           onBlur={() => void applyPipeline()}
         />
-      </div>
+      </Field>
       <Button
         type="button"
-        variant="secondary"
-        size="sm"
-        className="h-control-compact w-full text-label"
+        className={styles.button}
         disabled={!app || pipelineRunning}
         onClick={addVectorField}
+        appearance="secondary"
+        size="small"
       >
         Add Vector field (Displacement.*)
       </Button>

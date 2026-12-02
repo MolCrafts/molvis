@@ -78,10 +78,10 @@ export function openStagePanel(
           panel.title = message.isDirty ? `● ${baseTitle}` : baseTitle;
           break;
         case "error":
-          logger.error(`MolVis: ${message.message}`);
+          logger.error(message.message, message.detail);
           break;
         default:
-          if (await handleRangeMessage(panel.webview, message, logger)) {
+          if (await handleRangeMessage(panel.webview, message)) {
             break;
           }
           break;

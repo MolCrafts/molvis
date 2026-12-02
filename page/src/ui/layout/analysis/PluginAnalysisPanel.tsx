@@ -1,7 +1,8 @@
+import { makeStyles, tokens } from "@fluentui/react-components";
 import type { AnalysisParamValues, Molvis } from "@molcrafts/molvis-stage";
-import { Callout, EmptyState } from "@molcrafts/ui";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { ErrorBar } from "@/components/ErrorBar";
 import {
   getPluginAnalysisSpec,
   pluginSpecToDefinition,
@@ -13,6 +14,15 @@ import { AnalysisParamsForm } from "./AnalysisParamsForm";
 import { AnalysisRunBar } from "./AnalysisRunBar";
 import { ResultSection } from "./ResultSection";
 import { ResultView } from "./ResultView";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    padding: tokens.spacingHorizontalS,
+  },
+});
 
 interface PluginAnalysisPanelProps {
   app: Molvis | null;
@@ -37,6 +47,8 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
   app,
   analysisId,
 }) => {
+  const styles = useStyles();
+
   const spec = getPluginAnalysisSpec(analysisId);
   const definition = useMemo(
     () => (spec ? pluginSpecToDefinition(spec) : null),
@@ -55,10 +67,9 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
 
   if (!spec || !definition) {
     return (
-      <EmptyState
-        density="compact"
-        title="Plugin compute unavailable"
-        description={`No active plugin registered compute '${analysisId}'.`}
+      <ErrorBar
+        message="Could not open the plugin analysis."
+        explanation={`No active plugin provides ${analysisId}. Check the plugin in Settings.`}
       />
     );
   }
@@ -87,16 +98,11 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
           disabled={!app}
           running={run.status === "running"}
           label={`Run ${spec.label}`}
-          hint={
-            run.status === "error" ? (
-              <span className="text-destructive">{run.message}</span>
-            ) : undefined
-          }
         />
       }
     >
       {definition.params.length > 0 && (
-        <div className="flex flex-col gap-2 p-2">
+        <div className={styles.column}>
           <AnalysisParamsForm
             params={definition.params}
             values={params}
@@ -106,7 +112,12 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
         </div>
       )}
 
-      {run.status === "error" && <Callout tone="error">{run.message}</Callout>}
+      {run.status === "error" && (
+        <ErrorBar
+          message={`Could not run ${spec.label}.`}
+          detail={run.message}
+        />
+      )}
 
       {run.status === "done" && run.result && (
         <ResultSection>

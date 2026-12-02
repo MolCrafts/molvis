@@ -1,15 +1,36 @@
+import { Field, makeStyles, Select, tokens } from "@fluentui/react-components";
+
 import { type Molvis, REPRESENTATIONS } from "@molcrafts/molvis-stage";
-import {
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useEffect, useState } from "react";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    width: "64px",
+    flexShrink: "0",
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    flex: "1",
+    minWidth: "0px",
+  },
+});
 
 interface RepresentationSelectRowProps {
   app: Molvis | null;
@@ -33,6 +54,8 @@ const REPRESENTATION_COPY = {
 export const RepresentationSelectRow: React.FC<
   RepresentationSelectRowProps
 > = ({ app }) => {
+  const styles = useStyles();
+
   const { run, running } = usePipelineOperation();
   const [id, setId] = useState(
     () => app?.styleManager.getRepresentation().id ?? "ball-and-stick",
@@ -57,35 +80,30 @@ export const RepresentationSelectRow: React.FC<
     <fieldset
       disabled={running}
       aria-busy={running}
-      className="m-0 min-w-0 space-y-2 border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="flex items-center gap-2">
-        <Label className="text-micro text-muted-foreground w-16 shrink-0">
-          Shape
-        </Label>
+      <Field
+        className={styles.row}
+        label={{ children: "Shape", className: styles.label }}
+      >
         <Select
+          appearance="underline"
           value={id}
-          onValueChange={(v) => {
+          onChange={(_, { value: v }) => {
             const next = REPRESENTATIONS.find((r) => r.id === v);
             if (!next) return;
             void run(() => app.setRepresentation(next.id), REPRESENTATION_COPY);
           }}
+          className={styles.select}
+          aria-label="Representation"
         >
-          <SelectTrigger
-            className="h-control-compact text-label flex-1 min-w-0"
-            aria-label="Representation"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {REPRESENTATIONS.map((r) => (
-              <SelectItem key={r.id} value={r.id} className="text-label">
-                {r.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {REPRESENTATIONS.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
         </Select>
-      </div>
+      </Field>
     </fieldset>
   );
 };

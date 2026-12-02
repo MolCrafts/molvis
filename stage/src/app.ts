@@ -248,6 +248,7 @@ export class MolvisApp implements App {
         },
         true,
       );
+    if (!headless) this._engine.canvasTabIndex = 0;
     this._ownsEngine =
       this._config.engine === undefined ||
       this._config.engineOwnership !== "external";
@@ -340,6 +341,18 @@ export class MolvisApp implements App {
       }
     });
 
+    if (!headless) {
+      this.events.on("frame-rendered", ({ frame }) => {
+        const atoms = frame.has("atoms") ? frame.get("atoms").nRows : 0;
+        const bonds = frame.has("bonds") ? frame.get("bonds").nRows : 0;
+        this._canvas.setAttribute(
+          "aria-description",
+          atoms
+            ? `${atoms} atoms, ${bonds} bonds. Frame ${this.currentFrame + 1}.`
+            : "No structure loaded.",
+        );
+      });
+    }
     // Sync atom-anchored overlays from SceneIndex (canvas positions), not HEAD.
     this.events.on("frame-rendered", () => {
       this._syncAnchoredOverlays();
@@ -825,6 +838,7 @@ export class MolvisApp implements App {
 
   public destroy(): void {
     this.stop();
+    this.mode?.finish();
     this._resizeCoalesce?.cancel();
     this._resizeCoalesce = null;
     this._resizeObserver?.disconnect();

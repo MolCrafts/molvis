@@ -1,7 +1,8 @@
 import { type MoleculeData, MoleculeGraph } from "@molcrafts/molvis-sketch";
 import {
   Conformer,
-  type Frame,
+  Frame,
+  fillAtomicNumbers,
   ModeType,
   Molvis,
   Trajectory,
@@ -30,7 +31,7 @@ export class StageCompanion implements MoleculeEndpoint {
       gui: true,
       ui: {
         showInfoPanel: false,
-        showModePanel: true,
+        showModePanel: false,
         showViewPanel: false,
         showPerfPanel: false,
         showTrajPanel: false,
@@ -66,12 +67,12 @@ export class StageCompanion implements MoleculeEndpoint {
       data.bonds.some((bond) => bond.stereo === "up" || bond.stereo === "down")
     ) {
       throw new Error(
-        "Wedge-bond stereochemistry is not supported in linked 3D yet. Your 2D drawing is preserved.",
+        "Wedge-bond stereochemistry is not supported in linked 3D yet.",
       );
     }
     const graph = new MoleculeGraph();
     graph.loadMoleculeData(data);
-    const input = graph.toFrame();
+    const input = graph.toFrame({ Frame, fillAtomicNumbers });
     let frame: Frame;
     try {
       if (data.atoms.length === 0) {
@@ -112,6 +113,7 @@ export class StageCompanion implements MoleculeEndpoint {
         return {
           ...atom,
           color: original.color,
+          label: original.label,
           port: original.port,
           hydrogens:
             original.element === atom.element &&

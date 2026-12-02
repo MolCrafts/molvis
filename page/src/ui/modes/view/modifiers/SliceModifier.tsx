@@ -1,12 +1,84 @@
-import { ArrowCounterclockwiseRegular as RotateCcw } from "@fluentui/react-icons";
+import {
+  Button,
+  Input,
+  Label,
+  makeStyles,
+  Slider,
+  Switch,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { ArrowCounterclockwiseRegular } from "@fluentui/react-icons";
 import type {
   SliceModifier as CoreSliceModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Checkbox, IconAction, Input, Label, Separator } from "@molcrafts/ui";
 import type React from "react";
-
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { modifierFieldGrid } from "./modifier-field-grid";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  label: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  grid: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalS,
+  },
+  content2: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    color: tokens.colorNeutralForeground2,
+  },
+  input: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  row2: { display: "flex", justifyContent: "space-between" },
+
+  row3: {
+    display: "flex",
+    gap: tokens.spacingHorizontalS,
+    alignItems: "center",
+  },
+  input2: { minWidth: 0, flex: 1 },
+  input3: {
+    width: "6rem",
+
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  label3: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  content3: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+    paddingLeft: tokens.spacingHorizontalS,
+    marginLeft: tokens.spacingHorizontalXS,
+  },
+  row4: { display: "flex", gap: tokens.spacingHorizontalS },
+});
 
 interface SliceModifierProps {
   modifier: CoreSliceModifier;
@@ -25,6 +97,8 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -44,7 +118,7 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
     triggerUpdate();
   };
 
-  const updateNormal = (idx: 0 | 1 | 2, value: string) => {
+  const updateNormal = (idx: number, value: string) => {
     const numeric = Number(value);
     if (Number.isNaN(numeric)) {
       throw new Error("Slice normal component must be a number");
@@ -94,92 +168,71 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-4 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label className="text-label font-semibold">Normal Vector</Label>
-          <IconAction
-            icon={<RotateCcw />}
-            label="Reset normal vector"
-            onClick={handleResetNormal}
-          />
+      <div className={styles.content}>
+        <div className={styles.row}>
+          <Label className={styles.label}>Normal vector</Label>
+          <Tooltip content="Reset normal vector" relationship="label">
+            <Button
+              icon={<ArrowCounterclockwiseRegular />}
+              onClick={handleResetNormal}
+              appearance="subtle"
+              size="small"
+            />
+          </Tooltip>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          <div className="space-y-1">
-            <Label className="text-micro text-muted-foreground">X</Label>
+        <div className={styles.grid}>
+          {(["X", "Y", "Z"] as const).map((axis, index) => (
             <Input
-              aria-label="Slice normal X"
+              appearance="underline"
+              key={axis}
+              contentBefore={axis}
+              aria-label={`Slice normal ${axis}`}
+              input={{ style: { textAlign: "end" } }}
               type="number"
               step="0.1"
-              value={modifier.normal[0]}
-              onChange={(e) => updateNormal(0, e.target.value)}
-              className="h-control-compact px-2 text-label"
+              value={String(modifier.normal[index])}
+              onChange={(_, data) => updateNormal(index, data.value)}
+              className={styles.input}
             />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-micro text-muted-foreground">Y</Label>
-            <Input
-              aria-label="Slice normal Y"
-              type="number"
-              step="0.1"
-              value={modifier.normal[1]}
-              onChange={(e) => updateNormal(1, e.target.value)}
-              className="h-control-compact px-2 text-label"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-micro text-muted-foreground">Z</Label>
-            <Input
-              aria-label="Slice normal Z"
-              type="number"
-              step="0.1"
-              value={modifier.normal[2]}
-              onChange={(e) => updateNormal(2, e.target.value)}
-              className="h-control-compact px-2 text-label"
-            />
-          </div>
+          ))}
         </div>
       </div>
 
-      <Separator />
-
-      <div className="space-y-1">
-        <div className="flex justify-between">
-          <Label className="text-label font-semibold">Offset</Label>
-          <span className="text-micro text-muted-foreground font-mono">
-            {modifier.offset.toFixed(2)}
-          </span>
+      <div className={styles.content2}>
+        <div className={styles.row2}>
+          <Label className={styles.label}>Offset</Label>
         </div>
-        <div className="flex gap-2 items-center">
-          <Input
+        <div className={styles.row3}>
+          <Slider
             aria-label="Slice offset"
-            type="range"
             min={minOffset}
             max={maxOffset}
-            step="0.1"
+            input={{ step: 0.1 }}
             value={modifier.offset}
-            onChange={(e) => updateOffset(e.target.value)}
-            className="h-control-compact"
+            onChange={(_, data) => updateOffset(String(data.value))}
+            className={styles.input2}
           />
           <Input
+            appearance="underline"
+            contentAfter="Å"
             aria-label="Slice offset value"
+            input={{ style: { textAlign: "end" } }}
             type="number"
-            value={modifier.offset}
+            value={String(modifier.offset)}
             onChange={(e) => updateOffset(e.target.value)}
-            className="w-16 h-control-compact px-2 text-label"
+            className={styles.input3}
           />
         </div>
       </div>
 
-      <Separator />
-
-      <div className="flex items-center justify-between">
-        <Label className="text-label">Slab Mode</Label>
-        <Checkbox
+      <div className={styles.row}>
+        <Label className={styles.label3}>Slab mode</Label>
+        <Switch
           aria-label="Enable slab mode"
           checked={modifier.isSlab}
-          onCheckedChange={(checked) => {
+          onChange={(_, { checked }) => {
             modifier.isSlab = checked === true;
             triggerUpdate();
           }}
@@ -187,15 +240,18 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
       </div>
 
       {modifier.isSlab && (
-        <div className="space-y-1 pl-2 border-l-2 border-muted ml-1">
-          <Label className="text-micro text-muted-foreground">Thickness</Label>
-          <div className="flex gap-2">
+        <div className={styles.content3}>
+          <Label className={styles.label2}>Thickness</Label>
+          <div className={styles.row4}>
             <Input
+              appearance="underline"
+              contentAfter="Å"
               aria-label="Slab thickness"
+              input={{ style: { textAlign: "end" } }}
               type="number"
               min="0.1"
               step="0.5"
-              value={modifier.slabThickness}
+              value={String(modifier.slabThickness)}
               onChange={(e) => {
                 const numeric = Number(e.target.value);
                 if (Number.isNaN(numeric)) {
@@ -204,20 +260,18 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
                 modifier.slabThickness = numeric;
                 triggerUpdate();
               }}
-              className="h-control-compact px-2 text-label"
+              className={styles.input}
             />
           </div>
         </div>
       )}
 
-      <Separator />
-
-      <div className="flex items-center justify-between">
-        <Label className="text-label">Invert Selection</Label>
-        <Checkbox
+      <div className={styles.row}>
+        <Label className={styles.label3}>Invert selection</Label>
+        <Switch
           aria-label="Invert slice selection"
           checked={modifier.invert}
-          onCheckedChange={(checked) => {
+          onChange={(_, { checked }) => {
             modifier.invert = checked === true;
             triggerUpdate();
           }}

@@ -1,6 +1,41 @@
+import {
+  Input,
+  MessageBar,
+  MessageBarBody,
+  makeStyles,
+  ToggleButton,
+  tokens,
+} from "@fluentui/react-components";
+
 import type { FrameRange } from "@molcrafts/molvis-stage";
-import { Callout, Input, ToggleAction } from "@molcrafts/ui";
+
 import type React from "react";
+
+const useStyles = makeStyles({
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  input: {
+    minWidth: "0px",
+    fontVariantNumeric: "tabular-nums",
+  },
+  grid2: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  toggleButton: {
+    minWidth: "0px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+});
 
 /**
  * Frame / atom scope for analyses. Shared, not per-analysis form chrome.
@@ -104,14 +139,17 @@ export const AnalysisScope: React.FC<AnalysisScopeProps> = ({
   trackingWarning,
   hideAtomScope = false,
 }) => {
+  const styles = useStyles();
+
   const last = Math.max(0, trajectoryLength - 1);
   const parsed = parseScopeRange(value, trajectoryLength, { indexComplete });
 
   return (
-    <div className="space-y-1.5">
-      <div className="grid grid-cols-3 gap-1.5">
+    <div className={styles.content}>
+      <div className={styles.grid}>
         <Input
-          className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+          appearance="underline"
+          className={styles.input}
           value={value.start}
           placeholder="0"
           onChange={(e) => onChange({ ...value, start: e.target.value })}
@@ -119,7 +157,8 @@ export const AnalysisScope: React.FC<AnalysisScopeProps> = ({
           title="Start frame"
         />
         <Input
-          className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+          appearance="underline"
+          className={styles.input}
           value={value.end}
           placeholder={indexComplete ? String(last) : "end"}
           onChange={(e) => onChange({ ...value, end: e.target.value })}
@@ -131,7 +170,8 @@ export const AnalysisScope: React.FC<AnalysisScopeProps> = ({
           }
         />
         <Input
-          className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+          appearance="underline"
+          className={styles.input}
           value={value.stride}
           placeholder="1"
           onChange={(e) => onChange({ ...value, stride: e.target.value })}
@@ -141,57 +181,44 @@ export const AnalysisScope: React.FC<AnalysisScopeProps> = ({
       </div>
 
       {!hideAtomScope && (
-        <div className="grid grid-cols-2 gap-1.5">
-          <ScopeToggle
-            active={value.atoms === "all"}
+        <div className={styles.grid2}>
+          <ToggleButton
+            className={styles.toggleButton}
+            appearance="subtle"
+            size="small"
+            checked={value.atoms === "all"}
             onClick={() => onChange({ ...value, atoms: "all" })}
           >
             All atoms
-          </ScopeToggle>
-          <ScopeToggle
-            active={value.atoms === "selection"}
+          </ToggleButton>
+          <ToggleButton
+            className={styles.toggleButton}
+            appearance="subtle"
+            size="small"
+            checked={value.atoms === "selection"}
             disabled={selectedAtomCount === 0}
             onClick={() => onChange({ ...value, atoms: "selection" })}
           >
             Selection ({selectedAtomCount})
-          </ScopeToggle>
+          </ToggleButton>
         </div>
       )}
 
       {!parsed.ok && (
-        <Callout tone="info">
-          Set an explicit end frame — the index is still scanning.
-        </Callout>
+        <MessageBar intent="info">
+          <MessageBarBody>
+            Set an explicit end frame — the index is still scanning.
+          </MessageBarBody>
+        </MessageBar>
       )}
 
       {!hideAtomScope && value.atoms === "selection" && (
-        <Callout tone="info">
-          {trackingWarning ?? "Selection is followed by atom id."}
-        </Callout>
+        <MessageBar intent="info">
+          <MessageBarBody>
+            {trackingWarning ?? "Selection is followed by atom id."}
+          </MessageBarBody>
+        </MessageBar>
       )}
     </div>
   );
 };
-
-function ScopeToggle({
-  active,
-  disabled,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <ToggleAction
-      selected={active}
-      disabled={disabled}
-      onClick={onClick}
-      className="min-w-0 truncate"
-    >
-      {children}
-    </ToggleAction>
-  );
-}

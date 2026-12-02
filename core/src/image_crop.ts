@@ -74,7 +74,7 @@ function applyPadding(
   return { x, y, width: right - x, height: bottom - y };
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+export function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -126,22 +126,7 @@ export async function cropToRect(
   const width = img.naturalWidth;
   const height = img.naturalHeight;
 
-  const x = Math.max(0, Math.min(width, Math.floor(bounds.x)));
-  const y = Math.max(0, Math.min(height, Math.floor(bounds.y)));
-  const right = Math.max(
-    x,
-    Math.min(width, Math.floor(bounds.x + bounds.width)),
-  );
-  const bottom = Math.max(
-    y,
-    Math.min(height, Math.floor(bounds.y + bounds.height)),
-  );
-  const w = right - x;
-  const h = bottom - y;
-  if (w <= 0 || h <= 0) {
-    throw new Error("Crop bounds have zero area");
-  }
-
+  const { x, y, width: w, height: h } = clampCropBounds(bounds, width, height);
   const dest = document.createElement("canvas");
   dest.width = w;
   dest.height = h;
@@ -203,4 +188,115 @@ export async function cropToContent(
   const bounds = await contentBounds(dataUrl, { padding, alphaThreshold });
   if (!bounds) return dataUrl;
   return cropToRect(dataUrl, bounds, mimeType, quality);
+}
+
+export function clampCropBounds(
+  bounds: CropBounds,
+  width: number,
+  height: number,
+): CropBounds {
+  const x = Math.max(0, Math.min(width, Math.floor(bounds.x)));
+  const y = Math.max(0, Math.min(height, Math.floor(bounds.y)));
+  const right = Math.max(
+    x,
+    Math.min(width, Math.floor(bounds.x + bounds.width)),
+  );
+  const bottom = Math.max(
+    y,
+    Math.min(height, Math.floor(bounds.y + bounds.height)),
+  );
+  const w = right - x;
+  const h = bottom - y;
+  if (w <= 0 || h <= 0) {
+    throw new Error("Crop bounds have zero area");
+  }
+
+  return { x, y, width: w, height: h };
+}
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function embedPngDpi(png: Uint8Array, dpi: number): Uint8Array {
+  const SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (let i = 0; i < 8; i++) {
+    if (png[i] !== SIG[i]) return png;
+  }
+  const ppm = Math.round(dpi * 39.3701);
+  const chunk = new Uint8Array(4 + 4 + 9 + 4);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, 9);
+  chunk[4] = 0x70;
+  chunk[5] = 0x48;
+  chunk[6] = 0x59;
+  chunk[7] = 0x73;
+  view.setUint32(8, ppm);
+  view.setUint32(12, ppm);
+  chunk[16] = 1;
+  view.setUint32(17, crc32(chunk.subarray(4, 17)));
+
+  const insertPos = 8 + 25;
+  const out = new Uint8Array(png.length + chunk.length);
+  out.set(png.subarray(0, insertPos), 0);
+  out.set(chunk, insertPos);
+  out.set(png.subarray(insertPos), insertPos + chunk.length);
+  return out;
+}
+
+function embedJpegDpi(jpeg: Uint8Array, dpi: number): Uint8Array {
+  if (jpeg.length < 20 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return jpeg;
+  for (let i = 2; i + 18 < jpeg.length; i++) {
+    if (
+      jpeg[i] === 0xff &&
+      jpeg[i + 1] === 0xe0 &&
+      jpeg[i + 4] === 0x4a &&
+      jpeg[i + 5] === 0x46 &&
+      jpeg[i + 6] === 0x49 &&
+      jpeg[i + 7] === 0x46 &&
+      jpeg[i + 8] === 0x00
+    ) {
+      const out = new Uint8Array(jpeg);
+      out[i + 11] = 1;
+      out[i + 12] = (dpi >> 8) & 0xff;
+      out[i + 13] = dpi & 0xff;
+      out[i + 14] = (dpi >> 8) & 0xff;
+      out[i + 15] = dpi & 0xff;
+      return out;
+    }
+  }
+  return jpeg;
+}
+
+export async function embedDpi(
+  blob: Blob,
+  mime: string,
+  dpi: number,
+): Promise<Blob> {
+  if (!(dpi > 0) || !Number.isFinite(dpi)) return blob;
+  if (Math.round(dpi) === 96) return blob;
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  if (mime === "image/png") {
+    return new Blob([embedPngDpi(buf, dpi) as BlobPart], { type: mime });
+  }
+  if (mime === "image/jpeg") {
+    return new Blob([embedJpegDpi(buf, dpi) as BlobPart], { type: mime });
+  }
+  return blob;
 }

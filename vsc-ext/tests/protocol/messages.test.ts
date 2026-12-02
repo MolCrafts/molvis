@@ -13,7 +13,6 @@ suite("protocol/messages", () => {
     assert.deepStrictEqual([...QUICK_VIEW_HOST_MESSAGE_TYPES].sort(), [
       "applySettings",
       "bytes",
-      "error",
       "init",
       "loadFile",
       "loadPhase",
@@ -102,7 +101,6 @@ suite("protocol/messages", () => {
     assert.deepStrictEqual([...PAGE_HOST_MESSAGE_TYPES].sort(), [
       "applySettings",
       "bytes",
-      "error",
       "init",
       "loadFile",
       "loadPhase",

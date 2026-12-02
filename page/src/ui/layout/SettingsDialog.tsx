@@ -1,29 +1,26 @@
 import {
-  CameraRegular as Camera,
-  GridRegular as Grid3x3,
-  DesktopRegular as Monitor,
-  ColorRegular as Palette,
-  PuzzlePieceRegular as Puzzle,
-  SettingsRegular as Settings,
-  PhoneRegular as Smartphone,
-  SparkleRegular as Sparkles,
-} from "@fluentui/react-icons";
-import type { Molvis } from "@molcrafts/molvis-stage";
-import {
+  Button,
   Dialog,
+  DialogBody,
   DialogContent,
-  DialogHeader,
+  DialogSurface,
   DialogTitle,
   DialogTrigger,
-  IconAction,
-  type SettingsNavEntry,
-  SettingsSection,
-  SettingsShell,
-} from "@molcrafts/ui";
-import type React from "react";
-import { useMemo } from "react";
+  makeStyles,
+  NavDrawer,
+  NavItem,
+  Subtitle2,
+  Text,
+  ToolbarButton,
+  Tooltip,
+  tokens,
+  useId,
+} from "@fluentui/react-components";
+import { DismissRegular, SettingsRegular } from "@fluentui/react-icons";
 
-import { cn } from "@/lib/utils";
+import type { Molvis } from "@molcrafts/molvis-stage";
+import type React from "react";
+import { useMemo, useState } from "react";
 import {
   PluginsSection,
   usePluginRuntimeStates,
@@ -42,9 +39,55 @@ interface SettingsDialogProps {
   app: Molvis | null;
 }
 
-type SettingsEntry = SettingsNavEntry & { order?: number };
+interface SettingsEntry {
+  id: string;
+  label: string;
+  content: React.ReactNode;
+}
+const useStyles = makeStyles({
+  surface: {
+    width: "min(47.5rem,95%)",
+    maxWidth: "95%",
+    maxHeight: "calc(100% - 2rem)",
+    display: "flex",
+    flexDirection: "column",
+  },
+  body: { minHeight: 0, flex: 1, gridTemplateRows: "auto minmax(0,1fr)" },
+  content: { margin: 0, padding: 0 },
+  layout: {
+    display: "grid",
+    gridTemplateColumns: "12rem minmax(0, 1fr)",
+    minHeight: "min(28rem, 65vh)",
+    "@media (max-width: 520px)": { gridTemplateColumns: "minmax(0, 1fr)" },
+  },
+  tabs: {
+    width: "100%",
+    minWidth: 0,
+    alignItems: "stretch",
+    backgroundColor: tokens.colorNeutralBackground4,
+    padding: tokens.spacingVerticalS,
+    "& button": { justifyContent: "flex-start", whiteSpace: "nowrap" },
+    "@media (max-width: 520px)": { flexDirection: "row", flexWrap: "wrap" },
+  },
+  panel: {
+    padding: tokens.spacingHorizontalXXL,
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalL,
+    minWidth: 0,
+    "& section, & fieldset": {
+      display: "grid",
+      gap: tokens.spacingVerticalM,
+      alignContent: "start",
+      minWidth: 0,
+    },
+  },
+});
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({ app }) => {
+  const styles = useStyles();
+  const id = useId("settings");
+  const [selected, setSelected] = useState("appearance");
   const pluginSections = usePluginSettingsSections();
   const pluginStates = usePluginRuntimeStates();
   const sections = useMemo<SettingsEntry[]>(() => {
@@ -52,43 +95,31 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ app }) => {
       {
         id: "appearance",
         label: "Appearance",
-        group: "general",
-        icon: <Palette className="size-3.5" aria-hidden />,
         content: <AppearanceSection app={app} sectionId="appearance" />,
       },
       {
         id: "plugins",
         label: "Plugins",
-        group: "general",
-        icon: <Puzzle className="size-3.5" aria-hidden />,
         content: <PluginsSection sectionId="plugins" />,
       },
       {
         id: "app",
         label: "App",
-        group: "general",
-        icon: <Smartphone className="size-3.5" aria-hidden />,
         content: <AppSection sectionId="app" />,
       },
       {
         id: "style",
         label: "Style",
-        group: "stage",
-        icon: <Sparkles className="size-3.5" aria-hidden />,
         content: <StageStyleSection app={app} sectionId="style" />,
       },
       {
         id: "material",
         label: "Material",
-        group: "stage",
-        icon: <Palette className="size-3.5" aria-hidden />,
         content: <MaterialSection app={app} sectionId="material" />,
       },
       {
         id: "lighting-effects",
-        label: "Lighting & effects",
-        group: "stage",
-        icon: <Sparkles className="size-3.5" aria-hidden />,
+        label: "Lighting and effects",
         content: (
           <LightingEffectsSection app={app} sectionId="lighting-effects" />
         ),
@@ -96,22 +127,16 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ app }) => {
       {
         id: "graphics",
         label: "Graphics",
-        group: "stage",
-        icon: <Monitor className="size-3.5" aria-hidden />,
         content: <GraphicsSection app={app} sectionId="graphics" />,
       },
       {
         id: "grid",
         label: "Grid",
-        group: "stage",
-        icon: <Grid3x3 className="size-3.5" aria-hidden />,
         content: <GridSection app={app} sectionId="grid" />,
       },
       {
         id: "camera",
         label: "Camera",
-        group: "stage",
-        icon: <Camera className="size-3.5" aria-hidden />,
         content: <CameraSection app={app} sectionId="camera" />,
       },
     ];
@@ -123,20 +148,16 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ app }) => {
       const groupLabel = section.group ?? owner?.name ?? "Plugin";
       return {
         id: section.id,
-        label: section.title,
-        group: `plugin:${groupLabel}`,
+        label: `${groupLabel} · ${section.title}`,
+
         groupLabel,
         order: section.order,
-        icon: <Puzzle className="size-3.5" aria-hidden />,
+
         content: (
-          <SettingsSection id={section.id} title={section.title}>
+          <section>
             <PluginSettings app={app} />
-            {owner?.version ? (
-              <div className="mt-6 text-right font-mono text-micro text-muted-foreground">
-                v{owner.version}
-              </div>
-            ) : null}
-          </SettingsSection>
+            {owner?.version ? <Text size={200}>v{owner.version}</Text> : null}
+          </section>
         ),
       };
     });
@@ -148,27 +169,68 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ app }) => {
     return builtIns.concat(contributed);
   }, [app, pluginSections, pluginStates]);
 
+  const active = sections.find((item) => item.id === selected) ?? sections[0];
   return (
-    <Dialog modal={false}>
-      <DialogTrigger asChild>
-        <IconAction icon={<Settings />} label="Settings" />
-      </DialogTrigger>
-      <DialogContent
-        className={cn(
-          "flex h-[min(85vh,40rem)] w-full flex-col gap-0 overflow-clip p-0",
-          "max-w-[min(46rem,calc(100vw-2rem))] sm:max-w-[min(46rem,calc(100vw-2rem))]",
-        )}
-      >
-        <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-12">
-          <DialogTitle>Settings</DialogTitle>
-        </DialogHeader>
-        <SettingsShell
-          chrome="plain"
-          entries={sections}
-          defaultId="appearance"
-          className="min-h-0 flex-1"
-        />
-      </DialogContent>
+    <Dialog>
+      <Tooltip content="Settings" relationship="label">
+        <DialogTrigger disableButtonEnhancement>
+          <ToolbarButton aria-label="Settings" icon={<SettingsRegular />} />
+        </DialogTrigger>
+      </Tooltip>
+      <DialogSurface className={styles.surface}>
+        <DialogBody className={styles.body}>
+          <DialogTitle
+            action={
+              <DialogTrigger action="close" disableButtonEnhancement>
+                <Tooltip content="Close" relationship="label">
+                  <Button
+                    aria-label="Close"
+                    appearance="subtle"
+                    icon={<DismissRegular />}
+                  />
+                </Tooltip>
+              </DialogTrigger>
+            }
+          >
+            Settings
+          </DialogTitle>
+          <DialogContent className={styles.content}>
+            <div className={styles.layout}>
+              <NavDrawer
+                type="inline"
+                open
+                density="small"
+                className={styles.tabs}
+                aria-label="Settings sections"
+                selectedValue={active.id}
+                onNavItemSelect={(_, data) => setSelected(String(data.value))}
+              >
+                {sections.map((entry) => (
+                  <NavItem
+                    as="button"
+                    key={entry.id}
+                    value={entry.id}
+                    id={id + entry.id}
+                    aria-controls={
+                      active.id === entry.id ? `${id}-panel` : undefined
+                    }
+                  >
+                    {entry.label}
+                  </NavItem>
+                ))}
+              </NavDrawer>
+              <section
+                id={`${id}-panel`}
+                className={styles.panel}
+                aria-labelledby={id + active.id}
+              >
+                <Subtitle2 as="h2">{active.label}</Subtitle2>
+                {active.content}
+              </section>
+            </div>
+          </DialogContent>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

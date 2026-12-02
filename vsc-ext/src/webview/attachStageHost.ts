@@ -308,8 +308,6 @@ export function attachStageHost(
         app.world.selectionManager.replaceAtomsByIds(rows);
         return true;
       }
-      case "error":
-        return true;
       default:
         return false;
     }

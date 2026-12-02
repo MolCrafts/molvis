@@ -3,7 +3,7 @@
  *
  * molpy is the sibling Python toolkit whose handbook documents the computes and
  * modifiers molvis drives, so a panel links there instead of explaining the
- * science in the rail: prefer a short `DocsLink` over in-panel lectures. Path
+ * science in the rail: prefer a short handbook link over in-panel lectures. Path
  * fragments are relative to the molpy product root on docs.molcrafts.org.
  */
 

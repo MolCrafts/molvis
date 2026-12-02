@@ -36,6 +36,22 @@ Before exporting, record or verify:
 - Use [VS Code](../interfaces/vscode/index.md) when editing and saving a workspace
   file is the center of the workflow.
 
+## Export a Sketch figure
+
+Use the molecular tools in the left rail to draw the structure, and the
+figure tools for labels, colored panels and repeat brackets. Drag a shape
+to place it and select it. Use the corner handles to resize and the round
+handle to rotate. Double-click a shape to edit its text. For repeat
+brackets, enter the corner labels in the properties panel. Choose **No
+brackets** to show just those labels. Choose **Export image** in the
+command bar to
+preview the drawing and trim the outer margin automatically. The export
+panel shares crop, dimensions, and transparency controls with Stage
+screenshots. Sketch also exports SVG and saves editable
+`.molvis-sketch.json` files. Reopen these files from the same menu to
+continue editing. In Python,
+`Sketch.document()` and `Sketch.load_document()` use the same format.
+
 ## Tutorial complete
 
 You now have a layered model:

@@ -13,11 +13,11 @@ export function withErrorHandler<T>(
       const result = handler(message);
       if (result instanceof Promise) {
         result.catch((error: unknown) => {
-          logger.error(`MolVis: Unhandled error in message handler: ${error}`);
+          logger.error("Could not process the viewer message.", String(error));
         });
       }
     } catch (error) {
-      logger.error(`MolVis: Unhandled error in message handler: ${error}`);
+      logger.error("Could not process the viewer message.", String(error));
     }
   };
 }

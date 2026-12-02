@@ -1,48 +1,100 @@
 import {
-  ErrorCircleRegular as AlertCircle,
-  LinkRegular as Link2,
-  LinkDismissRegular as Link2Off,
-  SpinnerIosRegular as Loader2,
+  Button,
+  Input,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  LinkDismissRegular,
+  LinkRegular,
+  SpinnerIosRegular,
 } from "@fluentui/react-icons";
 import type { Session } from "@molcrafts/molvis-stage";
-import { Input } from "@molcrafts/ui";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+import { ErrorBar } from "@/components/ErrorBar";
+
 import {
   type BackendStatus,
   type BackendTarget,
   useBackendConnection,
 } from "@/hooks/useBackendConnection";
 
-const STATUS_COPY: Record<BackendStatus, { label: string; className: string }> =
-  {
-    idle: { label: "Not connected", className: "text-muted-foreground" },
-    connecting: { label: "Connecting…", className: "text-muted-foreground" },
+const useStyles = makeStyles({
+  text: { color: tokens.colorNeutralForeground2 },
+  text2: { color: tokens.colorStatusSuccessForeground1 },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  icon: { height: "12px", width: "12px" },
+  icon2: {
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    padding: tokens.spacingHorizontalS,
+  },
+  input: {
+    height: "24px",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  truncated: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  row3: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+    paddingTop: tokens.spacingVerticalXS,
+  },
+  button: { flex: "1" },
+});
+
+function StatusBadge({ status }: { status: Exclude<BackendStatus, "error"> }) {
+  const styles = useStyles();
+
+  const STATUS_COPY: Record<
+    typeof status,
+    { label: string; className: string }
+  > = {
+    idle: { label: "Not connected", className: styles.text },
+    connecting: { label: "Connecting…", className: styles.text },
     connected: {
       label: "Connected",
-      className: "text-status-completed-foreground",
+      className: styles.text2,
     },
-    error: { label: "Error", className: "text-status-failed-foreground" },
   };
 
-function StatusBadge({ status }: { status: BackendStatus }) {
   const { label, className } = STATUS_COPY[status];
   const Icon =
     status === "connecting"
-      ? Loader2
+      ? SpinnerIosRegular
       : status === "connected"
-        ? Link2
-        : status === "error"
-          ? AlertCircle
-          : Link2Off;
+        ? LinkRegular
+        : LinkDismissRegular;
   return (
-    <div
-      className={`flex items-center gap-1 text-micro ${className}`}
-      aria-live="polite"
-    >
+    <div className={mergeClasses(styles.row, className)} aria-live="polite">
       <Icon
-        className={`h-3 w-3 ${status === "connecting" ? "animate-spin" : ""}`}
+        className={mergeClasses(
+          styles.icon,
+          status === "connecting" ? styles.icon2 : undefined,
+        )}
       />
       <span>{label}</span>
     </div>
@@ -93,6 +145,8 @@ interface SessionPanelProps {
  * URL parameters before any of this renders.
  */
 export const SessionPanel: React.FC<SessionPanelProps> = () => {
+  const styles = useStyles();
+
   const conn = useBackendConnection();
   const [urlText, setUrlText] = useState<string>(() => conn.wsUrl ?? "");
   const [parseError, setParseError] = useState<string | null>(null);
@@ -114,12 +168,15 @@ export const SessionPanel: React.FC<SessionPanelProps> = () => {
   const shownError = parseError ?? conn.error;
 
   return (
-    <div className="space-y-2 p-2">
-      <StatusBadge status={conn.status} />
+    <div className={styles.content}>
+      {!parseError && conn.status !== "error" && (
+        <StatusBadge status={conn.status} />
+      )}
 
       <Input
+        appearance="underline"
         id="session-url"
-        className="h-control-compact font-mono text-label"
+        className={styles.input}
         placeholder="ws://…/ws?token=…&session=…"
         aria-label="Controller WebSocket URL"
         value={urlText}
@@ -132,37 +189,36 @@ export const SessionPanel: React.FC<SessionPanelProps> = () => {
         }}
       />
 
-      {conn.session ? (
-        <p className="truncate font-mono text-micro text-muted-foreground">
-          {conn.session}
-        </p>
-      ) : null}
+      {conn.session ? <p className={styles.truncated}>{conn.session}</p> : null}
 
       {shownError && (
-        <div className="flex items-start gap-1 text-micro text-status-failed-foreground">
-          <AlertCircle className="mt-1 h-3 w-3 shrink-0" />
-          <span className="break-all">{shownError}</span>
-        </div>
+        <ErrorBar
+          message="Could not connect to the controller."
+          detail={shownError}
+        />
       )}
 
-      <div className="flex items-center gap-2 pt-1">
-        <ViewerAction
-          className="flex-1"
+      <div className={styles.row3}>
+        <Button
+          className={styles.button}
           onClick={onConnect}
           disabled={urlText.trim().length === 0 || conn.status === "connecting"}
+          appearance="primary"
+          size="small"
         >
           {conn.status === "connected" ? "Reconnect" : "Connect"}
-        </ViewerAction>
-        <ViewerAction
-          purpose="dismiss"
+        </Button>
+        <Button
           onClick={() => {
             setUrlText("");
             conn.disconnect();
           }}
           disabled={conn.status === "idle"}
+          appearance="secondary"
+          size="small"
         >
           Disconnect
-        </ViewerAction>
+        </Button>
       </div>
     </div>
   );

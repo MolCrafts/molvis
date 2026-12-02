@@ -1,10 +1,21 @@
 import {
+  Button,
   Dialog,
+  DialogBody,
   DialogContent,
-  DialogHeader,
+  DialogSurface,
   DialogTitle,
-  Kbd,
-} from "@molcrafts/ui";
+  DialogTrigger,
+  Subtitle2,
+  Table,
+  TableBody,
+  TableCell,
+  TableRow,
+  Tooltip,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+import { getModifierName } from "@molcrafts/molvis-core/platform";
+
 import type React from "react";
 
 interface KeyboardShortcutsDialogProps {
@@ -71,7 +82,7 @@ const SECTIONS: { title: string; shortcuts: Shortcut[] }[] = [
     title: "Plugins",
     shortcuts: [
       {
-        keys: "Ctrl/⌘+Shift+P",
+        keys: "Ctrl+Shift+P",
         description: "Command palette (plugin commands)",
       },
     ],
@@ -86,34 +97,43 @@ export const KeyboardShortcutsDialog: React.FC<
   KeyboardShortcutsDialogProps
 > = ({ open, onOpenChange }) => {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-dialog-scroll max-w-dialog-md overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Keyboard Shortcuts</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
-          {SECTIONS.map((section) => (
-            <div key={section.title}>
-              <h4 className="text-label font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                {section.title}
-              </h4>
-              <div className="space-y-1">
-                {section.shortcuts.map((shortcut) => (
-                  <div
-                    key={shortcut.keys}
-                    className="flex items-center justify-between py-1"
-                  >
-                    <span className="text-label text-foreground">
-                      {shortcut.description}
-                    </span>
-                    <Kbd>{shortcut.keys}</Kbd>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </DialogContent>
+    <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <DialogTrigger action="close" disableButtonEnhancement>
+                <Tooltip content="Close" relationship="label">
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </Tooltip>
+              </DialogTrigger>
+            }
+          >
+            Keyboard shortcuts
+          </DialogTitle>
+          <DialogContent>
+            {SECTIONS.map((section) => (
+              <section key={section.title}>
+                <Subtitle2 as="h3">{section.title}</Subtitle2>
+                <Table aria-label={section.title} size="small">
+                  <TableBody>
+                    {section.shortcuts.map((shortcut) => (
+                      <TableRow key={shortcut.keys}>
+                        <TableCell>{shortcut.description}</TableCell>
+                        <TableCell>
+                          <kbd>
+                            {shortcut.keys.replace("Ctrl", getModifierName())}
+                          </kbd>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </section>
+            ))}
+          </DialogContent>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

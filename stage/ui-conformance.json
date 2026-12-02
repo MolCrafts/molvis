@@ -1,0 +1,11 @@
+{
+  "host": "native",
+  "brand": "../core/src/theme.ts",
+  "roots": ["src/ui"],
+  "libraries": {
+    "@babylonjs/core": "Stage rendering and camera controls.",
+    "@babylonjs/gui": "Scene annotations.",
+    "@babylonjs/materials": "Scientific surface materials.",
+    "@babylonjs/serializers": "Export of rendered scenes."
+  }
+}

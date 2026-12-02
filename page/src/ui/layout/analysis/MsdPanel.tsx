@@ -1,4 +1,12 @@
-import { LineChart, type SeriesPoint } from "@molcrafts/molplot";
+import {
+  Field,
+  Link,
+  makeStyles,
+  Select,
+  tokens,
+} from "@fluentui/react-components";
+import { OpenRegular } from "@fluentui/react-icons";
+import type { SeriesPoint } from "@molcrafts/molplot";
 import {
   type FrameRange,
   type Molvis,
@@ -8,20 +16,12 @@ import {
   snapshotFramesForAnalysis,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
-import {
-  Callout,
-  EmptyState,
-  Field,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DocsLink } from "@/components/viewer/DocsLink";
+import { ErrorBar } from "@/components/ErrorBar";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
+import { WorkbenchLineChart } from "@/ui/layout/analysis/chart-typography";
 
 import { AnalysisChart, type AnalysisChartController } from "./AnalysisChart";
 import { AnalysisPanelShell } from "./AnalysisPanelShell";
@@ -36,6 +36,23 @@ import {
   wireAtomSelection,
 } from "./selectionOptions";
 
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    padding: tokens.spacingHorizontalS,
+  },
+  select: {
+    height: "24px",
+    width: "100%",
+    minWidth: "0px",
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
+
 function MsdChart({ result }: { result: MsdTrajectoryResult }) {
   const controller = useMemo<AnalysisChartController>(() => {
     const points: SeriesPoint[] = result.result.frames.map((frame, i) => ({
@@ -44,7 +61,8 @@ function MsdChart({ result }: { result: MsdTrajectoryResult }) {
     }));
     return {
       mount: (el) => {
-        const chart = new LineChart(el, {
+        const chart = new WorkbenchLineChart(el, {
+          theme: "light",
           series: [
             { id: "msd", label: "MSD", initialPoints: points, mode: "lines" },
           ],
@@ -99,6 +117,8 @@ export function MsdPanel({
   /** Shared frame-scope control; rendered in the pinned footer, above Run. */
   children?: React.ReactNode;
 }) {
+  const styles = useStyles();
+
   const [modifiers, setModifiers] = useState<ModifierOption[]>([]);
   const [selectionId, setSelectionId] = useState(ALL_ATOMS_OPTION_ID);
   const [result, setResult] = useState<MsdTrajectoryResult | null>(null);
@@ -253,39 +273,40 @@ export function MsdPanel({
         />
       }
     >
-      <div className="flex flex-col gap-2 p-2">
-        <DocsLink href={molpyDocsForAnalysis(MSD_ANALYSIS_ID)}>
+      <div className={styles.column}>
+        <Link
+          target="_blank"
+          rel="noreferrer"
+          href={molpyDocsForAnalysis(MSD_ANALYSIS_ID)}
+        >
           MSD · molpy handbook
-        </DocsLink>
+          <OpenRegular aria-hidden />
+        </Link>
         <Field label="Atoms">
-          <Select value={selectionId} onValueChange={setSelectionId}>
-            <SelectTrigger
-              aria-label="MSD atom selection"
-              className="h-control-compact w-full min-w-0 px-2 text-label"
-            >
-              <SelectValue placeholder="Atoms" />
-            </SelectTrigger>
-            <SelectContent>
-              {modifiers.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  <span className="text-label">
-                    {m.label}
-                    <span className="ml-1 text-muted-foreground">
-                      ({m.count})
-                    </span>
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
+          <Select
+            appearance="underline"
+            value={selectionId}
+            onChange={(_, { value }) => setSelectionId(value)}
+            aria-label="MSD atom selection"
+            className={styles.select}
+          >
+            {modifiers.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label} ({m.count})
+              </option>
+            ))}
           </Select>
         </Field>
 
-        {error && <Callout tone="error">{error}</Callout>}
+        {error && (
+          <ErrorBar
+            message="Could not compute mean squared displacement."
+            detail={error}
+          />
+        )}
       </div>
 
-      {!result && !computing && (
-        <EmptyState density="compact" title="No MSD yet" />
-      )}
+      {!result && !computing && <PanelEmpty>No MSD yet</PanelEmpty>}
 
       {result && (
         <ResultSection

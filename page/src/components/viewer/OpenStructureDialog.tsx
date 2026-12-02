@@ -1,15 +1,17 @@
 import {
+  Button,
   Dialog,
+  DialogActions,
+  DialogBody,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
+  DialogSurface,
   DialogTitle,
+  DialogTrigger,
+  Field,
   Input,
-  Label,
-} from "@molcrafts/ui";
+} from "@fluentui/react-components";
+
 import { useState } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
 import { resolveOpenInput } from "@/lib/open-structure";
 
 export interface OpenStructureRequest {
@@ -49,63 +51,47 @@ export function OpenStructureDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Open</DialogTitle>
-          <DialogDescription className="sr-only">
-            Open a structure from a PDB id or a public file URL.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-2">
-          <Label
-            htmlFor="open-structure-input"
-            title="4-character RCSB id or a public file URL"
-          >
-            PDB id or URL
-          </Label>
-          <Input
-            id="open-structure-input"
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                submitLoad();
-              }
-            }}
-            placeholder="1CRN or https://…"
-            title="4-character RCSB id or a public file URL"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            className="text-body-lg"
-          />
-          {error && (
-            <p
-              role="alert"
-              className="text-label text-status-failed-foreground"
-            >
-              {error}
-            </p>
-          )}
-        </div>
-        <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end">
-          <ViewerAction
-            type="button"
-            purpose="dismiss"
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </ViewerAction>
-          <ViewerAction type="button" purpose="commit" onClick={submitLoad}>
-            Load
-          </ViewerAction>
-        </DialogFooter>
-      </DialogContent>
+    <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
+      <DialogSurface>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitLoad();
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>Open structure</DialogTitle>
+            <DialogContent>
+              <Field
+                label="PDB ID or URL"
+                hint="Enter an RCSB identifier or a public file URL."
+                validationMessage={error ?? undefined}
+              >
+                <Input
+                  appearance="underline"
+                  value={value}
+                  onChange={(_, data) => {
+                    setValue(data.value);
+                    setError(null);
+                  }}
+                  placeholder="1CRN or https://…"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              </Field>
+            </DialogContent>
+            <DialogActions>
+              <DialogTrigger disableButtonEnhancement>
+                <Button type="button">Cancel</Button>
+              </DialogTrigger>
+              <Button type="submit" appearance="primary">
+                Load
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
     </Dialog>
   );
 }

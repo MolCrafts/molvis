@@ -1,26 +1,27 @@
 import {
-  CodeRegular as Code2,
-  EditRegular as Edit3,
-  CursorRegular as MousePointer2,
-  ArrowMoveRegular as Move,
-  RulerRegular as Ruler,
-  VideoRegular as Video,
-} from "@fluentui/react-icons";
+  Body1Strong,
+  Button,
+  makeStyles,
+  Tab,
+  TabList,
+  Text,
+  Tooltip,
+  tokens,
+  useId,
+} from "@fluentui/react-components";
+import { CodeRegular, DismissRegular } from "@fluentui/react-icons";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { Tabs, TabsContent } from "@molcrafts/ui";
-import type React from "react";
-import { useMemo } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import {
-  type PanelTabItem,
-  PanelTabStrip,
-} from "@/components/viewer/PanelTabStrip";
+
 import { usePluginModePanels, usePluginModeTabs } from "@/plugins";
 import { EditPanel } from "@/ui/modes/edit/EditPanel";
 import { ManipulatePanel } from "@/ui/modes/manipulate/ManipulatePanel";
 import { MeasurePanel } from "@/ui/modes/measure/MeasurePanel";
 import { SelectPanel } from "@/ui/modes/select/SelectPanel";
 import { ViewPanel } from "@/ui/modes/view/ViewPanel";
+import { builtinModes, type ModeTab } from "./mode-items";
 
 export interface StructureInspectorProps {
   app: Molvis | null;
@@ -28,13 +29,42 @@ export interface StructureInspectorProps {
   onModeChange: (mode: string) => void;
 }
 
-const BUILTIN_MODE_ITEMS: Array<PanelTabItem & { order: number }> = [
-  { value: "view", label: "View", icon: <Video />, order: 0 },
-  { value: "select", label: "Select", icon: <MousePointer2 />, order: 10 },
-  { value: "edit", label: "Edit", icon: <Edit3 />, order: 20 },
-  { value: "measure", label: "Measure", icon: <Ruler />, order: 30 },
-  { value: "manipulate", label: "Manipulate", icon: <Move />, order: 40 },
-];
+const useStyles = makeStyles({
+  inspector: {
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
+    minHeight: 0,
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  rail: {
+    width: "44px",
+    flexShrink: 0,
+    alignItems: "center",
+    paddingBlock: tokens.spacingVerticalXS,
+    backgroundColor: tokens.colorNeutralBackground3,
+    borderLeft: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+    "& button": { width: "36px", height: "36px", justifyContent: "center" },
+  },
+  heading: {
+    display: "flex",
+    height: "36px",
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingInlineStart: tokens.spacingHorizontalL,
+    paddingInlineEnd: tokens.spacingHorizontalS,
+    borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+  },
+  panel: {
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
+    flex: 1,
+    overflow: "hidden",
+  },
+  scroll: { minHeight: 0, flex: 1, overflowY: "auto" },
+});
 
 /**
  * Right-side tool inspector.
@@ -43,34 +73,92 @@ const BUILTIN_MODE_ITEMS: Array<PanelTabItem & { order: number }> = [
  * `api.modes.register(..., { tab, panel })`. Plugin modes extend the same
  * strip as View/Select/… — not a separate overlay with a Back button.
  */
-export const StructureInspector: React.FC<StructureInspectorProps> = ({
+function useModeItems() {
+  const pluginTabs = usePluginModeTabs();
+
+  return useMemo(() => {
+    const pluginItems: ModeTab[] = pluginTabs.map((tab) => ({
+      value: tab.mode,
+      label: tab.label,
+      // A plugin may ship no icon; the code glyph marks it as external.
+      icon: React.isValidElement(tab.icon) ? tab.icon : <CodeRegular />,
+      order: tab.order ?? 100,
+    }));
+    return [...builtinModes, ...pluginItems].sort((a, b) => a.order - b.order);
+  }, [pluginTabs]);
+}
+export function ModeRail({
   app,
   currentMode,
   onModeChange,
-}) => {
-  const pluginTabs = usePluginModeTabs();
+}: StructureInspectorProps) {
+  const styles = useStyles();
+  const modeItems = useModeItems();
+  const hintTarget = useRef<string | null>(null);
+  const [visibleHint, setVisibleHint] = useState<string | null>(null);
+  return (
+    <TabList
+      vertical
+      aria-label="Viewer modes"
+      size="small"
+      className={styles.rail}
+      selectedValue={currentMode}
+      disabled={!app}
+      onTabSelect={(_, { value }) => {
+        hintTarget.current = null;
+        setVisibleHint(null);
+        onModeChange(String(value));
+      }}
+    >
+      {modeItems.map((item) => {
+        const name = item.shortcut
+          ? `${item.label} (${item.shortcut})`
+          : item.label;
+        return (
+          <Tooltip
+            key={item.value}
+            relationship="label"
+            content={name}
+            positioning="before"
+            visible={visibleHint === item.value}
+            onVisibleChange={(_, { visible }) => {
+              if (visible && hintTarget.current === item.value)
+                setVisibleHint(item.value);
+              if (!visible)
+                setVisibleHint((current) =>
+                  current === item.value ? null : current,
+                );
+            }}
+          >
+            <Tab
+              value={item.value}
+              aria-label={name}
+              icon={item.icon}
+              onPointerEnter={() => {
+                hintTarget.current = item.value;
+              }}
+              onFocus={() => {
+                hintTarget.current = item.value;
+              }}
+            />
+          </Tooltip>
+        );
+      })}
+    </TabList>
+  );
+}
 
-  const modeItems = useMemo(() => {
-    const pluginItems: Array<PanelTabItem & { order: number }> = pluginTabs.map(
-      (tab) => ({
-        value: tab.mode,
-        label: tab.label,
-        // A plugin may ship no icon; the code glyph marks it as external.
-        icon: (tab.icon as React.ReactNode | undefined) ?? <Code2 />,
-        order: tab.order ?? 100,
-      }),
-    );
-    return [...BUILTIN_MODE_ITEMS, ...pluginItems].sort(
-      (a, b) => a.order - b.order,
-    );
-  }, [pluginTabs]);
-
-  // Controlled value must match a trigger; fall back if mode unregistered.
-  const tabValue = useMemo(() => {
-    if (modeItems.some((m) => m.value === currentMode)) return currentMode;
-    return "view";
-  }, [currentMode, modeItems]);
-
+export function StructureInspector({
+  app,
+  currentMode,
+  onClose,
+}: Omit<StructureInspectorProps, "onModeChange"> & { onClose: () => void }) {
+  const styles = useStyles();
+  const modeItems = useModeItems();
+  const active =
+    modeItems.find((item) => item.value === currentMode) ?? builtinModes[0];
+  const tabValue = active.value;
+  const id = useId("mode-heading");
   const handlePointerDown = (event: React.PointerEvent) => {
     const target = event.target as HTMLElement | null;
     if (target?.closest(".molvis-sketch-container")) return;
@@ -80,101 +168,62 @@ export const StructureInspector: React.FC<StructureInspectorProps> = ({
   return (
     <section
       aria-label="Viewer tools"
-      className="flex h-full min-h-0 w-full flex-col bg-background"
+      className={styles.inspector}
       onPointerDown={handlePointerDown}
     >
-      <Tabs
-        value={tabValue}
-        onValueChange={onModeChange}
-        className="flex h-full min-h-0 flex-col gap-0"
-      >
-        <div className="flex h-control w-full min-w-0 shrink-0 items-stretch overflow-hidden border-b border-border">
-          <PanelTabStrip
-            items={modeItems}
-            label="Viewer modes"
-            disabled={app === null}
+      <header className={styles.heading}>
+        <Body1Strong id={id}>{active.label}</Body1Strong>
+        <Tooltip relationship="label" content="Close panel">
+          <Button
+            size="small"
+            appearance="subtle"
+            icon={<DismissRegular />}
+            onClick={onClose}
           />
-        </div>
-
-        {/*
-          overflow-hidden + flex column so mode bodies get a bounded height
-          and can split list/properties. overflow-y-auto here broke the chain
-          (children with h-full never constrained → no adaptive split).
-        */}
-        <TabsContent
-          value="view"
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
+        </Tooltip>
+      </header>
+      <div role="tabpanel" aria-labelledby={id} className={styles.panel}>
+        {tabValue === "view" ? (
           <ViewPanel app={app} />
-        </TabsContent>
-        <TabsContent
-          value="select"
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
+        ) : tabValue === "select" ? (
           <SelectPanel app={app} />
-        </TabsContent>
-        <TabsContent
-          value="edit"
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto">
+        ) : tabValue === "edit" ? (
+          <div className={styles.scroll}>
             <EditPanel app={app} />
           </div>
-        </TabsContent>
-        <TabsContent
-          value="measure"
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto">
+        ) : tabValue === "measure" ? (
+          <div className={styles.scroll}>
             <MeasurePanel app={app} />
           </div>
-        </TabsContent>
-        <TabsContent
-          value="manipulate"
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto">
+        ) : tabValue === "manipulate" ? (
+          <div className={styles.scroll}>
             <ManipulatePanel app={app} />
           </div>
-        </TabsContent>
-
-        {pluginTabs.map((tab) => (
-          <TabsContent
-            key={tab.mode}
-            value={tab.mode}
-            className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
-          >
-            <PluginModePane app={app} mode={tab.mode} />
-          </TabsContent>
-        ))}
-      </Tabs>
+        ) : (
+          <PluginModePane app={app} mode={tabValue} />
+        )}
+      </div>
     </section>
   );
-};
+}
 
 /** Per-plugin-mode body; keeps hooks valid under a stable component identity. */
 function PluginModePane({ app, mode }: { app: Molvis | null; mode: string }) {
+  const styles = useStyles();
   const panels = usePluginModePanels(mode);
 
   if (panels.length === 0) {
-    return (
-      <div className="p-3 text-label text-muted-foreground">
-        No tools for this mode.
-      </div>
-    );
+    return <Text>No tools for this mode.</Text>;
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+    <div className={styles.panel}>
       {panels.map((panel) => {
         const Panel = panel.render;
         return (
-          <div
-            key={panel.id}
-            className="flex min-h-0 flex-1 flex-col overflow-hidden"
-          >
+          <div key={panel.id} className={styles.panel}>
             {/* Mode tab already names the workbench — no extra section chrome. */}
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className={styles.scroll}>
               <ErrorBoundary name={`plugin panel ${panel.id}`}>
                 <Panel app={app} />
               </ErrorBoundary>

@@ -21,6 +21,7 @@
       "!**/out-test",
       "!**/.vscode-test",
       "!**/.pw-debug",
+      "!**/test-results",
       "!**/site",
       "!**/artifacts",
       "!**/*.css"

@@ -1,12 +1,62 @@
 import {
-  SpinnerIosRegular as Loader2,
-  PlayRegular as Play,
-  DismissRegular as X,
+  Button,
+  makeStyles,
+  ProgressBar,
+  shorthands,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  DismissRegular,
+  PlayRegular,
+  SpinnerIosRegular,
 } from "@fluentui/react-icons";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@molcrafts/ui";
+
 import type React from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
-import { cn } from "@/lib/utils";
+
+const useStyles = makeStyles({
+  surface: {
+    flexShrink: "0",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    backgroundColor: tokens.colorNeutralBackground1,
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalS,
+  },
+  truncated: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    paddingInline: tokens.spacingHorizontalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  text: {
+    paddingInline: tokens.spacingHorizontalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: "1.4",
+    color: tokens.colorNeutralForeground2,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  loader2: {
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+    height: "14px",
+    width: "14px",
+    flexShrink: "0",
+  },
+  play: { height: "14px", width: "14px" },
+  button3: { flexShrink: "0" },
+});
 
 export interface AnalysisProgress {
   completed: number;
@@ -57,6 +107,8 @@ export const AnalysisRunBar: React.FC<AnalysisRunBarProps> = ({
   summary,
   hint,
 }) => {
+  const styles = useStyles();
+
   const pct =
     running && progress && progress.total > 0
       ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
@@ -70,80 +122,49 @@ export const AnalysisRunBar: React.FC<AnalysisRunBarProps> = ({
   return (
     // The footer chrome is deliberately not overridable: one border, one
     // padding, one density for every compute panel.
-    <div className="shrink-0 space-y-1.5 border-t border-border bg-background px-2 py-2">
+    <div className={styles.surface}>
       {scope}
-      {summary ? (
-        <p className="truncate px-1 text-micro text-muted-foreground">
-          {summary}
-        </p>
-      ) : null}
-      {hint ? (
-        <div className="px-1 text-micro leading-snug text-muted-foreground">
-          {hint}
-        </div>
-      ) : null}
-      <div className="flex items-center gap-1.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <ViewerAction
-              className={cn(
-                "min-w-0 flex-1",
-                running && "disabled:opacity-100 opacity-100",
-              )}
-              onClick={onRun}
-              disabled={disabled || running}
-              aria-busy={running}
-              aria-label={tip}
-            >
-              {running ? (
-                <Loader2
-                  className="molvis-spin h-3.5 w-3.5 shrink-0"
-                  aria-hidden
-                />
+
+      {hint ? <div className={styles.text}>{hint}</div> : null}
+      <div className={styles.row}>
+        <Tooltip relationship="label" content={tip}>
+          <Button
+            onClick={onRun}
+            disabled={disabled || running}
+            aria-busy={running}
+            aria-label={tip}
+            appearance="primary"
+            icon={
+              running ? (
+                <SpinnerIosRegular className={styles.loader2} aria-hidden />
               ) : (
-                <Play className="h-3.5 w-3.5" />
-              )}
-            </ViewerAction>
-          </TooltipTrigger>
-          <TooltipContent side="top">{tip}</TooltipContent>
+                <PlayRegular />
+              )
+            }
+          />
         </Tooltip>
+        {summary ? <p className={styles.truncated}>{summary}</p> : null}
         {/* Cancel sits next to the spinner, not in place of it: the running
             state stays readable while the job winds down. */}
         {running && onCancel ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <ViewerAction
-                purpose="dismiss"
-                className="shrink-0"
-                onClick={onCancel}
-                aria-label="Cancel run"
-              >
-                <X className="h-3.5 w-3.5" />
-              </ViewerAction>
-            </TooltipTrigger>
-            <TooltipContent side="top">Cancel</TooltipContent>
+          <Tooltip relationship="label" content="Cancel">
+            <Button
+              className={styles.button3}
+              onClick={onCancel}
+              aria-label="Cancel run"
+              appearance="secondary"
+              size="small"
+              icon={<DismissRegular className={styles.play} />}
+            />
           </Tooltip>
         ) : null}
       </div>
       {running ? (
-        <div
-          role="progressbar"
+        <ProgressBar
           aria-label="Compute progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct ?? 0}
-          aria-valuetext={pct !== null ? `${pct}%` : "in progress"}
-          className="h-1.5 overflow-hidden rounded-full bg-muted"
-        >
-          {pct !== null && pct > 0 ? (
-            <div
-              className="h-full bg-status-running transition-[width] duration-(--motion-base) ease-linear"
-              style={{ width: `${pct}%` }}
-            />
-          ) : (
-            <div className="molvis-progress-indeterminate h-full w-1/3 rounded-full bg-status-running" />
-          )}
-        </div>
+          value={pct ?? undefined}
+          max={100}
+        />
       ) : null}
     </div>
   );

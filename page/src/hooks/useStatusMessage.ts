@@ -11,6 +11,8 @@ import {
 const AUTO_CLEAR_MS = 5000;
 
 export interface StatusActivity {
+  detail?: string;
+  explanation?: string;
   /** Empty when idle — no "Ready" placeholder. */
   text: string;
   type: StatusReportType;
@@ -31,6 +33,8 @@ export function useStatusMessage(app: Molvis | null): {
   activity: StatusActivity;
   dismissActivity: () => void;
 } {
+  const [explanation, setExplanation] = useState<string>();
+  const [detail, setDetail] = useState<string>();
   const [text, setText] = useState("");
   const [type, setType] = useState<StatusReportType>("info");
   const [progress, setProgress] = useState<number | undefined>(undefined);
@@ -60,6 +64,8 @@ export function useStatusMessage(app: Molvis | null): {
       nextProgress?: number,
       /** When false, skip console (already logged by reportStatus / stage). */
       mirrorConsole = true,
+      detail?: string,
+      explanation?: string,
     ) => {
       const trimmed = nextText.trim();
       if (!trimmed) {
@@ -72,6 +78,8 @@ export function useStatusMessage(app: Molvis | null): {
         logStatusToConsole(trimmed, nextType, nextProgress);
       }
 
+      setDetail(detail);
+      setExplanation(explanation);
       setText(trimmed);
       setType(nextType);
       setProgress(nextProgress);
@@ -107,7 +115,13 @@ export function useStatusMessage(app: Molvis | null): {
       );
       const line = `Error: ${event.message}`;
       logStatusToConsole(line, "error", undefined, event.error);
-      applyStatus(line, "error", undefined, false);
+      applyStatus(
+        "The viewer encountered an error.",
+        "error",
+        undefined,
+        false,
+        line,
+      );
     };
 
     const handleRejection = (event: PromiseRejectionEvent) => {
@@ -121,7 +135,13 @@ export function useStatusMessage(app: Molvis | null): {
       }
       const line = `Async Error: ${msg}`;
       logStatusToConsole(line, "error", undefined, event.reason);
-      applyStatus(line, "error", undefined, false);
+      applyStatus(
+        "The viewer encountered an error.",
+        "error",
+        undefined,
+        false,
+        line,
+      );
     };
 
     window.addEventListener("error", handleGlobalError);
@@ -134,10 +154,12 @@ export function useStatusMessage(app: Molvis | null): {
   }, [applyStatus]);
 
   useEffect(() => {
-    return subscribeStatus(({ text: next, type: nextType, progress: p }) => {
-      // reportStatus already mirrored to console — avoid a second line.
-      applyStatus(next, nextType, p, false);
-    });
+    return subscribeStatus(
+      ({ text: next, type: nextType, progress: p, detail, explanation }) => {
+        // reportStatus already mirrored to console — avoid a second line.
+        applyStatus(next, nextType, p, false, detail, explanation);
+      },
+    );
   }, [applyStatus]);
 
   useEffect(() => {
@@ -148,6 +170,7 @@ export function useStatusMessage(app: Molvis | null): {
 
     const handleStatus = (event: {
       text: string;
+      detail?: string;
       type: "info" | "error" | "success" | "warning";
       progress?: number;
     }) => {
@@ -155,7 +178,13 @@ export function useStatusMessage(app: Molvis | null): {
       // re-mirror errors/warnings so a red bar always has a DevTools twin if
       // the app path was skipped.
       const mirrorConsole = event.type === "error" || event.type === "warning";
-      applyStatus(event.text, event.type, event.progress, mirrorConsole);
+      applyStatus(
+        event.text,
+        event.type,
+        event.progress,
+        mirrorConsole,
+        event.detail,
+      );
     };
 
     const handleFrameLoadStart = (payload: {
@@ -177,7 +206,13 @@ export function useStatusMessage(app: Molvis | null): {
         );
         setProgress(undefined);
       } else {
-        applyStatus(`Failed to load frame ${payload.frameId + 1}`, "error");
+        applyStatus(
+          `Could not load frame ${payload.frameId + 1}.`,
+          "error",
+          undefined,
+          true,
+          "The trajectory frame could not be read.",
+        );
       }
     };
 
@@ -223,8 +258,11 @@ export function useStatusMessage(app: Molvis | null): {
       }
       analysisRunRef.current = null;
       applyStatus(
-        `Compute failed${payload.frameIndex !== undefined ? ` at frame ${payload.frameIndex + 1}` : ""}: ${payload.error.message}`,
+        `Compute failed${payload.frameIndex !== undefined ? ` at frame ${payload.frameIndex + 1}` : ""}.`,
         "error",
+        undefined,
+        true,
+        payload.error.message,
       );
     };
 
@@ -248,6 +286,8 @@ export function useStatusMessage(app: Molvis | null): {
 
   return {
     activity: {
+      detail,
+      explanation,
       text: text ? formatStatusBarLine(text, progress) : "",
       type,
       progress,

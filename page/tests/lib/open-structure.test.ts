@@ -11,7 +11,6 @@ import {
 } from "../../src/lib/open-structure";
 import {
   detectClientPlatform,
-  openStructureHint,
   supportsFileHandlers,
   supportsShareTarget,
 } from "../../src/lib/platform";
@@ -190,11 +189,6 @@ describe("platform helpers", () => {
     expect(supportsFileHandlers("ios")).toBe(false);
     expect(supportsShareTarget("android")).toBe(true);
     expect(supportsShareTarget("ios")).toBe(false);
-  });
-
-  it("mentions iOS limits in the empty-canvas hint", () => {
-    expect(openStructureHint("ios")).toMatch(/Open file/i);
-    expect(openStructureHint("ios")).not.toMatch(/Open with/i);
   });
 });
 

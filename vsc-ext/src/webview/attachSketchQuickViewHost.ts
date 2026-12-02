@@ -82,8 +82,6 @@ export function attachSketchQuickViewHost(
         break;
       case "triggerSave":
         break;
-      case "error":
-        break;
       default:
         break;
     }

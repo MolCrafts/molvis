@@ -1,13 +1,32 @@
 import {
-  CameraRegular as Camera,
-  CropRegular as Crop,
-  ArrowDownloadRegular as Download,
-  LinkRegular as Link2,
-  LinkDismissRegular as Link2Off,
-  SpinnerIosRegular as Loader2,
-  ArrowSyncRegular as RefreshCw,
-  DismissRegular as X,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Input,
+  makeStyles,
+  mergeClasses,
+  Select,
+  shorthands,
+  ToggleButton,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  ArrowDownloadRegular,
+  ArrowSyncRegular,
+  CropRegular,
+  DismissRegular,
+  LinkDismissRegular,
+  LinkRegular,
+  SpinnerIosRegular,
 } from "@fluentui/react-icons";
+import { embedDpi } from "@molcrafts/molvis-core/image-crop";
 import {
   type CropBounds,
   cropToRect,
@@ -15,31 +34,215 @@ import {
   type Molvis,
   reencodeImage,
 } from "@molcrafts/molvis-stage";
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  IconAction,
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
-
 import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
-import { ViewerToggleAction } from "@/components/viewer/ViewerToggleAction";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
-import { cn } from "@/lib/utils";
+import { OPAQUE_WHITE } from "@/ui/layout/scene-backgrounds";
+
+const useStyles = makeStyles({
+  transparencyGrid: {
+    backgroundImage: `repeating-conic-gradient(${tokens.colorNeutralBackground4} 0% 25%, ${tokens.colorNeutralBackground1} 0% 50%)`,
+    backgroundSize: "16px 16px",
+  },
+  dialogSurface: {
+    display: "flex",
+    height: "fit-content",
+    maxHeight: "calc(100vh - 2rem)",
+    width: "min(90vw, 71.25rem, calc((100vh - 2rem) * 4 / 3))",
+    maxWidth: "none",
+    flexDirection: "column",
+    gap: 0,
+    overflow: "hidden",
+    padding: tokens.spacingHorizontalL,
+    "@media (min-width: 640px)": { maxWidth: "none" },
+  },
+  fieldset: {
+    display: "flex",
+    minHeight: "0px",
+    minWidth: "0px",
+    flex: "1",
+    gap: 0,
+    "@media (max-width: 640px)": { flexDirection: "column" },
+  },
+  row: {
+    position: "relative",
+    display: "flex",
+    minWidth: "0px",
+    flex: "1",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    padding: tokens.spacingHorizontalL,
+  },
+  surface: { backgroundColor: tokens.colorNeutralForegroundStaticInverted },
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground1,
+  },
+  loader2: {
+    height: "24px",
+    width: "24px",
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+  },
+  content: {
+    position: "relative",
+    WebkitUserSelect: "none",
+    userSelect: "none",
+  },
+  img: { display: "block", width: "100%", height: "100%", cursor: "crosshair" },
+  overlay: {
+    pointerEvents: "none",
+    position: "absolute",
+    inset: "0px",
+    backgroundColor: tokens.colorBackgroundOverlay,
+  },
+  button: {
+    position: "absolute",
+    height: "auto",
+    cursor: "move",
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    ...shorthands.borderColor(tokens.colorBrandForeground1),
+    backgroundColor: "transparent",
+    padding: 0,
+    fontWeight: tokens.fontWeightRegular,
+    ":hover": { backgroundColor: "transparent" },
+  },
+  row2: {
+    position: "absolute",
+    inset: "0px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: tokens.colorBackgroundOverlay,
+  },
+  loader22: {
+    height: "24px",
+    width: "24px",
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+    color: tokens.colorNeutralForegroundStaticInverted,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground1,
+  },
+  overlay2: {
+    position: "absolute",
+    bottom: "12px",
+    left: "12px",
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorBackgroundOverlay,
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    letterSpacing: "0.03em",
+    color: tokens.colorNeutralForegroundStaticInverted,
+  },
+  button2: { position: "absolute", right: "12px", bottom: "12px" },
+  scrollArea: {
+    width: "17.5rem",
+    flexShrink: "0",
+    overflowY: "auto",
+    borderLeftStyle: "solid",
+    borderLeftWidth: "1px",
+    "@media (max-width: 640px)": { width: "100%", borderLeftWidth: 0 },
+  },
+  row3: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  content2: {
+    minWidth: "0px",
+    flex: "1",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+  text2: {
+    width: "40px",
+    flexShrink: "0",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  input: {
+    height: "24px",
+    flex: "1",
+    minWidth: "0px",
+  },
+  text3: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  column2: {
+    display: "flex",
+    flexShrink: "0",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: tokens.spacingHorizontalXS,
+    alignSelf: "stretch",
+  },
+  text4: {
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+  button3: { width: "100%" },
+  loader23: {
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+  },
+  row4: { display: "flex", gap: tokens.spacingHorizontalS },
+  button4: { minWidth: "0px", flex: "1" },
+  input2: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontFamily: tokens.fontFamilyMonospace,
+    flex: "1",
+    minWidth: "0px",
+  },
+  content3: { padding: tokens.spacingHorizontalS },
+  content4: {
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    "&:last-child": { borderBottomStyle: "solid", borderBottomWidth: "0px" },
+  },
+  label2: {
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    letterSpacing: "0.03em",
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorNeutralForeground2,
+  },
+  content5: {
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBottom: tokens.spacingVerticalS,
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+});
 
 type CropMode = "none" | "auto" | "manual";
 type SaveFormat = "png" | "jpg" | "webp";
@@ -71,6 +274,8 @@ const swapExtension = (name: string, newExt: string): string => {
 };
 
 interface ScreenshotDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   app: Molvis | null;
 }
 
@@ -217,7 +422,7 @@ async function resampleToSize(
         return;
       }
       if (opts?.flattenWhite) {
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = OPAQUE_WHITE;
         ctx.fillRect(0, 0, targetW, targetH);
       }
       ctx.imageSmoothingEnabled = true;
@@ -247,7 +452,7 @@ async function flattenOnWhite(
         reject(new Error("Failed to acquire 2D context"));
         return;
       }
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = OPAQUE_WHITE;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0);
       resolve(canvas.toDataURL(mime, quality));
@@ -257,91 +462,12 @@ async function flattenOnWhite(
   });
 }
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(bytes: Uint8Array): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function embedPngDpi(png: Uint8Array, dpi: number): Uint8Array {
-  const SIG = [137, 80, 78, 71, 13, 10, 26, 10];
-  for (let i = 0; i < 8; i++) {
-    if (png[i] !== SIG[i]) return png;
-  }
-  const ppm = Math.round(dpi * 39.3701);
-  const chunk = new Uint8Array(4 + 4 + 9 + 4);
-  const view = new DataView(chunk.buffer);
-  view.setUint32(0, 9);
-  chunk[4] = 0x70;
-  chunk[5] = 0x48;
-  chunk[6] = 0x59;
-  chunk[7] = 0x73;
-  view.setUint32(8, ppm);
-  view.setUint32(12, ppm);
-  chunk[16] = 1;
-  view.setUint32(17, crc32(chunk.subarray(4, 17)));
-
-  const insertPos = 8 + 25;
-  const out = new Uint8Array(png.length + chunk.length);
-  out.set(png.subarray(0, insertPos), 0);
-  out.set(chunk, insertPos);
-  out.set(png.subarray(insertPos), insertPos + chunk.length);
-  return out;
-}
-
-function embedJpegDpi(jpeg: Uint8Array, dpi: number): Uint8Array {
-  if (jpeg.length < 20 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return jpeg;
-  for (let i = 2; i + 18 < jpeg.length; i++) {
-    if (
-      jpeg[i] === 0xff &&
-      jpeg[i + 1] === 0xe0 &&
-      jpeg[i + 4] === 0x4a &&
-      jpeg[i + 5] === 0x46 &&
-      jpeg[i + 6] === 0x49 &&
-      jpeg[i + 7] === 0x46 &&
-      jpeg[i + 8] === 0x00
-    ) {
-      const out = new Uint8Array(jpeg);
-      out[i + 11] = 1;
-      out[i + 12] = (dpi >> 8) & 0xff;
-      out[i + 13] = dpi & 0xff;
-      out[i + 14] = (dpi >> 8) & 0xff;
-      out[i + 15] = dpi & 0xff;
-      return out;
-    }
-  }
-  return jpeg;
-}
-
-async function embedDpi(blob: Blob, mime: string, dpi: number): Promise<Blob> {
-  if (!(dpi > 0) || !Number.isFinite(dpi)) return blob;
-  if (Math.round(dpi) === 96) return blob;
-  const buf = new Uint8Array(await blob.arrayBuffer());
-  if (mime === "image/png") {
-    return new Blob([embedPngDpi(buf, dpi) as BlobPart], { type: mime });
-  }
-  if (mime === "image/jpeg") {
-    return new Blob([embedJpegDpi(buf, dpi) as BlobPart], { type: mime });
-  }
-  return blob;
-}
-
-export const ScreenshotDialog: React.FC<ScreenshotDialogProps> = ({ app }) => {
-  const [open, setOpen] = useState(false);
+export const ScreenshotDialog: React.FC<ScreenshotDialogProps> = ({
+  app,
+  open,
+  onOpenChange: setOpen,
+}) => {
+  const styles = useStyles();
 
   const [widthStr, setWidthStr] = useState("1600");
   const [heightStr, setHeightStr] = useState("1200");
@@ -876,16 +1002,11 @@ export const ScreenshotDialog: React.FC<ScreenshotDialogProps> = ({ app }) => {
 
   const previewAspect =
     rawSize && rawSize.w > 0 && rawSize.h > 0 ? rawSize.w / rawSize.h : 16 / 9;
-  const retryCurrentOperation = saveOperation.feedback
-    ? saveOperation.retry
-    : cropOperation.feedback
-      ? cropOperation.retry
-      : captureOperation.retry;
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
+      onOpenChange={(_, { open: next }) => {
         if (!next && busy) return;
         setOpen(next);
         if (!next) {
@@ -895,61 +1016,66 @@ export const ScreenshotDialog: React.FC<ScreenshotDialogProps> = ({ app }) => {
         }
       }}
     >
-      <DialogTrigger asChild>
-        <IconAction icon={<Camera />} label="Screenshot" />
-      </DialogTrigger>
-      <DialogContent
-        showCloseButton={!busy}
-        className="flex aspect-[4/3] h-auto max-h-[calc(100vh-2rem)] w-[min(90vw,71.25rem,calc((100vh-2rem)*4/3))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
-      >
-        <DialogHeader className="shrink-0 px-4 py-3 border-b">
-          <DialogTitle className="text-body font-semibold">
+      <DialogSurface className={styles.dialogSurface}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button
+                    disabledFocusable={busy}
+                    appearance="subtle"
+                    icon={<DismissRegular />}
+                  />
+                </DialogTrigger>
+              </Tooltip>
+            }
+          >
             Screenshot
           </DialogTitle>
-        </DialogHeader>
-
-        <fieldset
-          disabled={busy}
-          aria-busy={busy}
-          className="m-0 flex min-h-0 min-w-0 flex-1 gap-0 border-0 p-0"
-        >
-          <div
-            className={cn(
-              "relative flex min-w-0 flex-1 items-center justify-center overflow-hidden p-4",
-              transparent ? "preview-transparency-grid" : "bg-white",
-            )}
-          >
-            {capturing && !rawUrl ? (
-              <div className="flex flex-col items-center gap-2 text-label text-preview-foreground">
-                <Loader2 className="h-control-compact w-6 animate-spin" />
-                Capturing…
-              </div>
-            ) : rawUrl ? (
+          <DialogContent>
+            <fieldset
+              disabled={busy}
+              aria-busy={busy}
+              className={styles.fieldset}
+            >
               <div
-                className="relative select-none"
-                style={{
-                  lineHeight: 0,
-                  aspectRatio: previewAspect,
-                  maxWidth: "100%",
-                  maxHeight: "100%",
-                  width: "auto",
-                  height: "auto",
-                }}
+                className={mergeClasses(
+                  styles.row,
+                  transparent ? styles.transparencyGrid : styles.surface,
+                )}
               >
-                <img
-                  ref={imgRef}
-                  src={rawUrl}
-                  alt="Screenshot preview"
-                  draggable={false}
-                  onMouseDown={onPreviewMouseDown}
-                  className="block w-full h-full cursor-crosshair"
-                />
-                {displayFrame && (
-                  <>
-                    <div
-                      className="pointer-events-none absolute inset-0 bg-preview-scrim"
-                      style={{
-                        clipPath: `polygon(
+                {capturing && !rawUrl ? (
+                  <div className={styles.column}>
+                    <SpinnerIosRegular className={styles.loader2} />
+                    Capturing…
+                  </div>
+                ) : rawUrl ? (
+                  <div
+                    className={styles.content}
+                    style={{
+                      lineHeight: 0,
+                      aspectRatio: previewAspect,
+                      maxWidth: "100%",
+                      maxHeight: "100%",
+                      width: "auto",
+                      height: "auto",
+                    }}
+                  >
+                    <img
+                      ref={imgRef}
+                      src={rawUrl}
+                      alt="Screenshot preview"
+                      draggable={false}
+                      onMouseDown={onPreviewMouseDown}
+                      className={styles.img}
+                    />
+                    {displayFrame && (
+                      <>
+                        <div
+                          className={styles.overlay}
+                          style={{
+                            clipPath: `polygon(
                           0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%,
                           ${displayFrame.x}% ${displayFrame.y}%,
                           ${displayFrame.x}% ${displayFrame.y + displayFrame.h}%,
@@ -957,261 +1083,248 @@ export const ScreenshotDialog: React.FC<ScreenshotDialogProps> = ({ app }) => {
                           ${displayFrame.x + displayFrame.w}% ${displayFrame.y}%,
                           ${displayFrame.x}% ${displayFrame.y}%
                         )`,
-                      }}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="content"
-                      aria-label={`Adjust crop selection. X ${Math.round(frameBounds?.x ?? 0)}, Y ${Math.round(frameBounds?.y ?? 0)}, width ${Math.round(frameBounds?.width ?? 0)}, height ${Math.round(frameBounds?.height ?? 0)}. Arrow keys move; Alt plus arrow keys resize; hold Shift for 10 pixels.`}
-                      aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
-                      className="absolute h-auto cursor-move border border-accent bg-transparent p-0 font-normal ring-1 ring-accent/40 hover:bg-transparent"
-                      style={{
-                        left: `${displayFrame.x}%`,
-                        top: `${displayFrame.y}%`,
-                        width: `${displayFrame.w}%`,
-                        height: `${displayFrame.h}%`,
-                      }}
-                      onMouseDown={onPreviewMouseDown}
-                      onKeyDown={onCropKeyDown}
-                    />
-                  </>
-                )}
-                {capturing && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-preview-scrim-soft">
-                    <Loader2 className="h-control-compact w-6 animate-spin text-preview-foreground" />
+                          }}
+                        />
+                        <Button
+                          aria-label={`Adjust crop selection. X ${Math.round(frameBounds?.x ?? 0)}, Y ${Math.round(frameBounds?.y ?? 0)}, width ${Math.round(frameBounds?.width ?? 0)}, height ${Math.round(frameBounds?.height ?? 0)}. Arrow keys move; Alt plus arrow keys resize; hold Shift for 10 pixels.`}
+                          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+                          className={styles.button}
+                          style={{
+                            left: `${displayFrame.x}%`,
+                            top: `${displayFrame.y}%`,
+                            width: `${displayFrame.w}%`,
+                            height: `${displayFrame.h}%`,
+                          }}
+                          onMouseDown={onPreviewMouseDown}
+                          onKeyDown={onCropKeyDown}
+                          appearance="subtle"
+                          size="small"
+                        />
+                      </>
+                    )}
+                    {capturing && (
+                      <div className={styles.row2}>
+                        <SpinnerIosRegular className={styles.loader22} />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="text-label text-preview-foreground">
-                No preview
-              </div>
-            )}
-
-            <div className="absolute bottom-3 left-3 rounded-control bg-preview-scrim-muted px-2 py-1 font-mono text-micro tracking-wide text-preview-foreground">
-              {widthNum || "–"}×{heightNum || "–"}
-            </div>
-
-            {cropMode !== "none" && (
-              <ViewerAction
-                purpose="dismiss"
-                className="absolute right-3 bottom-3"
-                onClick={clearCrop}
-                title="Clear crop"
-              >
-                <X />
-                Clear
-              </ViewerAction>
-            )}
-          </div>
-
-          <div className="w-dialog-sidebar shrink-0 overflow-y-auto border-l">
-            <Section title="Output">
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-10 shrink-0 text-micro text-muted-foreground">
-                      Width
-                    </span>
-                    <Input
-                      aria-label="Screenshot width in pixels"
-                      type="number"
-                      min={MIN_DIM}
-                      max={MAX_DIM}
-                      value={widthStr}
-                      onChange={(e) => onWidthChange(e.target.value)}
-                      onBlur={commitWidthBlur}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter")
-                          (e.target as HTMLInputElement).blur();
-                      }}
-                      className="h-control-compact text-label flex-1 min-w-0"
-                    />
-                    <span className="text-micro text-muted-foreground">px</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-10 shrink-0 text-micro text-muted-foreground">
-                      Height
-                    </span>
-                    <Input
-                      aria-label="Screenshot height in pixels"
-                      type="number"
-                      min={MIN_DIM}
-                      max={MAX_DIM}
-                      value={heightStr}
-                      onChange={(e) => onHeightChange(e.target.value)}
-                      onBlur={commitHeightBlur}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter")
-                          (e.target as HTMLInputElement).blur();
-                      }}
-                      className="h-control-compact text-label flex-1 min-w-0"
-                    />
-                    <span className="text-micro text-muted-foreground">px</span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 flex-col items-center justify-center gap-1 self-stretch">
-                  <IconAction
-                    icon={aspectLocked ? <Link2 /> : <Link2Off />}
-                    label={
-                      aspectLocked ? "Unlock aspect ratio" : "Lock aspect ratio"
-                    }
-                    selected={aspectLocked}
-                    onClick={toggleAspectLock}
-                  />
-                  <span
-                    className="font-mono text-micro tabular-nums text-muted-foreground"
-                    title="Aspect ratio"
-                  >
-                    {formatAspectLabel(widthNum, heightNum)}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-10 shrink-0 text-micro text-muted-foreground">
-                  DPI
-                </span>
-                <Input
-                  aria-label="Screenshot DPI"
-                  type="number"
-                  min={1}
-                  max={2400}
-                  value={dpiStr}
-                  onChange={(e) => setDpiStr(e.target.value)}
-                  onBlur={commitDpiBlur}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter")
-                      (e.target as HTMLInputElement).blur();
-                  }}
-                  className="h-control-compact text-label flex-1 min-w-0"
-                />
-              </div>
-              <ViewerAction
-                purpose="dismiss"
-                className="w-full"
-                onClick={handleFitView}
-                disabled={busy || !app}
-                title="Recapture at current viewport size"
-              >
-                {capturing ? (
-                  <Loader2 className="animate-spin" />
                 ) : (
-                  <RefreshCw />
+                  <div className={styles.text}>No preview</div>
                 )}
-                Fit view
-              </ViewerAction>
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="screenshot-transparent"
-                  checked={transparent}
-                  onCheckedChange={(v) => setTransparent(v === true)}
-                  className="h-3.5 w-3.5"
-                />
-                <Label
-                  htmlFor="screenshot-transparent"
-                  className="cursor-pointer text-micro leading-none font-normal"
-                >
-                  Transparent
-                </Label>
-              </div>
-            </Section>
 
-            <Section title="Crop">
-              <div className="flex gap-2">
-                <ViewerAction
-                  purpose="dismiss"
-                  className="min-w-0 flex-1"
-                  onClick={startManualCrop}
-                  disabled={!rawSize || busy}
-                  title="Drag on preview to set region · arrows move · Alt+arrows resize · Shift for 10px"
-                >
-                  <Crop />
-                  Manual
-                </ViewerAction>
-                <ViewerToggleAction
-                  selected={cropMode === "auto"}
-                  className="min-w-0 flex-1"
-                  onClick={toggleAutoCrop}
-                  disabled={busy}
-                  title="Trim to non-transparent content"
-                >
-                  <Crop />
-                  Auto
-                </ViewerToggleAction>
-              </div>
-            </Section>
+                <div className={styles.overlay2}>
+                  {widthNum || "–"}×{heightNum || "–"}
+                </div>
 
-            <Section title="Save">
-              <div className="flex items-center gap-2">
-                <span className="w-10 shrink-0 text-micro text-muted-foreground">
-                  Format
-                </span>
-                <Select value={format} onValueChange={onFormatChange}>
-                  <SelectTrigger
-                    aria-label="Screenshot format"
-                    className="h-control-compact text-label flex-1 min-w-0"
+                {cropMode !== "none" && (
+                  <Button
+                    className={styles.button2}
+                    onClick={clearCrop}
+                    title="Clear crop"
+                    appearance="secondary"
+                    size="small"
                   >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="png">PNG</SelectItem>
-                    <SelectItem value="jpg">JPEG</SelectItem>
-                    <SelectItem value="webp">WebP</SelectItem>
-                  </SelectContent>
-                </Select>
+                    <DismissRegular />
+                    Clear
+                  </Button>
+                )}
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-10 shrink-0 text-micro text-muted-foreground">
-                  Name
-                </span>
-                <Input
-                  aria-label="Screenshot filename"
-                  value={filename}
-                  onChange={(e) => onFilenameChange(e.target.value)}
-                  className="h-control-compact text-label font-mono flex-1 min-w-0"
-                  spellCheck={false}
-                />
-              </div>
-            </Section>
 
-            {operationFeedback && (
-              <div className="p-2">
-                <ViewerOperationState
-                  {...operationFeedback}
-                  action={
-                    operationFeedback.phase === "error" ? (
-                      <ViewerAction
-                        purpose="dismiss"
-                        onClick={() => void retryCurrentOperation()}
+              <div className={styles.scrollArea}>
+                <Section title="Output">
+                  <div className={styles.row3}>
+                    <div className={styles.content2}>
+                      {(
+                        [
+                          ["Width", widthStr, onWidthChange, commitWidthBlur],
+                          [
+                            "Height",
+                            heightStr,
+                            onHeightChange,
+                            commitHeightBlur,
+                          ],
+                        ] as const
+                      ).map(([label, draft, change, commit]) => (
+                        <div key={label} className={styles.row3}>
+                          <span className={styles.text2}>{label}</span>
+                          <Input
+                            appearance="underline"
+                            aria-label={`Screenshot ${label.toLowerCase()} in pixels`}
+                            input={{ style: { textAlign: "end" } }}
+                            type="number"
+                            min={MIN_DIM}
+                            max={MAX_DIM}
+                            value={draft}
+                            onChange={(e) => change(e.target.value)}
+                            onBlur={commit}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter")
+                                (e.target as HTMLInputElement).blur();
+                            }}
+                            className={styles.input}
+                          />
+                          <span className={styles.text3}>px</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className={styles.column2}>
+                      <Tooltip
+                        content={
+                          aspectLocked
+                            ? "Unlock aspect ratio"
+                            : "Lock aspect ratio"
+                        }
+                        relationship="label"
                       >
-                        Retry
-                      </ViewerAction>
-                    ) : undefined
-                  }
-                />
-              </div>
-            )}
-          </div>
-        </fieldset>
+                        <ToggleButton
+                          icon={
+                            aspectLocked ? (
+                              <LinkRegular />
+                            ) : (
+                              <LinkDismissRegular />
+                            )
+                          }
+                          checked={aspectLocked}
+                          onClick={toggleAspectLock}
+                          appearance="subtle"
+                          size="small"
+                        />
+                      </Tooltip>
+                      <span className={styles.text4} title="Aspect ratio">
+                        {formatAspectLabel(widthNum, heightNum)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className={styles.row3}>
+                    <span className={styles.text2}>DPI</span>
+                    <Input
+                      appearance="underline"
+                      aria-label="Screenshot DPI"
+                      input={{ style: { textAlign: "end" } }}
+                      type="number"
+                      min={1}
+                      max={2400}
+                      value={dpiStr}
+                      onChange={(e) => setDpiStr(e.target.value)}
+                      onBlur={commitDpiBlur}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter")
+                          (e.target as HTMLInputElement).blur();
+                      }}
+                      className={styles.input}
+                    />
+                  </div>
+                  <Button
+                    className={styles.button3}
+                    onClick={handleFitView}
+                    disabled={busy || !app}
+                    title="Recapture at current viewport size"
+                    appearance="secondary"
+                    size="small"
+                  >
+                    {capturing ? (
+                      <SpinnerIosRegular className={styles.loader23} />
+                    ) : (
+                      <ArrowSyncRegular />
+                    )}
+                    Fit view
+                  </Button>
+                  <Checkbox
+                    label="Transparent"
+                    checked={transparent}
+                    onChange={(_, { checked: v }) => setTransparent(v === true)}
+                  />
+                </Section>
 
-        <div className="flex shrink-0 justify-end gap-2 border-t px-4 py-3">
-          <ViewerAction
-            purpose="dismiss"
-            disabled={busy}
-            onClick={() => setOpen(false)}
-          >
-            Cancel
-          </ViewerAction>
-          <ViewerAction onClick={handleSave} disabled={!rawUrl || busy}>
-            <Download />
-            {saveOperation.running
-              ? "Saving…"
-              : saveOperation.feedback?.phase === "success"
-                ? "Save again…"
-                : "Save…"}
-          </ViewerAction>
-        </div>
-      </DialogContent>
+                <Section title="Crop">
+                  <div className={styles.row4}>
+                    <Button
+                      className={styles.button4}
+                      onClick={startManualCrop}
+                      disabled={!rawSize || busy}
+                      title="Drag on preview to set region · arrows move · Alt+arrows resize · Shift for 10px"
+                      appearance="secondary"
+                      size="small"
+                    >
+                      <CropRegular />
+                      Manual
+                    </Button>
+                    <ToggleButton
+                      checked={cropMode === "auto"}
+                      className={styles.button4}
+                      onClick={toggleAutoCrop}
+                      disabled={busy}
+                      title="Trim to non-transparent content"
+                      appearance="subtle"
+                      size="small"
+                    >
+                      <CropRegular />
+                      Auto
+                    </ToggleButton>
+                  </div>
+                </Section>
+
+                <Section title="Save">
+                  <div className={styles.row3}>
+                    <span className={styles.text2}>Format</span>
+                    <Select
+                      appearance="underline"
+                      value={format}
+                      onChange={(_, { value }) => onFormatChange(value)}
+                      aria-label="Screenshot format"
+                      className={styles.input}
+                    >
+                      <option value="png">PNG</option>
+                      <option value="jpg">JPEG</option>
+                      <option value="webp">WebP</option>
+                    </Select>
+                  </div>
+                  <div className={styles.row3}>
+                    <span className={styles.text2}>Name</span>
+                    <Input
+                      appearance="underline"
+                      aria-label="Screenshot filename"
+                      value={filename}
+                      onChange={(e) => onFilenameChange(e.target.value)}
+                      className={styles.input2}
+                      spellCheck={false}
+                    />
+                  </div>
+                </Section>
+
+                {operationFeedback && (
+                  <div className={styles.content3}>
+                    <ViewerOperationState {...operationFeedback} />
+                  </div>
+                )}
+              </div>
+            </fieldset>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              disabled={busy}
+              onClick={() => setOpen(false)}
+              appearance="secondary"
+              size="small"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSave}
+              disabled={!rawUrl || busy}
+              appearance="primary"
+              size="small"
+            >
+              <ArrowDownloadRegular />
+              {saveOperation.running
+                ? "Saving…"
+                : saveOperation.feedback?.phase === "success"
+                  ? "Save again…"
+                  : "Save…"}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };
@@ -1219,11 +1332,12 @@ export const ScreenshotDialog: React.FC<ScreenshotDialogProps> = ({ app }) => {
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({
   title,
   children,
-}) => (
-  <div className="border-b last:border-b-0">
-    <div className="px-2 py-1 text-micro uppercase tracking-wide font-semibold text-muted-foreground">
-      {title}
+}) => {
+  const styles = useStyles();
+  return (
+    <div className={styles.content4}>
+      <div className={styles.label2}>{title}</div>
+      <div className={styles.content5}>{children}</div>
     </div>
-    <div className="px-2 pb-2 space-y-2">{children}</div>
-  </div>
-);
+  );
+};

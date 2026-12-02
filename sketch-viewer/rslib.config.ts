@@ -1,4 +1,5 @@
 import { defineConfig } from "@rslib/core";
+import { nativeIconAssets } from "../rslib.native-icons";
 
 /**
  * `@molcrafts/molvis-sketch-viewer` — `<molvis-sketch>` custom element.
@@ -9,8 +10,7 @@ import { defineConfig } from "@rslib/core";
  * The third lib is the sketch page the Python package serves
  * (`python/src/molvis/sketch_dist`, copied by the root `build:sketch-page`):
  * `python/index.html` plus a self-contained `sketch-page.js` bundle. It goes
- * to `python-dist/`, outside `dist/`, so it is never published to npm and
- * never counted against the CDN budget in `check:pack`.
+ * to `python-dist/`, outside `dist/`, so it is never published to npm.
  */
 const watching = process.argv.includes("--watch");
 
@@ -21,24 +21,35 @@ export default defineConfig({
       bundle: false,
       dts: !watching,
       source: {
-        entry: { element: "./src/element.ts", preview: "./src/preview.ts" },
+        entry: {
+          index:
+            "./src/{element,preview,python/{sketch_editor,sketch_stage_link,stage_companion}}.ts",
+        },
         tsconfigPath: "./tsconfig.json",
       },
       output: {
         target: "web",
         cleanDistPath: !watching,
+        copy: [
+          {
+            from: "./src/python/sketch_editor.css",
+            to: "python/sketch_editor.css",
+          },
+        ],
         externals: [
+          "./sketch_editor.css?raw",
           "@molcrafts/molvis-sketch",
+          "@molcrafts/molvis-stage",
           "@molcrafts/molvis-core",
           "@molcrafts/molvis-core/molrs",
           "@molcrafts/ui/preview",
-          "@molcrafts/ui/styles.css?raw",
         ],
       },
     },
     {
       format: "esm",
       bundle: true,
+      plugins: [nativeIconAssets],
       autoExternal: false,
       dts: false,
       source: {
@@ -50,6 +61,10 @@ export default defineConfig({
       output: {
         target: "web",
         cleanDistPath: false,
+        // A direct module-script consumer supplies the optional Stage peer in its import map.
+        externals: {
+          "@molcrafts/molvis-stage": "module @molcrafts/molvis-stage",
+        },
         minify: true,
       },
       tools: {
@@ -77,6 +92,7 @@ export default defineConfig({
       id: "python-page",
       format: "esm",
       bundle: true,
+      plugins: [nativeIconAssets],
       autoExternal: false,
       dts: false,
       source: {
@@ -89,7 +105,10 @@ export default defineConfig({
         cleanDistPath: !watching,
         minify: true,
         distPath: { root: "python-dist" },
-        copy: [{ from: "./python/index.html", to: "index.html" }],
+        copy: [
+          { from: "./python/index.html", to: "index.html" },
+          { from: "../page/public/document.css", to: "document.css" },
+        ],
       },
       tools: {
         rspack(config) {

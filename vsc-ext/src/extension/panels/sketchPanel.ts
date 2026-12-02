@@ -77,7 +77,7 @@ export function openSketchPanel(
           panel.title = message.isDirty ? `● ${baseTitle}` : baseTitle;
           break;
         case "error":
-          logger.error(`MolVis Sketch: ${message.message}`);
+          logger.error(message.message, message.detail);
           break;
         default:
           break;

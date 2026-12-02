@@ -1,7 +1,22 @@
 import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Caption1,
+  Checkbox,
+  Field,
+  Input,
+  makeStyles,
+  mergeClasses,
+  Select,
+  shorthands,
+  Text,
+  tokens,
+} from "@fluentui/react-components";
+import {
   CHART_DEFAULT_COLOR,
   CHART_PALETTE,
-  ScatterChart,
   type ScatterMarkerConfig,
   type ScatterPoint,
 } from "@molcrafts/molplot";
@@ -12,24 +27,12 @@ import {
   type Molvis,
   runExploration,
 } from "@molcrafts/molvis-stage";
-import {
-  Checkbox,
-  EmptyState,
-  Field,
-  Input,
-  InspectorSection,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
-import { cn } from "@/lib/utils";
+import { WorkbenchScatterChart } from "@/ui/layout/analysis/chart-typography";
 
 import {
   AnalysisChart,
@@ -39,6 +42,108 @@ import { AnalysisPanelShell } from "./analysis/AnalysisPanelShell";
 import { AnalysisRunBar } from "./analysis/AnalysisRunBar";
 
 import { ResultSection } from "./analysis/ResultSection";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+  },
+  fieldset2: { pointerEvents: "none", opacity: "0.6" },
+  content: {
+    overflow: "hidden",
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+  scrollArea: { maxHeight: "13.75rem", overflowY: "auto" },
+  table: {
+    width: "100%",
+    tableLayout: "fixed",
+    borderCollapse: "collapse",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  col: { width: "2.5rem" },
+  col2: { width: "56px" },
+  thead: {
+    position: "sticky",
+    top: "0px",
+    zIndex: "10",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    backgroundColor: tokens.colorNeutralBackground3,
+  },
+  th: { padding: tokens.spacingHorizontalXS, verticalAlign: "middle" },
+  row: { display: "flex", alignItems: "center", justifyContent: "center" },
+  columnHeading: {
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    letterSpacing: "0.03em",
+    color: tokens.colorNeutralForeground2,
+  },
+  numeric: { textAlign: "right" },
+  tr: {
+    cursor: "pointer",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    "&:last-child": { borderBottomStyle: "solid", borderBottomWidth: "0px" },
+    transitionTimingFunction: tokens.curveEasyEase,
+    transitionDuration: tokens.durationFast,
+  },
+  tr2: {
+    backgroundColor: `color-mix(in oklab, ${tokens.colorBrandForeground1} 5%, transparent)`,
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorBrandForeground1} 10%, transparent)`,
+    },
+  },
+  tr3: {
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 40%, transparent)`,
+    },
+  },
+  td: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+    fontFamily: tokens.fontFamilyMonospace,
+  },
+  td2: {
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+    textAlign: "right",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+  },
+  select: {
+    height: "24px",
+    width: "100%",
+    minWidth: "0px",
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+
+  input: {
+    minWidth: "0px",
+    fontVariantNumeric: "tabular-nums",
+  },
+  analysisChart: { height: "224px", minHeight: "14rem" },
+});
 
 interface PCAToolProps {
   app: Molvis | null;
@@ -146,6 +251,8 @@ function buildMarker(
 }
 
 export function PCATool({ app }: PCAToolProps): React.ReactElement | null {
+  const styles = useStyles();
+
   // Both slots mirror `System` state, kept in sync via the matching events.
   // `frameLabels` is rebuilt by the loader on every trajectory swap;
   // `exploration` is the persisted PCA result (cleared on swap).
@@ -168,14 +275,12 @@ export function PCATool({ app }: PCAToolProps): React.ReactElement | null {
     feedback: computeFeedback,
     running: computing,
     run: runCompute,
-    retry: retryCompute,
     reset: resetCompute,
   } = useViewerOperation();
   const {
     feedback: seekFeedback,
     running: seeking,
     run: runSeek,
-    retry: retrySeek,
     reset: resetSeek,
   } = useViewerOperation();
 
@@ -298,11 +403,11 @@ export function PCATool({ app }: PCAToolProps): React.ReactElement | null {
     });
   }, []);
 
-  const selectAllState: boolean | "indeterminate" = useMemo(() => {
+  const selectAllState: boolean | "mixed" = useMemo(() => {
     if (descriptorNames.length === 0) return false;
     if (tickedDescriptors.size === 0) return false;
     if (tickedDescriptors.size === descriptorNames.length) return true;
-    return "indeterminate";
+    return "mixed";
   }, [descriptorNames.length, tickedDescriptors.size]);
 
   const toggleSelectAll = useCallback(() => {
@@ -379,7 +484,8 @@ export function PCATool({ app }: PCAToolProps): React.ReactElement | null {
           };
         }
 
-        const chart = new ScatterChart(el, {
+        const chart = new WorkbenchScatterChart(el, {
+          theme: "light",
           points,
           xAxis: { label: axesSnap[0] },
           yAxis: { label: axesSnap[1] },
@@ -444,7 +550,9 @@ export function PCATool({ app }: PCAToolProps): React.ReactElement | null {
           />
         }
       >
-        <EmptyState density="compact" title="No frame labels" />
+        <div>
+          <Text weight="semibold">No frame labels</Text>
+        </div>
       </AnalysisPanelShell>
     );
   }
@@ -477,186 +585,166 @@ export function PCATool({ app }: PCAToolProps): React.ReactElement | null {
       <fieldset
         disabled={computing}
         aria-busy={computing}
-        className={cn(
-          "m-0 min-w-0 border-0 p-0",
-          computing && "pointer-events-none opacity-60",
-        )}
+        className={mergeClasses(styles.fieldset, computing && styles.fieldset2)}
       >
-        <InspectorSection
-          title="Descriptors"
-          subtitle={`${tickedDescriptors.size} / ${descriptors.length} selected`}
-          defaultOpen={true}
-        >
-          <div className="overflow-hidden rounded-control border border-border">
-            <div className="max-h-data-table overflow-y-auto">
-              <table className="w-full table-fixed border-collapse text-label">
-                <colgroup>
-                  <col className="w-7" />
-                  <col />
-                  <col className="w-14" />
-                </colgroup>
-                <thead className="sticky top-0 z-10 border-b border-border bg-muted">
-                  <tr>
-                    <th className="p-1 align-middle">
-                      <div className="flex items-center justify-center">
-                        <Checkbox
-                          checked={selectAllState}
-                          onCheckedChange={toggleSelectAll}
-                          className="h-3.5 w-3.5"
-                          aria-label="Toggle all descriptors"
-                        />
-                      </div>
-                    </th>
-                    <th className="px-2 py-1 text-left text-micro font-semibold uppercase tracking-wide text-muted-foreground">
-                      Name
-                    </th>
-                    <th className="px-2 py-1 text-right text-micro font-semibold uppercase tracking-wide text-muted-foreground">
-                      Finite
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {descriptors.map((d) => {
-                    const checked = tickedDescriptors.has(d.name);
-                    return (
-                      <tr
-                        key={d.name}
-                        className={cn(
-                          "cursor-pointer border-b border-border last:border-b-0 transition-colors duration-(--motion-fast) ease-standard",
-                          checked
-                            ? "bg-accent/5 hover:bg-accent/10"
-                            : "hover:bg-muted/40",
-                        )}
-                        onClick={() => toggleDescriptor(d.name, !checked)}
-                      >
-                        <td className="p-1 align-middle">
-                          <div className="flex items-center justify-center">
+        <Accordion collapsible defaultOpenItems={["section"]}>
+          <AccordionItem value="section">
+            <AccordionHeader size="small">
+              {"Descriptors"}{" "}
+              <Caption1>{`${tickedDescriptors.size} / ${descriptors.length} selected`}</Caption1>
+            </AccordionHeader>
+            <AccordionPanel>
+              <div className={styles.content}>
+                <div className={styles.scrollArea}>
+                  <table className={styles.table}>
+                    <colgroup>
+                      <col className={styles.col} />
+                      <col />
+                      <col className={styles.col2} />
+                    </colgroup>
+                    <thead className={styles.thead}>
+                      <tr>
+                        <th className={styles.th}>
+                          <div className={styles.row}>
                             <Checkbox
-                              aria-label={`Include ${d.name} descriptor`}
-                              checked={checked}
-                              className="h-3.5 w-3.5"
-                              onCheckedChange={(next) =>
-                                toggleDescriptor(d.name, next === true)
-                              }
-                              onClick={(event) => event.stopPropagation()}
+                              checked={selectAllState}
+                              aria-label="Toggle all descriptors"
+                              onChange={toggleSelectAll}
                             />
                           </div>
-                        </td>
-                        <td
-                          className="truncate px-2 py-1 font-mono"
-                          title={`${d.name} — ${d.finite}/${d.total} finite`}
+                        </th>
+                        <th className={styles.columnHeading}>Name</th>
+                        <th
+                          className={mergeClasses(
+                            styles.columnHeading,
+                            styles.numeric,
+                          )}
                         >
-                          {d.name}
-                        </td>
-                        <td className="px-2 py-1 text-right text-micro tabular-nums text-muted-foreground">
-                          {d.finite}/{d.total}
-                        </td>
+                          Finite
+                        </th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </InspectorSection>
+                    </thead>
+                    <tbody>
+                      {descriptors.map((d) => {
+                        const checked = tickedDescriptors.has(d.name);
+                        return (
+                          <tr
+                            key={d.name}
+                            className={mergeClasses(
+                              styles.tr,
+                              checked ? styles.tr2 : styles.tr3,
+                            )}
+                            onClick={() => toggleDescriptor(d.name, !checked)}
+                          >
+                            <td className={styles.th}>
+                              <div className={styles.row}>
+                                <Checkbox
+                                  aria-label={`Include ${d.name} descriptor`}
+                                  checked={checked}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onChange={(_, { checked: next }) =>
+                                    toggleDescriptor(d.name, next === true)
+                                  }
+                                />
+                              </div>
+                            </td>
+                            <td
+                              className={styles.td}
+                              title={`${d.name} — ${d.finite}/${d.total} finite`}
+                            >
+                              {d.name}
+                            </td>
+                            <td className={styles.td2}>
+                              {d.finite}/{d.total}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
 
-        <InspectorSection
-          title="Clustering"
-          subtitle={
-            clusteringMethod === "kmeans"
-              ? `k-means · k=${parsedK}`
-              : "Off — PCA only"
-          }
-          defaultOpen={true}
-        >
-          <div className="flex flex-col gap-2">
-            <Field label="Method">
-              <Select
-                value={clusteringMethod}
-                onValueChange={(v) =>
-                  setClusteringMethod(v as ClusteringMethod)
-                }
-              >
-                <SelectTrigger
-                  className="h-control-compact w-full min-w-0 px-2 text-label"
-                  aria-label="Clustering method"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">
-                    <span className="text-label">Off (no clustering)</span>
-                  </SelectItem>
-                  <SelectItem value="kmeans">
-                    <span className="text-label">k-means</span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-
-            {clusteringMethod === "kmeans" && (
-              <Field label={`k (${K_MIN}–${K_MAX})`}>
-                <Input
-                  className="h-control-compact min-w-0 font-mono text-label tabular-nums"
-                  value={kText}
-                  onChange={(e) => setKText(e.target.value)}
-                  inputMode="numeric"
-                  placeholder={String(DEFAULT_K)}
-                  aria-label="Number of clusters"
-                />
-              </Field>
-            )}
-          </div>
-        </InspectorSection>
-
-        <InspectorSection title="Color" defaultOpen={true}>
-          <Field label="Color by">
-            <Select
-              value={currentColorByValue}
-              onValueChange={handleColorByChange}
-            >
-              <SelectTrigger
-                className="h-control-compact w-full min-w-0 px-2 text-label"
-                aria-label="Color by"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {colorByOptions.map((opt) => (
-                  <SelectItem
-                    key={opt.value}
-                    value={opt.value}
-                    disabled={opt.disabled}
+        <Accordion collapsible defaultOpenItems={["section"]}>
+          <AccordionItem value="section">
+            <AccordionHeader size="small">
+              {"Clustering"}{" "}
+              <Caption1>
+                {clusteringMethod === "kmeans"
+                  ? `k-means · k=${parsedK}`
+                  : "Off — PCA only"}
+              </Caption1>
+            </AccordionHeader>
+            <AccordionPanel>
+              <div className={styles.column}>
+                <Field label="Method">
+                  <Select
+                    appearance="underline"
+                    value={clusteringMethod}
+                    onChange={(_, { value: v }) =>
+                      setClusteringMethod(v as ClusteringMethod)
+                    }
+                    className={styles.select}
+                    aria-label="Clustering method"
                   >
-                    <span className="text-label">{opt.label}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </InspectorSection>
+                    <option value="none">Off (no clustering)</option>
+                    <option value="kmeans">k-means</option>
+                  </Select>
+                </Field>
+
+                {clusteringMethod === "kmeans" && (
+                  <Field label={`k (${K_MIN}–${K_MAX})`}>
+                    <Input
+                      appearance="underline"
+                      className={styles.input}
+                      value={kText}
+                      onChange={(e) => setKText(e.target.value)}
+                      inputMode="numeric"
+                      placeholder={String(DEFAULT_K)}
+                      aria-label="Number of clusters"
+                    />
+                  </Field>
+                )}
+              </div>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
+
+        <Accordion collapsible defaultOpenItems={["section"]}>
+          <AccordionItem value="section">
+            <AccordionHeader size="small">Color</AccordionHeader>
+            <AccordionPanel>
+              <Field label="Color by">
+                <Select
+                  appearance="underline"
+                  value={currentColorByValue}
+                  onChange={(_, { value }) => handleColorByChange(value)}
+                  className={styles.select}
+                  aria-label="Color by"
+                >
+                  {colorByOptions.map((opt) => (
+                    <option
+                      key={opt.value}
+                      value={opt.value}
+                      disabled={opt.disabled}
+                    >
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
       </fieldset>
 
-      {operationFeedback && (
-        <ViewerOperationState
-          {...operationFeedback}
-          action={
-            operationFeedback.phase === "error" ? (
-              <ViewerAction
-                purpose="dismiss"
-                onClick={() =>
-                  void (seekFeedback ? retrySeek() : retryCompute())
-                }
-              >
-                Retry
-              </ViewerAction>
-            ) : undefined
-          }
-        />
-      )}
+      {operationFeedback && <ViewerOperationState {...operationFeedback} />}
 
       {!exploration && !computing && !computeFeedback && !seekFeedback && (
-        <EmptyState density="compact" title="No map yet" />
+        <PanelEmpty>No map yet</PanelEmpty>
       )}
 
       {exploration && scatterController && (
@@ -665,15 +753,13 @@ export function PCATool({ app }: PCAToolProps): React.ReactElement | null {
             aria-busy={computing || seeking}
             aria-disabled={computing || seeking}
             inert={computing || seeking ? true : undefined}
-            className={cn(
-              (computing || seeking) && "pointer-events-none opacity-60",
-            )}
+            className={mergeClasses((computing || seeking) && styles.fieldset2)}
           >
             <AnalysisChart
               controller={scatterController}
               chartKey={`${resultKey ?? "pca"}-${axes[0]}-${axes[1]}-${colorBy.kind}`}
               title={`PCA · ${axes[0]} vs ${axes[1]}`}
-              className="h-56 min-h-chart"
+              className={styles.analysisChart}
             />
           </div>
         </ResultSection>

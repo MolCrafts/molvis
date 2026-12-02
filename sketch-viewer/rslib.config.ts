@@ -10,8 +10,7 @@ import { nativeIconAssets } from "../rslib.native-icons";
  * The third lib is the sketch page the Python package serves
  * (`python/src/molvis/sketch_dist`, copied by the root `build:sketch-page`):
  * `python/index.html` plus a self-contained `sketch-page.js` bundle. It goes
- * to `python-dist/`, outside `dist/`, so it is never published to npm and
- * never counted against the CDN budget in `check:pack`.
+ * to `python-dist/`, outside `dist/`, so it is never published to npm.
  */
 const watching = process.argv.includes("--watch");
 

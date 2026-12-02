@@ -120,6 +120,29 @@ async function shareOfDialogHeight(content: Locator) {
 test("C3.7 C4.3 popped-out charts and sketch boards use the dialog height", async ({
   page,
 }) => {
+  // MolPlot paints on a canvas; record the font each canvas is asked to draw with.
+  await page.addInitScript(() => {
+    const painted = new WeakMap<HTMLCanvasElement, Set<string>>();
+    const font = Object.getOwnPropertyDescriptor(
+      CanvasRenderingContext2D.prototype,
+      "font",
+    );
+    if (!font?.set) throw Error("Missing canvas font");
+    const assign = font.set;
+    Object.defineProperty(CanvasRenderingContext2D.prototype, "font", {
+      ...font,
+      set(this: CanvasRenderingContext2D, value: string) {
+        assign.call(this, value);
+        const fonts = painted.get(this.canvas) ?? new Set<string>();
+        painted.set(this.canvas, fonts.add(value));
+      },
+    });
+    Object.assign(window, {
+      paintedFonts: (canvas: HTMLCanvasElement) => [
+        ...(painted.get(canvas) ?? []),
+      ],
+    });
+  });
   await page.goto("/?demo=1");
   await expect(
     page.getByRole("button", { name: "Source Dopamine" }),
@@ -128,12 +151,25 @@ test("C3.7 C4.3 popped-out charts and sketch boards use the dialog height", asyn
   await page.getByRole("button", { name: /^Compute self-histogram/ }).click();
   await page.getByRole("button", { name: "Pop out chart" }).click();
   const chart = page.getByRole("dialog", { name: "p(r)" });
-  const plot = chart.locator("svg").filter({ has: page.locator("text") });
+  const plot = chart.locator("[data-molvis-chart-host] canvas");
   await expect(plot).toBeVisible();
   const { family } = await appearance(chart);
-  for (const label of await plot.locator("text").all()) {
-    await expect(label).toHaveCSS("font-family", family);
-  }
+  const families = (value: string) => value.replace(/["']/g, "");
+  await expect
+    .poll(async () => {
+      const fonts = await plot.evaluate((canvas) =>
+        (
+          window as unknown as {
+            paintedFonts(canvas: Element): string[];
+          }
+        ).paintedFonts(canvas),
+      );
+      return (
+        fonts.length > 0 &&
+        fonts.every((font) => families(font).endsWith(families(family)))
+      );
+    })
+    .toBe(true);
   expect(await shareOfDialogHeight(plot)).toBeGreaterThan(0.7);
   await chart.getByRole("button", { name: "Close chart" }).click();
   await page.getByRole("tab", { name: "Edit (3)", exact: true }).click();

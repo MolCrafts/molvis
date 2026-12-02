@@ -13,7 +13,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-icons": "2.0.347",
-    "@molcrafts/molplot": "^0.1.3",
+    "@molcrafts/molplot": "^0.1.7",
     "@molcrafts/molvis-core": "0.4.0",
     "@molcrafts/molvis-plugin": "0.4.0",
     "@molcrafts/molvis-sketch": "0.4.0",

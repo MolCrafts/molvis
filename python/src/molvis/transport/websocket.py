@@ -81,9 +81,6 @@ _SCRIPT_SRC_RE = re.compile(
     r"<script\b[^>]*\bsrc=[\"']([^\"']+)[\"']",
     re.IGNORECASE,
 )
-_LINK_TAG_RE = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
-_LINK_HREF_RE = re.compile(r"\bhref=[\"']([^\"']+)[\"']", re.IGNORECASE)
-_LINK_REL_RE = re.compile(r"\brel=[\"']([^\"']+)[\"']", re.IGNORECASE)
 
 
 def _cors_headers(extra: dict[str, str] | None = None) -> Any:
@@ -105,19 +102,6 @@ def _cors_headers(extra: dict[str, str] | None = None) -> Any:
     if extra:
         base.update(extra)
     return Headers(base)
-
-
-def _extract_stylesheet_links(html_text: str) -> tuple[str, ...]:
-    """Find all `<link rel="stylesheet" href="...">` regardless of attribute order."""
-    out: list[str] = []
-    for tag in _LINK_TAG_RE.findall(html_text):
-        rel = _LINK_REL_RE.search(tag)
-        if rel is None or rel.group(1).lower() != "stylesheet":
-            continue
-        href = _LINK_HREF_RE.search(tag)
-        if href is not None:
-            out.append(href.group(1))
-    return tuple(out)
 
 
 def resolve_dist() -> pathlib.Path:
@@ -153,9 +137,6 @@ class PageEndpoints:
         Pre-shared token validated during handshake.
     scripts
         Absolute URLs of ``<script>`` files in load order.
-    css
-        Absolute URLs of CSS files (typically loaded into a Shadow DOM
-        root by the embedding host).
     standalone_url
         Convenience URL for opening the standalone page directly in a
         browser tab — equivalent to ``base_url`` plus the
@@ -168,7 +149,6 @@ class PageEndpoints:
     session: str
     token: str
     scripts: tuple[str, ...]
-    css: tuple[str, ...]
     standalone_url: str
 
 
@@ -326,7 +306,6 @@ class WebSocketTransport:
         self._bound_session: str = ""
 
         self._asset_scripts: tuple[str, ...] = ()
-        self._asset_css: tuple[str, ...] = ()
 
     # ------------------------------------------------------------------
     # Read-only properties
@@ -389,7 +368,6 @@ class WebSocketTransport:
             base, ws = resolve_endpoints(self._host, self._bound_port)
 
         scripts = tuple(self._absolute(base, s) for s in self._asset_scripts)
-        css = tuple(self._absolute(base, c) for c in self._asset_css)
 
         sep = "&" if "?" in base else "?"
         params: dict[str, str] = {
@@ -417,7 +395,6 @@ class WebSocketTransport:
             session=session,
             token=self._token,
             scripts=scripts,
-            css=css,
             standalone_url=standalone_url,
         )
 
@@ -564,12 +541,7 @@ class WebSocketTransport:
             logger.debug("Failed reading %s", index_path)
             return
         self._asset_scripts = tuple(_SCRIPT_SRC_RE.findall(text))
-        self._asset_css = _extract_stylesheet_links(text)
-        logger.debug(
-            "Asset manifest: %d scripts, %d stylesheets",
-            len(self._asset_scripts),
-            len(self._asset_css),
-        )
+        logger.debug("Asset manifest: %d scripts", len(self._asset_scripts))
 
     # ------------------------------------------------------------------
     # Outbound — main thread → browser

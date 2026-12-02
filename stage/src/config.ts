@@ -18,6 +18,7 @@ export interface CanvasConfig {
 // UI components configuration
 export interface UIConfig {
   showInfoPanel?: boolean;
+  showStatusPanel?: boolean;
   showModePanel?: boolean;
   showViewPanel?: boolean;
   showPerfPanel?: boolean;
@@ -127,6 +128,7 @@ function buildDefaultConfig(): ResolvedMolvisConfig {
       "manipulate",
     ] as ModeType[],
     ui: {
+      showStatusPanel: true,
       showModePanel: true,
       showViewPanel: true,
       showInfoPanel: true,
@@ -203,6 +205,7 @@ export function defaultMolvisConfig(config: MolvisConfig = {}): MolvisConfig {
     // Carry the injected engine reference through verbatim (gui:false only).
     engine: config.engine,
     ui: {
+      showStatusPanel: config.ui?.showStatusPanel ?? d.ui.showStatusPanel,
       showModePanel: config.ui?.showModePanel ?? d.ui.showModePanel,
       showViewPanel: config.ui?.showViewPanel ?? d.ui.showViewPanel,
       showInfoPanel: config.ui?.showInfoPanel ?? d.ui.showInfoPanel,

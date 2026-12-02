@@ -1,32 +1,99 @@
+import {
+  createCSSRuleFromTheme,
+  FluentProvider,
+} from "@fluentui/react-components";
 import type { Molvis } from "@molcrafts/molvis-stage";
+import { FluentShadowRoot } from "@molcrafts/ui/shadow";
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import App from "@/App";
 import { PipelineOperationProvider } from "@/components/viewer/PipelineOperationProvider";
-import { registerThemeRoot, unregisterThemeRoot } from "@/hooks/useTheme";
+import { HostTheme, useTheme } from "@/hooks/useTheme";
 import { MountOptsRoot } from "@/lib/MountOptsRoot";
 import type { MolvisSurface, MountOpts } from "@/lib/mount-opts";
 import { MountOptsStore } from "@/lib/mount-opts-store";
-import { PortalContainerProvider } from "@/lib/portal-container";
+
+function MountTheme({
+  host,
+  theme,
+  children,
+}: {
+  host?: HTMLElement;
+  theme?: "light" | "dark";
+  children: React.ReactNode;
+}) {
+  const readHost = React.useCallback(() => {
+    if (theme || !host) return theme;
+    const scheme = getComputedStyle(host).colorScheme;
+    if (scheme === "light" || scheme === "dark") return scheme;
+    const light = host
+      .closest("[data-jp-theme-light]")
+      ?.getAttribute("data-jp-theme-light");
+    if (light === "true") return "light";
+    if (light === "false") return "dark";
+    return undefined;
+  }, [host, theme]);
+  const subscribe = React.useCallback(
+    (notify: () => void) => {
+      const observer = new MutationObserver(notify);
+      for (let node = host; node; node = node.parentElement ?? undefined) {
+        observer.observe(node, {
+          attributes: true,
+          attributeFilter: ["class", "style", "data-jp-theme-light"],
+        });
+      }
+      return () => observer.disconnect();
+    },
+    [host],
+  );
+  const inherited = React.useSyncExternalStore(subscribe, readHost);
+  return <HostTheme.Provider value={inherited}>{children}</HostTheme.Provider>;
+}
+
+function PageTheme({
+  scope,
+  root,
+  children,
+}: {
+  root: HTMLElement;
+  scope: Document | ShadowRoot;
+  children: React.ReactNode;
+}) {
+  const { theme, providerTheme } = useTheme();
+  React.useLayoutEffect(() => {
+    root.style.colorScheme = theme;
+    window.dispatchEvent(new Event("molvis:theme-change"));
+    return () => {
+      root.style.removeProperty("color-scheme");
+    };
+  }, [root, theme]);
+  React.useLayoutEffect(() => {
+    if (!(scope instanceof Document)) return;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(createCSSRuleFromTheme("body", providerTheme));
+    scope.adoptedStyleSheets = [...scope.adoptedStyleSheets, sheet];
+    return () => {
+      scope.adoptedStyleSheets = scope.adoptedStyleSheets.filter(
+        (item) => item !== sheet,
+      );
+    };
+  }, [scope, providerTheme]);
+
+  return scope instanceof ShadowRoot ? (
+    <FluentShadowRoot root={scope} theme={providerTheme}>
+      {children}
+    </FluentShadowRoot>
+  ) : (
+    <FluentProvider style={{ height: "100%" }} theme={providerTheme}>
+      {children}
+    </FluentProvider>
+  );
+}
 
 /** Extra options for the host integration (not consumed by React tree). */
 export interface MountHostOpts extends MountOpts {
   /**
-   * When `true` (default for cell embeds), mount inside a Shadow DOM
-   * root so the page bundle's Tailwind preflight can not leak into the
-   * host document. The host element's class is mirrored to the shadow
-   * host so theme classes (`dark`) keep working.
-   */
-  useShadowDOM?: boolean;
-  /**
-   * URLs of CSS files to inject into the shadow root. Required when
-   * `useShadowDOM` is true; ignored otherwise.
-   */
-  cssUrls?: string[];
-  /**
-   * Initial theme for the embedded mount (`light` | `dark`). Only used
-   * when `useShadowDOM` is true; standalone mode reads from
-   * `localStorage` via {@link bootstrapTheme}.
+   * Host color mode when the user has no saved preference. Omit to follow the system.
    */
   theme?: "light" | "dark";
   /**
@@ -70,6 +137,7 @@ export interface MountedApp {
 // host directly) is detached from the document, we tear down its Babylon
 // engine. Without this, every cell re-execution leaks a WebGL context +
 // 60 fps render loop.
+export const documentMountSelector = "#root[data-molvis-document]";
 const HOST_ATTR = "data-molvis-mount";
 const mountedApps = new WeakMap<HTMLElement, MountedApp>();
 let removalObserver: MutationObserver | null = null;
@@ -77,12 +145,11 @@ let removalObserver: MutationObserver | null = null;
 function disposeIfTracked(host: HTMLElement): void {
   const mounted = mountedApps.get(host);
   if (!mounted) return;
-  mountedApps.delete(host);
   mounted.dispose();
 }
 
 function disposeRemovedSubtree(node: Node): void {
-  if (!(node instanceof HTMLElement)) return;
+  if (!(node instanceof HTMLElement) || node.isConnected) return;
   disposeIfTracked(node);
   if (typeof node.querySelectorAll === "function") {
     node
@@ -103,10 +170,8 @@ function ensureRemovalObserver(): void {
 }
 
 /**
- * Mount the full MolVis page application into `host`. The standalone
- * entry uses this with `useShadowDOM=false` against `<div id="root">`;
- * the notebook host calls it with `useShadowDOM=true` so each cell is
- * style-isolated from the surrounding notebook.
+ * The standalone page and VS Code mark their document mount in HTML. All
+ * other hosts own only their shadow tree, including its theme and portals.
  *
  * Mounting twice on the same host disposes the previous mount first.
  * Detaching the host from the document (via parent removal) auto-disposes
@@ -118,12 +183,13 @@ export function mountMolvisApp(
 ): MountedApp {
   disposeIfTracked(host);
 
-  const useShadow = opts.useShadowDOM ?? false;
+  const useShadow = !host.matches(documentMountSelector);
 
   let mountTarget: HTMLElement;
-  let portalContainer: HTMLElement | null = null;
+  let scope: ShadowRoot | Document = host.ownerDocument;
+
   if (useShadow) {
-    const shadow = host.attachShadow({ mode: "open" });
+    const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
     if (!host.style.width) host.style.width = "100%";
     if (!host.style.height) host.style.height = "100%";
     if (!host.style.display) host.style.display = "block";
@@ -134,34 +200,12 @@ export function mountMolvisApp(
       host.style.position = "relative";
     }
 
-    // Shadow-scoped CSS inherits tokens from the host, not documentElement.
-    // Register so Settings → Appearance light/dark toggles the host class.
-    // opts.theme seeds only when the user has no stored preference yet.
-    registerThemeRoot(
-      host,
-      opts.theme === "light" || opts.theme === "dark" ? opts.theme : undefined,
-    );
-
-    for (const url of opts.cssUrls ?? []) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = url;
-      shadow.appendChild(link);
-    }
-
-    const wrapper = document.createElement("div");
-    wrapper.style.cssText = "position:absolute;inset:0;overflow:hidden;";
+    const wrapper = host.ownerDocument.createElement("div");
+    wrapper.style.cssText =
+      "position:absolute;inset:0;overflow:hidden;display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);";
     shadow.appendChild(wrapper);
+    scope = shadow;
     mountTarget = wrapper;
-
-    // Radix portals must land inside the shadow root or they lose every
-    // style — see `portal-container.tsx`. A sibling of the wrapper rather
-    // than a child of it: the wrapper clips (`overflow:hidden`) and React
-    // owns its subtree, and portal content is `position: fixed` against the
-    // viewport regardless of where in the shadow tree it sits.
-    portalContainer = document.createElement("div");
-    portalContainer.setAttribute("data-molvis-portals", "");
-    shadow.appendChild(portalContainer);
   } else {
     mountTarget = host;
   }
@@ -178,17 +222,22 @@ export function mountMolvisApp(
   const root: Root = createRoot(mountTarget);
   root.render(
     <React.StrictMode>
-      <MountOptsRoot store={store}>
-        <PortalContainerProvider value={portalContainer}>
-          <PipelineOperationProvider>
-            <App
-              onAppChange={opts.onAppChange}
-              onSurfaceChange={onSurfaceChange}
-              onDropUris={opts.onDropUris}
-            />
-          </PipelineOperationProvider>
-        </PortalContainerProvider>
-      </MountOptsRoot>
+      <MountTheme host={useShadow ? host : undefined} theme={opts.theme}>
+        <PageTheme
+          scope={scope}
+          root={useShadow ? mountTarget : host.ownerDocument.documentElement}
+        >
+          <MountOptsRoot store={store}>
+            <PipelineOperationProvider>
+              <App
+                onAppChange={opts.onAppChange}
+                onSurfaceChange={onSurfaceChange}
+                onDropUris={opts.onDropUris}
+              />
+            </PipelineOperationProvider>
+          </MountOptsRoot>
+        </PageTheme>
+      </MountTheme>
     </React.StrictMode>,
   );
 
@@ -197,11 +246,9 @@ export function mountMolvisApp(
 
   const mounted: MountedApp = {
     dispose() {
+      if (mountedApps.get(host) !== mounted) return;
       mountedApps.delete(host);
       host.removeAttribute(HOST_ATTR);
-      if (useShadow) {
-        unregisterThemeRoot(host);
-      }
       root.unmount();
       // Unmount first: closing the store before teardown would let a
       // subscriber read a closed store mid-unmount.

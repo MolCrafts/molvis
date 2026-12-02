@@ -1,35 +1,52 @@
 import {
-  SpinnerIosRegular as Loader2,
-  AddRegular as Plus,
-  ArrowSyncRegular as RefreshCw,
-  DeleteRegular as Trash2,
-} from "@fluentui/react-icons";
-import {
-  Checkbox,
-  IconAction,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Field,
   Input,
-  SettingsSection,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@molcrafts/ui";
+  makeStyles,
+  Spinner,
+  Switch,
+  Text,
+  tokens,
+} from "@fluentui/react-components";
 import type React from "react";
 import { useCallback, useState } from "react";
+import { ErrorBar } from "@/components/ErrorBar";
 
-import { cn } from "@/lib/utils";
 import { usePluginRuntimeStates } from "../hooks";
 import { pluginManager } from "../manager";
+
+const useStyles = makeStyles({
+  list: {
+    display: "grid",
+    gap: tokens.spacingVerticalM,
+  },
+  item: {
+    display: "grid",
+    gap: tokens.spacingVerticalXS,
+    overflowWrap: "anywhere",
+  },
+  actions: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: tokens.spacingHorizontalS,
+  },
+});
 
 interface PluginsSectionProps {
   sectionId?: string;
 }
 
-/**
- * Settings → Plugins: pipeline-cell row — checkbox is enable + status.
- */
 export const PluginsSection: React.FC<PluginsSectionProps> = ({
   sectionId,
 }) => {
+  const styles = useStyles();
   const plugins = usePluginRuntimeStates();
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,147 +68,111 @@ export const PluginsSection: React.FC<PluginsSectionProps> = ({
   }, [source]);
 
   return (
-    <SettingsSection id={sectionId} title="Plugins">
-      <div className="flex items-end gap-0.5">
-        <Tooltip delayDuration={300}>
-          <TooltipTrigger asChild>
-            <span className="min-w-0 flex-1">
-              <Input
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-                placeholder="owner/repo[@v1.2.3]"
-                className="h-control-compact min-w-0 w-full rounded-none border-0 border-b border-border bg-transparent px-0 shadow-none focus-visible:border-accent focus-visible:ring-0"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void onInstall();
-                }}
-                disabled={busy}
-                aria-label="Plugin source"
-              />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>GitHub owner/repo, optional @tag.</TooltipContent>
-        </Tooltip>
-        <IconAction
-          icon={busy ? <Loader2 className="animate-spin" /> : <Plus />}
-          label="Add"
+    <section id={sectionId}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy) void onInstall();
+        }}
+      >
+        <Field
+          label="Plugin source"
+          hint="GitHub owner/repo with an optional @tag, or a plugin URL."
+        >
+          <Input
+            appearance="underline"
+            value={source}
+            onChange={(_, data) => {
+              setSource(data.value);
+              setFormError(null);
+            }}
+            disabled={busy}
+          />
+        </Field>
+        <Button
+          type="submit"
+          appearance="primary"
           disabled={busy || !source.trim()}
-          onClick={() => void onInstall()}
-        />
-      </div>
-
-      {formError ? (
-        <p className="truncate text-micro text-destructive" title={formError}>
-          {formError}
-        </p>
-      ) : null}
-
-      {plugins.length === 0 ? null : (
-        <ul className="divide-y divide-border">
-          {plugins.map((p) => {
-            const title = p.name ?? p.id ?? p.source;
-            const dimmed = !p.enabled;
-            return (
-              <li
-                key={p.source}
-                className="flex flex-wrap items-center gap-1.5 py-1.5 first:pt-0 last:pb-0"
-              >
-                <EnableStatus
-                  title={title}
-                  enabled={p.enabled}
-                  status={p.status}
-                  error={p.error}
-                  onToggle={() => {
-                    void pluginManager.setEnabled(p.source, !p.enabled);
-                  }}
-                />
-                <div className="min-w-0 flex-1">
-                  <div
-                    className={cn(
-                      "truncate text-label font-medium",
-                      dimmed &&
-                        "text-subtle-foreground line-through decoration-1",
-                    )}
-                  >
-                    {title}
-                    {p.version ? (
-                      <span className="ml-1 font-normal text-muted-foreground no-underline">
-                        {p.version}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div
-                    className="truncate font-mono text-micro text-muted-foreground"
-                    title={
-                      p.resolvedRef && !p.source.includes("@")
-                        ? `${p.source} → ${p.resolvedRef}`
-                        : p.source
+        >
+          Install plugin
+        </Button>
+        {formError && (
+          <ErrorBar
+            message="Could not install the plugin."
+            detail={formError}
+          />
+        )}
+        {busy && <Spinner size="small" label="Installing plugin…" />}
+      </form>
+      <ul className={styles.list}>
+        {plugins.map((p) => {
+          const title = p.name ?? p.id ?? p.source;
+          return (
+            <li key={p.source} className={styles.item}>
+              <Text weight="semibold">
+                {title} {p.version}
+              </Text>
+              <Text>
+                {p.source}
+                {p.resolvedRef &&
+                  !p.source.includes("@") &&
+                  ` @${p.resolvedRef}`}
+              </Text>
+              {p.status === "loading" ? (
+                <Spinner size="small" label={`Loading ${title}…`} />
+              ) : (
+                <Field label={`Enable ${title}`}>
+                  <Switch
+                    checked={p.enabled}
+                    onChange={(_, { checked }) =>
+                      void pluginManager.setEnabled(p.source, checked)
                     }
-                  >
-                    {p.source}
-                    {p.resolvedRef && !p.source.includes("@") ? (
-                      <span className="text-muted-foreground/80">
-                        {" "}
-                        @{p.resolvedRef}
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-                <IconAction
-                  icon={<RefreshCw />}
-                  label="Reload"
-                  onClick={() => void pluginManager.reload(p.source)}
+                  />
+                </Field>
+              )}
+              {p.error && (
+                <ErrorBar
+                  message={`Could not load ${title}.`}
+                  detail={p.error}
                 />
-                <IconAction
-                  icon={<Trash2 />}
-                  label="Remove"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => void pluginManager.uninstall(p.source)}
-                />
-                {p.status === "error" && p.error ? (
-                  <p className="w-full break-words pl-5 font-mono text-micro text-destructive">
-                    {p.error}
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </SettingsSection>
+              )}
+              <div className={styles.actions}>
+                <Button onClick={() => void pluginManager.reload(p.source)}>
+                  Reload
+                </Button>
+                <Dialog modalType="alert">
+                  <DialogTrigger disableButtonEnhancement>
+                    <Button>Remove</Button>
+                  </DialogTrigger>
+                  <DialogSurface>
+                    <DialogBody>
+                      <DialogTitle>Remove {title}?</DialogTitle>
+                      <DialogContent>
+                        Uninstall this plugin from MolVis.
+                      </DialogContent>
+                      <DialogActions>
+                        <DialogTrigger disableButtonEnhancement>
+                          <Button>Cancel</Button>
+                        </DialogTrigger>
+                        <DialogTrigger disableButtonEnhancement>
+                          <Button
+                            appearance="primary"
+                            onClick={() =>
+                              void pluginManager.uninstall(p.source)
+                            }
+                          >
+                            Remove plugin
+                          </Button>
+                        </DialogTrigger>
+                      </DialogActions>
+                    </DialogBody>
+                  </DialogSurface>
+                </Dialog>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 };
-
-function EnableStatus({
-  title,
-  enabled,
-  status,
-  error,
-  onToggle,
-}: {
-  title: string;
-  enabled: boolean;
-  status: string;
-  error?: string;
-  onToggle: () => void;
-}) {
-  if (status === "loading") {
-    return (
-      <span
-        className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-        title="Loading"
-      >
-        <Loader2 className="size-3.5 animate-spin" aria-hidden />
-        <span className="sr-only">Loading {title}</span>
-      </span>
-    );
-  }
-
-  return (
-    <Checkbox
-      aria-label={enabled ? `Disable ${title}` : `Enable ${title}`}
-      title={status === "error" ? (error ?? "Error") : undefined}
-      checked={enabled}
-      onCheckedChange={() => onToggle()}
-    />
-  );
-}

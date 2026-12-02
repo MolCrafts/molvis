@@ -14,6 +14,8 @@ export interface AnnotationLabel {
 }
 
 interface AnnotationOrigin {
+  /** Keep this object at its document position during canvas edits. */
+  locked?: boolean;
   x: number;
   y: number;
 }
@@ -26,7 +28,6 @@ interface AnnotationShape extends AnnotationOrigin {
   stroke?: string;
   /** Stroke width in document units. Zero hides the stroke. */
   strokeWidth?: number;
-  label?: AnnotationLabel;
 }
 
 export const ANNOTATION_CORNERS = [
@@ -43,15 +44,23 @@ export type BracketVariant = (typeof BRACKET_VARIANTS)[number];
 export interface BracketAnnotation extends AnnotationShape {
   kind: "bracket";
   variant: BracketVariant;
-  /** Legacy `label` is used for bottomRight when that corner is omitted. */
   cornerLabels?: Partial<Record<AnnotationCorner, AnnotationLabel>>;
 }
 
 /** Free artwork in document coordinates. Shapes are centred on (x, y). */
 export type SketchAnnotation =
   | (AnnotationOrigin & { kind: "text"; label: AnnotationLabel })
-  | (AnnotationShape & { kind: "rectangle"; fill?: string; radius?: number })
-  | (AnnotationShape & { kind: "ellipse"; fill?: string })
+  | (AnnotationShape & {
+      kind: "rectangle";
+      fill?: string;
+      radius?: number;
+      label?: AnnotationLabel;
+    })
+  | (AnnotationShape & {
+      kind: "ellipse";
+      fill?: string;
+      label?: AnnotationLabel;
+    })
   | BracketAnnotation;
 
 export type ResizableAnnotation = Exclude<SketchAnnotation, { kind: "text" }>;
@@ -126,11 +135,11 @@ export function normalizeAnnotation(item: SketchAnnotation): SketchAnnotation {
     throw new Error("Annotation coordinates must be finite");
   }
   const { x, y, kind } = item;
-  const label =
-    item.label === undefined ? undefined : normalizeLabel(item.label);
+  const lock = item.locked ? { locked: true } : {};
   if (kind === "text") {
-    if (!label?.text.trim()) throw new Error("Text cannot be empty");
-    return { kind, x, y, label };
+    const label = normalizeLabel(item.label);
+    if (!label.text.trim()) throw new Error("Text cannot be empty");
+    return { kind, x, y, label, ...lock };
   }
   if (kind !== "rectangle" && kind !== "ellipse" && kind !== "bracket") {
     throw new Error("Unknown annotation type");
@@ -151,6 +160,7 @@ export function normalizeAnnotation(item: SketchAnnotation): SketchAnnotation {
   if (rotation !== undefined && !Number.isFinite(rotation))
     throw new Error("Annotation rotation must be finite");
   const shape = {
+    ...lock,
     x,
     y,
     width,
@@ -164,7 +174,6 @@ export function normalizeAnnotation(item: SketchAnnotation): SketchAnnotation {
       strokeWidth === undefined
         ? undefined
         : nonnegative(strokeWidth, "Stroke width"),
-    label,
   };
   if (kind === "bracket") {
     if (!BRACKET_VARIANTS.includes(item.variant)) {
@@ -191,13 +200,16 @@ export function normalizeAnnotation(item: SketchAnnotation): SketchAnnotation {
       cornerLabels: Object.keys(normalized).length ? normalized : undefined,
     };
   }
+  const label =
+    item.label === undefined ? undefined : normalizeLabel(item.label);
   const fill =
     item.fill === undefined ? undefined : normalizeSketchColor(item.fill);
   return kind === "ellipse"
-    ? { ...shape, kind, fill }
+    ? { ...shape, kind, fill, label }
     : {
         ...shape,
         kind,
+        label,
         fill,
         radius:
           item.radius === undefined
@@ -258,6 +270,7 @@ function nonnegative(value: number, label: string): number {
   return value;
 }
 
+export const DEFAULT_ANNOTATION_FILL = "#e6e6e6";
 export const DEFAULT_ANNOTATION_STROKE = 0.06;
 
 export function annotationRadius(
@@ -274,11 +287,7 @@ export function annotationLabel(
   item: SketchAnnotation,
   corner: AnnotationCorner,
 ): AnnotationLabel | undefined {
-  if (item.kind !== "bracket") return item.label;
-  return (
-    item.cornerLabels?.[corner] ??
-    (corner === "bottomRight" ? item.label : undefined)
-  );
+  return item.kind === "bracket" ? item.cornerLabels?.[corner] : item.label;
 }
 
 export function withAnnotationLabel(
@@ -292,11 +301,7 @@ export function withAnnotationLabel(
   const cornerLabels = { ...item.cornerLabels };
   if (content) cornerLabels[corner] = content;
   else delete cornerLabels[corner];
-  return {
-    ...item,
-    label: corner === "bottomRight" ? undefined : item.label,
-    cornerLabels,
-  };
+  return { ...item, cornerLabels };
 }
 
 export function annotationText(

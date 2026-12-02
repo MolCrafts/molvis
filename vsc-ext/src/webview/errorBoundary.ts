@@ -25,7 +25,8 @@ export function reportError(
 ): void {
   host.postMessage({
     type: "error",
-    message: `${scope}: ${formatError(error)}`,
+    message: `${scope}.`,
+    detail: formatError(error),
   });
 }
 
@@ -51,12 +52,16 @@ export function runAsync(
  */
 export function installGlobalErrorHandlers(host: HostApi): void {
   window.addEventListener("error", (event: ErrorEvent) => {
-    reportError(host, "Uncaught error", event.error ?? event.message);
+    reportError(
+      host,
+      "The viewer stopped unexpectedly",
+      event.error ?? event.message,
+    );
   });
   window.addEventListener(
     "unhandledrejection",
     (event: PromiseRejectionEvent) => {
-      reportError(host, "Unhandled promise rejection", event.reason);
+      reportError(host, "The viewer operation failed", event.reason);
     },
   );
 }

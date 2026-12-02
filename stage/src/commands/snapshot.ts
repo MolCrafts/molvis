@@ -3,7 +3,7 @@ import {
   type CropBounds,
   contentBounds,
   cropToRect,
-} from "@molcrafts/ui-web-components/image-crop";
+} from "@molcrafts/molvis-core/image-crop";
 import type { MolvisApp } from "../app";
 import { Command, command } from "./base";
 

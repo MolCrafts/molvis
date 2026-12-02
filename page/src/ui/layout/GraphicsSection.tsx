@@ -1,12 +1,9 @@
+import { Field, Switch } from "@fluentui/react-components";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
-import {
-  NumberField,
-  SettingsRow,
-  SettingsSection,
-  Switch,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { NumericSetting } from "./NumericSetting";
 
 interface GraphicsSectionProps {
   app: Molvis | null;
@@ -51,36 +48,32 @@ export const GraphicsSection: React.FC<GraphicsSectionProps> = ({
   };
 
   return (
-    <SettingsSection id={sectionId} title="Graphics">
+    <section id={sectionId}>
       {!app || !state ? (
-        <p className="text-micro text-muted-foreground">Viewer not ready.</p>
+        <p>Viewer not ready.</p>
       ) : (
         <>
-          <SettingsRow
+          <Field
             label="FXAA"
-            tooltip="Smooth jagged edges with fast approximate anti-aliasing."
+            hint="Smooth jagged edges with fast approximate anti-aliasing."
           >
             <Switch
               aria-label="Enable FXAA"
               checked={state.fxaa}
-              onCheckedChange={(c) => patchGraphics({ fxaa: c })}
+              onChange={(_, { checked: c }) => patchGraphics({ fxaa: c })}
             />
-          </SettingsRow>
-          <SettingsRow
-            label="Scale"
-            tooltip="Adjust render resolution relative to the display."
-          >
-            <NumberField
-              aria-label="Render scale"
-              value={state.hardwareScaling}
-              min={0.5}
-              max={2}
-              step={0.1}
-              onChange={(v) => patchGraphics({ hardwareScaling: v })}
-            />
-          </SettingsRow>
+          </Field>
+          <NumericSetting
+            label="Render scale"
+            hint="Adjust render resolution relative to the display."
+            value={state.hardwareScaling}
+            min={0.5}
+            max={2}
+            step={0.1}
+            onCommit={(v) => patchGraphics({ hardwareScaling: v })}
+          />
         </>
       )}
-    </SettingsSection>
+    </section>
   );
 };

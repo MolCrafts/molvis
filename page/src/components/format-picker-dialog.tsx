@@ -1,3 +1,20 @@
+import {
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Field,
+  makeStyles,
+  Select,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
 import {
   BondMappingCancelledError,
@@ -20,20 +37,7 @@ import {
   TRAJECTORY_WHOLE_FILE_CAP_BYTES,
   toIoError,
 } from "@molcrafts/molvis-stage/io";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+
 import {
   createContext,
   type ReactNode,
@@ -43,12 +47,57 @@ import {
   useRef,
   useState,
 } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+
 import {
   isMrecDirectoryOpen,
   isMrecZipFile,
   type OpenTarget,
 } from "@/lib/mrec-open";
+
+const useStyles = makeStyles({
+  dialogSurface: {
+    maxWidth: "28rem",
+    gap: tokens.spacingHorizontalM,
+    padding: tokens.spacingHorizontalL,
+  },
+  visuallyHidden: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  truncated: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  grid: {
+    gridTemplateColumns: "7.5rem minmax(0, 1fr)",
+    display: "grid",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  select: {
+    height: "24px",
+    width: "100%",
+    minWidth: "0px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 type PickerReason = "unknown-extension" | "no-extension";
 
@@ -454,6 +503,8 @@ const FormatPickerDialog: React.FC<FormatPickerDialogProps> = ({
   onPick,
   onCancel,
 }) => {
+  const styles = useStyles();
+
   const guessed = useMemo(() => guessFormatFromBasename(filename), [filename]);
   const [selected, setSelected] = useState<FileFormat | "">(
     guessed ?? FILE_FORMAT_REGISTRY[0]?.format ?? "",
@@ -465,63 +516,65 @@ const FormatPickerDialog: React.FC<FormatPickerDialogProps> = ({
   }, [selected, onPick]);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent className="max-w-dialog-sm gap-3 p-4">
-        <DialogHeader>
-          <DialogTitle className="text-body">Select file format</DialogTitle>
-          {/* Visually hidden: DialogContent requires a Description for a11y. */}
-          <DialogDescription className="sr-only">
-            Choose a parser for {filename}.
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open onOpenChange={(_, { open }) => !open && onCancel()}>
+      <DialogSurface className={styles.dialogSurface}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
+          >
+            Select file format
+          </DialogTitle>
+          <DialogContent>
+            {/* Visually hidden: DialogContent requires a Description for a11y. */}
+            <p className={styles.visuallyHidden}>
+              Choose a parser for {filename}.
+            </p>
+            <div className={styles.content}>
+              <div className={styles.truncated} title={filename}>
+                {filename}
+              </div>
 
-        <div className="space-y-3">
-          <div className="truncate font-mono text-label" title={filename}>
-            {filename}
-          </div>
-
-          <div className="form-grid-columns grid items-center gap-2">
-            <Label
-              htmlFor="file-format-select"
-              className="text-label text-muted-foreground"
-            >
-              File format
-            </Label>
-            <Select
-              value={selected}
-              onValueChange={(v) => setSelected(v as FileFormat)}
-            >
-              <SelectTrigger
-                id="file-format-select"
-                className="h-control-compact w-full min-w-0 text-label"
+              <Field
+                className={styles.grid}
+                label={{ children: "File format", className: styles.label }}
               >
-                <SelectValue placeholder="Choose a format…" />
-              </SelectTrigger>
-              <SelectContent>
-                {FILE_FORMAT_REGISTRY.map((d) => (
-                  <SelectItem
-                    key={d.format}
-                    value={d.format}
-                    className="text-label"
-                    textValue={d.label}
-                  >
-                    {d.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <DialogFooter>
-          <ViewerAction purpose="dismiss" onClick={onCancel}>
-            Cancel
-          </ViewerAction>
-          <ViewerAction disabled={!selected} onClick={handleConfirm}>
-            Import
-          </ViewerAction>
-        </DialogFooter>
-      </DialogContent>
+                <Select
+                  appearance="underline"
+                  value={selected}
+                  onChange={(_, { value: v }) => setSelected(v as FileFormat)}
+                  id="file-format-select"
+                  className={styles.select}
+                >
+                  {FILE_FORMAT_REGISTRY.map((d) => (
+                    <option key={d.format} value={d.format}>
+                      {d.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onCancel} appearance="secondary" size="small">
+              Cancel
+            </Button>
+            <Button
+              disabled={!selected}
+              onClick={handleConfirm}
+              appearance="primary"
+              size="small"
+            >
+              Import
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

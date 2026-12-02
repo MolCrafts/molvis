@@ -5,7 +5,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
 
@@ -67,12 +66,8 @@ export const BackendConnectionProvider: React.FC<ProviderProps> = ({
   }));
   const [status, setStatus] = useState<BackendStatus>("idle");
   const [error, setError] = useState<string | null>(null);
-  const activeDisposerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    activeDisposerRef.current?.();
-    activeDisposerRef.current = null;
-
     if (!app || !config.wsUrl) {
       setStatus("idle");
       setError(null);
@@ -97,13 +92,11 @@ export const BackendConnectionProvider: React.FC<ProviderProps> = ({
       },
     });
 
-    activeDisposerRef.current = dispose;
     return () => {
       cancelled = true;
-      activeDisposerRef.current = null;
       dispose();
     };
-  }, [app, config.wsUrl, config.token, config.session]);
+  }, [app, config]);
 
   const connect = useCallback((target: BackendTarget) => {
     setConfig({

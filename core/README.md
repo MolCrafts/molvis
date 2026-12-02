@@ -24,10 +24,10 @@ Do **not** import `@molcrafts/molwasm` from sketch, stage, or page.
 
 ### Image export
 
-Stage and Sketch use `@molcrafts/ui-web-components/image-export` for the native
-export dialog. Each engine supplies its raster capture or SVG artwork. The
-existing `@molcrafts/molvis-core/image-crop` and `@molcrafts/molvis-core/save-file`
-entry points re-export the shared crop and file APIs.
+The page exports Stage raster captures. The Sketch composer exports editable SVG
+artwork and raster images. Both use the crop and print-resolution primitives in
+`@molcrafts/molvis-core/image-crop` and the browser file sink in
+`@molcrafts/molvis-core/save-file`.
 
 ### Element picker
 

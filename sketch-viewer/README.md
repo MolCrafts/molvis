@@ -26,8 +26,7 @@ instead of loading the CDN bundle.
 ## Standalone Sketch editor
 
 The editor saves completed edits in the current browser tab. Reloading the
-tab restores the drawing, including shapes and text. Use **Sketch files →
-Save Sketch document** to keep a copy for another tab or browser session.
+tab restores the drawing, including shapes and text. Use **Save Sketch document** in the command bar to keep a copy for another tab or browser session.
 
 The editor shipped with Python (`molvis sketch MOLECULE`) has an optional
 linked 3D pane. It starts closed. Click **Show 3D structure** in the top
@@ -64,3 +63,19 @@ npm run build -w @molcrafts/molvis-sketch-viewer
 ```
 
 Page / plugin / vsc-ext builds do not run this.
+
+In edit mode the cube command opens a linked 3D pane. Bundled applications
+resolve its peer `@molcrafts/molvis-stage` from their dependency graph. When
+deploying `dist/main.js` directly as a module script, map
+`@molcrafts/molvis-stage` to the browser ESM bundle of the matching Stage
+release in the page’s import map. The 2D board loads independently, and
+opening the pane loads Stage.
+
+For example, an application that serves its Stage ESM build at
+`./assets/stage.js` can put this map before the viewer’s module script.
+
+```html
+<script type="importmap">
+  { "imports": { "@molcrafts/molvis-stage": "./assets/stage.js" } }
+</script>
+```

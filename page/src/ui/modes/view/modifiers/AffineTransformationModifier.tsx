@@ -1,11 +1,42 @@
+import {
+  Field,
+  Input,
+  makeStyles,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
 import type {
   AffineTransformationModifier as CoreAffine,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label, Switch } from "@molcrafts/ui";
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { modifierFieldGrid } from "./modifier-field-grid";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  grid: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+});
 
 interface Props {
   modifier: CoreAffine;
@@ -24,6 +55,8 @@ export const AffineTransformationModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -35,7 +68,7 @@ export const AffineTransformationModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
       <ScalarSliderRow
         label="Uniform scale"
@@ -52,41 +85,51 @@ export const AffineTransformationModifier: React.FC<Props> = ({
         }}
       />
 
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className={styles.grid}>
         {(["tx", "ty", "tz"] as const).map((key, i) => (
-          <div key={key} className="space-y-1">
-            <Label className="text-micro">{key} (Å)</Label>
-            <Input
-              type="number"
-              step={0.1}
-              className="h-control-compact text-label"
-              value={modifier.translation[i]}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isFinite(v)) return;
-                const t: [number, number, number] = [
-                  ...modifier.translation,
-                ] as [number, number, number];
-                t[i] = v;
-                modifier.setTranslation(t);
-                onUpdate();
-              }}
-              onBlur={() => void applyPipeline()}
-            />
-          </div>
+          <Input
+            appearance="underline"
+            key={key}
+            contentBefore={key.slice(1).toUpperCase()}
+            aria-label={key}
+            contentAfter="Å"
+            input={{ style: { textAlign: "end" } }}
+            type="number"
+            step={0.1}
+            className={styles.input}
+            value={String(modifier.translation[i])}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (!Number.isFinite(v)) return;
+              const t: [number, number, number] = [...modifier.translation] as [
+                number,
+                number,
+                number,
+              ];
+              t[i] = v;
+              modifier.setTranslation(t);
+              onUpdate();
+            }}
+            onBlur={() => void applyPipeline()}
+          />
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <Label className="text-micro">Transform simulation cell</Label>
+      <Field
+        className={styles.row}
+        label={{
+          children: "Transform simulation cell",
+          className: styles.label,
+        }}
+      >
         <Switch
           checked={modifier.transformCell}
-          onCheckedChange={(on) => {
+          onChange={(_, { checked: on }) => {
             modifier.setTransformCell(on);
             void applyPipeline();
           }}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

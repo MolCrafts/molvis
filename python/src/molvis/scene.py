@@ -995,8 +995,6 @@ class Molvis(
             "wsUrl": endpoints.ws_url,
             "token": endpoints.token,
             "session": endpoints.session,
-            "useShadowDOM": True,
-            "cssUrls": list(endpoints.css),
             "surface": "full" if self.gui else "canvas",
         }
         if self.appearance is not None:

@@ -118,7 +118,7 @@ export class TextLabelOverlay implements Overlay, AtomAnchored {
    * Called each render frame by OverlayManager.updateScreenPositions().
    * Projects world → screen and repositions the GUI control.
    */
-  updateScreenPositions(): void {
+  updateScreenPositions(segment?: { end: Vector3; radius: number }): void {
     if (!this._visible) return;
     if (!this._container && !this._textBlock) return;
 
@@ -150,6 +150,37 @@ export class TextLabelOverlay implements Overlay, AtomAnchored {
         return;
       }
       control.isVisible = true;
+      if (segment) {
+        const project = (point: Vector3) =>
+          Vector3.Project(
+            point,
+            Matrix.IdentityReadOnly,
+            transformMatrix,
+            viewportMatrix,
+          );
+        const end = project(segment.end);
+        const dx = end.x - projected.x;
+        const dy = end.y - projected.y;
+        const length = Math.hypot(dx, dy);
+        // Screen-space normal, pointing up for horizontal segments and right for vertical ones.
+        const side = dx < 0 ? -1 : 1;
+        const nx = length ? (side * dy) / length : 0;
+        const ny = length ? (-side * dx) / length : -1;
+        const rim = project(
+          this._worldPos.add(
+            camera.getDirection(Vector3.Right()).scale(segment.radius),
+          ),
+        );
+        const stroke = Math.hypot(rim.x - projected.x, rim.y - projected.y);
+        const clearance =
+          (Math.abs(nx) * control.widthInPixels +
+            Math.abs(ny) * control.heightInPixels) /
+            2 +
+          stroke +
+          4;
+        projected.x += nx * clearance;
+        projected.y += ny * clearance;
+      }
       control.left = `${projected.x - width / 2}px`;
       control.top = `${projected.y - height / 2}px`;
     }
@@ -172,8 +203,10 @@ export class TextLabelOverlay implements Overlay, AtomAnchored {
     const tb = new TextBlock(`${this.id}_tb`, text);
     tb.color = color;
     tb.fontSize = fontSize;
-    tb.outlineWidth = 2;
-    tb.outlineColor = "#000000";
+    if (!background) {
+      tb.outlineWidth = 2;
+      tb.outlineColor = "#000000";
+    }
     tb.isHitTestVisible = false;
     tb.textHorizontalAlignment = TextBlock.HORIZONTAL_ALIGNMENT_CENTER;
     tb.textVerticalAlignment = TextBlock.VERTICAL_ALIGNMENT_CENTER;

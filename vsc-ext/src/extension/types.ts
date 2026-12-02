@@ -17,7 +17,7 @@ export interface Logger {
   debug(message: string): void;
   info(message: string): void;
   warn(message: string): void;
-  error(message: string): void;
+  error(message: string, detail: string): void;
 }
 
 export class VsCodeLogger implements Logger, vscode.Disposable {
@@ -40,9 +40,11 @@ export class VsCodeLogger implements Logger, vscode.Disposable {
     vscode.window.showWarningMessage(message);
   }
 
-  public error(message: string): void {
-    this.channel.appendLine(`[ERROR] ${message}`);
-    vscode.window.showErrorMessage(message);
+  public error(message: string, detail: string): void {
+    this.channel.appendLine(`[ERROR] ${message} ${detail}`);
+    void vscode.window.showErrorMessage(message, "Details").then((choice) => {
+      if (choice === "Details") this.show();
+    });
   }
 
   /** Reveal the MolVis Output channel (activity-bar Help action). */
@@ -86,7 +88,7 @@ export interface PanelRegistry {
       meta: WebviewPanelMeta,
     ) => Promise<void> | void,
   ): Promise<void>;
-  forEach(
+  visitPanels(
     callback: (
       panel: PanelHandle,
       meta: WebviewPanelMeta,

@@ -12,6 +12,7 @@ import {
   Tools,
   Vector3,
 } from "@babylonjs/core";
+import { frameHasStructure } from "./analysis/requirements";
 import type { MolvisApp } from "./app";
 import { CameraAnimator } from "./camera/animator";
 import {
@@ -88,9 +89,15 @@ export class World {
   public highlighter: Highlighter;
   public picker: Picker;
 
+  private renderOrientation = false;
+  private releaseOrientation: () => void;
+
   constructor(canvas: HTMLCanvasElement, engine: Engine, app: MolvisApp) {
     this._engine = engine;
     this._app = app;
+    this.releaseOrientation = app.events.on("frame-rendered", ({ frame }) => {
+      this.renderOrientation = frameHasStructure(frame);
+    });
 
     const scene = new Scene(engine);
     // Hover/pick uses the custom Picker pipeline, so disable Babylon's
@@ -370,7 +377,7 @@ export class World {
 
   public renderOnce() {
     this.scene.render();
-    this.axisHelper?.render();
+    if (this.renderOrientation) this.axisHelper?.render();
     this._app.overlayManager.updateScreenPositions();
   }
 
@@ -441,6 +448,7 @@ export class World {
       this._canvas = null;
     }
     this.camera.detachControl();
+    this.releaseOrientation();
     this.axisHelper?.dispose();
     this._scene.dispose();
   }

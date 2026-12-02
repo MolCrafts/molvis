@@ -1,13 +1,48 @@
+import {
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  ToggleButton,
+  tokens,
+} from "@fluentui/react-components";
+
 import { AtomSpecies } from "@molcrafts/molvis-core";
 import type {
   SelectTypeModifier as CoreSelectTypeModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label, ToggleAction } from "@molcrafts/ui";
+
 import type React from "react";
 import { useMemo } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { SelectionHighlightColor } from "./SelectionHighlightColor";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row: { display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalXS },
+  toggleButton: {
+    height: "auto",
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: CoreSelectTypeModifier;
@@ -32,6 +67,8 @@ export const SelectTypeModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -72,27 +109,29 @@ export const SelectTypeModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
       {frameElements.length > 0 && (
-        <div className="space-y-1.5">
-          <Label className="text-micro">Elements in frame</Label>
-          <div className="flex flex-wrap gap-1">
+        <div className={styles.content}>
+          <Label className={styles.label}>Elements in frame</Label>
+          <div className={styles.row}>
             {frameElements.map((el) => {
               const on = modifier.elements.includes(el);
               return (
-                <ToggleAction
+                <ToggleButton
                   key={el}
-                  selected={on}
-                  className="h-auto px-2 py-0.5 text-micro"
+                  checked={on}
+                  className={styles.toggleButton}
                   onClick={() => {
                     modifier.elements = toggleInList(modifier.elements, el);
                     onUpdate();
                     void applyPipeline();
                   }}
+                  appearance="subtle"
+                  size="small"
                 >
                   {el}
-                </ToggleAction>
+                </ToggleButton>
               );
             })}
           </div>
@@ -100,37 +139,43 @@ export const SelectTypeModifier: React.FC<Props> = ({
       )}
 
       {frameTypes.length > 0 && (
-        <div className="space-y-1.5">
-          <Label className="text-micro">Types in frame</Label>
-          <div className="flex flex-wrap gap-1">
+        <div className={styles.content}>
+          <Label className={styles.label}>Types in frame</Label>
+          <div className={styles.row}>
             {frameTypes.map((t) => {
               const on = modifier.types.includes(t);
               return (
-                <ToggleAction
+                <ToggleButton
                   key={t}
-                  selected={on}
-                  className="h-auto px-2 py-0.5 text-micro"
+                  checked={on}
+                  className={styles.toggleButton}
                   onClick={() => {
                     modifier.types = toggleInList(modifier.types, t);
                     onUpdate();
                     void applyPipeline();
                   }}
+                  appearance="subtle"
+                  size="small"
                 >
                   {t}
-                </ToggleAction>
+                </ToggleButton>
               );
             })}
           </div>
         </div>
       )}
 
-      <div className="space-y-1.5">
-        <Label className="text-micro" htmlFor="select-type-elements">
-          Elements (comma-separated)
-        </Label>
+      <Field
+        className={styles.content}
+        label={{
+          children: "Elements (comma-separated)",
+          className: styles.label,
+        }}
+      >
         <Input
+          appearance="underline"
           id="select-type-elements"
-          className="h-control-compact text-label"
+          className={styles.input}
           key={`el-${modifier.elements.join(",")}`}
           defaultValue={modifier.elements.join(",")}
           placeholder="C, H, O"
@@ -143,14 +188,15 @@ export const SelectTypeModifier: React.FC<Props> = ({
             void applyPipeline();
           }}
         />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-micro" htmlFor="select-type-types">
-          Types (comma-separated)
-        </Label>
+      </Field>
+      <Field
+        className={styles.content}
+        label={{ children: "Types (comma-separated)", className: styles.label }}
+      >
         <Input
+          appearance="underline"
           id="select-type-types"
-          className="h-control-compact text-label"
+          className={styles.input}
           key={`ty-${modifier.types.join(",")}`}
           defaultValue={modifier.types.join(",")}
           placeholder="1, 2"
@@ -163,7 +209,7 @@ export const SelectTypeModifier: React.FC<Props> = ({
             void applyPipeline();
           }}
         />
-      </div>
+      </Field>
 
       <SelectionHighlightColor
         modifier={modifier}

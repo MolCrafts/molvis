@@ -1,15 +1,26 @@
 import {
-  OpenRegular as ExternalLink,
-  ArrowMinimizeRegular as Minimize2,
-} from "@fluentui/react-icons";
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  makeStyles,
+  mergeClasses,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { ArrowMinimizeRegular, OpenRegular } from "@fluentui/react-icons";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { saveBlob } from "@molcrafts/molvis-core/save-file";
 import {
   type MoleculeData,
   type SketchBoardState,
   SketchComposer,
 } from "@molcrafts/molvis-sketch";
-import { Dialog, DialogContent, DialogTitle } from "@molcrafts/ui";
-import { saveBlob } from "@molcrafts/ui-web-components/save-file";
+import { SketchEditor } from "@molcrafts/molvis-sketch-viewer/editor";
+
 import {
   forwardRef,
   type ReactNode,
@@ -21,8 +32,53 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { ViewerToolButton } from "@/components/viewer/ViewerToolButton";
-import { cn } from "@/lib/utils";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    height: "100%",
+    minHeight: "0px",
+    width: "100%",
+    minWidth: "0px",
+    flex: "1",
+    flexDirection: "column",
+  },
+  button: { "& svg": { flexShrink: "0" } },
+  column2: {
+    display: "flex",
+    minHeight: "0px",
+    width: "100%",
+    minWidth: "0px",
+    flex: "1",
+    flexDirection: "column",
+    overflow: "hidden",
+  },
+  overlay: {
+    visibility: "hidden",
+    pointerEvents: "none",
+    position: "absolute",
+    height: "0px",
+    minHeight: "0px",
+    overflow: "hidden",
+    padding: 0,
+  },
+  dialogBody: {
+    flex: 1,
+    minHeight: 0,
+    gridTemplateRows: "auto minmax(0, 1fr)",
+  },
+  dialogSurface: {
+    display: "flex",
+    height: "min(92vh, 900px)",
+    width: "min(94vw, 1400px)",
+    maxWidth: "none",
+    flexDirection: "column",
+    gap: 0,
+    overflow: "hidden",
+    padding: tokens.spacingHorizontalM,
+    "@media (min-width: 640px)": { maxWidth: "none" },
+  },
+});
 
 export interface MolvisSketchRef {
   getMoleculeData(): MoleculeData | null;
@@ -47,32 +103,11 @@ export interface MolvisSketchProps {
   className?: string;
 }
 
-/** After reparent, stage geometry may lag one frame — resize when measurable. */
-function syncBoardToStage(composer: SketchComposer, shell: HTMLElement): void {
-  const stage = shell.querySelector(
-    ".molvis-sketch-composer__stage",
-  ) as HTMLElement | null;
-  if (!stage) return;
-  const apply = () => {
-    const { width, height } = stage.getBoundingClientRect();
-    if (width < 1 || height < 1) return false;
-    composer.board.resize(width, height);
-    return true;
-  };
-  if (apply()) return;
-  requestAnimationFrame(() => {
-    if (apply()) return;
-    requestAnimationFrame(() => {
-      apply();
-    });
-  });
-}
-
 /**
  * React host for `@molcrafts/molvis-sketch` {@link SketchComposer}.
  *
  * - Chrome lives in sketch (`gui: true`); page does not reimplement rails.
- * - Product look: Tailwind maps tokens → `--msk-*` via `.molvis-sketch-host`.
+ * - The composer inherits its engine theme properties from the page.
  * - Pop-out / generate-3D: portal into `composer.extraSlot` (common rail end).
  * - Pop-out reparents a stable shell node (no remount). Shell is moved **back
  *   to the inline anchor before** the dialog unmounts so React never discards
@@ -90,8 +125,9 @@ export const MolvisSketch = forwardRef<MolvisSketchRef, MolvisSketchProps>(
     },
     ref,
   ) => {
+    const styles = useStyles();
+
     const inlineAnchorRef = useRef<HTMLDivElement>(null);
-    const dialogAnchorRef = useRef<HTMLDivElement | null>(null);
     const onExportFileRef = useRef(onExportFile);
     onExportFileRef.current = onExportFile;
 
@@ -99,8 +135,7 @@ export const MolvisSketch = forwardRef<MolvisSketchRef, MolvisSketchProps>(
     const shellRef = useRef<HTMLDivElement | null>(null);
     if (shellRef.current === null && typeof document !== "undefined") {
       const shell = document.createElement("div");
-      shell.className =
-        "molvis-sketch-host flex h-full min-h-0 w-full min-w-0 flex-1 flex-col";
+      shell.className = styles.column;
       shellRef.current = shell;
     }
 
@@ -148,44 +183,30 @@ export const MolvisSketch = forwardRef<MolvisSketchRef, MolvisSketchProps>(
     useEffect(() => {
       const shell = shellRef.current;
       if (!shell) return;
-      composer.mount(shell);
+      const editor = new SketchEditor(composer);
+      editor.mount(shell);
       setExtraSlot(composer.extraSlot);
       return () => {
+        void editor.destroy();
         composer.unmount();
         setExtraSlot(null);
       };
     }, [composer]);
 
-    /** Park shell under `target` and re-measure the canvas. */
-    const reparentShell = useCallback(
-      (target: HTMLElement | null) => {
-        const shell = shellRef.current;
-        if (!shell || !target) return;
-        if (shell.parentElement !== target) {
-          target.appendChild(shell);
-        }
-        syncBoardToStage(composer, shell);
-      },
-      [composer],
-    );
+    /** The composer observes its own stage when the shell changes parents. */
+    const reparentShell = useCallback((target: HTMLElement | null) => {
+      const shell = shellRef.current;
+      if (!shell || !target) return;
+      if (shell.parentElement !== target) {
+        target.appendChild(shell);
+      }
+    }, []);
 
     // Inline parking when not popped out (also after return).
     useLayoutEffect(() => {
       if (poppedOut) return;
       reparentShell(inlineAnchorRef.current);
     }, [poppedOut, reparentShell]);
-
-    // Dialog mount: callback ref so we reparent as soon as the portal node exists
-    // (useLayoutEffect alone can race Radix Presence / conditional Content).
-    const setDialogAnchor = useCallback(
-      (node: HTMLDivElement | null) => {
-        dialogAnchorRef.current = node;
-        if (node) {
-          reparentShell(node);
-        }
-      },
-      [reparentShell],
-    );
 
     /**
      * Close path: move shell back to the inline anchor *before* React tears
@@ -210,20 +231,23 @@ export const MolvisSketch = forwardRef<MolvisSketchRef, MolvisSketchProps>(
       (allowPopout || extraActions) &&
       createPortal(
         <>
-          {allowPopout && (
-            <ViewerToolButton
-              label={poppedOut ? "Return sketch to panel" : "Pop out sketch"}
-              disabled={disabled}
-              className="[&_svg]:shrink-0"
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                handleOpenChange(!poppedOut);
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              {poppedOut ? <Minimize2 /> : <ExternalLink />}
-            </ViewerToolButton>
+          {allowPopout && !poppedOut && (
+            <Tooltip content="Pop out sketch" relationship="label">
+              <Button
+                disabled={disabled}
+                className={styles.button}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  handleOpenChange(true);
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                appearance="subtle"
+                size="small"
+              >
+                <OpenRegular />
+              </Button>
+            </Tooltip>
           )}
           {extraActions}
         </>,
@@ -231,40 +255,54 @@ export const MolvisSketch = forwardRef<MolvisSketchRef, MolvisSketchProps>(
       );
 
     return (
-      <Dialog open={poppedOut} onOpenChange={handleOpenChange}>
+      <>
         {hostActions}
         <div
           ref={inlineAnchorRef}
-          className={cn(
-            "molvis-sketch-container flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden",
+          className={mergeClasses(
+            styles.column2,
             // Keep in layout tree for reparent target; hide only visually when
             // the board lives in the dialog.
-            poppedOut &&
-              "invisible pointer-events-none absolute h-0 min-h-0 overflow-hidden p-0",
+            poppedOut && styles.overlay,
             className,
           )}
           style={{ minHeight: poppedOut ? 0 : minHeight }}
           aria-hidden={poppedOut || undefined}
         />
-        {poppedOut && (
-          <DialogContent
+        <Dialog
+          open={poppedOut}
+          onOpenChange={(_, data) => handleOpenChange(data.open)}
+        >
+          <DialogSurface
             aria-label="2D molecule sketch"
-            // Override default `grid` — a grid row with h-full children collapses
-            // to zero height and leaves the canvas blank after pop-out.
-            className="flex h-[min(92vh,900px)] w-[min(94vw,1400px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
-            showCloseButton={false}
-            // Prevent dismiss from wiping focus mid-draw; return via rail button.
-            onPointerDownOutside={(e) => e.preventDefault()}
-            onInteractOutside={(e) => e.preventDefault()}
+            className={styles.dialogSurface}
           >
-            <DialogTitle className="sr-only">2D molecule sketch</DialogTitle>
-            <div
-              ref={setDialogAnchor}
-              className="molvis-sketch-container flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden"
-            />
-          </DialogContent>
-        )}
-      </Dialog>
+            <DialogBody className={styles.dialogBody}>
+              <DialogTitle
+                action={
+                  <Tooltip
+                    content="Return sketch to panel"
+                    relationship="label"
+                  >
+                    <DialogTrigger action="close">
+                      <Button
+                        appearance="subtle"
+                        size="small"
+                        icon={<ArrowMinimizeRegular />}
+                      />
+                    </DialogTrigger>
+                  </Tooltip>
+                }
+              >
+                2D molecule sketch
+              </DialogTitle>
+              <DialogContent className={styles.column2}>
+                <div ref={reparentShell} className={styles.column2} />
+              </DialogContent>
+            </DialogBody>
+          </DialogSurface>
+        </Dialog>
+      </>
     );
   },
 );

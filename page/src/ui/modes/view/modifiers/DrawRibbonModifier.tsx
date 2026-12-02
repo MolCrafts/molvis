@@ -1,21 +1,52 @@
+import {
+  Field,
+  Label,
+  makeStyles,
+  Select,
+  tokens,
+} from "@fluentui/react-components";
 import type {
   DrawRibbonModifier as CoreDrawRibbonModifier,
   Molvis,
   RibbonColorMode,
 } from "@molcrafts/molvis-stage";
-import {
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
 import { hexToRgb, rgbToHex } from "./color_hex";
+import { ModifierColor } from "./ModifierColor";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    width: "64px",
+    flexShrink: "0",
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    flex: "1",
+    minWidth: "0px",
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+});
 
 interface DrawRibbonModifierProps {
   modifier: CoreDrawRibbonModifier;
@@ -43,6 +74,8 @@ export const DrawRibbonModifier: React.FC<DrawRibbonModifierProps> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -54,43 +87,34 @@ export const DrawRibbonModifier: React.FC<DrawRibbonModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-2 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
       {showDraw && (
         <>
-          <div className="flex items-center gap-2">
-            <Label className="text-micro text-muted-foreground w-16 shrink-0">
-              Coloring
-            </Label>
+          <Field
+            className={styles.row}
+            label={{ children: "Coloring", className: styles.label }}
+          >
             <Select
+              appearance="underline"
               value={modifier.colorMode}
-              onValueChange={(v) => {
+              onChange={(_, { value: v }) => {
                 modifier.colorMode = v as RibbonColorMode;
                 applyPipeline();
               }}
+              aria-label="Cartoon coloring"
+              className={styles.select}
             >
-              <SelectTrigger
-                aria-label="Cartoon coloring"
-                className="h-control-compact text-label flex-1 min-w-0"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {COLOR_MODES.map((m) => (
-                  <SelectItem
-                    key={m.value}
-                    value={m.value}
-                    className="text-label"
-                  >
-                    {m.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
+              {COLOR_MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
             </Select>
-          </div>
+          </Field>
 
           {modifier.colorMode === "ss" && (
-            <div className="space-y-1.5">
+            <div className={styles.content}>
               {(
                 [
                   [
@@ -110,19 +134,15 @@ export const DrawRibbonModifier: React.FC<DrawRibbonModifierProps> = ({
                   ],
                 ] as const
               ).map(([label, rgb, setHex]) => (
-                <div key={label} className="flex items-center gap-2">
-                  <Label className="text-micro text-muted-foreground w-16 shrink-0">
-                    {label}
-                  </Label>
-                  <input
-                    type="color"
+                <div key={label} className={styles.row}>
+                  <Label className={styles.label}>{label}</Label>
+                  <ModifierColor
                     value={rgbToHex(rgb)}
-                    onChange={(e) => {
-                      setHex(e.target.value);
+                    onChange={(hex) => {
+                      setHex(hex);
                       applyPipeline();
                     }}
-                    className="size-control-compact rounded-control cursor-pointer border-0 p-0"
-                    aria-label={`${label} color`}
+                    label={`${label} color`}
                   />
                 </div>
               ))}
@@ -130,21 +150,15 @@ export const DrawRibbonModifier: React.FC<DrawRibbonModifierProps> = ({
           )}
 
           {modifier.colorMode === "uniform" && (
-            <div className="flex items-center gap-2">
-              <Label className="text-micro text-muted-foreground w-16 shrink-0">
-                Color
-              </Label>
-              <input
-                type="color"
+            <div className={styles.row}>
+              <Label className={styles.label}>Color</Label>
+              <ModifierColor
                 value={rgbToHex(modifier.uniformColor)}
-                onChange={(e) => {
-                  modifier.setUniformColor(
-                    hexToRgb(e.target.value, [0.5, 0.5, 0.5]),
-                  );
+                onChange={(hex) => {
+                  modifier.setUniformColor(hexToRgb(hex, [0.5, 0.5, 0.5]));
                   applyPipeline();
                 }}
-                className="size-control-compact rounded-control cursor-pointer border-0 p-0"
-                aria-label="Cartoon uniform color"
+                label="Cartoon uniform color"
               />
             </div>
           )}
@@ -155,7 +169,7 @@ export const DrawRibbonModifier: React.FC<DrawRibbonModifierProps> = ({
             min={0.25}
             max={3.0}
             step={0.05}
-            format={(v) => `${v.toFixed(2)}×`}
+            unit="×"
             onPreview={(v) => {
               modifier.widthScale = v;
               onUpdate();
@@ -172,6 +186,7 @@ export const DrawRibbonModifier: React.FC<DrawRibbonModifierProps> = ({
             min={2}
             max={16}
             step={1}
+            showStepMarks
             format={(v) => `${v}`}
             onPreview={(v) => {
               modifier.smoothness = v;

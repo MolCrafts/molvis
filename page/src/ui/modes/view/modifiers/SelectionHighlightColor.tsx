@@ -1,16 +1,38 @@
-import { ArrowCounterclockwiseRegular as RotateCcwIcon } from "@fluentui/react-icons";
+import {
+  Button,
+  Label,
+  makeStyles,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { ArrowCounterclockwiseRegular } from "@fluentui/react-icons";
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { IconAction, Label } from "@molcrafts/ui";
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { DEFAULT_SELECTION_HIGHLIGHT } from "@/ui/layout/scene-backgrounds";
+import { ModifierColor } from "./ModifierColor";
+
+const useStyles = makeStyles({
+  grid: { display: "grid", gap: tokens.spacingHorizontalS },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  text: {
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  button: { marginLeft: "auto" },
+});
 
 interface SelectionHighlightColorProps {
   modifier: { id: string; highlightColor: string | null };
   app: Molvis | null;
   onUpdate: () => void;
 }
-
-const FALLBACK_DEFAULT = "#89CFF0";
 
 const PIPELINE_COPY = {
   running: "Updating selection highlight color…",
@@ -26,6 +48,8 @@ const PIPELINE_COPY = {
 export const SelectionHighlightColor: React.FC<
   SelectionHighlightColorProps
 > = ({ modifier, app, onUpdate }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -33,7 +57,8 @@ export const SelectionHighlightColor: React.FC<
   );
 
   const themeDefault =
-    app?.styleManager?.getTheme()?.selectionColor ?? FALLBACK_DEFAULT;
+    app?.styleManager?.getTheme()?.selectionColor ??
+    DEFAULT_SELECTION_HIGHLIGHT;
   const color = modifier.highlightColor ?? themeDefault;
   const isCustom = modifier.highlightColor !== null;
 
@@ -48,29 +73,31 @@ export const SelectionHighlightColor: React.FC<
   };
 
   return (
-    <div className="grid gap-2">
+    <div className={styles.grid}>
       <Label htmlFor={`${modifier.id}-highlight-color`}>Highlight Color</Label>
-      <div className="flex items-center gap-2">
-        <input
+      <div className={styles.row}>
+        <ModifierColor
           id={`${modifier.id}-highlight-color`}
-          type="color"
           value={color}
           disabled={!app || pipelineRunning}
-          onChange={(event) => handleColorChange(event.target.value)}
-          className="h-9 w-12 cursor-pointer rounded-control border bg-transparent p-1"
-          aria-label="Selection highlight color"
+          onChange={(hex) => handleColorChange(hex)}
+          label="Selection highlight color"
         />
-        <div className="font-mono text-label text-muted-foreground">
-          {color.toUpperCase()}
-        </div>
+        <div className={styles.text}>{color.toUpperCase()}</div>
         {isCustom ? (
-          <IconAction
-            className="ml-auto"
-            icon={<RotateCcwIcon />}
-            label="Reset highlight color to theme default"
-            onClick={handleReset}
-            disabled={!app || pipelineRunning}
-          />
+          <Tooltip
+            content="Reset highlight color to theme default"
+            relationship="label"
+          >
+            <Button
+              className={styles.button}
+              icon={<ArrowCounterclockwiseRegular />}
+              onClick={handleReset}
+              disabled={!app || pipelineRunning}
+              appearance="subtle"
+              size="small"
+            />
+          </Tooltip>
         ) : null}
       </div>
     </div>

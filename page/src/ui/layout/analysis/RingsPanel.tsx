@@ -1,17 +1,44 @@
 import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Button,
+  Caption1,
+  Link,
+  makeStyles,
+  Text,
+  tokens,
+} from "@fluentui/react-components";
+import { OpenRegular } from "@fluentui/react-icons";
+import {
   detectRings,
   type Molvis,
   type RingInfo,
 } from "@molcrafts/molvis-stage";
-import { Callout, EmptyState, InspectorSection } from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
-import { DocsLink } from "@/components/viewer/DocsLink";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+import { ErrorBar } from "@/components/ErrorBar";
+
 import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
 import { AnalysisPanelShell } from "./AnalysisPanelShell";
 import { AnalysisRunBar } from "./AnalysisRunBar";
 import { ResultSection } from "./ResultSection";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    fontVariantNumeric: "tabular-nums",
+  },
+  button: { width: "100%" },
+});
 
 /** Product compute id — not a molrs catalog key; injected in useAnalysisCatalog. */
 export const RINGS_ANALYSIS_ID = "topology.rings";
@@ -27,6 +54,8 @@ interface RingsPanelProps {
  * No frame scope: detection reads the current frame's bond graph.
  */
 export const RingsPanel: React.FC<RingsPanelProps> = ({ app }) => {
+  const styles = useStyles();
+
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emptyTitle, setEmptyTitle] = useState<string | null>(null);
@@ -102,32 +131,50 @@ export const RingsPanel: React.FC<RingsPanelProps> = ({ app }) => {
         />
       }
     >
-      <InspectorSection title="Rings" subtitle="SSSR" defaultOpen>
-        <DocsLink href={molpyDocsForAnalysis(RINGS_ANALYSIS_ID)}>
-          Topology · molpy handbook
-        </DocsLink>
-      </InspectorSection>
+      <Accordion collapsible defaultOpenItems={["section"]}>
+        <AccordionItem value="section">
+          <AccordionHeader size="small">
+            {"Rings"} <Caption1>SSSR</Caption1>
+          </AccordionHeader>
+          <AccordionPanel>
+            <Link
+              target="_blank"
+              rel="noreferrer"
+              href={molpyDocsForAnalysis(RINGS_ANALYSIS_ID)}
+            >
+              Topology · molpy handbook
+              <OpenRegular aria-hidden />
+            </Link>
+          </AccordionPanel>
+        </AccordionItem>
+      </Accordion>
 
-      {error ? <Callout tone="error">{error}</Callout> : null}
+      {error ? (
+        <ErrorBar message="Could not detect rings." detail={error} />
+      ) : null}
 
       {emptyTitle && !hasPositiveRings ? (
-        <EmptyState density="compact" title={emptyTitle} />
+        <div>
+          <Text weight="semibold">{emptyTitle}</Text>
+        </div>
       ) : null}
 
       {hasPositiveRings && result ? (
         <ResultSection>
-          <div className="flex flex-col gap-2">
-            <p className="text-micro text-muted-foreground tabular-nums">
+          <div className={styles.column}>
+            <p className={styles.text}>
               {result.numRings} ring{result.numRings === 1 ? "" : "s"} ·{" "}
               {ringAtomCount} atom{ringAtomCount === 1 ? "" : "s"} in rings
             </p>
-            <ViewerAction
+            <Button
               onClick={selectRingAtoms}
               disabled={ringAtomCount === 0}
-              className="w-full"
+              className={styles.button}
+              appearance="primary"
+              size="small"
             >
               Select ring atoms
-            </ViewerAction>
+            </Button>
           </div>
         </ResultSection>
       ) : null}

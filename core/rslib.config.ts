@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "@rslib/core";
 
 /**
@@ -7,7 +8,19 @@ import { defineConfig } from "@rslib/core";
  * Watch must not wipe `dist/` — dependents resolve package exports to dist,
  * and a clean mid-rebuild races stage/sketch/page (Module not found).
  */
+const logo = readFileSync(
+  new URL("../.github/assets/molvis-logo.svg", import.meta.url),
+  "utf8",
+);
+
 export default defineConfig({
+  source: {
+    define: {
+      MOLVIS_PRODUCT_MARK_URL: JSON.stringify(
+        `data:image/svg+xml,${encodeURIComponent(logo)}`,
+      ),
+    },
+  },
   lib: [
     {
       format: "esm",

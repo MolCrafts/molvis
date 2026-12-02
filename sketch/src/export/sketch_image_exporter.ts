@@ -24,7 +24,7 @@ import {
   planBondMarks,
   portReachDoc,
 } from "../style/depiction-tokens";
-import { colorForElement, isLabeledElement } from "../style/element_colors";
+import { isLabeledElement } from "../style/element_colors";
 import type { MoleculeData } from "../types";
 
 const DEFAULT_EXPORT_WIDTH = 1200;
@@ -191,10 +191,7 @@ export class SketchImageExporter {
         }
       } else {
         for (const run of label.runs(ink.fontPx)) {
-          const fill =
-            run.role === "charge"
-              ? (atom.color ?? this.theme.labelFill)
-              : (atom.color ?? colorForElement(atom.element));
+          const fill = label.colorForRun(run.role, this.theme.labelFill);
           body.push(
             `<text x="${num(point.x + run.dx)}" y="${num(point.y + run.dy + ink.baselineNudgePx)}" fill="${escapeXml(fill)}" font-family="${escapeXml(ink.fontFamily)}" font-size="${num(run.size)}" font-weight="${run.weight}" text-anchor="${run.anchor}" dominant-baseline="central">${escapeXml(run.text)}</text>`,
           );

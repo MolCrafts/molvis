@@ -34,6 +34,16 @@ system.
 | `python/` | Python controller and packaged application bundles |
 | `docs/` | Current user and developer documentation |
 
+## React page conventions
+
+Import controls and Griffel styling from `@fluentui/react-components` and icons
+from `@fluentui/react-icons`. Keep viewer compositions in
+`page/src/components/viewer` and settings tasks in `page/src/ui/layout`.
+Reuse `NumericSetting` for draft/commit fields. The page mount owns the
+provider, `useTheme` selects its mode, and `core/src/theme.ts` owns the
+teal ramp. Runtime plugins externalize Fluent and inherit the host provider.
+Run `npm run check:ui` and the page's Playwright suite alongside Node unit tests.
+
 ## Working rules
 
 - Search the owning module, package exports, other workspaces, and declared

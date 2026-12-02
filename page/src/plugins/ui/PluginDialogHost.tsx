@@ -1,22 +1,29 @@
-import type { Molvis } from "@molcrafts/molvis-stage";
 import {
+  Button,
   Dialog,
+  DialogBody,
   DialogContent,
-  DialogHeader,
+  DialogSurface,
   DialogTitle,
-} from "@molcrafts/ui";
+  DialogTrigger,
+  makeStyles,
+  Tooltip,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+
+import type { Molvis } from "@molcrafts/molvis-stage";
+
 import type React from "react";
-import { cn } from "@/lib/utils";
+
 import { closePluginDialog } from "@/plugins/contributions/dialog_host";
 import { useOpenPluginDialogId, usePluginDialogs } from "@/plugins/hooks";
-import type { PluginDialogSize } from "@/plugins/types";
 
-const SIZE_CLASS: Record<PluginDialogSize, string> = {
-  md: "sm:max-w-lg",
-  lg: "sm:max-w-2xl",
-  xl: "sm:max-w-4xl max-h-[90vh]",
-  full: "sm:max-w-[min(96vw,1400px)] max-h-[94vh] h-[90vh]",
-};
+const useStyles = makeStyles({
+  md: { maxWidth: "32rem" },
+  lg: { maxWidth: "48rem" },
+  xl: { maxWidth: "64rem" },
+  full: { width: "96vw", maxWidth: "90rem", height: "90vh" },
+});
 
 export interface PluginDialogHostProps {
   app: Molvis | null;
@@ -34,34 +41,33 @@ export const PluginDialogHost: React.FC<PluginDialogHostProps> = ({ app }) => {
 
   const Body = active?.render;
 
+  const styles = useStyles();
+  if (!active || !Body) return null;
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) closePluginDialog();
+      onOpenChange={(_, data) => {
+        if (!data.open) closePluginDialog();
       }}
     >
-      <DialogContent
-        showCloseButton
-        className={cn(
-          "flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0",
-          active ? SIZE_CLASS[active.size ?? "lg"] : SIZE_CLASS.lg,
-        )}
-        aria-describedby={undefined}
-      >
-        {active && Body ? (
-          <>
-            <DialogHeader className="shrink-0 border-b border-border px-4 py-3">
-              <DialogTitle className="text-base font-semibold tracking-tight">
-                {active.title}
-              </DialogTitle>
-            </DialogHeader>
-            <div className="min-h-0 flex-1 overflow-auto">
-              <Body app={app} close={closePluginDialog} />
-            </div>
-          </>
-        ) : null}
-      </DialogContent>
+      <DialogSurface className={styles[active.size ?? "lg"]}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
+          >
+            {active.title}
+          </DialogTitle>
+          <DialogContent>
+            <Body app={app} close={closePluginDialog} />
+          </DialogContent>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

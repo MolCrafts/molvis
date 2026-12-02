@@ -1,13 +1,27 @@
-import type { Molvis } from "@molcrafts/molvis-stage";
 import {
-  SettingsRow,
-  SettingsSection,
+  Field,
+  makeStyles,
+  Radio,
+  RadioGroup,
   Switch,
-  ToggleAction,
-} from "@molcrafts/ui";
+  tokens,
+} from "@fluentui/react-components";
+
+import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { useTheme } from "@/hooks/useTheme";
+import { themeChoices } from "./ThemeToggle";
+
+const useStyles = makeStyles({
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalM,
+    width: "min(100%,26rem)",
+  },
+});
 
 interface AppearanceSectionProps {
   app: Molvis | null;
@@ -22,8 +36,9 @@ export const AppearanceSection: React.FC<AppearanceSectionProps> = ({
   app,
   sectionId,
 }) => {
-  const { theme, setTheme } = useTheme();
-  const [showFps, setShowFps] = useState(true);
+  const styles = useStyles();
+  const { preference, setTheme } = useTheme();
+  const [showFps, setShowFps] = useState(false);
 
   useEffect(() => {
     if (!app) return;
@@ -34,43 +49,33 @@ export const AppearanceSection: React.FC<AppearanceSectionProps> = ({
   }, [app]);
 
   return (
-    <SettingsSection id={sectionId} title="Appearance">
-      <SettingsRow
-        label="Chrome"
-        tooltip="Choose the application color scheme."
-      >
-        <fieldset
-          className="inline-flex m-0 gap-1 border-0 p-0"
-          aria-label="Chrome theme"
+    <section id={sectionId}>
+      <Field label="Theme">
+        <RadioGroup
+          layout="horizontal"
+          value={preference}
+          onChange={(_, { value }) => {
+            const choice = themeChoices.find((item) => item.value === value);
+            if (choice) setTheme(choice.value);
+          }}
         >
-          {(
-            [
-              { id: "light", label: "Light" },
-              { id: "dark", label: "Dark" },
-            ] as const
-          ).map((opt) => (
-            <ToggleAction
-              key={opt.id}
-              selected={theme === opt.id}
-              onClick={() => setTheme(opt.id)}
-              className="min-w-12"
-            >
-              {opt.label}
-            </ToggleAction>
+          {themeChoices.map((choice) => (
+            <Radio key={choice.value} {...choice} />
           ))}
-        </fieldset>
-      </SettingsRow>
-      <SettingsRow label="Show FPS" tooltip="Show renderer frames per second.">
+        </RadioGroup>
+      </Field>
+      <div className={styles.row}>
+        <span>Show frame rate</span>
         <Switch
-          aria-label="Show FPS in info panel"
+          aria-label="Show frame rate"
           checked={showFps}
           disabled={!app}
-          onCheckedChange={(checked) => {
+          onChange={(_, { checked }) => {
             setShowFps(checked);
             app?.settings.setShowFps(checked);
           }}
         />
-      </SettingsRow>
-    </SettingsSection>
+      </div>
+    </section>
   );
 };

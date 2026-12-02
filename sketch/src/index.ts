@@ -104,15 +104,7 @@ export {
   colorForElement,
   SKETCH_ELEMENT_COLORS,
 } from "./style/element_colors";
-export {
-  CANVAS_THEME_FROM_CSS,
-  defaultCanvasTheme,
-  SKETCH_CSS_VARS,
-  SKETCH_THEME_VARS,
-  SKETCH_TOKEN_DEFAULTS,
-  type SketchCssVar,
-  type SketchTokenName,
-} from "./style/tokens";
+
 export type {
   Atom2D,
   Bond2D,
@@ -120,6 +112,7 @@ export type {
   SketchTopology,
   TopologyAtom,
 } from "./types";
+export { createSketchCommandMenu } from "./ui/command_menu";
 export {
   SketchComposer,
   type SketchComposerOptions,

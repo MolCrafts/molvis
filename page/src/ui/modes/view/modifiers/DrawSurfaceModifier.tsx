@@ -1,21 +1,51 @@
+import {
+  Field,
+  Input,
+  makeStyles,
+  Select,
+  tokens,
+} from "@fluentui/react-components";
+
 import type {
   DrawSurfaceModifier as CoreDrawSurfaceModifier,
   Molvis,
   SurfaceFinish,
 } from "@molcrafts/molvis-stage";
-import {
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { hexToRgb, rgbToHex } from "./color_hex";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: { height: "24px", width: "100%", padding: tokens.spacingHorizontalXS },
+  content2: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: CoreDrawSurfaceModifier;
@@ -51,6 +81,8 @@ export const DrawSurfaceModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -67,24 +99,25 @@ export const DrawSurfaceModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-3 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="space-y-1.5">
-        <Label className="text-micro" htmlFor={`surface-color-${modifier.id}`}>
-          Color
-        </Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Color", className: styles.label }}
+      >
         <Input
+          appearance="underline"
           id={`surface-color-${modifier.id}`}
-          type="color"
           aria-label="Surface color"
           value={rgbToHex(style.color)}
-          className="h-control-compact w-full p-1"
+          className={styles.input}
           onChange={(e) => {
             modifier.setStyle({ color: hexToRgb(e.target.value, FALLBACK) });
             repaint();
           }}
+          input={{ type: "color" }}
         />
-      </div>
+      </Field>
 
       <ScalarSliderRow
         label="Opacity"
@@ -100,35 +133,33 @@ export const DrawSurfaceModifier: React.FC<Props> = ({
         onCommit={() => undefined}
       />
 
-      <div className="space-y-1">
-        <Label className="text-label font-semibold">Finish</Label>
+      <Field
+        className={styles.content2}
+        label={{ children: "Finish", className: styles.label2 }}
+      >
         <Select
+          appearance="underline"
           value={style.finish}
-          onValueChange={(v) => {
+          onChange={(_, { value: v }) => {
             modifier.setStyle({ finish: v as SurfaceFinish });
             // The finish is baked into the shader material at build time.
             void applyPipeline();
           }}
+          aria-label="Surface finish"
+          className={styles.select}
         >
-          <SelectTrigger
-            aria-label="Surface finish"
-            className="h-control-compact text-label"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {FINISHES.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {FINISHES.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </Select>
-      </div>
+      </Field>
 
       {style.finish === "contour" && (
         <ScalarSliderRow
-          label="Contour spacing (Å)"
+          label="Contour spacing"
+          unit="Å"
           value={style.contourSpacing}
           min={0.05}
           max={3}

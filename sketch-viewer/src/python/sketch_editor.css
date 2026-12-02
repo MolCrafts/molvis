@@ -1,44 +1,133 @@
 .msk-editor {
-  --msk-left: 55fr;
-  --msk-right: 45fr;
+  container: sketch-editor / inline-size;
+  flex: 1 1 auto;
+  --molvis-drawing-width: 55fr;
+  --molvis-structure-width: 45fr;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
-  color: var(--msk-ink, #20242b);
-  background: var(--msk-rail-bg, #f3f4f6);
-  font: 12px/1.4 var(--msk-font, system-ui, sans-serif);
+  color: var(--colorNeutralForeground1);
+  background: var(--colorNeutralBackground1);
+  font: var(--fontSizeBase200) / var(--lineHeightBase200) var(--fontFamilyBase);
 }
-.msk-editor[data-open="true"] {
-  grid-template-columns: minmax(0, var(--msk-left)) 6px minmax(0, var(--msk-right));
+.msk-editor[data-open="true"]
+  .molvis-sketch-composer[data-gui="true"][data-readonly="false"] {
+  grid-template-columns: 48px minmax(0, var(--molvis-drawing-width)) auto 6px minmax(
+      0,
+      var(--molvis-structure-width)
+    );
 }
-.msk-editor [hidden] { display: none !important; }
-.msk-editor *, .msk-editor *::before, .msk-editor *::after { box-sizing: border-box; }
-.msk-editor__drawing, .msk-editor__3d, .msk-editor__stage { min-width: 0; min-height: 0; overflow: hidden; }
-.msk-editor__drawing > .molvis-sketch-composer { border-radius: 0; border: 0; }
-.msk-editor__toggle svg, .msk-editor__header svg, .msk-editor__status svg {
-  width: 18px; height: 18px; fill: none; stroke: currentColor;
-  stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+.msk-editor__3d {
+  grid-row: 3;
+  grid-column: 5;
 }
-.msk-editor__toggle[aria-pressed="true"] { color: #007f85; background: #dceff0; }
-.msk-editor__3d { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-.msk-editor__header { display: flex; align-items: center; justify-content: flex-end; height: 34px; padding: 0 6px; border-bottom: 1px solid var(--msk-sep, #d1d5da); }
-.msk-editor__close { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 3px; color: inherit; background: transparent; cursor: pointer; }
-.msk-editor__close:hover { background: #e1e5e9; }
-.msk-editor__stage { --molvis-ui-panel-fg: #edf7f7; position: relative; background: #fff; }
-.msk-editor__status { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 5px 10px; border-top: 1px solid var(--msk-sep, #d1d5da); }
-.msk-editor__status:has(p:empty) { display: none; }
-.msk-editor__status p { margin: 0; overflow-wrap: anywhere; }
-.msk-editor__status p[data-kind="error"] { color: #a52626; }
-.msk-editor__status button { display: grid; place-items: center; flex-shrink: 0; margin-left: auto; width: 28px; height: 28px; border: 1px solid var(--msk-sep, #d1d5da); border-radius: 3px; background: transparent; color: inherit; cursor: pointer; }
-.msk-editor__divider { cursor: col-resize; background: var(--msk-sep, #d1d5da); touch-action: none; }
-.msk-editor__divider:hover, .msk-editor__divider:focus-visible { background: #007f85; }
-.msk-editor :focus-visible { outline: 2px solid #007f85; outline-offset: -2px; }
-.msk-editor ::selection { color: #063f42; background: #bce7e8; }
-@media (max-width: 720px) {
-  .msk-editor[data-open="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, var(--msk-left)) 6px minmax(0, var(--msk-right)); }
-  .msk-editor__divider { cursor: row-resize; }
-  .msk-editor__header { height: 30px; }
+.msk-editor__divider {
+  grid-row: 3;
+  grid-column: 4;
+}
+.msk-editor__theme {
+  order: 1;
+}
+.msk-editor *,
+.msk-editor *::before,
+.msk-editor *::after {
+  box-sizing: border-box;
+}
+.msk-editor__drawing,
+.msk-editor__3d,
+.msk-editor__stage {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.msk-editor__drawing > .molvis-sketch-composer {
+  border-radius: 0;
+  border: 0;
+}
+.msk-editor__icon {
+  display: inline-block;
+  inline-size: 20px;
+  block-size: 20px;
+  border: 10px solid currentColor;
+  mask-size: contain;
+}
+.msk-editor__3d {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.msk-editor__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  height: 36px;
+  padding-inline: var(--spacingHorizontalL) var(--spacingHorizontalS);
+  border-bottom: 1px solid var(--colorNeutralStroke1);
+}
+.msk-editor__header h2 {
+  margin: 0;
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+}
+.msk-editor__stage {
+  position: relative;
+  background: Canvas;
+}
+.msk-editor__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--colorNeutralStroke1);
+}
+.msk-editor__status[hidden] {
+  display: none;
+}
+.msk-editor__status p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.msk-editor__divider {
+  cursor: col-resize;
+  background: var(--colorNeutralStroke1);
+  touch-action: none;
+}
+.msk-editor__divider:hover,
+.msk-editor__divider:focus-visible {
+  background: var(--colorBrandForeground1);
+}
+.msk-editor :focus-visible {
+  outline: 2px solid var(--colorBrandForeground1);
+  outline-offset: -2px;
+}
+.msk-editor ::selection {
+  color: HighlightText;
+  background: Highlight;
+}
+
+.msk-editor [hidden] {
+  display: none;
+}
+@container sketch-editor (max-width: 720px) {
+  .msk-editor[data-open="true"]
+    .molvis-sketch-composer[data-gui="true"][data-readonly="false"] {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-rows: 40px 40px minmax(0, var(--molvis-drawing-width)) 6px minmax(
+        0,
+        var(--molvis-structure-width)
+      );
+  }
+  .msk-editor__3d {
+    grid-row: 5;
+    grid-column: 1 / -1;
+  }
+  .msk-editor__divider {
+    grid-row: 4;
+    grid-column: 1 / -1;
+    cursor: row-resize;
+  }
 }

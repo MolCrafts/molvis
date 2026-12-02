@@ -1,12 +1,45 @@
-import type { Molvis } from "@molcrafts/molvis-stage";
 import {
+  Button,
   Dialog,
+  DialogActions,
+  DialogBody,
   DialogContent,
-  DialogFooter,
-  DialogHeader,
+  DialogSurface,
   DialogTitle,
-} from "@molcrafts/ui";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+  DialogTrigger,
+  makeStyles,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+
+import type { Molvis } from "@molcrafts/molvis-stage";
+
+const useStyles = makeStyles({
+  dialogSurface: {
+    maxWidth: "28rem",
+    gap: tokens.spacingHorizontalM,
+    padding: tokens.spacingHorizontalL,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  grid: {
+    display: "grid",
+    width: "100%",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  grid2: {
+    display: "grid",
+    width: "100%",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  button: { width: "100%" },
+});
 
 /** True when the working tree has edits not yet committed to molrs HEAD. */
 export function sceneHasUnsavedEdits(app: Molvis | null): boolean {
@@ -46,49 +79,69 @@ export const UnsavedSceneDialog: React.FC<UnsavedSceneDialogProps> = ({
   onDiscard,
   saveLabel = "Save",
 }) => {
+  const styles = useStyles();
+
   const threeWay = onDiscard !== undefined;
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
+      onOpenChange={(_, { open: next }) => {
         if (!next && !busy) onCancel();
       }}
     >
-      <DialogContent
-        className="max-w-dialog-sm gap-3 p-4"
-        aria-busy={busy}
-        showCloseButton={!busy}
-      >
-        <DialogHeader>
-          <DialogTitle className="text-body">{title}</DialogTitle>
-        </DialogHeader>
-        <p className="text-micro text-muted-foreground">{description}</p>
-        <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
-          <div
-            className={
-              threeWay
-                ? "grid w-full grid-cols-3 gap-1.5"
-                : "grid w-full grid-cols-2 gap-1.5"
+      <DialogSurface className={styles.dialogSurface} aria-busy={busy}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              busy ? undefined : (
+                <Tooltip content="Close dialog" relationship="label">
+                  <DialogTrigger action="close" disableButtonEnhancement>
+                    <Button appearance="subtle" icon={<DismissRegular />} />
+                  </DialogTrigger>
+                </Tooltip>
+              )
             }
           >
-            <ViewerAction className="w-full" disabled={busy} onClick={onSave}>
-              {saveLabel}
-            </ViewerAction>
-            {threeWay && (
-              <ViewerAction
-                className="w-full"
+            {title}
+          </DialogTitle>
+          <DialogContent>
+            <p className={styles.text}>{description}</p>
+          </DialogContent>
+          <DialogActions>
+            <div className={threeWay ? styles.grid : styles.grid2}>
+              <Button
+                className={styles.button}
                 disabled={busy}
-                onClick={onDiscard}
+                onClick={onSave}
+                appearance="primary"
+                size="small"
               >
-                Don’t save
-              </ViewerAction>
-            )}
-            <ViewerAction className="w-full" disabled={busy} onClick={onCancel}>
-              Cancel
-            </ViewerAction>
-          </div>
-        </DialogFooter>
-      </DialogContent>
+                {saveLabel}
+              </Button>
+              {threeWay && (
+                <Button
+                  className={styles.button}
+                  disabled={busy}
+                  onClick={onDiscard}
+                  appearance="primary"
+                  size="small"
+                >
+                  Don’t save
+                </Button>
+              )}
+              <Button
+                className={styles.button}
+                disabled={busy}
+                onClick={onCancel}
+                appearance="primary"
+                size="small"
+              >
+                Cancel
+              </Button>
+            </div>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

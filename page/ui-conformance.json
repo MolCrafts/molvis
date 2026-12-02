@@ -1,0 +1,20 @@
+{
+  "host": "react",
+  "brand": "../core/src/theme.ts",
+  "roots": ["src"],
+  "libraries": {
+    "@dnd-kit/core": "Drag sensors for rearranging pipeline modifiers",
+    "@dnd-kit/sortable": "Sortable pipeline modifier rows",
+    "@dnd-kit/utilities": "Transforms for dragged pipeline rows",
+    "react-resizable-panels": "Keyboard and pointer resizing of viewer panels",
+    "@molcrafts/molplot": "Scientific plots for trajectory and analysis results",
+    "@molcrafts/molvis-stage": "Molecular scene and trajectory rendering in the 3D canvas",
+    "@molcrafts/molvis-sketch": "Molecular drawing and editing on the 2D board"
+  },
+  "scientificColor": {
+    "src/ui/layout/scene-backgrounds.ts": "Scientific colors for the scene background, screenshot, unit cell and selection highlight."
+  },
+  "plainCss": {
+    "public/document.css": "Shared document theme, semantic element reset, viewport sizing and mobile text scaling."
+  }
+}

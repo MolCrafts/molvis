@@ -60,12 +60,14 @@ export class ContextMenuHost {
       return false;
     }
 
-    if (!this.ensureMenu()) {
-      return false;
+    if (!this.menu?.isConnected) {
+      this.menu = document.createElement(
+        "molvis-context-menu",
+      ) as MolvisContextMenu;
+      this.app.uiContainer.append(this.menu);
     }
-    if (!this.menu) return false;
 
-    contextMenuRegistry.activate(this.menuId, () => this.hide());
+    contextMenuRegistry.activate(this, () => this.hide());
     this.menu.show(x, y, this.wrapMenuItems(resolved));
     this.isVisible_ = true;
     this.addDocumentListeners();
@@ -81,7 +83,7 @@ export class ContextMenuHost {
 
     const wasVisible = this.isVisible_;
     this.isVisible_ = false;
-    contextMenuRegistry.deactivate(this.menuId);
+    contextMenuRegistry.deactivate(this);
 
     if (wasVisible && this.onCloseCallback) {
       this.onCloseCallback();
@@ -103,34 +105,12 @@ export class ContextMenuHost {
 
   public dispose(): void {
     this.removeDocumentListeners();
-    contextMenuRegistry.deactivate(this.menuId);
+    contextMenuRegistry.deactivate(this);
     if (this.menu) {
       this.menu.remove();
       this.menu = null;
     }
     this.isVisible_ = false;
-  }
-
-  private ensureMenu(): boolean {
-    if (this.menu?.isConnected) {
-      return true;
-    }
-
-    const existing = document.getElementById(
-      this.menuId,
-    ) as MolvisContextMenu | null;
-    if (existing) {
-      this.menu = existing;
-      return true;
-    }
-
-    const menu = document.createElement(
-      "molvis-context-menu",
-    ) as MolvisContextMenu;
-    menu.id = this.menuId;
-    this.app.uiContainer.appendChild(menu);
-    this.menu = menu;
-    return true;
   }
 
   private wrapMenuItems(items: MenuItem[]): MenuItem[] {
@@ -162,14 +142,6 @@ export class ContextMenuHost {
     });
   }
 
-  private moveFocus(delta: number): void {
-    this.menu?.moveFocus(delta);
-  }
-
-  private activateFocused(): void {
-    this.menu?.activateFocused();
-  }
-
   private handleDocumentClick(e: MouseEvent): void {
     if (!this.isVisible_ || !this.menu) return;
     // Only primary-button clicks dismiss (not right-button / aux).
@@ -189,42 +161,9 @@ export class ContextMenuHost {
   private handleKeyDown(e: KeyboardEvent): void {
     if (!this.isVisible_) return;
 
-    switch (e.key) {
-      case "Escape":
-        this.hide();
-        e.stopPropagation();
-        e.preventDefault();
-        break;
-      case "ArrowDown":
-        this.moveFocus(1);
-        e.preventDefault();
-        e.stopPropagation();
-        break;
-      case "ArrowUp":
-        this.moveFocus(-1);
-        e.preventDefault();
-        e.stopPropagation();
-        break;
-      case "ArrowRight":
-        this.menu?.openFocusedFolder();
-        e.preventDefault();
-        e.stopPropagation();
-        break;
-      case "Enter":
-      case " ":
-        this.activateFocused();
-        e.preventDefault();
-        e.stopPropagation();
-        break;
-      case "ArrowLeft":
-        if (this.menu?.isFlyoutOpen()) {
-          this.menu.closeFlyout();
-          e.preventDefault();
-          e.stopPropagation();
-        }
-        break;
-      default:
-        break;
+    if (e.key === "Escape" && !e.defaultPrevented) {
+      this.hide();
+      e.preventDefault();
     }
   }
 
@@ -234,12 +173,12 @@ export class ContextMenuHost {
     // capture listener here closed the just-opened menu and forced a second
     // right-click to open anything.
     document.addEventListener("click", this.boundHandleDocumentClick, true);
-    document.addEventListener("keydown", this.boundHandleKeyDown, true);
+    document.addEventListener("keydown", this.boundHandleKeyDown);
   }
 
   private removeDocumentListeners(): void {
     document.removeEventListener("click", this.boundHandleDocumentClick, true);
-    document.removeEventListener("keydown", this.boundHandleKeyDown, true);
+    document.removeEventListener("keydown", this.boundHandleKeyDown);
   }
 }
 

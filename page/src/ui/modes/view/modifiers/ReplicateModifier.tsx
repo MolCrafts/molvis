@@ -1,10 +1,41 @@
+import {
+  Field,
+  Input,
+  makeStyles,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
 import type {
   ReplicateModifier as CoreReplicate,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label, Switch } from "@molcrafts/ui";
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { modifierFieldGrid } from "./modifier-field-grid";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  grid: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+});
 
 interface Props {
   modifier: CoreReplicate;
@@ -23,6 +54,8 @@ export const ReplicateModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -43,9 +76,9 @@ export const ReplicateModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className={styles.grid}>
         {(
           [
             ["nx", modifier.nx],
@@ -53,31 +86,35 @@ export const ReplicateModifier: React.FC<Props> = ({
             ["nz", modifier.nz],
           ] as const
         ).map(([key, value]) => (
-          <div key={key} className="space-y-1">
-            <Label className="text-micro">{key}</Label>
-            <Input
-              type="number"
-              min={1}
-              max={20}
-              step={1}
-              className="h-control-compact text-label"
-              value={value}
-              onChange={(e) => setAxis(key, e.target.value)}
-              onBlur={() => void applyPipeline()}
-            />
-          </div>
+          <Input
+            appearance="underline"
+            key={key}
+            contentBefore={key.slice(1).toUpperCase()}
+            aria-label={key}
+            input={{ style: { textAlign: "end" } }}
+            type="number"
+            min={1}
+            max={20}
+            step={1}
+            className={styles.input}
+            value={String(value)}
+            onChange={(e) => setAxis(key, e.target.value)}
+            onBlur={() => void applyPipeline()}
+          />
         ))}
       </div>
-      <div className="flex items-center justify-between gap-2">
-        <Label className="text-micro">Adjust simulation cell</Label>
+      <Field
+        className={styles.row}
+        label={{ children: "Adjust simulation cell", className: styles.label }}
+      >
         <Switch
           checked={modifier.adjustBox}
-          onCheckedChange={(on) => {
+          onChange={(_, { checked: on }) => {
             modifier.setAdjustBox(on);
             void applyPipeline();
           }}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

@@ -21,27 +21,26 @@ import {
   labelMask,
   planBondMarks,
 } from "../style/depiction-tokens";
-import { colorForElement, isLabeledElement } from "../style/element_colors";
+import { isLabeledElement } from "../style/element_colors";
 import { defaultCanvasTheme } from "../style/tokens";
 import type { MoleculeData } from "../types";
 import type { ViewportCoords } from "./coords";
 
 export interface SketchRenderTheme {
-  /** Paper background — token `--msk-stage-bg`. */
+  /** Paper background. */
   background: string;
-  /** Bond / carbon skeleton stroke — token `--msk-ink`. */
+  /** Bond / carbon skeleton stroke. */
   bondStroke: string;
-  /** Selection / hover / marquee — token `--msk-active-ink`. */
+  /** Selection / hover / marquee. */
   selectionStroke: string;
-  /** Fallback label fill — token `--msk-ink`. */
+  /** Fallback label fill. */
   labelFill: string;
-  /** Port (attachment point) markers — token `--msk-port`. */
+  /** Port (attachment point) markers. */
   portStroke: string;
 }
 
 /**
- * Token fallbacks for headless / pre-mount. Hosts override via `--msk-*`
- * (see {@link readCanvasThemeFromHost}).
+ * Default paints for headless boards and image export.
  */
 export const DEFAULT_THEME: SketchRenderTheme = defaultCanvasTheme();
 export interface SketchRenderState {
@@ -300,10 +299,7 @@ export class SketchRenderer {
         for (const run of label.runs(fontPx)) {
           ctx.font = `${run.weight} ${run.size}px ${ink.fontFamily}`;
           ctx.textAlign = run.anchor === "middle" ? "center" : "left";
-          ctx.fillStyle =
-            run.role === "charge"
-              ? (atom.color ?? this.theme.labelFill)
-              : (atom.color ?? colorForElement(atom.element));
+          ctx.fillStyle = label.colorForRun(run.role, this.theme.labelFill);
           ctx.fillText(
             run.text,
             p.x + run.dx,

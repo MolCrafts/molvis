@@ -1,18 +1,72 @@
+import {
+  Input,
+  makeStyles,
+  Select,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
+
 import type {
   AnalysisParamSpec,
   AnalysisParamValues,
 } from "@molcrafts/molvis-stage";
-import {
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Switch,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useId } from "react";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    display: "flex",
+    minWidth: "0px",
+    cursor: "default",
+    alignItems: "baseline",
+    gap: tokens.spacingHorizontalXS,
+  },
+  truncated: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    flexShrink: "0",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  column2: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalXS,
+  },
+  select: {
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    minWidth: "0px",
+    fontVariantNumeric: "tabular-nums",
+  },
+  text2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground3,
+  },
+});
 
 /**
  * Renders a compute's parameters straight from the molrs catalog schema.
@@ -53,6 +107,8 @@ export const AnalysisParamsForm: React.FC<AnalysisParamsFormProps> = ({
   onChange,
   disabled,
 }) => {
+  const styles = useStyles();
+
   if (params.length === 0) {
     return null;
   }
@@ -61,7 +117,7 @@ export const AnalysisParamsForm: React.FC<AnalysisParamsFormProps> = ({
     onChange({ ...values, [key]: value });
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={styles.column}>
       {params.map((spec) => (
         <ParamField
           key={spec.key}
@@ -86,37 +142,28 @@ function ParamField({
   onChange: (next: number | boolean | string) => void;
   disabled?: boolean;
 }) {
+  const styles = useStyles();
+
   // Switch and Select render buttons, not native inputs, so bind the label by
   // id instead of wrapping the control in it.
   const controlId = useId();
   const label = (
-    <label
-      htmlFor={controlId}
-      className="flex min-w-0 cursor-default items-baseline gap-1"
-    >
-      <span className="truncate text-micro">{spec.label}</span>
-      {spec.unit && (
-        <span className="shrink-0 text-micro text-muted-foreground">
-          {spec.unit}
-        </span>
-      )}
-      {spec.optional && (
-        <span className="shrink-0 text-micro text-muted-foreground">
-          (optional)
-        </span>
-      )}
+    <label htmlFor={controlId} className={styles.label}>
+      <span className={styles.truncated}>{spec.label}</span>
+      {spec.unit && <span className={styles.text}>{spec.unit}</span>}
+      {spec.optional && <span className={styles.text}>(optional)</span>}
     </label>
   );
 
   if (spec.kind === "bool") {
     return (
-      <div className="flex items-center justify-between gap-2">
+      <div className={styles.row}>
         {label}
         <Switch
           id={controlId}
           checked={value === true}
-          onCheckedChange={onChange}
           disabled={disabled}
+          onChange={(_, { checked }) => onChange(checked)}
         />
       </div>
     );
@@ -124,26 +171,21 @@ function ParamField({
 
   if (spec.kind === "select") {
     return (
-      <div className="flex flex-col gap-1">
+      <div className={styles.column2}>
         {label}
         <Select
+          appearance="underline"
           value={String(value)}
-          onValueChange={onChange}
           disabled={disabled}
+          onChange={(_, { value }) => onChange(value)}
+          id={controlId}
+          className={styles.select}
         >
-          <SelectTrigger
-            id={controlId}
-            className="h-control-compact px-2 text-label"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(spec.options ?? []).map((option) => (
-              <SelectItem key={option} value={option} className="text-label">
-                {option}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {(spec.options ?? []).map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
         </Select>
       </div>
     );
@@ -152,11 +194,12 @@ function ParamField({
   const numeric = spec.kind === "int" || spec.kind === "float";
   const caption = LIST_CAPTION[spec.kind];
   return (
-    <div className="flex flex-col gap-1">
+    <div className={styles.column2}>
       {label}
       <Input
+        appearance="underline"
         id={controlId}
-        className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+        className={styles.input}
         inputMode={numeric ? "decimal" : "text"}
         value={String(value)}
         placeholder={LIST_PLACEHOLDER[spec.kind] ?? String(spec.default)}
@@ -173,9 +216,7 @@ function ParamField({
       {/* Caption line under the control, as Field does for estimates —
           the label row keeps its htmlFor binding, which Field's span
           cannot provide. */}
-      {caption ? (
-        <span className="text-micro text-subtle-foreground">{caption}</span>
-      ) : null}
+      {caption ? <span className={styles.text2}>{caption}</span> : null}
     </div>
   );
 }

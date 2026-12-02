@@ -6,12 +6,14 @@ export interface ViewerOperationFeedback {
   phase: Extract<ViewerOperationPhase, "running" | "success" | "error">;
   message: string;
   detail?: string;
+  explanation?: string;
 }
 
 export interface ViewerOperationCopy {
   running: string;
   success: string;
   error: string;
+  errorHint?: string;
   runningDetail?: string;
   successDetail?: string;
 }
@@ -28,12 +30,6 @@ export interface ViewerOperationOptions {
 export type ViewerOperationResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: unknown };
-
-interface LastOperation {
-  task: () => unknown | Promise<unknown>;
-  copy: ViewerOperationCopy;
-  options: ViewerOperationOptions;
-}
 
 function afterNextPaint(): Promise<void> {
   if (typeof requestAnimationFrame === "undefined") return Promise.resolve();
@@ -64,7 +60,6 @@ export function useViewerOperation() {
   const mountedRef = useRef(true);
   const generationRef = useRef(0);
   const successTimerRef = useRef<number | null>(null);
-  const lastOperationRef = useRef<LastOperation | null>(null);
 
   const clearSuccessTimer = useCallback(() => {
     if (successTimerRef.current !== null) {
@@ -114,11 +109,6 @@ export function useViewerOperation() {
           detail: copy.runningDetail,
         });
       }
-      lastOperationRef.current = {
-        task,
-        copy,
-        options,
-      } as LastOperation;
 
       if (options.paintRunning !== false) {
         await afterNextPaint();
@@ -173,6 +163,7 @@ export function useViewerOperation() {
           setFeedback({
             phase: "error",
             message: copy.error,
+            explanation: copy.errorHint,
             detail,
           });
         }
@@ -187,11 +178,5 @@ export function useViewerOperation() {
     [clearSuccessTimer],
   );
 
-  const retry = useCallback(async () => {
-    const last = lastOperationRef.current;
-    if (!last) return;
-    await run(last.task, last.copy, last.options);
-  }, [run]);
-
-  return { feedback, running, run, retry, reset };
+  return { feedback, running, run, reset };
 }

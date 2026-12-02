@@ -18,7 +18,7 @@ export function createHotReloadWatcher(
     }
 
     reloadTimer = setTimeout(() => {
-      void panelRegistry.forEach((panel, meta) => {
+      void panelRegistry.visitPanels((panel, meta) => {
         panel.webview.html = meta.getHtml();
       });
     }, 300);

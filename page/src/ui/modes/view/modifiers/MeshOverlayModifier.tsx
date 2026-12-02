@@ -1,9 +1,39 @@
+import { Label, makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   MeshOverlayModifier as Core,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Label } from "@molcrafts/ui";
+
 import type React from "react";
+
+const useStyles = makeStyles({
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+  content2: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  truncated: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    fontVariantNumeric: "tabular-nums",
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -19,24 +49,26 @@ interface Props {
  * project restored without the file that carried the geometry.
  */
 export const MeshOverlayModifier: React.FC<Props> = ({ modifier }) => {
+  const styles = useStyles();
+
   return (
-    <div className="space-y-2">
-      <div className="space-y-1">
-        <Label className="text-micro text-muted-foreground">Source file</Label>
+    <div className={styles.content}>
+      <div className={styles.content2}>
+        <Label className={styles.label}>Source file</Label>
         <div
-          className="truncate font-mono text-label"
+          className={styles.truncated}
           title={modifier.sourceName || "unknown"}
         >
           {modifier.sourceName || "unknown"}
         </div>
       </div>
       {modifier.hasMesh ? (
-        <div className="text-micro text-muted-foreground tabular-nums">
+        <div className={styles.text}>
           {modifier.triangleCount.toLocaleString()} triangles · fixed geometry,
           unaffected by playback
         </div>
       ) : (
-        <div className="text-micro text-muted-foreground">
+        <div className={styles.label}>
           Geometry is not saved in a project. Open the file again to paint it.
         </div>
       )}

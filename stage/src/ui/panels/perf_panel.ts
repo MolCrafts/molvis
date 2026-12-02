@@ -1,4 +1,3 @@
-import type { MolvisApp } from "../../app";
 import type { GUIComponent } from "../types";
 
 /**
@@ -7,7 +6,7 @@ import type { GUIComponent } from "../types";
  */
 export class PerfPanel implements GUIComponent {
   public element: HTMLElement;
-  constructor(_app: MolvisApp) {
+  constructor() {
     this.element = this.createPanel();
     this.update(0);
   }

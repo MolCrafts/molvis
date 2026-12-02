@@ -120,7 +120,7 @@ describe("SketchImageExporter.toSvg", () => {
         y: 0,
         width: 3,
         height: 2,
-        label: { text: "7", size: 0.5 },
+        cornerLabels: { bottomRight: { text: "7", size: 0.5 } },
       },
       {
         kind: "ellipse",
@@ -162,7 +162,7 @@ describe("SketchImageExporter.toSvg", () => {
         y: 0,
         width: 3,
         height: 2,
-        label: { text: "n", size: 0.5 },
+        cornerLabels: { bottomRight: { text: "n", size: 0.5 } },
       },
     ]).toSvg({ width: 640, height: 240 });
     const path = svg.match(/<path d="([^"]+)"/)?.[1] ?? "";
@@ -185,7 +185,6 @@ describe("SketchImageExporter.toSvg", () => {
         y: 0,
         width: 3,
         height: 2,
-        label: { text: "legacy", size: 0.5 },
         cornerLabels: {
           topLeft: { text: "L", size: 0.5 },
           topRight: { text: "R", size: 0.5 },

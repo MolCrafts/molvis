@@ -16,6 +16,8 @@ export type StatusReportType = "info" | "error" | "success" | "warning";
 
 export interface StatusReport {
   text: string;
+  detail?: string;
+  explanation?: string;
   type: StatusReportType;
   /** Optional 0–100 progress for long-running work. */
   progress?: number;
@@ -82,9 +84,11 @@ export function reportStatus(
   text: string,
   type: StatusReportType = "info",
   progress?: number,
+  detail?: string,
+  explanation?: string,
 ): void {
   logStatusToConsole(text, type, progress);
-  const report: StatusReport = { text, type };
+  const report: StatusReport = { text, type, detail, explanation };
   if (progress !== undefined && Number.isFinite(progress)) {
     report.progress = Math.max(0, Math.min(100, progress));
   }

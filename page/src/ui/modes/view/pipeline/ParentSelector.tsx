@@ -1,15 +1,30 @@
+import { Label, makeStyles, Select, tokens } from "@fluentui/react-components";
+
 import type { Modifier, Molvis, PipelineEntry } from "@molcrafts/molvis-stage";
-import {
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { getAvailableParents, getSelectionLabel } from "./tree_utils";
+
+const useStyles = makeStyles({
+  fieldset: {
+    marginBottom: tokens.spacingVerticalL,
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    paddingBottom: tokens.spacingVerticalL,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  select: {
+    width: "100%",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 const NONE_VALUE = "__none__";
 
@@ -32,6 +47,8 @@ export const ParentSelector: React.FC<ParentSelectorProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -56,26 +73,27 @@ export const ParentSelector: React.FC<ParentSelectorProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 mb-4 min-w-0 space-y-2 border-0 border-b p-0 pb-4"
+      className={styles.fieldset}
     >
-      <Label htmlFor={`${modifier.id}-selection-scope`} className="text-label">
+      <Label
+        htmlFor={`${modifier.id}-selection-scope`}
+        className={styles.label}
+      >
         Selection scope
       </Label>
-      <Select value={currentValue} onValueChange={handleChange}>
-        <SelectTrigger
-          id={`${modifier.id}-selection-scope`}
-          className="w-full text-label"
-        >
-          <SelectValue placeholder="All atoms" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NONE_VALUE}>All atoms</SelectItem>
-          {parents.map((mod) => (
-            <SelectItem key={mod.id} value={mod.id}>
-              {getSelectionLabel(mod)}
-            </SelectItem>
-          ))}
-        </SelectContent>
+      <Select
+        appearance="underline"
+        value={currentValue}
+        onChange={(_, { value }) => handleChange(value)}
+        id={`${modifier.id}-selection-scope`}
+        className={styles.select}
+      >
+        <option value={NONE_VALUE}>All atoms</option>
+        {parents.map((mod) => (
+          <option key={mod.id} value={mod.id}>
+            {getSelectionLabel(mod)}
+          </option>
+        ))}
       </Select>
     </fieldset>
   );

@@ -1,16 +1,9 @@
+import { Field, Select } from "@fluentui/react-components";
 /**
  * Dropdown of available `cluster_N` columns for COM / Rg modifiers.
  */
 
 import { listClusterColumns, type Molvis } from "@molcrafts/molvis-stage";
-import {
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useMemo } from "react";
 
@@ -41,26 +34,19 @@ export const ClusterMaskSelect: React.FC<Props> = ({
   }, [app, extraColumns, app?.system.frame]);
 
   return (
-    <div className="space-y-1.5">
-      <Label className="text-micro">Cluster mask</Label>
+    <Field label="Cluster mask">
       <Select
+        appearance="underline"
         value={value || AUTO}
-        onValueChange={(v) => onChange(v === AUTO ? "" : v)}
+        onChange={(_, data) => onChange(data.value === AUTO ? "" : data.value)}
       >
-        <SelectTrigger className="h-control-compact w-full text-label">
-          <SelectValue placeholder="Auto (latest)" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={AUTO}>
-            <span className="text-label">Auto (latest cluster_N)</span>
-          </SelectItem>
-          {options.map((col) => (
-            <SelectItem key={col} value={col}>
-              <span className="font-mono text-label">{col}</span>
-            </SelectItem>
-          ))}
-        </SelectContent>
+        <option value={AUTO}>Auto (latest cluster_N)</option>
+        {options.map((column) => (
+          <option key={column} value={column}>
+            {column}
+          </option>
+        ))}
       </Select>
-    </div>
+    </Field>
   );
 };

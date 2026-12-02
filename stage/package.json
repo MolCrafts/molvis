@@ -73,7 +73,9 @@
     "./src/commands/*.ts",
     "./dist/commands/*.js",
     "./src/compute/worker.ts",
-    "./dist/compute/worker.js"
+    "./dist/compute/worker.js",
+    "./src/ui/elements.ts",
+    "./dist/ui/elements.js"
   ],
   "scripts": {
     "dev": "wireit",
@@ -95,7 +97,8 @@
     "@babylonjs/materials": "^9.10.1",
     "@babylonjs/serializers": "^9.10.1",
     "@molcrafts/molvis-core": "0.4.0",
-    "@molcrafts/ui-web-components": "file:../vendor/ui/molcrafts-ui-web-components-0.1.0-alpha.1-workbench.tgz"
+    "@fluentui/web-components": "3.2.5",
+    "@fluentui/svg-icons": "1.1.347"
   },
   "directories": {
     "test": "tests"

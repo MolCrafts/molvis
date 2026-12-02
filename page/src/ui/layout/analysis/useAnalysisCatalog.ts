@@ -144,15 +144,10 @@ export function useAnalysisCatalog(
   hasSelection: boolean,
 ): AnalysisCatalogState {
   const [state, setState] = useState<AnalysisCatalogSnapshot>(EMPTY);
-  const [retryNonce, setRetryNonce] = useState(0);
-  const lastKeyRef = useRef<string>("");
+  const lastKeyRef = useRef("");
   const generationRef = useRef(0);
-  const retry = useCallback(() => {
-    lastKeyRef.current = "";
-    setRetryNonce((value) => value + 1);
-  }, []);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retryNonce is the explicit retry trigger for this scheduled probe.
+  const retryProbe = useRef<(() => void) | null>(null);
+  const retry = useCallback(() => retryProbe.current?.(), []);
   useEffect(() => {
     if (!app) {
       lastKeyRef.current = "";
@@ -232,9 +227,11 @@ export function useAnalysisCatalog(
     const offAdded = app.modifierPipeline.on("entry-added", scheduleProbe);
     const offRemoved = app.modifierPipeline.on("entry-removed", scheduleProbe);
     // Plugin activate/deactivate mutates the analysis contribution store.
+    retryProbe.current = forceProbe;
     const offPlugins = subscribePluginAnalyses(forceProbe);
 
     return () => {
+      retryProbe.current = null;
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
       for (const off of unsubs) off();
@@ -243,7 +240,7 @@ export function useAnalysisCatalog(
       offRemoved();
       offPlugins();
     };
-  }, [app, hasSelection, retryNonce]);
+  }, [app, hasSelection]);
 
   return { ...state, retry };
 }

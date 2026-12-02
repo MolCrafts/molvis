@@ -1,10 +1,28 @@
+import { Field, makeStyles, Switch, tokens } from "@fluentui/react-components";
+
 import type {
   UnwrapTrajectoriesModifier as CoreUnwrap,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Label, Switch } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: CoreUnwrap;
@@ -23,6 +41,8 @@ export const UnwrapTrajectoriesModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -33,19 +53,24 @@ export const UnwrapTrajectoriesModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="flex items-center justify-between gap-2">
-        <Label className="text-micro">Molecule-aware (reserved)</Label>
+      <Field
+        className={styles.row}
+        label={{
+          children: "Molecule-aware (reserved)",
+          className: styles.label,
+        }}
+      >
         <Switch
           checked={modifier.moleculeAware}
-          onCheckedChange={(on) => {
+          onChange={(_, { checked: on }) => {
             modifier.setMoleculeAware(on);
             modifier.resetState();
             void applyPipeline();
           }}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

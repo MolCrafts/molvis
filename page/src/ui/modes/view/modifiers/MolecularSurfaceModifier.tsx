@@ -1,4 +1,12 @@
 import {
+  Field,
+  Input,
+  makeStyles,
+  Select,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
+import {
   type MolecularSurfaceModifier as CoreMolecularSurfaceModifier,
   MAX_ALPHA_SHAPE_ATOMS,
   type Molvis,
@@ -7,20 +15,58 @@ import {
   type SurfaceDomain,
   type SurfaceReport,
 } from "@molcrafts/molvis-stage";
-import {
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Switch,
-} from "@molcrafts/ui";
 import type React from "react";
+import { ErrorBar } from "@/components/ErrorBar";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+    paddingInline: tokens.spacingHorizontalXS,
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    fontFamily: tokens.fontFamilyMonospace,
+    fontVariantNumeric: "tabular-nums",
+  },
+  text2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorStatusDangerForeground1,
+  },
+});
 
 interface Props {
   modifier: CoreMolecularSurfaceModifier;
@@ -74,6 +120,8 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -114,38 +162,36 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
       {showCompute && (
         <>
-          <div className="space-y-1">
-            <Label className="text-label font-semibold">Algorithm</Label>
+          <Field
+            className={styles.content}
+            label={{ children: "Algorithm", className: styles.label }}
+          >
             <Select
+              appearance="underline"
               value={algorithm}
-              onValueChange={(v) => {
+              onChange={(_, { value: v }) => {
                 modifier.setAlgorithm(v as SurfaceAlgorithm);
                 commit();
               }}
+              aria-label="Surface algorithm"
+              className={styles.select}
             >
-              <SelectTrigger
-                aria-label="Surface algorithm"
-                className="h-control-compact text-label"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ALGORITHMS.map(({ value, label }) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
+              {ALGORITHMS.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </Select>
-          </div>
+          </Field>
 
           {usesGrid && (
             <ScalarSliderRow
-              label="Resolution (Å)"
+              label="Resolution"
+              unit="Å"
               value={resolution}
               min={0.1}
               max={2}
@@ -157,7 +203,8 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
 
           {usesProbe && (
             <ScalarSliderRow
-              label="Probe radius (Å)"
+              label="Probe radius"
+              unit="Å"
               value={solvent.probeRadius}
               min={0}
               max={5}
@@ -187,59 +234,58 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
 
           {usesCell && (
             <>
-              <div className="space-y-1">
-                <Label className="text-label font-semibold">Domain</Label>
+              <Field
+                className={styles.content}
+                label={{ children: "Domain", className: styles.label }}
+              >
                 <Select
+                  appearance="underline"
                   value={solvent.domain}
-                  onValueChange={(v) => {
+                  onChange={(_, { value: v }) => {
                     modifier.setSolventParams({ domain: v as SurfaceDomain });
                     commit();
                   }}
+                  aria-label="Surface domain"
+                  className={styles.select}
                 >
-                  <SelectTrigger
-                    aria-label="Surface domain"
-                    className="h-control-compact text-label"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="atoms">Around the atoms</SelectItem>
-                    <SelectItem value="cell">Periodic cell</SelectItem>
-                  </SelectContent>
+                  <option value="atoms">Around the atoms</option>
+                  <option value="cell">Periodic cell</option>
                 </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-label font-semibold">Radii</Label>
+              </Field>
+              <Field
+                className={styles.content}
+                label={{ children: "Radii", className: styles.label }}
+              >
                 <Select
+                  appearance="underline"
                   value={solvent.radiusSet}
-                  onValueChange={(v) => {
+                  onChange={(_, { value: v }) => {
                     modifier.setSolventParams({ radiusSet: v as RadiusSet });
                     commit();
                   }}
+                  aria-label="Radius table"
+                  className={styles.select}
                 >
-                  <SelectTrigger
-                    aria-label="Radius table"
-                    className="h-control-compact text-label"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="tkatchenko">Spacefill</SelectItem>
-                    <SelectItem value="bondi">Bondi</SelectItem>
-                  </SelectContent>
+                  <option value="tkatchenko">Spacefill</option>
+                  <option value="bondi">Bondi</option>
                 </Select>
-              </div>
+              </Field>
               {solvent.domain === "cell" && (
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <Label className="text-micro">Cap cut faces</Label>
+                <Field
+                  className={styles.row}
+                  label={{
+                    children: "Cap cut faces",
+                    className: styles.label2,
+                  }}
+                >
                   <Switch
                     checked={solvent.caps}
-                    onCheckedChange={(on) => {
+                    onChange={(_, { checked: on }) => {
                       modifier.setSolventParams({ caps: on });
                       commit();
                     }}
                   />
-                </div>
+                </Field>
               )}
             </>
           )}
@@ -247,7 +293,8 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
           {isAlpha && (
             <>
               <ScalarSliderRow
-                label="Probe radius (Å)"
+                label="Probe radius"
+                unit="Å"
                 value={alpha.probeRadius}
                 min={0.5}
                 max={12}
@@ -264,6 +311,7 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
                 min={0}
                 max={10}
                 step={1}
+                showStepMarks
                 format={(v) => v.toFixed(0)}
                 onPreview={(smoothing) => {
                   modifier.setAlphaParams({ smoothing });
@@ -277,7 +325,8 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
           {isGaussian && (
             <>
               <ScalarSliderRow
-                label="Sigma (Å)"
+                label="Sigma"
+                unit="Å"
                 value={gaussian.sigma}
                 min={0.1}
                 max={5}
@@ -303,18 +352,21 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
                 }}
                 onCommit={commit}
               />
-              <div className="space-y-1">
-                <Label className="text-label font-semibold" htmlFor="ms-cutoff">
-                  Cutoff (Å)
-                </Label>
+              <Field
+                className={styles.content}
+                label={{ children: "Cutoff", className: styles.label }}
+              >
                 <Input
+                  appearance="underline"
+                  contentAfter="Å"
                   id="ms-cutoff"
+                  input={{ style: { textAlign: "end" } }}
                   type="number"
                   min={0}
                   step={0.1}
                   placeholder="Auto"
-                  value={gaussian.cutoff ?? ""}
-                  className="h-control-compact px-2 text-label"
+                  value={String(gaussian.cutoff ?? "")}
+                  className={styles.input}
                   onChange={(e) => {
                     const raw = e.target.value.trim();
                     const n = Number(raw);
@@ -325,35 +377,32 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
                   }}
                   onBlur={commit}
                 />
-              </div>
+              </Field>
             </>
           )}
 
           {report && describeRun(report) && (
-            <p className="text-micro text-muted-foreground font-mono tabular-nums">
-              {describeRun(report)}
-            </p>
+            <p className={styles.text}>{describeRun(report)}</p>
           )}
           {report?.resolutionClamped && (
-            <p className="text-micro text-status-failed-foreground">
+            <p className={styles.text2}>
               Resolution coarsened to stay within the voxel limit
             </p>
           )}
-          {report?.tooManyAtoms ? (
-            <p className="text-micro text-status-failed-foreground">
-              {`Alpha shape is limited to ${MAX_ALPHA_SHAPE_ATOMS.toLocaleString()} atoms; this frame has ${report.tooManyAtoms.toLocaleString()}. Use a solvent surface instead.`}
-            </p>
-          ) : (
-            report?.degenerate && (
-              <p className="text-micro text-status-failed-foreground">
-                {isAlpha
-                  ? "No tetrahedron survived the probe radius — try a larger one"
-                  : "These atoms do not span a volume — nothing to enclose"}
-              </p>
-            )
+          {(!!report?.tooManyAtoms || report?.degenerate) && (
+            <ErrorBar
+              message="Could not build the molecular surface."
+              explanation={
+                report.tooManyAtoms
+                  ? `Alpha shape is limited to ${MAX_ALPHA_SHAPE_ATOMS.toLocaleString()} atoms. This frame has ${report.tooManyAtoms.toLocaleString()}. Choose a solvent surface.`
+                  : isAlpha
+                    ? "No tetrahedron survived the probe radius. Try a larger radius."
+                    : "These atoms do not span a volume."
+              }
+            />
           )}
           {report?.usedFallbackRadius && !isGaussian && (
-            <p className="text-micro text-status-failed-foreground">
+            <p className={styles.text2}>
               No element column — using a uniform radius
             </p>
           )}

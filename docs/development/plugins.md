@@ -14,9 +14,15 @@ Plugins extend **domains**. UI for a domain is registered **with that domain**
 | `modes` | interaction mode | tools panel (`register(..., { panel })` / `registerToolsPanel`) |
 | `analysis` | compute | left Analysis picker + params + result (`register(spec)`) |
 | `commands` | named action | optional toolbar (`register(..., { toolbar })`) |
+| `panels` | workbench | bottom panel tab (`register({ position: "bottom", … })`) |
 | `overlays` | scene decoration | — |
 | `settings` | plugin prefs | Settings section for *this* plugin |
 | `rpc` | JSON-RPC | — |
+
+When a plugin contributes a bottom panel, **Open bottom panel** appears in the
+viewer toolbar. Drag the separator or focus it and use the up and down arrows.
+MolVis remembers the open size across reloads. Switching tabs keeps each
+plugin's local state.
 
 Official scaffold (folders per domain) is the
 [molvis-plugin-template](https://github.com/MolCrafts/molvis-plugin-template)
@@ -155,12 +161,8 @@ export default defineConfig({
 `pluginExternals` covers `react`, `react-dom`, `react-dom/client`,
 `react/jsx-runtime`, `react/jsx-dev-runtime`, `@molcrafts/molvis-stage`,
 `@molcrafts/molvis-stage/export-gltf`, `@molcrafts/molvis-plugin`,
-`@molcrafts/molvis-plugin/ui`, `@molcrafts/molvis-core/{molrs,keys,elements}`,
+`@fluentui/react-components`, `@molcrafts/molvis-core/{molrs,keys,elements}`,
 and `@molcrafts/molplot`.
-
-Note `@molcrafts/molvis-plugin` and `@molcrafts/molvis-plugin/ui` are listed
-separately: a bundler treats a subpath as its own specifier, so externalizing
-only the root still bundles the UI primitives.
 
 Both directions of a mismatch break something, which is why the list is code
 rather than prose:
@@ -173,16 +175,7 @@ The host's inject map (`page/src/plugins/host_shared.ts`) is checked against
 this list with `satisfies` at compile time, so the two cannot drift apart
 silently.
 
-The SDK is a host module, not a vendored dependency. Bundling it pulls a
-private copy of the shadcn primitives and their Radix/`clsx`/`tailwind-merge`
-tree into every plugin — measured at 33.9 kB vs 2.3 kB for a hello-world
-plugin, and 160 kB vs 40 kB for the LAMMPS generator. Two such plugins loaded
-together also give the page two Radix trees, which `resolve.dedupe` cannot
-prevent because it only dedupes within one bundle.
-
-`@molcrafts/ui`, `clsx` and `tailwind-merge` still belong in
-your **devDependencies** — the SDK's `.d.ts` files reference their types — but
-never in `dependencies`.
+Declare `@fluentui/react-components` 9.75.3 as a peer. The loader resolves that bare import to the page’s module. Contributions render inside the active host provider and receive its theme, renderer and portal container.
 
 ## Public SDK (never import `page/`)
 
@@ -200,16 +193,13 @@ node bin/molvis-plugin.mjs create my-plugin --id com.acme.demo --name "Acme Demo
 Import from the SDK package:
 
 ```ts
-import { MolvisPlugin, type PluginAPI, pluginExternals, token } from "@molcrafts/molvis-plugin";
-import { Button } from "@molcrafts/molvis-plugin/ui";
-import "@molcrafts/molvis-plugin/css";
+import { MolvisPlugin, type PluginAPI, pluginExternals } from "@molcrafts/molvis-plugin";
+import { Button } from "@fluentui/react-components";
 ```
 
 | Path | Contents |
 |------|----------|
-| `@molcrafts/molvis-plugin` | `MolvisPlugin` base, contract types, tokens, `cn`, `pluginExternals` |
-| `@molcrafts/molvis-plugin/ui` | Host-aligned shadcn primitives |
-| `@molcrafts/molvis-plugin/css` | shadcn CLI CSS anchor (runtime theme is host-owned) |
+| `@molcrafts/molvis-plugin` | `MolvisPlugin` base, contract types, `pluginExternals` |
 | `@molcrafts/molvis-plugin/testing` | `fakePluginAPI`, `mapStorage` for unit tests |
 
 The umbrella re-exports the same values under `@molcrafts/molvis/plugin*`, but
@@ -217,8 +207,7 @@ prefer the scoped spelling above: it is the package that is actually
 published and injected, and one name per thing is worth more than a synonym.
 
 Implementation may live under monorepo `plugin/` + `page/` (host loader), but
-plugin **authors** must not name `page` in import paths. Runtime theme:
-host `--molvis-*` tokens (`bg-accent`, `h-control`, `rounded-control`, …).
+plugin **authors** must not name `page` in import paths. Use Fluent controls and tokens directly in contributed panels.
 
 ## Relation to compile-time extension
 

@@ -962,8 +962,11 @@ export class SketchBoard {
   }
 
   /** Serialize a fitted, selection-free vector image of the current sketch. */
-  toSvg(options: SketchExportOptions = {}): string {
-    return this.imageExporter().toSvg(options);
+  toSvg(
+    options: SketchExportOptions = {},
+    theme = this.renderer.getTheme(),
+  ): string {
+    return this.imageExporter(theme).toSvg(options);
   }
 
   /** Encode a fitted, selection-free PNG image of the current sketch. */
@@ -976,10 +979,10 @@ export class SketchBoard {
     return this.imageExporter().getView(options);
   }
 
-  private imageExporter(): SketchImageExporter {
+  private imageExporter(theme = this.renderer.getTheme()): SketchImageExporter {
     return new SketchImageExporter(
       this.graph,
-      this.renderer.getTheme(),
+      theme,
       this.omitCarbonLabel,
       this.annotations,
     );
@@ -1178,7 +1181,9 @@ export class SketchBoard {
       return undefined;
     const [index] = this.selectedAnnotations;
     const item = this.annotations[index];
-    return item && item.kind !== "text" ? { index, item } : undefined;
+    return item && !item.locked && item.kind !== "text"
+      ? { index, item }
+      : undefined;
   }
 
   private figureHandleAt(doc: Point): FigureHandle | undefined {
@@ -1437,7 +1442,11 @@ export class SketchBoard {
             start: doc,
             current: doc,
             atoms: this.atomsForSelectionMove(),
-            annotations: new Set(this.selectedAnnotations),
+            annotations: new Set(
+              [...this.selectedAnnotations].filter(
+                (index) => !this.annotations[index].locked,
+              ),
+            ),
             selectedBondIndex:
               wasSelected && hit.kind === "bond" ? hit.index : undefined,
             snapSelection:

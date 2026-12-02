@@ -1,7 +1,7 @@
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { NumberField, SettingsRow, SettingsSection } from "@molcrafts/ui";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { NumericSetting } from "./NumericSetting";
 
 interface CameraSectionProps {
   app: Molvis | null;
@@ -42,85 +42,72 @@ export const CameraSection: React.FC<CameraSectionProps> = ({
   };
 
   return (
-    <SettingsSection id={sectionId} title="Camera">
+    <section id={sectionId}>
       {!app || !state ? (
-        <p className="text-micro text-muted-foreground">Viewer not ready.</p>
+        <p>Viewer not ready.</p>
       ) : (
         <>
-          <SettingsRow
-            label="Rotate"
-            tooltip="Set camera rotation sensitivity."
-          >
-            <NumberField
-              aria-label="Camera rotate speed"
-              value={state.rotateSpeed}
-              min={50}
-              max={2000}
-              step={25}
-              onChange={(v) =>
-                patch({ rotateSpeed: v }, () =>
-                  app.settings.setCameraRotateSpeed(v),
-                )
-              }
-            />
-          </SettingsRow>
-          <SettingsRow label="Pan" tooltip="Set camera panning sensitivity.">
-            <NumberField
-              aria-label="Camera pan speed"
-              value={state.panSpeed}
-              min={50}
-              max={2000}
-              step={25}
-              onChange={(v) =>
-                patch({ panSpeed: v }, () => app.settings.setCameraPanSpeed(v))
-              }
-            />
-          </SettingsRow>
-          <SettingsRow label="Zoom" tooltip="Set camera zoom sensitivity.">
-            <NumberField
-              aria-label="Camera zoom speed"
-              value={state.zoomSpeed}
-              min={1}
-              max={50}
-              step={1}
-              onChange={(v) =>
-                patch({ zoomSpeed: v }, () =>
-                  app.settings.setCameraZoomSpeed(v),
-                )
-              }
-            />
-          </SettingsRow>
-          <SettingsRow
-            label="Inertia"
-            tooltip="Set rotation and zoom momentum."
-          >
-            <NumberField
-              aria-label="Camera inertia"
-              value={state.inertia}
-              min={0}
-              max={1}
-              step={0.05}
-              onChange={(v) =>
-                patch({ inertia: v }, () => app.settings.setCameraInertia(v))
-              }
-            />
-          </SettingsRow>
-          <SettingsRow label="Pan inertia" tooltip="Set panning momentum.">
-            <NumberField
-              aria-label="Camera pan inertia"
-              value={state.panInertia}
-              min={0}
-              max={1}
-              step={0.05}
-              onChange={(v) =>
-                patch({ panInertia: v }, () =>
-                  app.settings.setCameraPanInertia(v),
-                )
-              }
-            />
-          </SettingsRow>
+          <NumericSetting
+            label="Camera rotate speed"
+            hint="Set camera rotation sensitivity."
+            value={state.rotateSpeed}
+            min={50}
+            max={2000}
+            step={25}
+            onCommit={(v) =>
+              patch({ rotateSpeed: v }, () =>
+                app.settings.setCameraRotateSpeed(v),
+              )
+            }
+          />
+          <NumericSetting
+            label="Camera pan speed"
+            hint="Set camera panning sensitivity."
+            value={state.panSpeed}
+            min={50}
+            max={2000}
+            step={25}
+            onCommit={(v) =>
+              patch({ panSpeed: v }, () => app.settings.setCameraPanSpeed(v))
+            }
+          />
+          <NumericSetting
+            label="Camera zoom speed"
+            hint="Set camera zoom sensitivity."
+            value={state.zoomSpeed}
+            min={1}
+            max={50}
+            step={1}
+            onCommit={(v) =>
+              patch({ zoomSpeed: v }, () => app.settings.setCameraZoomSpeed(v))
+            }
+          />
+          <NumericSetting
+            label="Camera inertia"
+            hint="Set rotation and zoom momentum."
+            value={state.inertia}
+            min={0}
+            max={1}
+            step={0.05}
+            onCommit={(v) =>
+              patch({ inertia: v }, () => app.settings.setCameraInertia(v))
+            }
+          />
+          <NumericSetting
+            label="Camera pan inertia"
+            hint="Set panning momentum."
+            value={state.panInertia}
+            min={0}
+            max={1}
+            step={0.05}
+            onCommit={(v) =>
+              patch({ panInertia: v }, () =>
+                app.settings.setCameraPanInertia(v),
+              )
+            }
+          />
         </>
       )}
-    </SettingsSection>
+    </section>
   );
 };

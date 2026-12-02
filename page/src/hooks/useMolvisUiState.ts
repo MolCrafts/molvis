@@ -1,4 +1,8 @@
-import type { DatasetExploration, Molvis } from "@molcrafts/molvis-stage";
+import {
+  type DatasetExploration,
+  frameHasStructure,
+  type Molvis,
+} from "@molcrafts/molvis-stage";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useState } from "react";
 import { TrajectoryExtent } from "@/lib/trajectory-extent";
@@ -7,6 +11,7 @@ import { TrajectoryExtent } from "@/lib/trajectory-extent";
  * Tracks UI-facing runtime state mirrored from Molvis event streams.
  */
 export function useMolvisUiState(app: Molvis | null): {
+  hasStructure: boolean;
   currentMode: string;
   setCurrentMode: Dispatch<SetStateAction<string>>;
   trajectoryLength: number;
@@ -14,6 +19,7 @@ export function useMolvisUiState(app: Molvis | null): {
   frameLabels: Map<string, Float64Array> | null;
   exploration: DatasetExploration | null;
 } {
+  const [hasStructure, setHasStructure] = useState(false);
   const [currentMode, setCurrentMode] = useState<string>("view");
   const [trajectoryExtent, setTrajectoryExtent] = useState(
     TrajectoryExtent.empty(),
@@ -28,9 +34,14 @@ export function useMolvisUiState(app: Molvis | null): {
 
   useEffect(() => {
     if (!app) {
+      setHasStructure(false);
       return;
     }
 
+    setHasStructure(frameHasStructure(app.system.frame));
+    const offFrame = app.events.on("frame-rendered", ({ frame }) =>
+      setHasStructure(frameHasStructure(frame)),
+    );
     if (app.mode) {
       setCurrentMode(app.mode.name);
     }
@@ -77,6 +88,7 @@ export function useMolvisUiState(app: Molvis | null): {
     );
 
     return () => {
+      offFrame();
       offMode();
       offTraj();
       offLen();
@@ -87,6 +99,7 @@ export function useMolvisUiState(app: Molvis | null): {
   }, [app]);
 
   return {
+    hasStructure,
     currentMode,
     setCurrentMode,
     trajectoryLength: trajectoryExtent.addressableLength,

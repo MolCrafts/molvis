@@ -1,9 +1,23 @@
 import {
-  CheckmarkRegular as Check,
-  ChevronDownRegular as ChevronDown,
-  ChevronRightRegular as ChevronRight,
-  CopyRegular as Copy,
-  ArrowUploadRegular as FileUp,
+  Button,
+  Menu,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  makeStyles,
+  mergeClasses,
+  Switch,
+  shorthands,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  ArrowUploadRegular,
+  CheckmarkRegular,
+  ChevronDownRegular,
+  ChevronRightRegular,
+  CopyRegular,
 } from "@fluentui/react-icons";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import {
@@ -15,15 +29,6 @@ import {
   getAllAcceptExtensions,
   type LoadMode,
 } from "@molcrafts/molvis-stage/io";
-import {
-  Button,
-  Checkbox,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  IconAction,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { useBondMappingPicker } from "@/components/bond-column-mapping-dialog";
@@ -32,11 +37,130 @@ import {
   useFormatPicker,
 } from "@/components/format-picker-dialog";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+import { chooseFile } from "@/lib/choose-file";
+
 import { type OpenTarget, pickMrecDirectory } from "@/lib/mrec-open";
 import { copyTextToClipboard } from "@/lib/open-structure";
 import { reportStatus } from "@/lib/status-report";
-import { cn } from "@/lib/utils";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: { minWidth: "0px" },
+  row: {
+    display: "flex",
+    minWidth: "0px",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXXS,
+    paddingInline: tokens.spacingHorizontalXXS,
+  },
+  button: {
+    height: "auto",
+    minWidth: "0px",
+    flex: "1",
+    justifyContent: "flex-start",
+    gap: tokens.spacingHorizontalXS,
+    paddingInline: tokens.spacingHorizontalXXS,
+    paddingBlock: tokens.spacingVerticalXXS,
+    textAlign: "left",
+    fontWeight: tokens.fontWeightRegular,
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground1Hover} 60%, transparent)`,
+    },
+  },
+  chevronDown: {
+    height: "14px",
+    width: "14px",
+    flexShrink: "0",
+    color: tokens.colorNeutralForeground2,
+  },
+  truncated: {
+    minWidth: "0px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground1,
+  },
+  content2: {
+    marginTop: tokens.spacingVerticalXS,
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXXS },
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    paddingTop: tokens.spacingVerticalSNudge,
+  },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingTop: tokens.spacingVerticalXXS,
+  },
+  button2: {
+    height: "24px",
+    minWidth: "0px",
+    flex: "1",
+    justifyContent: "flex-start",
+    gap: tokens.spacingHorizontalSNudge,
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  fileUp: { height: "14px", width: "14px", flexShrink: "0" },
+  truncated2: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  menuPopover: { minWidth: "8.75rem" },
+  menuItem: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row3: {
+    display: "flex",
+    height: "24px",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+    paddingInline: tokens.spacingHorizontalXS,
+    transitionTimingFunction: tokens.curveEasyEase,
+    transitionDuration: tokens.durationFast,
+  },
+  content3: { color: tokens.colorNeutralForeground2 },
+  content4: {
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground1Hover} 60%, transparent)`,
+    },
+  },
+  label: {
+    minWidth: "0px",
+    flex: "1",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground1,
+  },
+  label2: { cursor: "not-allowed" },
+  label3: { cursor: "pointer" },
+  truncated3: {
+    maxWidth: "55%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    textAlign: "right",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 interface DataSourcePanelProps {
   modifier: DataSource;
@@ -122,6 +246,8 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { run, running } = usePipelineOperation();
   const pickFormat = useFormatPicker();
   const pickBondMapping = useBondMappingPicker();
@@ -183,17 +309,8 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({
   };
 
   /** Mode is chosen by the control (Replace / Extend / Add) — no second dialog. */
-  const pickAndLoad = (mode: LoadMode) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = getAllAcceptExtensions();
-    input.onchange = (e: Event) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      void loadFile(file, mode);
-    };
-    input.click();
-  };
+  const pickAndLoad = (mode: LoadMode) =>
+    chooseFile(getAllAcceptExtensions(), (file) => void loadFile(file, mode));
 
   /** `*.mrec` store folder via the File System Access picker (or its
    *  `webkitdirectory` fallback); the worker reads only touched chunks. */
@@ -204,8 +321,10 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({
         picked = await pickMrecDirectory();
       } catch (error) {
         reportStatus(
-          error instanceof Error ? error.message : String(error),
+          "Could not open the store folder.",
           "error",
+          undefined,
+          error instanceof Error ? error.message : String(error),
         );
         return;
       }
@@ -221,7 +340,12 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({
       setCopied(true);
       reportStatus("Path copied", "success");
     } else {
-      reportStatus("Could not copy path", "error");
+      reportStatus(
+        "Could not copy the path.",
+        "error",
+        undefined,
+        "The clipboard is unavailable.",
+      );
     }
   };
 
@@ -236,40 +360,41 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({
     <fieldset
       disabled={!app || running}
       aria-busy={running}
-      className="m-0 min-w-0 space-y-2 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
       {!isEmpty ? (
-        <div className="min-w-0">
+        <div className={styles.content}>
           {/* Filename row: expand details + copy path (right-aligned). */}
-          <div className="flex min-w-0 items-center gap-0.5 px-0.5">
+          <div className={styles.row}>
             <Button
-              variant="ghost"
-              size="content"
-              className="h-auto min-w-0 flex-1 justify-start gap-1 px-0.5 py-0.5 text-left font-normal hover:bg-interactive/60"
+              className={styles.button}
               onClick={() => setDetailsOpen((o) => !o)}
               aria-expanded={detailsOpen}
               title={detailsOpen ? "Hide file details" : "Show file details"}
+              appearance="subtle"
+              size="small"
             >
               {detailsOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <ChevronDownRegular className={styles.chevronDown} />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <ChevronRightRegular className={styles.chevronDown} />
               )}
-              <span className="min-w-0 truncate font-mono text-label text-foreground">
-                {displayTitle}
-              </span>
+              <span className={styles.truncated}>{displayTitle}</span>
             </Button>
             {pathLabel ? (
-              <IconAction
-                icon={copied ? <Check /> : <Copy />}
-                label="Copy path"
-                onClick={() => void copyPath()}
-              />
+              <Tooltip content="Copy path" relationship="label">
+                <Button
+                  icon={copied ? <CheckmarkRegular /> : <CopyRegular />}
+                  onClick={() => void copyPath()}
+                  appearance="subtle"
+                  size="small"
+                />
+              </Tooltip>
             ) : null}
           </div>
 
           {detailsOpen ? (
-            <div className="mt-1 space-y-0.5 border-t border-border pt-1.5">
+            <div className={styles.content2}>
               <VisibilityRow
                 label="Atoms"
                 detail={atomDetail}
@@ -306,62 +431,65 @@ export const DataSourcePanel: React.FC<DataSourcePanelProps> = ({
       ) : null}
 
       {/* Compact split: primary load + overflow for extend / add source. */}
-      <div className="flex items-center gap-1 px-1 pt-0.5">
-        <ViewerAction
-          purpose="dismiss"
-          className="h-control-compact min-w-0 flex-1 justify-start gap-1.5 px-2 text-label"
+      <div className={styles.row2}>
+        <Button
+          className={styles.button2}
           onClick={() => pickAndLoad("replace")}
           title={isEmpty ? "Open structure" : "Replace source"}
+          appearance="secondary"
+          size="small"
         >
-          <FileUp className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{primaryLoadLabel}</span>
-        </ViewerAction>
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="More load options"
-            >
-              <ChevronDown />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-menu-compact">
-            <DropdownMenuItem
-              className="text-label"
-              onSelect={() => pickAndLoad("replace")}
-            >
-              {isEmpty ? "Open…" : "Replace…"}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-label"
-              onSelect={() => pickStoreFolderAndLoad("replace")}
-            >
-              Open .mrec folder…
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-label"
-              disabled={isEmpty}
-              onSelect={() => pickStoreFolderAndLoad("augment")}
-            >
-              Add .mrec folder…
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-label"
-              disabled={isEmpty}
-              onSelect={() => pickAndLoad("extend")}
-            >
-              Extend trajectory…
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-label"
-              disabled={isEmpty}
-              onSelect={() => pickAndLoad("augment")}
-            >
-              Add source…
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          <ArrowUploadRegular className={styles.fileUp} />
+          <span className={styles.truncated2}>{primaryLoadLabel}</span>
+        </Button>
+        <Menu>
+          <Tooltip content="More load options" relationship="label">
+            <MenuTrigger disableButtonEnhancement>
+              <Button
+                appearance="subtle"
+                size="small"
+                icon={<ChevronDownRegular />}
+              />
+            </MenuTrigger>
+          </Tooltip>
+          <MenuPopover className={styles.menuPopover}>
+            <MenuList>
+              <MenuItem
+                className={styles.menuItem}
+                onClick={() => pickAndLoad("replace")}
+              >
+                {isEmpty ? "Open…" : "Replace…"}
+              </MenuItem>
+              <MenuItem
+                className={styles.menuItem}
+                onClick={() => pickStoreFolderAndLoad("replace")}
+              >
+                Open .mrec folder…
+              </MenuItem>
+              <MenuItem
+                className={styles.menuItem}
+                disabled={isEmpty}
+                onClick={() => pickStoreFolderAndLoad("augment")}
+              >
+                Add .mrec folder…
+              </MenuItem>
+              <MenuItem
+                className={styles.menuItem}
+                disabled={isEmpty}
+                onClick={() => pickAndLoad("extend")}
+              >
+                Extend trajectory…
+              </MenuItem>
+              <MenuItem
+                className={styles.menuItem}
+                disabled={isEmpty}
+                onClick={() => pickAndLoad("augment")}
+              >
+                Add source…
+              </MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
       </div>
     </fieldset>
   );
@@ -374,32 +502,32 @@ const VisibilityRow: React.FC<{
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }> = ({ label, detail, checked, disabled, onChange }) => {
+  const styles = useStyles();
+
   const id = `ds-vis-${label.toLowerCase()}`;
   return (
     <div
-      className={cn(
-        "flex h-control-compact items-center gap-2 px-1 transition-colors duration-(--motion-fast) ease-standard",
-        disabled ? "opacity-40" : "hover:bg-interactive/60",
+      className={mergeClasses(
+        styles.row3,
+        disabled ? styles.content3 : styles.content4,
       )}
     >
-      <Checkbox
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={(c) => onChange(c === true)}
-      />
       <label
         htmlFor={id}
-        className={cn(
-          "min-w-0 flex-1 text-label text-foreground",
-          disabled ? "cursor-not-allowed" : "cursor-pointer",
+        className={mergeClasses(
+          styles.label,
+          disabled ? styles.label2 : styles.label3,
         )}
       >
         {label}
       </label>
-      <span className="max-w-[55%] truncate text-right font-mono text-micro tabular-nums text-muted-foreground">
-        {detail}
-      </span>
+      <span className={styles.truncated3}>{detail}</span>
+      <Switch
+        id={id}
+        checked={checked}
+        disabled={disabled}
+        onChange={(_, { checked: c }) => onChange(c === true)}
+      />
     </div>
   );
 };

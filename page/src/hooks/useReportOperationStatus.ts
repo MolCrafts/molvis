@@ -22,9 +22,15 @@ export function useReportOperationStatus(
       return;
     }
     const text = formatStatusLine(feedback.message, feedback.detail);
-    const key = `${feedback.phase}|${text}`;
+    const key = `${feedback.phase}|${text}|${feedback.explanation ?? ""}`;
     if (key === lastKey.current) return;
     lastKey.current = key;
-    reportStatus(text, statusTypeFromPhase(feedback.phase));
+    reportStatus(
+      feedback.message,
+      statusTypeFromPhase(feedback.phase),
+      undefined,
+      feedback.detail,
+      feedback.explanation,
+    );
   }, [feedback]);
 }

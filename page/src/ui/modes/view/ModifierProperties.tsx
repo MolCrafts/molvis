@@ -1,3 +1,5 @@
+import { Link, makeStyles, Tooltip, tokens } from "@fluentui/react-components";
+import { QuestionCircleRegular } from "@fluentui/react-icons";
 import {
   DataSource,
   type Modifier,
@@ -7,10 +9,42 @@ import {
   Session,
 } from "@molcrafts/molvis-stage";
 import type React from "react";
-import { DocsLink } from "@/components/viewer/DocsLink";
 import { molpyDocsForModifier } from "@/lib/molpy-docs";
 import { modifierUsesLeftConfig, resolveModifierPanel } from "@/plugins";
 import { ParentSelector } from "./pipeline/ParentSelector";
+
+const useStyles = makeStyles({
+  text: {
+    paddingInline: tokens.spacingHorizontalXS,
+    textAlign: "center",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  surface: {
+    paddingInline: tokens.spacingHorizontalL,
+  },
+  row: {
+    marginBottom: tokens.spacingVerticalS,
+    display: "flex",
+    minWidth: "0px",
+    height: "36px",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  h4: {
+    minWidth: "0px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    letterSpacing: "0.03em",
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 interface ModifierPropertiesProps {
   modifier: PipelineEntry;
@@ -25,6 +59,8 @@ export const ModifierProperties: React.FC<ModifierPropertiesProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   // Any selection consumer (incl. Invert/Expand which also produce) can
   // pick which upstream producer scopes its input.
   const showParentSelector =
@@ -45,13 +81,9 @@ export const ModifierProperties: React.FC<ModifierPropertiesProps> = ({
       surface={usesLeft ? "draw" : "full"}
     />
   ) : usesLeft ? (
-    <p className="px-1 text-center text-micro text-muted-foreground">
-      Draw params here · compute on the left
-    </p>
+    <p className={styles.text}>Draw params here · compute on the left</p>
   ) : (
-    <p className="px-1 text-center text-micro text-muted-foreground">
-      No properties
-    </p>
+    <p className={styles.text}>No properties</p>
   );
 
   // First line is always the registry / type name ("Source", "Slice", …)
@@ -61,12 +93,21 @@ export const ModifierProperties: React.FC<ModifierPropertiesProps> = ({
     modifier instanceof DataSource ? null : molpyDocsForModifier(modifier.name);
 
   return (
-    <div className="border-t bg-muted/20 p-2">
-      <div className="mb-2 flex min-w-0 items-baseline justify-between gap-2">
-        <h4 className="min-w-0 truncate text-micro font-semibold uppercase tracking-wide text-muted-foreground">
-          {title}
-        </h4>
-        {docsHref ? <DocsLink href={docsHref}>Handbook</DocsLink> : null}
+    <div className={styles.surface}>
+      <div className={styles.row}>
+        <h4 className={styles.h4}>{title}</h4>
+        {docsHref ? (
+          <Tooltip content="Handbook" relationship="label">
+            <Link
+              aria-label="Handbook"
+              target="_blank"
+              rel="noreferrer"
+              href={docsHref}
+            >
+              <QuestionCircleRegular aria-hidden />
+            </Link>
+          </Tooltip>
+        ) : null}
       </div>
       {showParentSelector && (
         <ParentSelector

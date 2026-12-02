@@ -1,4 +1,9 @@
-import type { AbstractMesh, PointerInfo } from "@babylonjs/core";
+import type {
+  AbstractMesh,
+  Observer,
+  PointerInfo,
+  Scene,
+} from "@babylonjs/core";
 import {
   Color3,
   Mesh,
@@ -8,6 +13,7 @@ import {
 } from "@babylonjs/core";
 import { NDArray } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp as Molvis } from "../app";
+import { TextLabelOverlay } from "../overlays/text_label";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
@@ -19,6 +25,10 @@ interface MeasurementData {
   type: "distance" | "angle" | "dihedral";
   atoms: number[]; // Store Atom Semantic IDs
   visuals: AbstractMesh[];
+  label?: {
+    overlay: TextLabelOverlay;
+    segment: { end: Vector3; radius: number };
+  };
   value: number;
 }
 
@@ -111,6 +121,22 @@ class MeasureMode extends BaseMode {
   public distanceUnit = "angstrom";
   public angleUnit = "degrees";
   public precision = 2;
+  private projection: Observer<Scene> | null = null;
+
+  get readings() {
+    return Array.from(this.measurements.values(), (item) => ({
+      id: item.id,
+      type: item.type,
+      atoms: item.atoms,
+      value: this.displayValue(item),
+    })).sort((a, b) => a.atoms.length - b.atoms.length);
+  }
+
+  private displayValue(item: MeasurementData): string {
+    return item.type === "distance"
+      ? this.formatDistance(item.value)
+      : this.formatAngle(item.value);
+  }
 
   constructor(app: Molvis) {
     super(ModeType.Measure, app);
@@ -122,6 +148,10 @@ class MeasureMode extends BaseMode {
 
   public override start(): void {
     super.start();
+    this.projection = this.app.scene.onBeforeRenderObservable.add(() => {
+      for (const reading of this.measurements.values())
+        reading.label?.overlay.updateScreenPositions(reading.label.segment);
+    });
     this.selectionBuffer = [];
     this.app.world.highlighter.highlightPreview([]);
   }
@@ -129,6 +159,7 @@ class MeasureMode extends BaseMode {
   public override finish(): void {
     this.clearAllMeasurements();
     this.app.syncHighlightFromActive();
+    this.app.scene.onBeforeRenderObservable.remove(this.projection);
     super.finish();
   }
 
@@ -286,7 +317,7 @@ class MeasureMode extends BaseMode {
       this.createDihedralMeasurement(a, b, c, d);
     }
 
-    this.updateInfoPanel();
+    this.app.events.emit("measurements-change", undefined);
   }
 
   private syncMeasurePreview(): void {
@@ -301,10 +332,6 @@ class MeasureMode extends BaseMode {
     this.app.syncHighlightFromActive();
   }
 
-  // Override to prevent BaseMode from overwriting our measurement info with default hover text
-  // BUT we now add hover highlighting via Highlighter
-  // Override to prevent BaseMode from overwriting our measurement info with default hover text
-  // BUT we now add hover highlighting via Highlighter
   override async _on_pointer_move(_pointerInfo: PointerInfo): Promise<void> {
     const hit = await this.pickHit();
 
@@ -343,6 +370,23 @@ class MeasureMode extends BaseMode {
       value: distance,
     };
 
+    const center = Vector3.Center(start.position, lineEnd);
+    const ink = getComputedStyle(this.app.canvas);
+    const overlay = TextLabelOverlay.create(
+      this.app.scene,
+      {
+        position: [center.x, center.y, center.z],
+        text: this.displayValue(measurement),
+        color: ink.getPropertyValue("--colorNeutralForeground1"),
+        background: ink.getPropertyValue("--colorNeutralBackground1"),
+        fontSize: parseFloat(ink.getPropertyValue("--fontSizeBase200")),
+      },
+      this.app.overlayManager.labelTexture,
+    );
+    measurement.label = {
+      overlay,
+      segment: { end: lineEnd, radius: MEASURE_LINE_RADIUS },
+    };
     this.measurements.set(id, measurement);
   }
 
@@ -458,52 +502,6 @@ class MeasureMode extends BaseMode {
     return root;
   }
 
-  private updateInfoPanel(): void {
-    if (this.measurements.size === 0) {
-      this.app.events.emit("info-text-change", "");
-      return;
-    }
-
-    const dists: string[] = [];
-    const angles: string[] = [];
-    const dihedrals: string[] = [];
-
-    // Prioritize newest (map handles insertion order)
-    for (const m of this.measurements.values()) {
-      const str = this.formatMeasurement(m);
-      if (m.type === "distance") dists.push(str);
-      else if (m.type === "angle") angles.push(str);
-      else if (m.type === "dihedral") dihedrals.push(str);
-    }
-
-    // "3+2+1" Rule (Show Last N)
-    const showDists = dists.slice(-3).reverse();
-    const showAngles = angles.slice(-2).reverse();
-    const showDihedrals = dihedrals.slice(-1).reverse();
-
-    const sections: string[] = [];
-    if (showDihedrals.length > 0) sections.push(...showDihedrals);
-    if (showAngles.length > 0) sections.push(...showAngles);
-    if (showDists.length > 0) sections.push(...showDists);
-
-    const infoText = `Active Measurements:\n${sections.join("\n")}`;
-    this.app.events.emit("info-text-change", infoText);
-  }
-
-  private formatMeasurement(m: MeasurementData): string {
-    const ids = m.atoms.map((id) => `Atom ${id}`);
-    if (m.type === "distance") {
-      return `${ids[0]} - ${ids[1]}: ${this.formatDistance(m.value)}`;
-    }
-    if (m.type === "angle") {
-      return `${ids[0]} - ${ids[1]} - ${ids[2]}: ${this.formatAngle(m.value)}`;
-    }
-    if (m.type === "dihedral") {
-      return `${ids[0]} - ${ids[1]} - ${ids[2]} - ${ids[3]}: ${this.formatAngle(m.value)}`;
-    }
-    return "";
-  }
-
   private formatDistance(distance: number): string {
     let convertedDistance = distance;
     let unitSymbol = "Å";
@@ -534,7 +532,9 @@ class MeasureMode extends BaseMode {
   }
 
   public updateAllLabels(): void {
-    this.updateInfoPanel();
+    for (const item of this.measurements.values())
+      item.label?.overlay.update({ text: this.displayValue(item) });
+    this.app.events.emit("measurements-change", undefined);
   }
 
   public hasMeasurements(): boolean {
@@ -543,13 +543,14 @@ class MeasureMode extends BaseMode {
 
   public clearAllMeasurements(): void {
     for (const measurement of this.measurements.values()) {
+      measurement.label?.overlay.dispose();
       for (const v of measurement.visuals) {
         v.dispose();
       }
     }
     this.measurements.clear();
     this.clearSelectionBuffer();
-    this.app.events.emit("info-text-change", "");
+    this.app.events.emit("measurements-change", undefined);
   }
 
   protected override _on_press_escape(): void {

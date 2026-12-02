@@ -1,6 +1,8 @@
 import type { Atom2D } from "../types";
 import { DEPICTION_TOKENS } from "./depiction-tokens";
 
+import { colorForElement } from "./element_colors";
+
 interface Point {
   x: number;
   y: number;
@@ -17,8 +19,8 @@ export interface LabelRun {
   size: number;
   weight: number;
   anchor: "start" | "middle";
-  /** `element` and `hydrogen` runs take the element color; `charge` the label fill. */
-  role: "element" | "hydrogen" | "charge";
+  /** Element and hydrogen symbols carry the chemical encoding. */
+  role: "element" | "hydrogen" | "charge" | "custom";
 }
 
 /**
@@ -79,6 +81,13 @@ export class AtomLabel {
     return (this.atom.hydrogens ?? 0) > 0;
   }
 
+  colorForRun(role: LabelRun["role"], textColor: string): string {
+    if (this.atom.color) return this.atom.color;
+    return role === "element" || role === "hydrogen"
+      ? colorForElement(this.atom.element)
+      : textColor;
+  }
+
   /** Text runs for a label at `fontPx`. */
   runs(fontPx: number): LabelRun[] {
     const text = this.atom.label ?? this.atom.element;
@@ -91,7 +100,7 @@ export class AtomLabel {
         size: fontPx,
         weight: DEPICTION_TOKENS.labelWeight,
         anchor: "middle",
-        role: "element",
+        role: this.atom.label ? "custom" : "element",
       },
     ];
     let right = elementHalf;

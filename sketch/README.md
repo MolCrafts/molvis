@@ -30,34 +30,11 @@ composer.board.setTool("bond");
 composer.unmount();
 ```
 
-### Host theming (Tailwind / design tokens)
+### Host theming
 
-Chrome **and** canvas colors are driven by `--msk-*` tokens
-(`SKETCH_TOKEN_DEFAULTS` / `SKETCH_CSS_VARS` in `style/tokens.ts`). A product
-shell maps its design tokens without rewriting rails or hardcoding hex in
-render code:
-
-```html
-<div class="molvis-sketch-host" style="
-  --msk-rail-bg: var(--color-muted);
-  --msk-stage-bg: var(--color-canvas);
-  --msk-ink: var(--color-foreground);
-  --msk-active-ink: var(--color-accent);
-  --msk-active-fg: var(--color-accent-foreground);
-">
-  <!-- composer mounts here -->
-</div>
-```
-
-| Canvas field | Token |
-|---|---|
-| paper (`background`) | `--msk-stage-bg` |
-| bonds / skeleton (`bondStroke`, `labelFill`) | `--msk-ink` |
-| selection / hover / marquee | `--msk-active-ink` |
-| color-picker default | `--msk-custom-default` or derived from `--msk-active-ink` |
-
-MolVis `page` maps the full set in `.molvis-sketch-host` (`styles/tailwind.css`).
-Composer re-resolves on mount and on `molvis:theme-change`.
+The composer uses Fluent Web Components and the MolVis light and dark themes.
+The page announces mode changes through `molvis:theme-change`. An explicit
+board theme takes precedence for canvas rendering.
 
 **Not** UI tokens: ChemDraw/ACS heteroatom label colors (`SKETCH_ELEMENT_COLORS`)
 are scientific structure-formula conventions.
@@ -140,32 +117,21 @@ Bundlers that already import this engine can call `defineMolvisSketch` from
 
 ## Scientific figures
 
-The left toolbar groups **View** (Select, Pan, Fit and Zoom), **Molecule**,
-and **Figure**. With enough height, every tool is visible. As the editor
-becomes shorter, **Figure**, **View**, and then **Molecule** fold into separate
-menus. The Figure section contains text, rounded rectangles, circles and
-ellipses, repeat brackets, Erase, and a tool lock. Hover over a tool, menu
-item, or property icon to see its name.
+The left rail groups navigation, molecular tools and figures. The options
+bar above the drawing follows the active tool or selected object. Zoom and
+Fit are in the lower-right corner of the drawing.
 
-Click a figure tool to use its last style. Hold **Rectangle**, **Circle or
-ellipse**, or **Repeat brackets** to show that tool’s variants. The small
-chevron and Alt+Down open the same menu. Choose square brackets, parentheses,
-curly braces, or **No brackets**. The same choices appear in the bottom bar
-for a selected bracket. Select a bracket and click any of its four corner
-labels or placeholder icons to edit the text in place. Empty corners show
-their placeholder only while the bracket is selected. With **No brackets**,
-only filled labels appear in the drawing and exported images.
+Hold a tool with variants, use its menu button, or press Alt+Down to choose a
+variant. Ring includes the fragment library. Repeat brackets can be square,
+round, curly or hidden. Enter up to four corner labels in the properties
+panel. With **No brackets**, only filled labels appear in exports.
 
-Drag to draw a shape. Sketch selects it on release, so you can move it or
-resize it by dragging a corner. Hold Shift while drawing for a square or
-circle, or while resizing to keep its proportions. Use the lock or Q to
-keep the same tool active for repeated placement. Set stroke, fill, and
-text style in the bottom bar. **More figure properties** opens the full
-properties form, including exact position and dimensions.
-
-Drag the round handle on a selected shape to rotate it. Hold Shift to
-snap to 15° increments. The bottom toolbar rotates the selection 90°
-clockwise, and **More figure properties** accepts an exact angle in degrees.
+Drag to place a shape. Sketch selects it on release. Drag its corners to
+resize or its round handle to rotate. Hold Shift to preserve the proportions
+while resizing or snap rotation to 15° increments. Use **Lock figure tool**
+(Q) for repeated placement. The options above the drawing include stroke,
+a 90° rotation, duplicate, position lock and delete. The properties panel
+applies edits to labels, geometry and stroke as you go.
 
 Press T and click the canvas to type a new label. You can also double-click
 empty canvas with **Select** to start a label. Double-click an existing
@@ -193,10 +159,13 @@ In Select, Pan, or a figure tool, V selects, H pans, R draws rectangles, O
 draws ellipses, and E erases. Chemical tools keep their element shortcuts.
 Shift+1 fits the whole drawing. The Atom tool offers `*` for attachment points.
 
-Open **Sketch files** to save or reopen a `.molvis-sketch.json` drawing.
+Use **Save Sketch document** and **Open Sketch document** in the command bar to save or reopen a `.molvis-sketch.json` drawing.
 **Export image** previews the complete drawing and starts with **Auto crop**
 enabled. Clear the crop to keep the whole image, or drag on the preview to
 set the crop yourself. Choose SVG, PNG, JPEG, or WebP before saving.
+The image dialog previews and exports on white paper with dark ink in both
+editor themes. Choosing a transparent background removes the paper. Colors
+assigned to individual atoms, bonds, and figures are preserved.
 **Fit** and image export include all figure objects.
 Opening a file in the editor is undoable. The same file can be loaded in
 Python with `Sketch.load_document` and read back with `Sketch.document`.
@@ -223,8 +192,7 @@ board.fitToView();
 `SketchDocument` contains `atoms`, `bonds`, and `annotations`. Annotation
 positions and dimensions use the same document units as the atoms. Bracket
 corner keys are `topLeft`, `topRight`, `bottomRight`, and
-`bottomLeft`. Earlier documents with a single bracket `label` display it
-at the bottom right. Chemical operations such as `getMoleculeData()` and
+`bottomLeft`. Chemical operations such as `getMoleculeData()` and
 `toFrame()` read the molecular structure. `loadMoleculeData()` starts a
 fresh drawing from molecular data.
 

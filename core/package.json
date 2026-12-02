@@ -69,7 +69,22 @@
       "import": "./dist/workload/index.js",
       "default": "./dist/workload/index.js"
     },
-    "./package.json": "./package.json"
+    "./native-chrome": {
+      "types": "./dist/native-chrome.d.ts",
+      "import": "./dist/native-chrome.js",
+      "default": "./dist/native-chrome.js"
+    },
+    "./package.json": "./package.json",
+    "./theme": {
+      "types": "./dist/theme.d.ts",
+      "import": "./dist/theme.js",
+      "default": "./dist/theme.js"
+    },
+    "./native-theme": {
+      "types": "./dist/native-theme.d.ts",
+      "import": "./dist/native-theme.js",
+      "default": "./dist/native-theme.js"
+    }
   },
   "files": [
     "dist",
@@ -88,8 +103,10 @@
     "test": "rstest run"
   },
   "dependencies": {
-    "@molcrafts/molwasm": "file:../../molpy/molwasm/pkg",
-    "@molcrafts/ui-web-components": "file:../vendor/ui/molcrafts-ui-web-components-0.1.0-alpha.1-workbench.tgz"
+    "@fluentui/svg-icons": "1.1.347",
+    "@fluentui/tokens": "1.0.0-alpha.25",
+    "@fluentui/web-components": "3.2.5",
+    "@molcrafts/molwasm": "file:../../molpy/molwasm/pkg"
   },
   "devDependencies": {
     "@rslib/core": "^0.23.2",

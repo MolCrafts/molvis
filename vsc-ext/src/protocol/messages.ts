@@ -124,7 +124,6 @@ export type HostToWebviewMessage =
       stream?: boolean;
     }
   | { type: "triggerSave" }
-  | { type: "error"; message: string }
   | {
       type: "selectAtoms";
       /** Explicit rows. */
@@ -182,7 +181,7 @@ export type WebviewToHostMessage =
    * `init` in step with what the user sees.
    */
   | { type: "surfaceChanged"; surface: PageSurface }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; detail: string }
   | { type: "structureOutline"; outline: StructureOutlinePayload }
   | {
       type: "capabilityState";
@@ -215,7 +214,6 @@ export const QUICK_VIEW_HOST_MESSAGE_TYPES = [
   "loadFile",
   "loadPhase",
   "triggerSave",
-  "error",
   "selectAtoms",
   "openUri",
   "bytes",

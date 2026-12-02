@@ -22,11 +22,8 @@ export const PLUGIN_HOST_MODULE_IDS = [
   "@molcrafts/molvis-core/elements",
   "@molcrafts/molplot",
   "@molcrafts/molvis-stage",
-  // The SDK and its UI subpath are separate specifiers to a bundler, so both
-  // must be listed — externalizing only the root left every plugin bundling
-  // the shadcn primitives (measured: 160 kB vs 7.4 kB).
   "@molcrafts/molvis-plugin",
-  "@molcrafts/molvis-plugin/ui",
+  "@fluentui/react-components",
   // The glTF (Graphics Language Transmission Format) exporter is its own
   // specifier, not part of the stage barrel: it drags @babylonjs/serializers
   // in, so the viewer graph must not reach it. The host injects this id

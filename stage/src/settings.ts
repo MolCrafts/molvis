@@ -67,7 +67,7 @@ export interface LightingSettings {
  * Default user settings
  */
 export const DEFAULT_SETTING: MolvisSetting = {
-  showFps: true,
+  showFps: false,
   cameraPanSpeed: 500,
   cameraRotateSpeed: 500,
   cameraZoomSpeed: 10,

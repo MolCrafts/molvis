@@ -1,22 +1,81 @@
 import {
-  SpinnerIosRegular as Loader2,
-  WandRegular as Wand2,
-} from "@fluentui/react-icons";
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Button,
+  makeStyles,
+  mergeClasses,
+  shorthands,
+  Text,
+  tokens,
+} from "@fluentui/react-components";
+import { SpinnerIosRegular, WandRegular } from "@fluentui/react-icons";
+
 import { EditMode, type Molvis } from "@molcrafts/molvis-stage";
-import { EmptyState, IconAction, InspectorSection } from "@molcrafts/ui";
+
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 import { useReportOperationStatus } from "@/hooks/useReportOperationStatus";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
-import { cn } from "@/lib/utils";
+
 import { usePluginModePanels } from "@/plugins";
 
 import { DownloadStructureSection } from "./DownloadStructureSection";
 import { MolvisSketch, type MolvisSketchRef } from "./MolvisSketch";
 import { SmilesInput } from "./SmilesInput";
 import { ToolsTab } from "./ToolsTab";
+
+const useStyles = makeStyles({
+  row: {
+    display: "flex",
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingInline: tokens.spacingHorizontalM,
+  },
+  fieldset: {
+    display: "flex",
+    height: "100%",
+    minHeight: "0px",
+    minWidth: "0px",
+    flexDirection: "column",
+    pointerEvents: "auto",
+  },
+  column: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+    overflowY: "auto",
+  },
+  accordion: {
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+  accordion2: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+  },
+  accordionPanel: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+    "& > :not(:last-child)": { marginBottom: 0 },
+  },
+  loader2: {
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+  },
+});
 
 interface EditPanelProps {
   app: Molvis | null;
@@ -37,6 +96,8 @@ const GENERATE_COPY = {
  * (InspectorSection default border-b) — no nested cards.
  */
 export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
+  const styles = useStyles();
+
   const sketchRef = useRef<MolvisSketchRef>(null);
   const pluginPanels = usePluginModePanels("edit");
   const [isEdit, setIsEdit] = useState(false);
@@ -66,7 +127,6 @@ export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
 
   const sectionProps = (id: EditSection) => ({
     open: openSection === id,
-    keepMounted: true as const,
     onOpenChange: (next: boolean) => {
       setOpenSection(next ? id : null);
     },
@@ -110,8 +170,10 @@ export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
 
   if (!app || !isEdit) {
     return (
-      <div className="flex h-full items-center justify-center px-3">
-        <EmptyState density="compact" title="Edit inactive" />
+      <div className={styles.row}>
+        <div>
+          <Text weight="semibold">Edit inactive</Text>
+        </div>
       </div>
     );
   }
@@ -124,16 +186,44 @@ export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
       disabled={busy}
       aria-busy={busy}
       aria-label="Edit tools"
-      className="m-0 flex h-full min-h-0 min-w-0 flex-col border-0 p-0 pointer-events-auto"
+      className={styles.fieldset}
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <InspectorSection title="Draw" {...sectionProps("draw")}>
-          <ToolsTab app={app} />
-        </InspectorSection>
+      <div className={styles.column}>
+        <Accordion
+          collapsible
+          openItems={openSection === "draw" ? ["draw"] : []}
+          onToggle={(_, data) =>
+            setOpenSection(data.openItems.length ? "draw" : null)
+          }
+        >
+          <AccordionItem value={"draw"}>
+            <AccordionHeader size="small">Draw</AccordionHeader>
+            <AccordionPanel
+              hidden={openSection !== "draw"}
+              collapseMotion={null}
+            >
+              <ToolsTab app={app} />
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
 
-        <InspectorSection title="SMILES" {...sectionProps("smiles")}>
-          <SmilesInput onParsed={handleSmiles} disabled={busy} />
-        </InspectorSection>
+        <Accordion
+          collapsible
+          openItems={openSection === "smiles" ? ["smiles"] : []}
+          onToggle={(_, data) =>
+            setOpenSection(data.openItems.length ? "smiles" : null)
+          }
+        >
+          <AccordionItem value={"smiles"}>
+            <AccordionHeader size="small">SMILES</AccordionHeader>
+            <AccordionPanel
+              hidden={openSection !== "smiles"}
+              collapseMotion={null}
+            >
+              <SmilesInput onParsed={handleSmiles} disabled={busy} />
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
 
         <DownloadStructureSection
           {...sectionProps("download")}
@@ -148,45 +238,78 @@ export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
           }}
         />
 
-        <InspectorSection
-          title="Sketch"
-          {...sectionProps("sketch")}
-          className={cn(
-            "border-b border-border",
-            sketchOpen && "flex min-h-0 flex-1 flex-col",
+        <Accordion
+          className={mergeClasses(
+            styles.accordion,
+            sketchOpen && styles.accordion2,
           )}
-          contentClassName={
-            sketchOpen ? "flex min-h-0 flex-1 flex-col !space-y-0" : undefined
+          collapsible
+          openItems={openSection === "sketch" ? ["sketch"] : []}
+          onToggle={(_, data) =>
+            setOpenSection(data.openItems.length ? "sketch" : null)
           }
         >
-          <MolvisSketch
-            ref={sketchRef}
-            disabled={busy}
-            minHeight={sketchOpen ? 260 : 0}
-            extraActions={
-              <IconAction
-                label="Generate 3D from sketch & place"
-                icon={busy ? <Loader2 className="animate-spin" /> : <Wand2 />}
+          <AccordionItem
+            value="sketch"
+            className={sketchOpen ? styles.accordion2 : undefined}
+          >
+            <AccordionHeader size="small">Sketch</AccordionHeader>
+            <AccordionPanel
+              hidden={openSection !== "sketch"}
+              collapseMotion={null}
+              className={sketchOpen ? styles.accordionPanel : undefined}
+            >
+              <MolvisSketch
+                ref={sketchRef}
                 disabled={busy}
-                onClick={handleDrawing}
-                onPointerDown={(e) => e.stopPropagation()}
+                minHeight={sketchOpen ? 260 : 0}
+                extraActions={
+                  <Button
+                    aria-label="Generate 3D from sketch & place"
+                    icon={
+                      busy ? (
+                        <SpinnerIosRegular className={styles.loader2} />
+                      ) : (
+                        <WandRegular />
+                      )
+                    }
+                    disabled={busy}
+                    onClick={handleDrawing}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    appearance="subtle"
+                    size="small"
+                  />
+                }
               />
-            }
-          />
-        </InspectorSection>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
 
         {pluginPanels.map((panel) => {
           const Panel = panel.render;
           return (
-            <InspectorSection
+            <Accordion
               key={panel.id}
-              title={panel.title ?? "Plugin"}
-              {...sectionProps(panel.id)}
+              collapsible
+              openItems={openSection === panel.id ? [panel.id] : []}
+              onToggle={(_, data) =>
+                setOpenSection(data.openItems.length ? panel.id : null)
+              }
             >
-              <ErrorBoundary name={`plugin panel ${panel.id}`}>
-                <Panel app={app} />
-              </ErrorBoundary>
-            </InspectorSection>
+              <AccordionItem value={panel.id}>
+                <AccordionHeader size="small">
+                  {panel.title ?? "Plugin"}
+                </AccordionHeader>
+                <AccordionPanel
+                  hidden={openSection !== panel.id}
+                  collapseMotion={null}
+                >
+                  <ErrorBoundary name={`plugin panel ${panel.id}`}>
+                    <Panel app={app} />
+                  </ErrorBoundary>
+                </AccordionPanel>
+              </AccordionItem>
+            </Accordion>
           );
         })}
       </div>

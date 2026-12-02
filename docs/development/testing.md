@@ -22,7 +22,7 @@ npm run test:js       # core, stage, sketch, sketch-viewer, plugin, page
 npm test              # JavaScript, Python, and VS Code suites
 ```
 
-## Node only, no browser mode
+## Node unit tests
 
 TypeScript unit suites use `@rstest/core` in plain Node, except the VS Code
 suite, which uses mocha over TypeScript output. Python uses pytest. Follow
@@ -35,9 +35,19 @@ golden locks, or source-text assertions. Inject a fake at the dependency seam.
 Tests do not read built artifacts or assert package size; packaging checks own
 those concerns.
 
-Custom-element lifecycle, GUI layout, WebGL appearance, and browser storage
-need manual inspection when changed. Report those checks separately: Node
-unit tests cannot prove browser behavior or visual quality.
+## React page and notebook hosts
+
+Run `npm run test:browser` from the repository root after building the engine
+packages. Playwright builds the page and serves its production output on port 4173. Set `MOLVIS_BROWSER_PORT`
+to use a different port. Use the Chromium revision for the pinned Playwright
+release. The cases in `page/browser` exercise the page entry and the notebook's
+`window.MolvisApp.mount` integration. Use role and accessible name to drive
+interactions. Name the applicable UI constitution clause in the test.
+
+Run `npm run check:ui` to check the page, plugin SDK, sketch viewer, VS Code
+page webview, and native Stage and Sketch hosts against the UI constitution.
+Each workspace declares its specialist libraries and host styles in
+`ui-conformance.json`.
 
 ## A test must be able to fail
 
@@ -69,7 +79,7 @@ change. The Python/TypeScript catalog seam is covered by
 `package.json` owns the local gates:
 
 - `npm run check:commit`: workflow policy, Biome, Python lint, MolRS gateway,
-  synchronized versions, and `uv lock --check`. It reads sources without a build.
+  synchronized versions, `uv lock --check`, and UI conformance. It reads sources without a build.
 - `npm run check:push`: one full build, all typechecks, package budgets, and the
   page public-path guard. It does not run unit tests or build documentation.
 

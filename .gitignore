@@ -100,9 +100,8 @@ web_modules/
 
 # Output of 'npm pack'
 *.tgz
+# Fixed dependencies recorded in vendor/ui/provenance.json.
 !/vendor/ui/*.tgz
-# Fixed dependency recorded in vendor/ui/provenance.json.
-!/vendor/ui/molcrafts-ui-0.1.0-alpha.1.tgz
 
 # Yarn Integrity file
 .yarn-integrity
@@ -202,3 +201,5 @@ umbrella/src/**/*.js
 # Build analysis reports (RSDOCTOR=true)
 .rsdoctor/
 **/.rsdoctor/
+
+/page/test-results/

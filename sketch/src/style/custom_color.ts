@@ -1,7 +1,4 @@
-import { SKETCH_TOKEN_DEFAULTS } from "./tokens";
-
-/** Default color shown by the custom-color picker (`--msk-custom-default`). */
-export const DEFAULT_CUSTOM_COLOR = SKETCH_TOKEN_DEFAULTS.customDefault;
+export const DEFAULT_CUSTOM_COLOR = "#007d7e";
 
 /** Return a normalized six-digit CSS hex color or throw. */
 export function normalizeSketchColor(color: string): string {

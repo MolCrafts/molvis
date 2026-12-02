@@ -1,26 +1,35 @@
-import { createWorkbenchLayout } from "@molcrafts/ui";
+export const SIDE_PANEL_MIN = "20rem";
+export const SIDE_PANEL_MAX = "24rem";
+export const SIDE_PANEL_DEFAULT = 360;
+export const INLINE_PANEL_BREAKPOINT = 1280;
+export const COARSE_POINTER_INLINE_PANEL_BREAKPOINT = 1580;
 
-export {
-  COARSE_POINTER_INLINE_PANEL_BREAKPOINT,
-  clampResizeHeight,
-  INLINE_PANEL_BREAKPOINT,
-  maxResizeHeight,
-  RESIZE_KEYBOARD_STEP_PX,
-  RESIZE_MAX_HEIGHT_RATIO,
-  RESIZE_MIN_HEIGHT_PX,
-  SIDE_PANEL_MIN_TRAVEL_PCT,
-} from "@molcrafts/ui";
+export const RESIZE_MIN_HEIGHT_PX = 100;
 
-export const SIDE_PANEL = {
-  minPct: 10.5,
-  maxPct: 30,
-  openDefaultPct: 10.5,
-} as const;
-export const SIDE_PANEL_MIN_PX = 168;
-export const CANVAS_MIN_PCT = 100 - SIDE_PANEL.maxPct;
-export const {
-  sidePanelMinPct,
-  sidePanelMaxPct,
-  isSidePanelOpen,
-  resolveWorkbenchPanelLayout,
-} = createWorkbenchLayout({ ...SIDE_PANEL, minWidthPx: SIDE_PANEL_MIN_PX });
+/** Fraction of the container a drag-resized panel may occupy. */
+export const RESIZE_MAX_HEIGHT_RATIO = 0.55;
+
+/** Height step for ArrowUp / ArrowDown on a resize handle. */
+export const RESIZE_KEYBOARD_STEP_PX = 16;
+
+/**
+ * Largest height a drag-resized panel may take inside `containerHeight`.
+ * Never below {@link RESIZE_MIN_HEIGHT_PX}, so a short container still
+ * yields a usable panel rather than a zero-height sliver.
+ */
+export function maxResizeHeight(containerHeight: number): number {
+  return Math.max(
+    RESIZE_MIN_HEIGHT_PX,
+    Math.floor(containerHeight * RESIZE_MAX_HEIGHT_RATIO),
+  );
+}
+
+/** Clamp a dragged height into `[min, maxResizeHeight(containerHeight)]`. */
+export function clampResizeHeight(
+  desired: number,
+  containerHeight: number,
+  minHeight: number = RESIZE_MIN_HEIGHT_PX,
+): number {
+  const maxH = maxResizeHeight(containerHeight);
+  return Math.max(Math.min(minHeight, maxH), Math.min(desired, maxH));
+}

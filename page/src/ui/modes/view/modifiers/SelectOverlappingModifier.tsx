@@ -1,3 +1,5 @@
+import { makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   SelectOverlappingModifier as Core,
   Molvis,
@@ -6,6 +8,12 @@ import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { ScalarSliderRow } from "./ScalarSliderRow";
 import { SelectionHighlightColor } from "./SelectionHighlightColor";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -18,6 +26,8 @@ export const SelectOverlappingModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -28,12 +38,10 @@ export const SelectOverlappingModifier: React.FC<Props> = ({
     },
   );
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
-    >
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
       <ScalarSliderRow
-        label="Cutoff (Å)"
+        label="Cutoff"
+        unit="Å"
         value={modifier.cutoff}
         min={0.05}
         max={5}

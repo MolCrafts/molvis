@@ -60,8 +60,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-source
       - run: npm run build:packages
+      - run: npm run check:ui
       - run: npm run test:js
       - run: npm run test:vsc-ext
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
 
   python:
     name: test / python (${{ matrix.os }})

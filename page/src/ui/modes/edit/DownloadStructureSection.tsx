@@ -1,23 +1,64 @@
 import {
-  ArrowDownloadRegular as Download,
-  SpinnerIosRegular as Loader2,
-} from "@fluentui/react-icons";
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Button,
+  Input,
+  makeStyles,
+  Select,
+  tokens,
+} from "@fluentui/react-components";
+import { ArrowDownloadRegular, SpinnerIosRegular } from "@fluentui/react-icons";
 import type { Frame } from "@molcrafts/molvis-stage";
 import { fetchPubChem3DFrame } from "@molcrafts/molvis-stage/io";
-import {
-  Input,
-  InspectorSection,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useEffect, useState } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+
 import { useReportOperationStatus } from "@/hooks/useReportOperationStatus";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
+
+const useStyles = makeStyles({
+  select: {
+    height: "24px",
+    width: "100%",
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    marginLeft: tokens.spacingHorizontalXS,
+    color: tokens.colorNeutralForeground2,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  input: {
+    height: "24px",
+    flex: "1",
+    minWidth: "0px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontFamily: tokens.fontFamilyMonospace,
+  },
+  button: { flexShrink: "0" },
+  loader2: {
+    height: "14px",
+    width: "14px",
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+  },
+  download: { height: "14px", width: "14px" },
+});
 
 type Source =
   | "pubchem"
@@ -122,6 +163,8 @@ export const DownloadStructureSection: React.FC<
   onOpenChange,
   className,
 }) => {
+  const styles = useStyles();
+
   const [source, setSource] = useState<Source>("pubchem");
   const [query, setQuery] = useState<string>("");
   const {
@@ -167,68 +210,64 @@ export const DownloadStructureSection: React.FC<
   };
 
   return (
-    <InspectorSection
-      title="Download"
-      open={open}
-      onOpenChange={onOpenChange}
-      defaultOpen={false}
+    <Accordion
       className={className}
+      collapsible
+      openItems={open ? ["section"] : []}
+      onToggle={(_, data) => onOpenChange?.(data.openItems.length > 0)}
     >
-      <Select
-        value={source}
-        onValueChange={(v) => {
-          setSource(v as Source);
-          resetDownload();
-        }}
-        disabled={busy}
-      >
-        <SelectTrigger
-          className="h-control-compact w-full px-2 text-label"
-          aria-label="Structure source"
-          title="Structure source"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {SOURCES.map((s) => (
-            <SelectItem key={s.value} value={s.value} disabled={!s.enabled}>
-              <span className="text-label">
-                {s.label}
-                {!s.enabled && (
-                  <span className="ml-1 text-muted-foreground">(soon)</span>
-                )}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
-      <div className="flex items-center gap-2">
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={current.placeholder}
-          className="h-control-compact flex-1 min-w-0 text-label font-mono"
-          aria-label={current.idLabel}
-          title={current.idLabel}
-          disabled={busy}
-        />
-        <ViewerAction
-          purpose="dismiss"
-          className="shrink-0"
-          onClick={handleDownload}
-          disabled={busy || !query.trim()}
-          title={`Fetch from ${current.label}`}
-          aria-label={`Fetch from ${current.label}`}
-        >
-          {fetching ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Download className="h-3.5 w-3.5" />
-          )}
-        </ViewerAction>
-      </div>
-    </InspectorSection>
+      <AccordionItem value="section">
+        <AccordionHeader size="small">Download</AccordionHeader>
+        <AccordionPanel hidden={!open} collapseMotion={null}>
+          <Select
+            appearance="underline"
+            value={source}
+            disabled={busy}
+            onChange={(_, { value: v }) => {
+              setSource(v as Source);
+              resetDownload();
+            }}
+            className={styles.select}
+            aria-label="Structure source"
+            title="Structure source"
+          >
+            {SOURCES.map((s) => (
+              <option key={s.value} value={s.value} disabled={!s.enabled}>
+                {s.label}{" "}
+                {!s.enabled && <span className={styles.text}>(soon)</span>}
+              </option>
+            ))}
+          </Select>
+          <div className={styles.row}>
+            <Input
+              appearance="underline"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={current.placeholder}
+              className={styles.input}
+              aria-label={current.idLabel}
+              title={current.idLabel}
+              disabled={busy}
+            />
+            <Button
+              className={styles.button}
+              onClick={handleDownload}
+              disabled={busy || !query.trim()}
+              title={`Fetch from ${current.label}`}
+              aria-label={`Fetch from ${current.label}`}
+              appearance="secondary"
+              size="small"
+            >
+              {fetching ? (
+                <SpinnerIosRegular className={styles.loader2} />
+              ) : (
+                <ArrowDownloadRegular className={styles.download} />
+              )}
+            </Button>
+          </div>
+        </AccordionPanel>
+      </AccordionItem>
+    </Accordion>
   );
 };

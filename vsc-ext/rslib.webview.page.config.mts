@@ -5,6 +5,7 @@
 import path from "node:path";
 import { pluginReact } from "@rsbuild/plugin-react";
 import { defineConfig } from "@rslib/core";
+import { nativeIconAssets } from "../rslib.native-icons";
 
 const sharedDefine = {
   "process.env.NODE_ENV": '"production"',
@@ -52,7 +53,7 @@ export default defineConfig({
     },
   ],
 
-  plugins: [pluginReact()],
+  plugins: [pluginReact(), nativeIconAssets],
 
   resolve: {
     alias: {

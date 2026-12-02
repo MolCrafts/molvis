@@ -1,4 +1,19 @@
-import { BarChart, type BarPoint } from "@molcrafts/molplot";
+import {
+  Button,
+  Checkbox,
+  Field,
+  Input,
+  Link,
+  MessageBar,
+  MessageBarBody,
+  makeStyles,
+  Select,
+  shorthands,
+  ToggleButton,
+  tokens,
+} from "@fluentui/react-components";
+import { OpenRegular } from "@fluentui/react-icons";
+import type { BarPoint } from "@molcrafts/molplot";
 import {
   type ClusterResult,
   type ConnectivityMode,
@@ -7,31 +22,116 @@ import {
   type SelectionMask,
   summarizeClusterMask,
 } from "@molcrafts/molvis-stage";
-import {
-  Button,
-  Callout,
-  Checkbox,
-  EmptyState,
-  Field,
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DocsLink } from "@/components/viewer/DocsLink";
-import { ViewerToggleAction } from "@/components/viewer/ViewerToggleAction";
+import { ErrorBar } from "@/components/ErrorBar";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { MOLPY_CLUSTER_DOCS } from "@/lib/molpy-docs";
+import { WorkbenchBarChart } from "@/ui/layout/analysis/chart-typography";
 
 import { AnalysisChart } from "./analysis/AnalysisChart";
 import { AnalysisPanelShell } from "./analysis/AnalysisPanelShell";
 import { AnalysisRunBar } from "./analysis/AnalysisRunBar";
 
 import { ResultSection } from "./analysis/ResultSection";
+
+const useStyles = makeStyles({
+  column: { display: "flex", flexDirection: "column" },
+  row: {
+    display: "flex",
+    flexShrink: "0",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 30%, transparent)`,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorNeutralForeground2,
+  },
+  content: {
+    width: "48px",
+    flexShrink: "0",
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingBlock: tokens.spacingVerticalXS,
+    textAlign: "right",
+  },
+  button: {
+    height: "auto",
+    minWidth: "3.25rem",
+    flex: "1",
+    justifyContent: "flex-end",
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingBlock: tokens.spacingVerticalXS,
+    textAlign: "right",
+    fontWeight: tokens.fontWeightRegular,
+    ":hover": {
+      backgroundColor: "transparent",
+      color: tokens.colorNeutralForeground1,
+    },
+  },
+  scrollArea: { minHeight: "0px", flex: "1", overflowY: "auto" },
+  row2: {
+    display: "flex",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 40%, transparent)`,
+    },
+  },
+  row3: {
+    display: "flex",
+    width: "48px",
+    flexShrink: "0",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingInline: tokens.spacingHorizontalXS,
+    color: tokens.colorNeutralForeground2,
+  },
+  row4: {
+    display: "flex",
+    minWidth: "3.25rem",
+    flex: "1",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingInline: tokens.spacingHorizontalXS,
+  },
+  column2: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    padding: tokens.spacingHorizontalS,
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalXS,
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 40%, transparent)`,
+    padding: tokens.spacingHorizontalXS,
+  },
+  input: {
+    minWidth: "0px",
+    fontVariantNumeric: "tabular-nums",
+  },
+  content2: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    paddingTop: tokens.spacingVerticalXS,
+  },
+  select: {
+    height: "24px",
+    width: "100%",
+    minWidth: "0px",
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 /**
  * Cutoff applied when the r_max field is left blank — the same default the
@@ -73,7 +173,8 @@ function ClusterSizeChart({ result }: { result: ClusterResult }) {
             dispose: () => undefined,
           };
         }
-        const chart = new BarChart(el, {
+        const chart = new WorkbenchBarChart(el, {
+          theme: "light",
           series: [{ id: "sizes", label: "clusters", points }],
           orientation: "v",
           xAxis: { label: "cluster size", dtype: "category" },
@@ -136,6 +237,8 @@ function ClusterTable({
   sortDir: "asc" | "desc" | null;
   onToggleSizeSort: () => void;
 }) {
+  const styles = useStyles();
+
   const [scrollTop, setScrollTop] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -158,23 +261,23 @@ function ClusterTable({
 
   return (
     <div
-      className="flex flex-col"
+      className={styles.column}
       style={{ height: Math.min(rows.length * TABLE_ROW_HEIGHT + 24, 260) }}
     >
-      <div className="flex shrink-0 border-b border-border bg-muted/30 text-micro font-semibold text-muted-foreground">
-        <div className="w-12 shrink-0 px-1 py-1 text-right">Cluster</div>
+      <div className={styles.row}>
+        <div className={styles.content}>Cluster</div>
         <Button
-          variant="ghost"
-          size="content"
-          className="h-auto min-w-data-count flex-1 justify-end px-1 py-1 text-right font-normal hover:bg-transparent hover:text-foreground"
+          className={styles.button}
           onClick={onToggleSizeSort}
+          appearance="subtle"
+          size="small"
         >
           {sizeHeader}
         </Button>
       </div>
       <div
         ref={containerRef}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className={styles.scrollArea}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
       >
         <div style={{ height: totalHeight, position: "relative" }}>
@@ -187,15 +290,11 @@ function ClusterTable({
               return (
                 <div
                   key={row.id}
-                  className="flex border-b border-border font-mono text-micro tabular-nums hover:bg-muted/40"
+                  className={styles.row2}
                   style={{ height: TABLE_ROW_HEIGHT }}
                 >
-                  <div className="flex w-12 shrink-0 items-center justify-end px-1 text-muted-foreground">
-                    {row.id}
-                  </div>
-                  <div className="flex min-w-data-count flex-1 items-center justify-end px-1">
-                    {row.size}
-                  </div>
+                  <div className={styles.row3}>{row.id}</div>
+                  <div className={styles.row4}>{row.size}</div>
                 </div>
               );
             })}
@@ -211,6 +310,8 @@ function ClusterTable({
  * topology). No frame scope: the run writes a mask on HEAD via the pipeline.
  */
 export const ClusterPanel: React.FC<ClusterPanelProps> = ({ app }) => {
+  const styles = useStyles();
+
   const [mode, setMode] = useState<ConnectivityMode>("cutoff");
   const [rMax, setRMax] = useState(String(DEFAULT_R_MAX));
   const [useSelection, setUseSelection] = useState(false);
@@ -324,9 +425,7 @@ export const ClusterPanel: React.FC<ClusterPanelProps> = ({ app }) => {
           mod.selectionScopeId = null;
         }
 
-        await app.applyPipeline({ fullRebuild: true });
-
-        const frame = app.system.frame;
+        const frame = await app.applyPipeline({ fullRebuild: true });
         const atoms = frame?.has("atoms") ? frame.get("atoms") : undefined;
         const col = mod.columnName;
         const mask = atoms?.has(col) ? (atoms.view(col) as Int32Array) : null;
@@ -381,37 +480,43 @@ export const ClusterPanel: React.FC<ClusterPanelProps> = ({ app }) => {
       }
     >
       {/* Flat form — no collapsible section wrapper, like every other panel. */}
-      <div className="flex flex-col gap-2 p-2">
-        <DocsLink href={MOLPY_CLUSTER_DOCS}>Cluster · molpy handbook</DocsLink>
+      <div className={styles.column2}>
+        <Link target="_blank" rel="noreferrer" href={MOLPY_CLUSTER_DOCS}>
+          Cluster · molpy handbook <OpenRegular aria-hidden />
+        </Link>
         <Field label="Mode">
-          <div className="grid grid-cols-2 gap-1 rounded-control bg-muted/40 p-1">
-            <ViewerToggleAction
-              selected={mode === "cutoff"}
+          <div className={styles.grid}>
+            <ToggleButton
+              checked={mode === "cutoff"}
               onClick={() => setMode("cutoff")}
+              appearance="subtle"
+              size="small"
             >
               Cutoff
-            </ViewerToggleAction>
-            <ViewerToggleAction
-              selected={mode === "bonds"}
+            </ToggleButton>
+            <ToggleButton
+              checked={mode === "bonds"}
               onClick={() => setMode("bonds")}
               disabled={!hasBonds}
               title={
                 hasBonds ? "Bond topology components" : "Frame has no bonds"
               }
+              appearance="subtle"
+              size="small"
             >
               Bonds
-            </ViewerToggleAction>
+            </ToggleButton>
           </div>
         </Field>
 
         {mode === "cutoff" && (
           <Field
-            label="r_max"
-            unit="Å"
-            caption={rMaxDefaulted ? `default ${DEFAULT_R_MAX}` : null}
+            hint={rMaxDefaulted ? `default ${DEFAULT_R_MAX}` : null}
+            label={"r_max" + " (" + "Å" + ")"}
           >
             <Input
-              className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+              appearance="underline"
+              className={styles.input}
               value={rMax}
               onChange={(e) => setRMax(e.target.value)}
               placeholder={String(DEFAULT_R_MAX)}
@@ -420,56 +525,46 @@ export const ClusterPanel: React.FC<ClusterPanelProps> = ({ app }) => {
           </Field>
         )}
 
-        <div className="space-y-2 pt-1">
-          <CheckboxRow
-            id="cl-sel"
+        <div className={styles.content2}>
+          <Checkbox
             checked={useSelection}
-            onCheckedChange={setUseSelection}
+            onChange={(_, data) => setUseSelection(data.checked === true)}
             label="Limit to selected particles"
           />
 
           {useSelection && (
             <Field label="Selection">
-              <Select value={selectionModId} onValueChange={setSelectionModId}>
-                <SelectTrigger
-                  aria-label="Cluster atom selection"
-                  className="h-control-compact w-full min-w-0 px-2 text-label"
-                >
-                  <SelectValue
-                    placeholder={
-                      modifiers.length === 0
-                        ? "No modifier yet"
-                        : "Choose modifier"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {modifiers.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      <span className="text-label">
-                        {m.label}
-                        <span className="ml-1 text-muted-foreground">
-                          ({m.count})
-                        </span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
+              <Select
+                appearance="underline"
+                value={selectionModId}
+                onChange={(_, { value }) => setSelectionModId(value)}
+                aria-label="Cluster atom selection"
+                className={styles.select}
+              >
+                {modifiers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} ({m.count})
+                  </option>
+                ))}
               </Select>
             </Field>
           )}
         </div>
 
         {selectionBlocked && (
-          <Callout tone="warning">
-            Add a Select modifier (or selection mask) to limit clusters.
-          </Callout>
+          <MessageBar intent="warning">
+            <MessageBarBody>
+              Add a Select modifier (or selection mask) to limit clusters.
+            </MessageBarBody>
+          </MessageBar>
         )}
-        {error && <Callout tone="error">{error}</Callout>}
+        {error && (
+          <ErrorBar message="Could not compute clusters." detail={error} />
+        )}
       </div>
 
-      {!result && !computing && (
-        <EmptyState density="compact" title="No clusters yet" />
+      {!result && !error && !computing && (
+        <PanelEmpty>No clusters yet</PanelEmpty>
       )}
 
       {result && result.numClusters > 0 && (
@@ -492,37 +587,8 @@ export const ClusterPanel: React.FC<ClusterPanelProps> = ({ app }) => {
       )}
 
       {result && result.numClusters === 0 && (
-        <EmptyState density="compact" title="No clusters found" />
+        <PanelEmpty>No clusters found</PanelEmpty>
       )}
     </AnalysisPanelShell>
   );
 };
-
-function CheckboxRow({
-  id,
-  checked,
-  onCheckedChange,
-  label,
-}: {
-  id: string;
-  checked: boolean;
-  onCheckedChange: (v: boolean) => void;
-  label: string;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <Checkbox
-        id={id}
-        checked={checked}
-        onCheckedChange={(v) => onCheckedChange(v === true)}
-        className="h-3.5 w-3.5"
-      />
-      <Label
-        htmlFor={id}
-        className="cursor-pointer text-micro leading-none font-normal"
-      >
-        {label}
-      </Label>
-    </div>
-  );
-}

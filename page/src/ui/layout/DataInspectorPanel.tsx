@@ -1,4 +1,23 @@
-import { SpinnerIosRegular as Loader2 } from "@fluentui/react-icons";
+import {
+  Button,
+  Caption1Strong,
+  makeStyles,
+  mergeClasses,
+  shorthands,
+  Tab,
+  TabList,
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+  Text,
+  tokens,
+  useId,
+} from "@fluentui/react-components";
+import { SpinnerIosRegular } from "@fluentui/react-icons";
+
 import {
   type AtomRow,
   type BondColumns,
@@ -10,14 +29,7 @@ import {
   extractBondColumns,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Button,
-  EmptyState,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import {
   useCallback,
@@ -27,7 +39,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { usePointerDrag } from "@/hooks/usePointerDrag";
 import {
   filterIndices,
   resolveInspectorRowHeight,
@@ -37,17 +48,172 @@ import {
   toggleSort,
 } from "@/lib/data-inspector-rows";
 
+const useStyles = makeStyles({
+  row: {
+    padding: 0,
+    boxSizing: "border-box",
+    position: "relative",
+    display: "flex",
+    flex: "0 0 auto",
+    alignItems: "center",
+  },
+  button: {
+    height: "auto",
+    minWidth: "0px",
+    flex: "1",
+    cursor: "pointer",
+    justifyContent: "flex-start",
+    whiteSpace: "nowrap",
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingBlock: tokens.spacingVerticalXS,
+    textAlign: "left",
+    fontWeight: tokens.fontWeightRegular,
+    ":hover": {
+      backgroundColor: "transparent",
+      color: tokens.colorNeutralForeground1,
+    },
+  },
+  heading: {
+    display: "flex",
+    height: "36px",
+    alignItems: "center",
+    paddingInlineStart: tokens.spacingHorizontalL,
+  },
+  units: {
+    marginLeft: "auto",
+    alignSelf: "center",
+    paddingInline: tokens.spacingHorizontalS,
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase300,
+  },
+  number: {
+    textAlign: "right",
+    justifyContent: "flex-end",
+    fontVariantNumeric: "tabular-nums",
+  },
+  flexible: { flex: "1 0 auto" },
+  atomIndex: {
+    padding: 0,
+    minWidth: "24px",
+    minHeight: "24px",
+    justifyContent: "flex-end",
+    fontVariantNumeric: "tabular-nums",
+  },
+  button2: { color: tokens.colorNeutralForeground1 },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingBlock: tokens.spacingVerticalXXL,
+  },
+  loader2: {
+    height: "16px",
+    width: "16px",
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+    color: tokens.colorNeutralForeground2,
+  },
+  column: {
+    height: "100%",
+    display: "flex",
+    flexDirection: "column",
+    gap: 0,
+  },
+  content: { flex: "1", minHeight: "0px", marginTop: 0 },
+  scrollArea: { height: "100%", overflow: "auto" },
+  row3: {
+    position: "sticky",
+    top: "0px",
+    zIndex: "10",
+    display: "flex",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    backgroundColor: tokens.colorNeutralBackground1,
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorNeutralForeground2,
+  },
+  content2: {
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalM,
+  },
+  button3: {
+    borderInlineWidth: 0,
+    columnGap: 0,
+    display: "flex",
+    height: "auto",
+    width: "100%",
+    cursor: "pointer",
+    justifyContent: "flex-start",
+    borderRadius: "0",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    backgroundColor: "transparent",
+    paddingInline: 0,
+    fontFamily: tokens.fontFamilyBase,
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontWeight: tokens.fontWeightRegular,
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 40%, transparent)`,
+    },
+  },
+  button4: {
+    backgroundColor: `color-mix(in oklab, ${tokens.colorBrandForeground1} 20%, transparent)`,
+    color: tokens.colorNeutralForeground1,
+  },
+  button5: {
+    backgroundColor: `color-mix(in oklab, ${tokens.colorBrandForeground1} 15%, transparent)`,
+    color: tokens.colorNeutralForeground1,
+  },
+  row4: {
+    boxSizing: "border-box",
+    display: "flex",
+    flex: "0 0 auto",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingInline: tokens.spacingHorizontalXS,
+    color: tokens.colorNeutralForeground2,
+  },
+  surface: {
+    backgroundColor: `color-mix(in oklab, ${tokens.colorBrandForeground1} 5%, transparent)`,
+  },
+  row5: {
+    boxSizing: "border-box",
+    display: "flex",
+    flex: "0 0 auto",
+    alignItems: "center",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    paddingInline: tokens.spacingHorizontalXS,
+  },
+  row6: {
+    display: "flex",
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontFamily: tokens.fontFamilyBase,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(
+      `color-mix(in oklab, ${tokens.colorNeutralBackground3} 5%, transparent)`,
+    ),
+  },
+  text2: { justifyContent: "flex-end", color: tokens.colorNeutralForeground2 },
+});
+
 interface DataInspectorPanelProps {
   app: Molvis | null;
   filterAtomIds?: Set<number>;
-  /** Bump to force re-filter when filterAtomIds content changes */
-  filterRevision?: number;
 }
 
 const OVERSCAN = 5;
 const INDEX_COL_WIDTH = 36;
-const DEFAULT_COL_WIDTH = 72;
-const MIN_COL_WIDTH = 40;
+const DEFAULT_COL_WIDTH = 52;
 
 /** Virtual index column key — sorts by row index, never a data column name. */
 const INDEX_KEY = "#";
@@ -58,84 +224,49 @@ interface HeaderColumn {
   title?: string;
 }
 
-function widthOf(widths: Record<string, number>, key: string): number {
-  return (
-    widths[key] ?? (key === INDEX_KEY ? INDEX_COL_WIDTH : DEFAULT_COL_WIDTH)
-  );
+function widthOf(key: string) {
+  return key === INDEX_KEY ? INDEX_COL_WIDTH : DEFAULT_COL_WIDTH;
 }
 
-/**
- * One sortable, resizable header cell. The label toggles the sort
- * (asc → desc → off); the grab zone is an invisible overlay on the right
- * edge that only tints on hover/drag, so the header reads as plain text
- * with hairline separators.
- */
 function HeaderCell({
   column,
   width,
   sort,
   onSort,
-  onResize,
 }: {
   column: HeaderColumn;
   width: number;
   sort: SortSpec | null;
   onSort: () => void;
-  onResize: (width: number) => void;
 }) {
-  const startWidthRef = useRef(0);
-  const { onPointerDown } = usePointerDrag({
-    onMove: (event, origin) => {
-      onResize(
-        Math.max(
-          MIN_COL_WIDTH,
-          startWidthRef.current + event.clientX - origin.x,
-        ),
-      );
-    },
-  });
+  const styles = useStyles();
+
   const active = sort?.key === column.key;
 
   return (
-    <div
-      className="relative flex shrink-0 items-center border-r border-border"
+    <TableHeaderCell
+      className={mergeClasses(
+        styles.row,
+        column.key === "element" && styles.flexible,
+      )}
       style={{ width }}
+      sortable
+      sortDirection={
+        active ? (sort.dir === 1 ? "ascending" : "descending") : undefined
+      }
+      button={{
+        as: "button",
+        onClick: onSort,
+        title: column.title ?? column.label,
+        className: mergeClasses(
+          styles.button,
+          column.key !== "element" && styles.number,
+          active && styles.button2,
+        ),
+      }}
     >
-      <Button
-        variant="ghost"
-        size="content"
-        className={`h-auto min-w-0 flex-1 cursor-pointer justify-start truncate px-1 py-1 text-left font-normal hover:bg-transparent hover:text-foreground ${
-          active ? "text-foreground" : ""
-        }`}
-        title={column.title ?? column.label}
-        onClick={onSort}
-      >
-        {column.label}
-        {active && (
-          <span className="text-accent">{sort.dir === 1 ? " ↑" : " ↓"}</span>
-        )}
-      </Button>
-      <hr
-        aria-orientation="vertical"
-        aria-label={`Resize ${column.label} column`}
-        aria-valuenow={width}
-        tabIndex={0}
-        className="absolute inset-y-0 right-0 z-10 m-0 w-[5px] translate-x-[2px] cursor-col-resize touch-none border-0 bg-transparent outline-none hover:bg-accent/60 focus-visible:bg-accent"
-        onPointerDown={(event) => {
-          startWidthRef.current = width;
-          onPointerDown(event);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft") {
-            event.preventDefault();
-            onResize(Math.max(MIN_COL_WIDTH, width - 8));
-          } else if (event.key === "ArrowRight") {
-            event.preventDefault();
-            onResize(width + 8);
-          }
-        }}
-      />
-    </div>
+      {column.label}
+    </TableHeaderCell>
   );
 }
 
@@ -148,13 +279,13 @@ function HeaderCell({
 export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
   app,
   filterAtomIds,
-  filterRevision = 0,
 }) => {
+  const styles = useStyles();
+  const id = useId();
+
   const [columns, setColumns] = useState<ColumnDescriptor[]>([]);
   const [atomCount, setAtomCount] = useState(0);
   const [bondCols, setBondCols] = useState<BondColumns | null>(null);
-  /** Bumped on every frame refresh — invalidates window/sort-key caches. */
-  const [dataRev, setDataRev] = useState(0);
   const [loading, setLoading] = useState(false);
   const [selectedAtomIds, setSelectedAtomIds] = useState<Set<number>>(
     new Set(),
@@ -162,8 +293,7 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
   const [tab, setTab] = useState("atoms");
   const [atomSort, setAtomSort] = useState<SortSpec | null>(null);
   const [bondSort, setBondSort] = useState<SortSpec | null>(null);
-  const [atomWidths, setAtomWidths] = useState<Record<string, number>>({});
-  const [bondWidths, setBondWidths] = useState<Record<string, number>>({});
+
   const [scrollTop, setScrollTop] = useState(0);
   const [focusedAtom, setFocusedAtom] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -176,7 +306,6 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
   // Selection-driven work renders at deferred priority: the canvas highlight
   // and toolbar chip commit first, the table refilters afterwards.
   const deferredFilterIds = useDeferredValue(filterAtomIds);
-  const deferredRevision = useDeferredValue(filterRevision);
   const deferredSelectedIds = useDeferredValue(selectedAtomIds);
 
   const refresh = useCallback(() => {
@@ -204,7 +333,6 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
           setAtomCount(0);
         }
         setBondCols(extractBondColumns(frame));
-        setDataRev((rev) => rev + 1);
         setLoading(false);
       });
     });
@@ -243,13 +371,11 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
 
   // ── Atom index pipeline: filter → sort → window ─────────────────
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: deferredRevision is an intentional cache-buster for Set identity changes
   const atomFilteredIdx = useMemo<Uint32Array | null>(() => {
     if (!deferredFilterIds) return null; // identity — never materialized
     return filterIndices(atomCount, (i) => deferredFilterIds.has(i));
-  }, [deferredFilterIds, deferredRevision, atomCount]);
+  }, [deferredFilterIds, atomCount]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: dataRev invalidates the WASM-side column cache
   const atomSortKeys = useMemo<ColumnSortKeys | null>(() => {
     if (!app || !atomSort || atomSort.key === INDEX_KEY) return null;
     const col = columns.find((c) => c.name === atomSort.key);
@@ -258,7 +384,7 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
       : undefined;
     if (!col || !block) return null;
     return extractAtomSortKeys(block, col);
-  }, [app, atomSort, columns, dataRev]);
+  }, [app, atomSort, columns]);
 
   const atomDisplayIdx = useMemo<Uint32Array | null>(() => {
     if (!atomSort) return atomFilteredIdx;
@@ -286,7 +412,6 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
 
   // ── Bond index pipeline (fully columnar) ────────────────────────
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: deferredRevision is an intentional cache-buster for Set identity changes
   const bondFilteredIdx = useMemo<Uint32Array | null>(() => {
     if (!bondCols || !deferredFilterIds) return null;
     return filterIndices(
@@ -295,7 +420,7 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
         deferredFilterIds.has(bondCols.i[b]) &&
         deferredFilterIds.has(bondCols.j[b]),
     );
-  }, [bondCols, deferredFilterIds, deferredRevision]);
+  }, [bondCols, deferredFilterIds]);
 
   const bondDisplayIdx = useMemo<Uint32Array | null>(() => {
     if (!bondCols || !bondSort) return bondFilteredIdx;
@@ -330,7 +455,7 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
       { key: INDEX_KEY, label: INDEX_KEY, title: "Row index" },
       ...columns.map((col) => ({
         key: col.name,
-        label: col.name,
+        label: col.name === "element" ? "Element" : col.name,
         title: `${col.name} (${col.dtype})`,
       })),
     ],
@@ -347,11 +472,11 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
   );
 
   const atomTableWidth = atomHeaderColumns.reduce(
-    (sum, col) => sum + widthOf(atomWidths, col.key),
+    (sum, col) => sum + widthOf(col.key),
     0,
   );
   const bondTableWidth = bondHeaderColumns.reduce(
-    (sum, col) => sum + widthOf(bondWidths, col.key),
+    (sum, col) => sum + widthOf(col.key),
     0,
   );
 
@@ -386,7 +511,6 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
   );
   const offsetY = startIdx * rowHeight;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: dataRev invalidates the WASM-side window cache
   const visibleAtomRows = useMemo<AtomRow[]>(() => {
     if (!app || endIdx <= startIdx) return [];
     if (!app.system.frame?.has("atoms")) return [];
@@ -394,7 +518,7 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
     const indices: number[] = [];
     for (let v = startIdx; v < endIdx; v++) indices.push(atomRowIndexAt(v));
     return extractAtomRowsAt(block, columns, indices);
-  }, [app, columns, startIdx, endIdx, atomRowIndexAt, dataRev]);
+  }, [app, columns, startIdx, endIdx, atomRowIndexAt]);
 
   const bondTotalHeight = bondDisplayCount * rowHeight;
   const bondVisibleCount = bondContainerRef.current
@@ -418,85 +542,102 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
   }, [bondStartIdx, bondEndIdx, bondDisplayIdx]);
 
   const spinner = (
-    <div className="flex items-center justify-center py-6">
-      <Loader2
+    <div className={styles.row2}>
+      <SpinnerIosRegular
         aria-label="Loading table"
-        className="h-4 w-4 animate-spin text-muted-foreground"
+        className={styles.loader2}
       />
     </div>
   );
 
   const headerCells = (
     cols: HeaderColumn[],
-    widths: Record<string, number>,
+
     sort: SortSpec | null,
     setSort: React.Dispatch<React.SetStateAction<SortSpec | null>>,
-    setWidths: React.Dispatch<React.SetStateAction<Record<string, number>>>,
   ) =>
     cols.map((col) => (
       <HeaderCell
         key={col.key}
         column={col}
-        width={widthOf(widths, col.key)}
+        width={widthOf(col.key)}
         sort={sort}
         onSort={() => setSort((prev) => toggleSort(prev, col.key))}
-        onResize={(w) => setWidths((prev) => ({ ...prev, [col.key]: w }))}
       />
     ));
 
   return (
-    <Tabs
-      value={tab}
-      onValueChange={setTab}
-      className="h-full flex flex-col gap-0"
-    >
-      <TabsList
-        variant="line"
-        className="h-control-compact w-full shrink-0 gap-0 rounded-none border-b border-border p-0"
-      >
-        <TabsTrigger
-          value="atoms"
-          className="h-control-compact rounded-none text-micro after:bottom-0"
-        >
-          Atoms ({atomDisplayCount})
-        </TabsTrigger>
-        {showBondsTab && (
-          <TabsTrigger
-            value="bonds"
-            className="h-control-compact rounded-none text-micro after:bottom-0"
+    <div className={styles.column}>
+      <div className={styles.heading}>
+        {showBondsTab ? (
+          <TabList
+            aria-label="Structure data"
+            selectedValue={tab}
+            onTabSelect={(_, { value }) => setTab(String(value))}
           >
-            Bonds ({bondDisplayCount})
-          </TabsTrigger>
+            <Tab
+              id={`${id}atoms`}
+              aria-controls={`${id}atoms-panel`}
+              value="atoms"
+            >
+              Atoms
+            </Tab>
+            <Tab
+              id={`${id}bonds`}
+              aria-controls={`${id}bonds-panel`}
+              value="bonds"
+            >
+              Bonds
+            </Tab>
+          </TabList>
+        ) : (
+          <Caption1Strong as="h3" id={`${id}atoms`}>
+            Atoms
+          </Caption1Strong>
         )}
-      </TabsList>
-
-      <TabsContent value="atoms" className="flex-1 min-h-0 mt-0">
+        <span className={styles.units}>
+          {tab === "atoms"
+            ? `${atomDisplayCount} / ${atomCount} · Å`
+            : `${bondDisplayCount} / ${bondCols?.count ?? 0}`}
+        </span>
+      </div>
+      <section
+        id={`${id}atoms-panel`}
+        aria-labelledby={`${id}atoms`}
+        role={showBondsTab ? "tabpanel" : undefined}
+        className={styles.content}
+        hidden={tab !== "atoms"}
+      >
         <div
           ref={containerRef}
-          className="h-full overflow-auto"
+          className={styles.scrollArea}
           onScroll={handleScroll}
         >
-          <div style={{ minWidth: atomTableWidth }}>
-            <div className="sticky top-0 z-10 flex border-b bg-background text-micro font-semibold text-muted-foreground">
-              {headerCells(
-                atomHeaderColumns,
-                atomWidths,
-                atomSort,
-                setAtomSort,
-                setAtomWidths,
-              )}
-            </div>
+          <Table
+            noNativeElements
+            size="small"
+            aria-label="Atoms"
+            style={{ minWidth: atomTableWidth }}
+          >
+            <TableHeader className={styles.row3}>
+              <TableRow style={{ width: "100%" }}>
+                {headerCells(
+                  atomHeaderColumns,
+
+                  atomSort,
+                  setAtomSort,
+                )}
+              </TableRow>
+            </TableHeader>
 
             {loading && atomDisplayCount === 0 ? (
               spinner
             ) : atomDisplayCount === 0 ? (
-              <EmptyState
-                title={atomEmptyTitle}
-                density="inline"
-                className="px-2 py-3"
-              />
+              <div className={styles.content2}>
+                <Text weight="semibold">{atomEmptyTitle}</Text>
+              </div>
             ) : (
-              <div
+              <TableBody
                 ref={atomRowsWrapRef}
                 style={{ height: totalHeight, position: "relative" }}
               >
@@ -509,17 +650,16 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
                   }}
                 >
                   {visibleAtomRows.map((row) => (
-                    <Button
+                    <TableRow
                       key={row.index}
-                      variant="ghost"
-                      size="content"
-                      className={`flex h-auto w-full cursor-pointer appearance-none justify-start rounded-none border-b border-border bg-transparent px-0 font-mono text-micro font-normal hover:bg-muted/40 ${
+                      className={mergeClasses(
+                        styles.button3,
                         focusedAtom === row.index
-                          ? "bg-accent/20 text-foreground"
+                          ? styles.button4
                           : deferredSelectedIds.has(row.index)
-                            ? "bg-accent/15 text-foreground"
-                            : ""
-                      }`}
+                            ? styles.button5
+                            : undefined,
+                      )}
                       style={{ height: rowHeight }}
                       onClick={(e) => {
                         const fromGeom = atomIndexFromPointer(e);
@@ -528,53 +668,86 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
                         );
                       }}
                     >
-                      <span
-                        className={`flex shrink-0 items-center justify-end px-1 text-muted-foreground ${
-                          atomSort?.key === INDEX_KEY ? "bg-accent/5" : ""
-                        }`}
-                        style={{ width: widthOf(atomWidths, INDEX_KEY) }}
+                      <TableCell
+                        className={mergeClasses(
+                          styles.row4,
+                          atomSort?.key === INDEX_KEY
+                            ? styles.surface
+                            : undefined,
+                        )}
+                        style={{ width: widthOf(INDEX_KEY) }}
                       >
-                        {row.index}
-                      </span>
+                        <Button
+                          size="small"
+                          appearance="subtle"
+                          className={styles.atomIndex}
+                          aria-label={`Focus atom ${row.index}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleAtomRowClick(row.index);
+                          }}
+                        >
+                          {row.index}
+                        </Button>
+                      </TableCell>
                       {columns.map((col) => (
-                        <span
+                        <TableCell
                           key={col.name}
-                          className={`flex shrink-0 items-center truncate px-1 ${
-                            atomSort?.key === col.name ? "bg-accent/5" : ""
-                          }`}
-                          style={{ width: widthOf(atomWidths, col.name) }}
+                          className={mergeClasses(
+                            styles.row5,
+                            col.name === "element"
+                              ? styles.flexible
+                              : styles.number,
+                            atomSort?.key === col.name
+                              ? styles.surface
+                              : undefined,
+                          )}
+                          style={{ width: widthOf(col.name) }}
                         >
                           {row.values.get(col.name) ?? "—"}
-                        </span>
+                        </TableCell>
                       ))}
-                    </Button>
+                    </TableRow>
                   ))}
                 </div>
-              </div>
+              </TableBody>
             )}
-          </div>
+          </Table>
         </div>
-      </TabsContent>
-
+      </section>
       {showBondsTab && bondCols && (
-        <TabsContent value="bonds" className="flex-1 min-h-0 mt-0">
+        <div
+          id={`${id}bonds-panel`}
+          aria-labelledby={`${id}bonds`}
+          role="tabpanel"
+          className={styles.content}
+          hidden={tab !== "bonds"}
+        >
           <div
             ref={bondContainerRef}
-            className="h-full overflow-auto"
+            className={styles.scrollArea}
             onScroll={handleBondScroll}
           >
-            <div style={{ minWidth: bondTableWidth }}>
-              <div className="sticky top-0 z-10 flex border-b bg-background text-micro font-semibold text-muted-foreground">
-                {headerCells(
-                  bondHeaderColumns,
-                  bondWidths,
-                  bondSort,
-                  setBondSort,
-                  setBondWidths,
-                )}
-              </div>
+            <Table
+              noNativeElements
+              size="small"
+              aria-label="Bonds"
+              style={{ minWidth: bondTableWidth }}
+            >
+              <TableHeader className={styles.row3}>
+                <TableRow style={{ width: "100%" }}>
+                  {headerCells(
+                    bondHeaderColumns,
 
-              <div style={{ height: bondTotalHeight, position: "relative" }}>
+                    bondSort,
+                    setBondSort,
+                  )}
+                </TableRow>
+              </TableHeader>
+
+              <TableBody
+                style={{ height: bondTotalHeight, position: "relative" }}
+              >
                 <div
                   style={{
                     position: "absolute",
@@ -584,9 +757,9 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
                   }}
                 >
                   {visibleBondIndices.map((b) => (
-                    <div
+                    <TableRow
                       key={b}
-                      className="flex text-micro font-mono border-b border-muted/5"
+                      className={styles.row6}
                       style={{ height: rowHeight }}
                     >
                       {(
@@ -597,26 +770,27 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
                           ["ord", bondCols.order?.[b] ?? 1],
                         ] as const
                       ).map(([key, value]) => (
-                        <div
+                        <TableCell
                           key={key}
-                          className={`flex shrink-0 items-center truncate px-1 ${
-                            key === INDEX_KEY
-                              ? "justify-end text-muted-foreground"
-                              : ""
-                          } ${bondSort?.key === key ? "bg-accent/5" : ""}`}
-                          style={{ width: widthOf(bondWidths, key) }}
+                          className={mergeClasses(
+                            styles.row5,
+                            styles.number,
+                            key === INDEX_KEY ? styles.text2 : undefined,
+                            bondSort?.key === key ? styles.surface : undefined,
+                          )}
+                          style={{ width: widthOf(key) }}
                         >
                           {value}
-                        </div>
+                        </TableCell>
                       ))}
-                    </div>
+                    </TableRow>
                   ))}
                 </div>
-              </div>
-            </div>
+              </TableBody>
+            </Table>
           </div>
-        </TabsContent>
+        </div>
       )}
-    </Tabs>
+    </div>
   );
 };

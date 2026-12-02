@@ -1,18 +1,21 @@
 import {
-  AddRegular as Plus,
-  SearchRegular as Search,
-} from "@fluentui/react-icons";
-import type { LoadMode } from "@molcrafts/molvis-stage/io";
-import {
   Button,
   Input,
+  makeStyles,
+  mergeClasses,
   Popover,
-  PopoverContent,
+  PopoverSurface,
   PopoverTrigger,
-  ScrollArea,
-} from "@molcrafts/ui";
-import { useMemo, useState } from "react";
-import { cn } from "@/lib/utils";
+  Spinner,
+  shorthands,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { AddRegular, SearchRegular } from "@fluentui/react-icons";
+import type { LoadMode } from "@molcrafts/molvis-stage/io";
+import { useMemo, useRef, useState } from "react";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
+
 import {
   type AvailableModifier,
   buildPipelineAddItems,
@@ -21,7 +24,99 @@ import {
   type PipelineAddItem,
 } from "./pipeline_menu";
 
+const useStyles = makeStyles({
+  popoverSurface: { width: "16rem", padding: tokens.spacingHorizontalXS },
+  content: {
+    position: "relative",
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingBottom: tokens.spacingVerticalXS,
+    paddingTop: tokens.spacingVerticalXXS,
+  },
+  search: {
+    pointerEvents: "none",
+    position: "absolute",
+    left: "12px",
+    top: "50%",
+    height: "12px",
+    width: "12px",
+    transform: "translateY(-50%)",
+    color: tokens.colorNeutralForeground2,
+  },
+  input: {
+    height: "24px",
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("0px"),
+    backgroundColor: "transparent",
+    paddingLeft: "28px",
+    paddingRight: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    boxShadow: "none",
+    ":focus-visible": {},
+  },
+  surface: {
+    marginInline: tokens.spacingHorizontalXS,
+    marginBottom: tokens.spacingVerticalXS,
+    height: "1px",
+    backgroundColor: tokens.colorNeutralStroke2,
+  },
+  scrollArea: { overflow: "auto", height: "min(20rem, 50vh)" },
+  content2: { padding: tokens.spacingHorizontalXXS },
+
+  content3: { marginBottom: tokens.spacingVerticalXXS },
+  text2: {
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  button: {
+    display: "grid",
+    height: "24px",
+    width: "100%",
+    minHeight: "24px",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+    paddingInline: tokens.spacingHorizontalS,
+    textAlign: "left",
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  button2: { gridTemplateColumns: "1.25rem minmax(0,1fr) auto" },
+  button3: { cursor: "default", opacity: "0.4" },
+  button4: {
+    ":hover": {
+      backgroundColor: tokens.colorBrandForeground1,
+      color: tokens.colorNeutralForegroundOnBrand,
+    },
+    ":focus-visible": {
+      backgroundColor: tokens.colorBrandForeground1,
+      color: tokens.colorNeutralForegroundOnBrand,
+    },
+  },
+  content4: {
+    textAlign: "center",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: "1",
+  },
+  truncated: {
+    minWidth: "0px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  text3: {
+    justifySelf: "flex-end",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: "inherit",
+  },
+});
+
 interface PipelineAddMenuProps {
+  busy: boolean;
   modifiers: readonly AvailableModifier[];
   hasSources: boolean;
   wrapEnabled: boolean;
@@ -37,6 +132,7 @@ interface PipelineAddMenuProps {
  * replaced by one list with a search field so Wrap PBC is type-reachable.
  */
 export function PipelineAddMenu({
+  busy,
   modifiers,
   hasSources,
   wrapEnabled,
@@ -45,6 +141,9 @@ export function PipelineAddMenu({
   onAddModifier,
   onToggleWrap,
 }: PipelineAddMenuProps) {
+  const styles = useStyles();
+
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -64,7 +163,8 @@ export function PipelineAddMenu({
   };
 
   const activate = (item: PipelineAddItem) => {
-    if (item.disabled) return;
+    if (busy || item.disabled) return;
+    triggerRef.current?.focus();
     switch (item.kind) {
       case "open":
         onOpenFile("replace");
@@ -93,44 +193,34 @@ export function PipelineAddMenu({
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
+      onOpenChange={(_, { open: next }) => {
         setOpen(next);
         if (!next) setQuery("");
       }}
     >
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title="Add"
-          aria-label="Add source or modifier"
-          aria-expanded={open}
-          aria-haspopup="menu"
-        >
-          <Plus />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={4}
-        className="w-pipeline-menu-max p-1"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          const root = event.currentTarget as HTMLElement;
-          root
-            .querySelector<HTMLInputElement>("[data-pipeline-add-search]")
-            ?.focus();
-        }}
-      >
-        <div className="relative px-1 pb-1 pt-0.5">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+      <Tooltip content="Add source or modifier" relationship="label">
+        <PopoverTrigger disableButtonEnhancement>
+          <Button
+            ref={triggerRef}
+            aria-expanded={open}
+            aria-haspopup="menu"
+            appearance="subtle"
+            size="small"
+            icon={<AddRegular />}
+          />
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverSurface className={styles.popoverSurface}>
+        <div className={styles.content}>
+          <SearchRegular className={styles.search} />
           <Input
+            appearance="underline"
             data-pipeline-add-search
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search…"
             aria-label="Search pipeline menu"
-            className="h-control-compact border-0 bg-transparent pl-7 pr-2 text-label shadow-none focus-visible:ring-0"
+            className={styles.input}
             onKeyDown={(event) => {
               if (event.key === "Enter" && query.trim() && firstEnabled) {
                 event.preventDefault();
@@ -139,32 +229,38 @@ export function PipelineAddMenu({
             }}
           />
         </div>
-        <div className="mx-1 mb-1 h-px bg-border" />
-        <ScrollArea className="h-pipeline-add-list">
-          <div role="menu" aria-label="Pipeline add menu" className="p-0.5">
-            {sections.length === 0 && (
-              <p className="px-2 py-4 text-center text-micro text-muted-foreground">
-                No matches for “{query.trim()}”.
-              </p>
-            )}
-            {sections.map(({ group, items: rows }) => (
-              <div key={group} className="mb-0.5">
-                <div className="px-2 py-1 text-micro text-muted-foreground">
-                  {group}
+        <div className={styles.surface} />
+        <div className={styles.scrollArea}>
+          {busy ? (
+            <Spinner size="tiny" label="Updating pipeline" />
+          ) : (
+            <div
+              role="menu"
+              aria-label="Pipeline add menu"
+              className={styles.content2}
+            >
+              {sections.length === 0 && (
+                <PanelEmpty onClear={() => setQuery("")}>
+                  No matches for “{query.trim()}”.
+                </PanelEmpty>
+              )}
+              {sections.map(({ group, items: rows }) => (
+                <div key={group} className={styles.content3}>
+                  <div className={styles.text2}>{group}</div>
+                  {rows.map((item) => (
+                    <AddMenuRow
+                      key={item.id}
+                      item={item}
+                      searching={query.trim().length > 0}
+                      onActivate={activate}
+                    />
+                  ))}
                 </div>
-                {rows.map((item) => (
-                  <AddMenuRow
-                    key={item.id}
-                    item={item}
-                    searching={query.trim().length > 0}
-                    onActivate={activate}
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
-        </ScrollArea>
-      </PopoverContent>
+              ))}
+            </div>
+          )}
+        </div>
+      </PopoverSurface>
     </Popover>
   );
 }
@@ -178,6 +274,8 @@ function AddMenuRow({
   searching: boolean;
   onActivate: (item: PipelineAddItem) => void;
 }) {
+  const styles = useStyles();
+
   const isCheck = item.kind === "wrap";
   return (
     <Button
@@ -190,23 +288,19 @@ function AddMenuRow({
           : undefined
       }
       onClick={() => onActivate(item)}
-      variant="ghost"
-      size="content"
-      className={cn(
-        "group grid h-control-compact w-full min-h-control-compact items-center gap-1 px-2 text-left text-body font-normal",
-        "grid-cols-[1.25rem_minmax(0,1fr)_auto]",
-        item.disabled
-          ? "cursor-default opacity-40"
-          : "hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground",
+      className={mergeClasses(
+        styles.button,
+        styles.button2,
+        item.disabled ? styles.button3 : styles.button4,
       )}
+      appearance="subtle"
+      size="small"
     >
-      <span className="text-center text-label leading-none" aria-hidden>
+      <span className={styles.content4} aria-hidden>
         {isCheck && item.checked ? "✓" : ""}
       </span>
-      <span className="min-w-0 truncate">{item.label}</span>
-      <span className="justify-self-end text-micro text-muted-foreground group-hover:text-inherit group-focus-visible:text-inherit">
-        {searching ? item.group : ""}
-      </span>
+      <span className={styles.truncated}>{item.label}</span>
+      <span className={styles.text3}>{searching ? item.group : ""}</span>
     </Button>
   );
 }

@@ -3,6 +3,7 @@ import type { MolvisConfig } from "./config";
 
 import type { MolvisSetting } from "./settings";
 
+export { MeasureMode } from "./mode/measure";
 export { MOLVIS_VERSION } from "./version";
 
 /**
@@ -17,18 +18,18 @@ export function mountMolvis(
 }
 
 export {
-  clearOpfsCache,
-  type OpfsCacheUsage,
-  readOpfsCacheUsage,
-} from "@molcrafts/molvis-core/opfs";
-export {
   type CropBounds,
   type CropOptions,
   cropToContent,
   cropToRect,
   findAlphaBounds,
   reencodeImage,
-} from "@molcrafts/ui-web-components/image-crop";
+} from "@molcrafts/molvis-core/image-crop";
+export {
+  clearOpfsCache,
+  type OpfsCacheUsage,
+  readOpfsCacheUsage,
+} from "@molcrafts/molvis-core/opfs";
 export {
   FF_NONBONDED_CUTOFF_A,
   type ForceFieldNeighborMethod,
@@ -346,6 +347,7 @@ export {
   cameraFacingBasis,
   identityPlacementBasis,
   intersectRayWithPlane,
+  KEY_TO_MODE,
   type ManipulateTool,
   type ModeId,
   ModeManager,

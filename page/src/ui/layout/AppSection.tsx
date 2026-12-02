@@ -1,16 +1,14 @@
-import { ArrowDownloadRegular as Download } from "@fluentui/react-icons";
-import { SettingsRow, SettingsSection } from "@molcrafts/ui";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+import { Button, Text } from "@fluentui/react-components";
+import { ArrowDownloadRegular } from "@fluentui/react-icons";
+
 import { usePwaInstall } from "@/hooks/usePwaInstall";
+import { iosAddToHomeHint } from "@/lib/platform";
 import { reportStatus } from "@/lib/status-report";
 
 interface AppSectionProps {
   sectionId?: string;
 }
 
-/**
- * Install the standalone app. How-to lives on the row tooltip.
- */
 export function AppSection({
   sectionId = "app",
 }: AppSectionProps): React.ReactElement {
@@ -24,41 +22,21 @@ export function AppSection({
   };
 
   return (
-    <SettingsSection id={sectionId} title="App">
+    <section id={sectionId}>
       {installed ? (
-        <SettingsRow
-          label="Install"
-          tooltip="MolVis is running as an installed app."
-        >
-          <span className="text-micro text-muted-foreground">Installed</span>
-        </SettingsRow>
+        <Text>MolVis is installed.</Text>
       ) : offer.kind === "none" ? (
-        <SettingsRow
-          label="Install"
-          tooltip="This browser cannot install MolVis as an app."
-        >
-          <span className="text-micro text-muted-foreground">Unavailable</span>
-        </SettingsRow>
+        <Text>App installation is unavailable in this browser.</Text>
+      ) : offer.kind === "ios-tip" ? (
+        <Text>{iosAddToHomeHint()}</Text>
       ) : (
-        <SettingsRow
-          label="Install"
-          tooltip={
-            offer.kind === "ios-tip"
-              ? "Safari → Share → Add to Home Screen."
-              : "Install MolVis as a standalone app."
-          }
+        <Button
+          icon={<ArrowDownloadRegular />}
+          onClick={() => void onInstall()}
         >
-          <ViewerAction
-            type="button"
-            purpose="commit"
-            className="gap-1.5"
-            onClick={() => void onInstall()}
-          >
-            <Download className="size-4" aria-hidden />
-            {offer.kind === "ios-tip" ? "How to install" : "Install app"}
-          </ViewerAction>
-        </SettingsRow>
+          Install app
+        </Button>
       )}
-    </SettingsSection>
+    </section>
   );
 }

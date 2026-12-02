@@ -8,13 +8,9 @@ export interface MolvisDOMElements {
 }
 
 export function registerWebComponents(): void {
-  const defs: [string, CustomElementConstructor][] = [
-    ["molvis-context-menu", MolvisContextMenu],
-  ];
-  for (const [name, ctor] of defs) {
-    if (!customElements.get(name)) {
-      customElements.define(name, ctor);
-    }
+  void import("./ui/elements");
+  if (!customElements.get("molvis-context-menu")) {
+    customElements.define("molvis-context-menu", MolvisContextMenu);
   }
 }
 
@@ -67,7 +63,11 @@ export function createMolvisDOM(
   canvas.style.width = "100%";
   canvas.style.height = "100%";
   canvas.style.display = "block";
-  canvas.style.outline = "none";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "3D molecular structure");
+  canvas.textContent =
+    "Interactive three-dimensional view of the current structure.";
   canvas.style.touchAction = "none";
 
   canvas.addEventListener(

@@ -20,7 +20,6 @@ import * as MolvisElements from "@molcrafts/molvis-core/elements";
 import * as MolvisKeys from "@molcrafts/molvis-core/keys";
 import * as Molrs from "@molcrafts/molvis-core/molrs";
 import * as MolvisPlugin from "@molcrafts/molvis-plugin";
-import * as MolvisPluginUi from "@molcrafts/molvis-plugin/ui";
 import * as React from "react";
 import * as JsxDevRuntime from "react/jsx-dev-runtime";
 import * as JsxRuntime from "react/jsx-runtime";
@@ -33,6 +32,7 @@ import type { PluginHostModuleId } from "@molcrafts/molvis-plugin";
 
 /** Heavy plugin peers; the rest are eager. */
 type LazyHostModuleId =
+  | "@fluentui/react-components"
   | "@molcrafts/molplot"
   | "@molcrafts/molvis-stage"
   | "@molcrafts/molvis-stage/export-gltf";
@@ -45,13 +45,13 @@ const eagerPluginHostModules = {
   "react/jsx-runtime": JsxRuntime,
   "react/jsx-dev-runtime": JsxDevRuntime,
   "@molcrafts/molvis-plugin": MolvisPlugin,
-  "@molcrafts/molvis-plugin/ui": MolvisPluginUi,
   "@molcrafts/molvis-core/molrs": Molrs,
   "@molcrafts/molvis-core/elements": MolvisElements,
   "@molcrafts/molvis-core/keys": MolvisKeys,
 } as const satisfies Record<EagerHostModuleId, unknown>;
 
 export type PluginHostModules = typeof eagerPluginHostModules & {
+  "@fluentui/react-components": typeof import("@fluentui/react-components");
   "@molcrafts/molplot": typeof import("@molcrafts/molplot");
   "@molcrafts/molvis-stage": typeof import("@molcrafts/molvis-stage");
   "@molcrafts/molvis-stage/export-gltf": typeof import("@molcrafts/molvis-stage/export-gltf");
@@ -67,11 +67,13 @@ let pluginHostModulesPromise: Promise<PluginHostModules> | undefined;
  */
 export function getPluginHostModules(): Promise<PluginHostModules> {
   pluginHostModulesPromise ??= Promise.all([
+    import("@fluentui/react-components"),
     import("@molcrafts/molplot"),
     import("@molcrafts/molvis-stage"),
     import("@molcrafts/molvis-stage/export-gltf"),
-  ]).then(([Molplot, MolvisStage, MolvisStageExportGltf]) => ({
+  ]).then(([Fluent, Molplot, MolvisStage, MolvisStageExportGltf]) => ({
     ...eagerPluginHostModules,
+    "@fluentui/react-components": Fluent,
     "@molcrafts/molplot": Molplot,
     "@molcrafts/molvis-stage": MolvisStage,
     "@molcrafts/molvis-stage/export-gltf": MolvisStageExportGltf,

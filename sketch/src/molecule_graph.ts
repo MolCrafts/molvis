@@ -1,6 +1,5 @@
 import { AtomSpecies, toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import {
-  Block,
   type Column,
   Frame,
   fillAtomicNumbers,
@@ -187,36 +186,48 @@ export class MoleculeGraph {
    * Columns: atoms.element (str); bonds.atomi/atomj (u64), bond_type +
    * bond_number (u64, sketch Kekulé 1–3). No x/y (the conformer embeds coords).
    */
-  toFrame(): Frame {
-    const frame = new Frame();
-    const atomBlock = new Block();
-    atomBlock.set(
-      "element",
-      this.atoms.map((a) => a.element),
-    );
-    atomBlock.set(
-      "formal_charge",
-      BigInt64Array.from(this.atoms, (atom) => BigInt(atom.charge ?? 0)),
-    );
-    if (this.atoms.some((atom) => atom.hydrogens !== undefined)) {
-      atomBlock.set(
-        "h_count",
-        toDomainUint(this.atoms.map((atom) => atom.hydrogens ?? 0)),
-      );
+  toFrame(runtime = { Frame, fillAtomicNumbers }): Frame {
+    // Conformer consumes a handle in its own WASM instance. A CDN host can
+    // load the drawing and Stage from independently bundled modules.
+    const frame = new runtime.Frame();
+    try {
+      const atoms = frame.createBlock("atoms");
+      try {
+        atoms.set(
+          "element",
+          this.atoms.map((atom) => atom.element),
+        );
+        atoms.set(
+          "formal_charge",
+          BigInt64Array.from(this.atoms, (atom) => BigInt(atom.charge ?? 0)),
+        );
+        if (this.atoms.some((atom) => atom.hydrogens !== undefined)) {
+          atoms.set(
+            "h_count",
+            toDomainUint(this.atoms.map((atom) => atom.hydrogens ?? 0)),
+          );
+        }
+      } finally {
+        atoms.free();
+      }
+      if (this.bonds.length) {
+        const bonds = frame.createBlock("bonds");
+        try {
+          const orders = toDomainUint(this.bonds.map((bond) => bond.order));
+          bonds.set("atomi", toDomainUint(this.bonds.map((bond) => bond.i)));
+          bonds.set("atomj", toDomainUint(this.bonds.map((bond) => bond.j)));
+          bonds.set("bond_type", orders);
+          bonds.set("bond_number", orders);
+        } finally {
+          bonds.free();
+        }
+      }
+      runtime.fillAtomicNumbers(frame);
+      return frame;
+    } catch (error) {
+      frame.free();
+      throw error;
     }
-    frame.set("atoms", atomBlock);
-
-    if (this.bonds.length > 0) {
-      const bondBlock = new Block();
-      const orderU32 = toDomainUint(this.bonds.map((b) => b.order));
-      bondBlock.set("atomi", toDomainUint(this.bonds.map((b) => b.i)));
-      bondBlock.set("atomj", toDomainUint(this.bonds.map((b) => b.j)));
-      bondBlock.set("bond_type", orderU32);
-      bondBlock.set("bond_number", orderU32);
-      frame.set("bonds", bondBlock);
-    }
-    fillAtomicNumbers(frame);
-    return frame;
   }
 
   /**

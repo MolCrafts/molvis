@@ -1,23 +1,65 @@
 import {
+  Field,
+  Input,
+  makeStyles,
+  Select,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
+
+import {
   type VolumeCloudModifier as CoreVolumeCloudModifier,
   gridChannels,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Switch,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useEffect, useState } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { hexToRgb, rgbToHex } from "./color_hex";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content2: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: { height: "24px", width: "100%", padding: tokens.spacingHorizontalXS },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label3: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    flex: "1",
+    minWidth: "0px",
+  },
+});
 
 interface Props {
   modifier: CoreVolumeCloudModifier;
@@ -42,6 +84,8 @@ export const VolumeCloudModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -63,32 +107,29 @@ export const VolumeCloudModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-3 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="space-y-1">
-        <Label className="text-label font-semibold">Channel</Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Channel", className: styles.label }}
+      >
         <Select
+          appearance="underline"
           value={modifier.channel ?? ""}
-          onValueChange={(v) => {
+          onChange={(_, { value: v }) => {
             modifier.setChannel(v);
             commit();
           }}
+          aria-label="Volume cloud channel"
+          className={styles.select}
         >
-          <SelectTrigger
-            aria-label="Volume cloud channel"
-            className="h-control-compact text-label"
-          >
-            <SelectValue placeholder="Auto" />
-          </SelectTrigger>
-          <SelectContent>
-            {channels.map((name) => (
-              <SelectItem key={name} value={name}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {channels.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
         </Select>
-      </div>
+      </Field>
 
       <ScalarSliderRow
         label="Threshold"
@@ -110,6 +151,7 @@ export const VolumeCloudModifier: React.FC<Props> = ({
         min={1}
         max={8}
         step={1}
+        showStepMarks
         format={(v) => `every ${v.toFixed(0)}`}
         onPreview={(stride) => {
           modifier.setStyle({ stride });
@@ -132,40 +174,38 @@ export const VolumeCloudModifier: React.FC<Props> = ({
         onCommit={commit}
       />
 
-      <div className="space-y-1.5">
-        <Label className="text-micro" htmlFor={`cloud-color-${modifier.id}`}>
-          Color
-        </Label>
+      <Field
+        className={styles.content2}
+        label={{ children: "Color", className: styles.label2 }}
+      >
         <Input
+          appearance="underline"
           id={`cloud-color-${modifier.id}`}
-          type="color"
           aria-label="Volume cloud color"
           value={rgbToHex(style.color)}
-          className="h-control-compact w-full p-1"
+          className={styles.input}
           onChange={(e) => {
             modifier.setStyle({ color: hexToRgb(e.target.value, FALLBACK) });
             commit();
           }}
+          input={{ type: "color" }}
         />
-      </div>
+      </Field>
 
-      <div className="flex items-center gap-2">
-        <Label
-          htmlFor={`cloud-pbc-${modifier.id}`}
-          className="text-micro text-muted-foreground flex-1 min-w-0"
-        >
-          Periodic images
-        </Label>
+      <Field
+        className={styles.row}
+        label={{ children: "Periodic images", className: styles.label3 }}
+      >
         <Switch
           id={`cloud-pbc-${modifier.id}`}
           aria-label="Draw periodic images"
           checked={style.showPbcImages}
-          onCheckedChange={(showPbcImages) => {
+          onChange={(_, { checked: showPbcImages }) => {
             modifier.setStyle({ showPbcImages });
             commit();
           }}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

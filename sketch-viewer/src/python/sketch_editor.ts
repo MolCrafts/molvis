@@ -1,3 +1,7 @@
+import "@fluentui/web-components/button/define.js";
+import "@fluentui/web-components/toggle-button/define.js";
+import "@fluentui/web-components/tooltip/define.js";
+import { errorBar } from "@molcrafts/molvis-core/native-chrome";
 import type { SketchComposer } from "@molcrafts/molvis-sketch";
 import editorCss from "./sketch_editor.css?raw";
 import {
@@ -9,22 +13,23 @@ import type { StageCompanion, StageCompanionSnapshot } from "./stage_companion";
 
 /** Standalone editing chrome; Stage is imported only by a manual open action. */
 export class SketchEditor {
-  private readonly root = document.createElement("main");
+  private readonly root = document.createElement("section");
   private readonly sketchHost = document.createElement("section");
   private readonly pane = document.createElement("section");
   private readonly stageHost = document.createElement("div");
-  private readonly toggle = document.createElement("button");
-  private readonly closeButton = document.createElement("button");
+  private readonly toggle = document.createElement("fluent-toggle-button");
+  private readonly closeButton = document.createElement("fluent-button");
+  private readonly toggleHint = document.createElement("fluent-tooltip");
   private readonly divider = document.createElement("div");
   private readonly status = document.createElement("p");
-  private readonly retry = document.createElement("button");
+  private readonly footer = document.createElement("footer");
+  private readonly retry = document.createElement("fluent-button");
   private companion: StageCompanion | null = null;
   private link: SketchStageLink | null = null;
   private open = false;
   private generation = 0;
-  private ratio = 55;
+  private ratio = 66;
   private retrySource: LinkSide = "sketch";
-  private container: HTMLElement | null = null;
   private transition: Promise<void> = Promise.resolve();
   private linkedReady = false;
   private saved: { state: StageCompanionSnapshot; topology: string } | null =
@@ -44,36 +49,70 @@ export class SketchEditor {
     this.pane.hidden = true;
     this.pane.setAttribute("aria-label", "3D structure editor");
 
-    this.toggle.type = "button";
-    this.toggle.className = "msk-btn msk-editor__toggle";
-    const cubeIcon =
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9"/></svg>';
-    this.toggle.innerHTML = cubeIcon;
+    const iconCommand = (
+      button: HTMLElement,
+      hint: HTMLElement,
+      url: string,
+    ) => {
+      button.id = `sketch-command-${crypto.randomUUID()}`;
+      button.setAttribute("icon-only", "");
+      button.setAttribute("size", "small");
+      const icon = document.createElement("span");
+      icon.className = "msk-editor__icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.style.maskImage = `url("${url}")`;
+      button.append(icon);
+      hint.popover = "hint";
+      hint.setAttribute("anchor", button.id);
+    };
+    iconCommand(
+      this.toggle,
+      this.toggleHint,
+      new URL(
+        "@fluentui/svg-icons/icons/cube_20_regular.svg?inline",
+        import.meta.url,
+      ).href,
+    );
     this.toggle.setAttribute("aria-controls", this.pane.id);
     this.toggle.addEventListener("click", this.onToggle);
 
     const header = document.createElement("header");
     header.className = "msk-editor__header";
-    this.closeButton.type = "button";
-    this.closeButton.className = "msk-editor__close";
+    const title = document.createElement("h2");
+    title.textContent = "3D";
     this.closeButton.setAttribute("aria-label", "Close 3D structure");
-    this.closeButton.title = "Close 3D structure";
-    this.closeButton.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+    const closeHint = document.createElement("fluent-tooltip");
+    closeHint.textContent = "Close 3D structure";
+    iconCommand(
+      this.closeButton,
+      closeHint,
+      new URL(
+        "@fluentui/svg-icons/icons/dismiss_20_regular.svg?inline",
+        import.meta.url,
+      ).href,
+    );
     this.closeButton.addEventListener("click", () => {
       void this.setOpen(false);
       this.toggle.focus();
     });
-    header.append(this.closeButton);
+    header.append(title, this.closeButton, closeHint);
     this.stageHost.className = "msk-editor__stage";
-    const footer = document.createElement("footer");
+    const footer = this.footer;
     footer.className = "msk-editor__status";
     this.status.setAttribute("role", "status");
-    this.retry.type = "button";
-    this.retry.title = "Retry";
-    this.retry.setAttribute("aria-label", "Retry");
-    this.retry.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"/></svg>';
+    const retryHint = document.createElement("fluent-tooltip");
+    retryHint.textContent = "Refresh linked structure";
+    this.retry.setAttribute("aria-label", retryHint.textContent);
+    iconCommand(
+      this.retry,
+      retryHint,
+      new URL(
+        "@fluentui/svg-icons/icons/arrow_clockwise_20_regular.svg?inline",
+        import.meta.url,
+      ).href,
+    );
+    header.insertBefore(this.retry, this.closeButton);
+    header.append(retryHint);
     this.retry.hidden = true;
     this.retry.addEventListener("click", () => {
       if (this.link) void this.link.syncFrom(this.retrySource);
@@ -81,7 +120,7 @@ export class SketchEditor {
         void this.setOpen(false).then(() => this.setOpen(true));
       }
     });
-    footer.append(this.status, this.retry);
+    footer.append(this.status);
     this.pane.append(header, this.stageHost, footer);
 
     this.divider.className = "msk-editor__divider";
@@ -127,45 +166,48 @@ export class SketchEditor {
       );
     });
 
-    this.root.append(this.sketchHost, this.divider, this.pane);
+    this.root.append(this.sketchHost);
     this.refreshToggle();
     this.setRatio(this.ratio);
   }
 
   mount(container: HTMLElement): void {
-    this.container = container;
     container.append(this.root);
     this.composer.mount(this.sketchHost);
-    this.composer.extraSlot.append(this.toggle);
-    window.addEventListener("resize", this.onResize);
+    this.composer.root.append(this.divider, this.pane);
+    this.composer.extraSlot.append(this.toggle, this.toggleHint);
+    this.resize.observe(this.root);
   }
 
   async destroy(): Promise<void> {
     this.generation++;
-    window.removeEventListener("resize", this.onResize);
-    await this.setOpen(false);
+    this.resize.disconnect();
+    const closed = this.setOpen(false);
+    this.toggleHint.remove();
+    this.toggle.remove();
+    this.divider.remove();
+    this.pane.remove();
+    this.root.remove();
+    await closed;
     this.saved?.state.frame.free();
     this.saved = null;
-    this.toggle.remove();
-    if (this.container) this.composer.mount(this.container);
-    this.root.remove();
-    this.container = null;
   }
 
   private readonly onToggle = (): void => {
     void this.setOpen(!this.open);
   };
-  private readonly onResize = (): void => {
-    this.setRatio(this.ratio);
-  };
+  private readonly resize = new ResizeObserver(() => this.setRatio(this.ratio));
   private stacked(): boolean {
-    return window.matchMedia("(max-width: 720px)").matches;
+    return this.root.clientWidth <= 720;
   }
 
   private setRatio(ratio: number): void {
     this.ratio = Math.max(25, Math.min(75, ratio));
-    this.root.style.setProperty("--msk-left", `${this.ratio}fr`);
-    this.root.style.setProperty("--msk-right", `${100 - this.ratio}fr`);
+    this.root.style.setProperty("--molvis-drawing-width", `${this.ratio}fr`);
+    this.root.style.setProperty(
+      "--molvis-structure-width",
+      `${100 - this.ratio}fr`,
+    );
     this.divider.setAttribute("aria-valuenow", String(this.ratio));
     this.divider.setAttribute(
       "aria-orientation",
@@ -175,22 +217,36 @@ export class SketchEditor {
 
   private refreshToggle(): void {
     const label = this.open ? "Hide 3D structure" : "Show 3D structure";
-    this.toggle.title = label;
+    this.toggleHint.textContent = label;
     this.toggle.setAttribute("aria-label", label);
-    this.toggle.setAttribute("aria-pressed", String(this.open));
-    this.toggle.setAttribute("aria-expanded", String(this.open));
+    this.toggle.toggleAttribute("pressed", this.open);
   }
 
   private readonly onLinkState = (state: LinkState): void => {
     if (!this.open) return;
     this.linkedReady = state.kind === "ready";
-    this.retry.hidden = state.kind !== "error";
-    this.status.dataset.kind = state.kind;
+    const failed = state.kind === "error";
+    this.footer.replaceChildren(this.status);
+    this.retry.hidden = !failed;
+    this.footer.hidden = state.kind === "ready";
     this.stageHost.style.pointerEvents =
       state.kind === "syncing" && state.target === "stage" ? "none" : "";
     if (state.kind === "error") {
       this.retrySource = state.source;
-      this.status.textContent = `Could not update ${state.source === "sketch" ? "3D" : "2D"}: ${state.message}`;
+      this.footer.replaceChildren(
+        errorBar(
+          state.source === "sketch"
+            ? "Could not update the 3D structure."
+            : "Could not update the 2D drawing.",
+          state.message,
+          {
+            explanation:
+              state.source === "sketch"
+                ? "Your 2D drawing is preserved."
+                : undefined,
+          },
+        ),
+      );
     } else if (state.kind === "syncing") {
       this.status.textContent = `Updating ${state.target === "stage" ? "3D" : "2D"}…`;
     } else {
@@ -234,7 +290,7 @@ export class SketchEditor {
           return;
         }
         if (!this.open || generation !== this.generation) return;
-        this.status.dataset.kind = "syncing";
+        this.onLinkState({ kind: "syncing", target: "stage" });
         this.status.textContent = "Opening 3D structure…";
         this.retry.hidden = true;
         this.linkedReady = false;

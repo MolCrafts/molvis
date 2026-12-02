@@ -40,7 +40,7 @@ export class InMemoryPanelRegistry implements PanelRegistry {
     }
   }
 
-  public async forEach(
+  public async visitPanels(
     callback: (
       panel: PanelHandle,
       meta: WebviewPanelMeta,

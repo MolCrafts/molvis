@@ -1,0 +1,5 @@
+{
+  "host": "native",
+  "brand": "../core/src/theme.ts",
+  "roots": ["src/ui"]
+}

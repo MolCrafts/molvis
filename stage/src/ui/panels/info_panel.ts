@@ -1,4 +1,3 @@
-import type { MolvisApp } from "../../app";
 import type { GUIComponent } from "../types";
 
 /**
@@ -7,12 +6,13 @@ import type { GUIComponent } from "../types";
  */
 export class InfoPanel implements GUIComponent {
   public element: HTMLElement;
-  constructor(_app: MolvisApp) {
+  constructor() {
     this.element = this.createPanel();
   }
 
   private createPanel(): HTMLElement {
     const panel = document.createElement("div");
+    panel.hidden = true;
     panel.className = "molvis-panel molvis-info-panel";
     return panel;
   }
@@ -35,10 +35,10 @@ export class InfoPanel implements GUIComponent {
   }
 
   public show(): void {
-    this.element.classList.add("visible");
+    this.element.hidden = false;
   }
 
   public hide(): void {
-    this.element.classList.remove("visible");
+    this.element.hidden = true;
   }
 }

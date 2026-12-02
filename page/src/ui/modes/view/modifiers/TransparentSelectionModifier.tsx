@@ -1,10 +1,47 @@
+import {
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  tokens,
+} from "@fluentui/react-components";
+
 import type {
   TransparentSelectionModifier as CoreTransparentSelectionModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontFamily: tokens.fontFamilyMonospace,
+    color: tokens.colorNeutralForeground2,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+});
 
 interface ModifierProps {
   modifier: CoreTransparentSelectionModifier;
@@ -23,6 +60,8 @@ export const TransparentSelectionModifier: React.FC<ModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -40,32 +79,34 @@ export const TransparentSelectionModifier: React.FC<ModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-4 border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="flex items-center justify-between text-label">
+      <div className={styles.row}>
         <Label>Affected Atoms</Label>
-        <span className="font-mono text-muted-foreground">
-          {modifier.selectedCount}
-        </span>
+        <span className={styles.text}>{modifier.selectedCount}</span>
       </div>
 
-      <div className="space-y-2">
-        <Label className="text-label">Transparency</Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Transparency", className: styles.label }}
+      >
         <Input
+          appearance="underline"
           aria-label="Selection transparency"
+          input={{ style: { textAlign: "end" } }}
           type="number"
           min={0}
           max={0.98}
           step={0.05}
-          defaultValue={1 - modifier.opacity}
+          defaultValue={String(1 - modifier.opacity)}
           onBlur={(e) => {
             const t = Number(e.target.value);
             if (!Number.isFinite(t)) return;
             apply(String(1 - t));
           }}
-          className="h-control-compact px-2 text-label"
+          className={styles.input}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

@@ -7,11 +7,6 @@
 // includes `../page/src/**/*.d.ts`), covering the webview's CSS imports too.
 declare module "*.css";
 
-declare module "*.png" {
-  const url: string;
-  export default url;
-}
-
 // Raw text imports (rsbuild/rspack `?raw` query) — content inlined as a string.
 declare module "*?raw" {
   const content: string;

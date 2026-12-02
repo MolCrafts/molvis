@@ -1,0 +1,7 @@
+{
+  "host": "react",
+  "roots": ["src/page"],
+  "foreignProperties": {
+    "--vscode-": "The editor supplies colors for the webview bootstrap before React mounts."
+  }
+}

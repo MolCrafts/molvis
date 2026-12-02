@@ -1,6 +1,7 @@
-import { CursorRegular as MousePointer2 } from "@fluentui/react-icons";
+import { Badge } from "@fluentui/react-components";
+import { CursorRegular } from "@fluentui/react-icons";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { Badge } from "@molcrafts/ui";
 import type React from "react";
 import { useSelectedAtoms } from "@/hooks/useSelectedAtoms";
 
@@ -21,15 +22,15 @@ export const AtomSelectionBadge: React.FC<AtomSelectionBadgeProps> = ({
 
   return (
     <Badge
-      variant="secondary"
+      appearance="tint"
+      color="informative"
+      icon={<CursorRegular />}
       role="status"
       aria-live="polite"
       aria-label={`${count} ${count === 1 ? "atom" : "atoms"} selected`}
-      className="h-control-compact gap-1 px-2 font-mono text-micro font-medium tabular-nums"
     >
-      <MousePointer2 className="size-3.5" aria-hidden="true" />
-      <span>{count}</span>
-      {!compact && <span className="font-sans">selected</span>}
+      {count}
+      {compact ? "" : " selected"}
     </Badge>
   );
 };

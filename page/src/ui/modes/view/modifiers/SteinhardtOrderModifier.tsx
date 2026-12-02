@@ -1,12 +1,42 @@
+import {
+  Field,
+  Input,
+  makeStyles,
+  Switch,
+  tokens,
+} from "@fluentui/react-components";
+
 import type {
   SteinhardtOrderModifier as CoreSteinhardtOrderModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label, Switch } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+});
 
 interface Props {
   modifier: CoreSteinhardtOrderModifier;
@@ -27,6 +57,8 @@ export const SteinhardtOrderModifier: React.FC<Props> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -39,17 +71,21 @@ export const SteinhardtOrderModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
       {showCompute && (
         <>
-          <div className="space-y-1.5">
-            <Label className="text-micro" htmlFor="steinhardt-l">
-              ℓ values (comma-separated)
-            </Label>
+          <Field
+            className={styles.content}
+            label={{
+              children: "ℓ values (comma-separated)",
+              className: styles.label,
+            }}
+          >
             <Input
+              appearance="underline"
               id="steinhardt-l"
-              className="h-control-compact text-label"
+              className={styles.input}
               defaultValue={modifier.lValues.join(",")}
               onBlur={(e) => {
                 const parts = e.target.value
@@ -61,10 +97,11 @@ export const SteinhardtOrderModifier: React.FC<Props> = ({
                 void applyPipeline();
               }}
             />
-          </div>
+          </Field>
 
           <ScalarSliderRow
-            label="Neighbor cutoff (Å)"
+            label="Neighbor cutoff"
+            unit="Å"
             value={modifier.cutoff}
             min={0.5}
             max={12}
@@ -78,63 +115,74 @@ export const SteinhardtOrderModifier: React.FC<Props> = ({
             }}
           />
 
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Averaged (Lechner–Dellago)</Label>
+          <Field
+            className={styles.row}
+            label={{
+              children: "Averaged (Lechner–Dellago)",
+              className: styles.label,
+            }}
+          >
             <Switch
               checked={modifier.average}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setAverage(on);
                 void applyPipeline();
               }}
             />
-          </div>
+          </Field>
 
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Also write Wℓ</Label>
+          <Field
+            className={styles.row}
+            label={{ children: "Also write Wℓ", className: styles.label }}
+          >
             <Switch
               checked={modifier.wl}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setWl(on);
                 void applyPipeline();
               }}
             />
-          </div>
+          </Field>
         </>
       )}
 
       {showDraw && (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Color scene</Label>
+          <Field
+            className={styles.row}
+            label={{ children: "Color scene", className: styles.label }}
+          >
             <Switch
               checked={modifier.colorScene}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setColorScene(on);
                 void applyPipeline();
               }}
             />
-          </div>
+          </Field>
 
           {modifier.colorScene && (
-            <div className="space-y-1.5">
-              <Label className="text-micro" htmlFor="steinhardt-color-l">
-                Color by ℓ
-              </Label>
+            <Field
+              className={styles.content}
+              label={{ children: "Color by ℓ", className: styles.label }}
+            >
               <Input
+                appearance="underline"
                 id="steinhardt-color-l"
+                input={{ style: { textAlign: "end" } }}
                 type="number"
                 min={0}
                 max={20}
                 step={1}
-                className="h-control-compact text-label"
-                value={modifier.colorL}
+                className={styles.input}
+                value={String(modifier.colorL)}
                 onChange={(e) => {
                   modifier.setColorL(Number(e.target.value));
                   onUpdate();
                 }}
                 onBlur={() => void applyPipeline()}
               />
-            </div>
+            </Field>
           )}
         </>
       )}

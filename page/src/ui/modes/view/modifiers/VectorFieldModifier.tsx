@@ -1,21 +1,40 @@
+import {
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  Select,
+  tokens,
+} from "@fluentui/react-components";
 import type {
   VectorFieldModifier as CoreVectorFieldModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useMemo } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
+import { modifierFieldGrid } from "./modifier-field-grid";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  grid: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  input: { height: "24px", width: "100%", padding: tokens.spacingHorizontalXS },
+});
 
 interface VectorFieldModifierProps {
   modifier: CoreVectorFieldModifier;
@@ -38,6 +57,8 @@ export const VectorFieldModifier: React.FC<VectorFieldModifierProps> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -63,34 +84,28 @@ export const VectorFieldModifier: React.FC<VectorFieldModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
       {showCompute && (
-        <div className="space-y-1.5">
-          <Label className="text-micro">Vx / Vy / Vz columns</Label>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(["vxCol", "vyCol", "vzCol"] as const).map((key, i) => (
+        <div className={styles.content}>
+          <Label className={styles.label}>Vx / Vy / Vz columns</Label>
+          <div className={styles.grid}>
+            {(["vxCol", "vyCol", "vzCol"] as const).map((key, _i) => (
               <Select
+                appearance="underline"
                 key={key}
                 value={cfg[key]}
-                onValueChange={(v) => setCol(key, v)}
+                onChange={(_, { value: v }) => setCol(key, v)}
+                className={styles.label}
+                aria-label={key}
               >
-                <SelectTrigger
-                  size="sm"
-                  className="text-label"
-                  aria-label={key}
-                >
-                  <SelectValue placeholder={["vx", "vy", "vz"][i]} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(floatColumns.length > 0 ? floatColumns : [cfg[key]]).map(
-                    (col) => (
-                      <SelectItem key={col} value={col} className="text-label">
-                        {col}
-                      </SelectItem>
-                    ),
-                  )}
-                </SelectContent>
+                {(floatColumns.length > 0 ? floatColumns : [cfg[key]]).map(
+                  (col) => (
+                    <option key={col} value={col}>
+                      {col}
+                    </option>
+                  ),
+                )}
               </Select>
             ))}
           </div>
@@ -114,46 +129,46 @@ export const VectorFieldModifier: React.FC<VectorFieldModifierProps> = ({
             }}
           />
 
-          <div className="space-y-1.5">
-            <Label className="text-micro">Color mode</Label>
+          <Field
+            className={styles.content}
+            label={{ children: "Color mode", className: styles.label }}
+          >
             <Select
+              appearance="underline"
               value={cfg.colorMode}
-              onValueChange={(v) => {
+              onChange={(_, { value: v }) => {
                 modifier.updateConfig({
                   colorMode: v as (typeof COLOR_MODES)[number],
                 });
                 void applyPipeline();
               }}
+              className={styles.label}
             >
-              <SelectTrigger size="sm" className="text-label">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {COLOR_MODES.map((m) => (
-                  <SelectItem key={m} value={m} className="text-label">
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
+              {COLOR_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
             </Select>
-          </div>
+          </Field>
 
           {cfg.colorMode === "uniform" && (
-            <div className="space-y-1.5">
-              <Label className="text-micro" htmlFor="vf-color">
-                Color
-              </Label>
+            <Field
+              className={styles.content}
+              label={{ children: "Color", className: styles.label }}
+            >
               <Input
+                appearance="underline"
                 id="vf-color"
-                type="color"
                 value={cfg.color}
-                className="h-control-compact w-full p-1"
+                className={styles.input}
                 onChange={(e) => {
                   modifier.updateConfig({ color: e.target.value });
                   void applyPipeline();
                 }}
+                input={{ type: "color" }}
               />
-            </div>
+            </Field>
           )}
         </>
       )}

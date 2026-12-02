@@ -1,5 +1,5 @@
 /** Fine pointer density (scientific table). */
-export const INSPECTOR_ROW_HEIGHT_FINE = 20;
+export const INSPECTOR_ROW_HEIGHT_FINE = 24;
 /** Coarse pointer minimum hit target (matches App resizeTargetMinimumSize.coarse). */
 export const INSPECTOR_ROW_HEIGHT_COARSE = 44;
 

@@ -1,8 +1,44 @@
+import { makeStyles, ToggleButton, tokens } from "@fluentui/react-components";
+
 import { EditMode, type Molvis } from "@molcrafts/molvis-stage";
-import { ToggleAction } from "@molcrafts/ui";
+
 import type React from "react";
 import { useEffect, useState } from "react";
 import { registerEditElementPicker } from "./element-picker";
+
+const useStyles = makeStyles({
+  svg: { width: "16px", height: "16px" },
+  row: {
+    display: "flex",
+    width: "100%",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+    pointerEvents: "auto",
+  },
+  row2: {
+    display: "flex",
+    height: "24px",
+    flexShrink: "0",
+    alignItems: "center",
+  },
+  fieldset: {
+    marginLeft: "auto",
+    display: "flex",
+    height: "24px",
+    flexShrink: "0",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXXS,
+  },
+  legend: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+  },
+  toggleButton: { width: "24px", paddingInline: 0 },
+});
 
 registerEditElementPicker();
 
@@ -17,6 +53,8 @@ const BOND_ORDERS: Array<{ value: 1 | 2 | 3; label: string }> = [
 ];
 
 function BondOrderGlyph({ order }: { order: 1 | 2 | 3 }) {
+  const styles = useStyles();
+
   const lines = order === 1 ? [12] : order === 2 ? [9, 15] : [7.5, 12, 16.5];
   return (
     <svg
@@ -26,7 +64,7 @@ function BondOrderGlyph({ order }: { order: 1 | 2 | 3 }) {
       stroke="currentColor"
       strokeLinecap="round"
       strokeWidth="2"
-      className="size-4"
+      className={styles.svg}
     >
       {lines.map((y) => (
         <line key={y} x1="4" y1={y} x2="20" y2={y} />
@@ -39,6 +77,8 @@ function BondOrderGlyph({ order }: { order: 1 | 2 | 3 }) {
  * Freehand draw tools: element picker + a **connected** bond-order segment.
  */
 export const ToolsTab: React.FC<ToolsTabProps> = ({ app }) => {
+  const styles = useStyles();
+
   const [activeElement, setActiveElement] = useState<string>("C");
   const [activeBondOrder, setActiveBondOrder] = useState<number>(1);
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
@@ -94,12 +134,8 @@ export const ToolsTab: React.FC<ToolsTabProps> = ({ app }) => {
   if (!app || !isEditMode) return null;
 
   return (
-    <div
-      className="flex w-full items-center gap-2 pointer-events-auto"
-      role="toolbar"
-      aria-label="Draw tools"
-    >
-      <div className="flex h-control-compact shrink-0 items-center">
+    <div className={styles.row} role="toolbar" aria-label="Draw tools">
+      <div className={styles.row2}>
         <molvis-element-picker
           compact
           value={activeElement}
@@ -110,21 +146,23 @@ export const ToolsTab: React.FC<ToolsTabProps> = ({ app }) => {
       </div>
 
       {/* Segmented control: three bond orders share one border. */}
-      <fieldset className="m-0 ml-auto flex h-control-compact shrink-0 items-center gap-0.5 border-0 p-0">
-        <legend className="sr-only">Bond order</legend>
+      <fieldset className={styles.fieldset}>
+        <legend className={styles.legend}>Bond order</legend>
         {BOND_ORDERS.map(({ value, label }) => {
           const active = activeBondOrder === value;
           return (
-            <ToggleAction
+            <ToggleButton
               key={value}
-              selected={active}
+              checked={active}
               title={label}
               aria-label={label}
               onClick={() => updateEditMode({ bondOrder: value })}
-              className="w-control-compact px-0"
+              className={styles.toggleButton}
+              appearance="subtle"
+              size="small"
             >
               <BondOrderGlyph order={value} />
-            </ToggleAction>
+            </ToggleButton>
           );
         })}
       </fieldset>

@@ -6,10 +6,11 @@ import {
   defineMolvisElementPicker,
   type MolvisElementPickerElement,
 } from "@molcrafts/molvis-core/element-picker";
-import { errorBar, productMark } from "@molcrafts/molvis-core/native-chrome";
+import { productMark } from "@molcrafts/molvis-core/native-chrome";
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import { saveBlob } from "@molcrafts/molvis-core/save-file";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import {
   type AnnotationCorner,
   annotationLabel,
@@ -1453,11 +1454,11 @@ export class SketchComposer {
         this.board.updateSketchDocument(data);
         this.board.fitToView();
       } catch (error) {
-        this.fileError = errorBar(
-          `Could not open ${file.name}.`,
-          error instanceof Error ? error.message : String(error),
-          { dismiss: () => this.fileError?.remove() },
-        );
+        this.fileError = createNativeErrorBar({
+          sentence: `Could not open ${file.name}.`,
+          detail: error instanceof Error ? error.message : String(error),
+          dismiss: () => this.fileError?.remove(),
+        });
         this.fileError.className = "molvis-sketch-composer__file-error";
         this.stage.append(this.fileError);
       }

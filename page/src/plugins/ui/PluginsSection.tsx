@@ -15,9 +15,9 @@ import {
   Text,
   tokens,
 } from "@fluentui/react-components";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 
 import { usePluginRuntimeStates } from "../hooks";
 import { pluginManager } from "../manager";
@@ -98,7 +98,7 @@ export const PluginsSection: React.FC<PluginsSectionProps> = ({
         </Button>
         {formError && (
           <ErrorBar
-            message="Could not install the plugin."
+            sentence="Could not install the plugin."
             detail={formError}
           />
         )}
@@ -132,7 +132,7 @@ export const PluginsSection: React.FC<PluginsSectionProps> = ({
               )}
               {p.error && (
                 <ErrorBar
-                  message={`Could not load ${title}.`}
+                  sentence={`Could not load ${title}.`}
                   detail={p.error}
                 />
               )}

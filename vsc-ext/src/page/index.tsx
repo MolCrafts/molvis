@@ -1,5 +1,5 @@
-import { errorBar } from "@molcrafts/molvis-core/native-chrome";
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 
 /**
  * Full product shell for VS Code (`MolVis: Open Page`).
@@ -49,10 +49,10 @@ if (!container) {
             });
           }
           loading?.replaceChildren(
-            errorBar(
-              "Could not open MolVis.",
-              error instanceof Error ? error.message : String(error),
-            ),
+            createNativeErrorBar({
+              sentence: "Could not open MolVis.",
+              detail: error instanceof Error ? error.message : String(error),
+            }),
           );
           console.error(error);
         });

@@ -11,9 +11,9 @@ import {
   MaskFileSyntaxError,
   type Molvis,
 } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { chooseFile } from "@/lib/choose-file";
 import { SelectionHighlightColor } from "./SelectionHighlightColor";
@@ -156,7 +156,7 @@ export const SelectMaskModifier: React.FC<Props> = ({
       </p>
 
       {error ? (
-        <ErrorBar message="Could not apply the selection." detail={error} />
+        <ErrorBar sentence="Could not apply the selection." detail={error} />
       ) : null}
 
       <div className={styles.row}>

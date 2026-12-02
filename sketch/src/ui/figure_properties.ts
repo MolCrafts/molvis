@@ -3,7 +3,7 @@ import type { Dropdown } from "@fluentui/web-components/dropdown/class.js";
 import type { TextInput } from "@fluentui/web-components/text-input/class.js";
 import type { TextArea } from "@fluentui/web-components/textarea/class.js";
 import type { ToggleButton } from "@fluentui/web-components/toggle-button/class.js";
-import { errorBar } from "@molcrafts/molvis-core/native-chrome";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import {
   ANNOTATION_CORNERS,
   type AnnotationCorner,
@@ -337,10 +337,10 @@ export function renderFigureProperties(
       error.replaceChildren();
     } catch (failure) {
       error.replaceChildren(
-        errorBar(
-          "Could not update the figure.",
-          failure instanceof Error ? failure.message : String(failure),
-        ),
+        createNativeErrorBar({
+          sentence: "Could not update the figure.",
+          detail: failure instanceof Error ? failure.message : String(failure),
+        }),
       );
     }
   }

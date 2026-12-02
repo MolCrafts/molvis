@@ -26,9 +26,9 @@ import {
   type Trajectory,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
 
@@ -76,14 +76,16 @@ interface GenericAnalysisPanelProps {
   children?: React.ReactNode;
 }
 
-interface RunState {
-  status: "idle" | "running" | "done" | "error";
-  payload?: unknown;
-  perFrame?: boolean;
-  frameIndices?: number[];
-  failures?: number;
-  message?: string;
-}
+type RunState =
+  | { status: "idle" | "running" }
+  | { status: "error"; message: string }
+  | {
+      status: "done";
+      payload: unknown;
+      perFrame: boolean;
+      frameIndices?: number[];
+      failures: number;
+    };
 
 function fingerprint(
   definitionId: string,
@@ -423,13 +425,16 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
     }
   };
 
-  const frames = run.frameIndices ?? [];
-  const perFrameEntries = run.perFrame
-    ? (run.payload as Array<{ frameIndex: number; value: unknown }> | undefined)
+  const result = run.status === "done" ? run : undefined;
+  const frames = result?.frameIndices ?? [];
+  const perFrameEntries = result?.perFrame
+    ? (result.payload as
+        | Array<{ frameIndex: number; value: unknown }>
+        | undefined)
     : undefined;
-  const shown = run.perFrame
+  const shown = result?.perFrame
     ? perFrameEntries?.[shownFrame]?.value
-    : run.payload;
+    : result?.payload;
 
   const emptyTitle = isSeriesLike ? "No series yet" : "No result yet";
 
@@ -476,7 +481,7 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
 
         {run.status === "error" && (
           <ErrorBar
-            message={`Could not run ${definition.label}.`}
+            sentence={`Could not run ${definition.label}.`}
             detail={run.message}
           />
         )}
@@ -486,9 +491,9 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
         <PanelEmpty>{emptyTitle}</PanelEmpty>
       )}
 
-      {run.status === "done" && (
-        <ResultSection stale={stale} failures={run.failures ?? 0}>
-          {run.perFrame && frames.length > 1 && (
+      {result && (
+        <ResultSection stale={stale} failures={result.failures}>
+          {result.perFrame && frames.length > 1 && (
             <div className={styles.row}>
               <span className={styles.text}>Frame {frames[shownFrame]}</span>
               <Slider

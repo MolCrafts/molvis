@@ -1,5 +1,6 @@
-import { errorBar, productHeader } from "@molcrafts/molvis-core/native-chrome";
+import { productHeader } from "@molcrafts/molvis-core/native-chrome";
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 
 const releaseDocumentTheme = observeNativeTheme(document.documentElement);
 window.addEventListener("beforeunload", releaseDocumentTheme);
@@ -46,10 +47,10 @@ requestAnimationFrame(() => {
       .catch((error: unknown) => {
         loading?.classList.remove("molvis-loading--hidden");
         loading?.replaceChildren(
-          errorBar(
-            "Could not open MolVis.",
-            error instanceof Error ? error.message : String(error),
-          ),
+          createNativeErrorBar({
+            sentence: "Could not open MolVis.",
+            detail: error instanceof Error ? error.message : String(error),
+          }),
         );
         console.error(error);
       });

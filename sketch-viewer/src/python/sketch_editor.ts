@@ -1,8 +1,8 @@
 import "@fluentui/web-components/button/define.js";
 import "@fluentui/web-components/toggle-button/define.js";
 import "@fluentui/web-components/tooltip/define.js";
-import { errorBar } from "@molcrafts/molvis-core/native-chrome";
 import type { SketchComposer } from "@molcrafts/molvis-sketch";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import editorCss from "./sketch_editor.css?raw";
 import {
   type LinkSide,
@@ -234,18 +234,17 @@ export class SketchEditor {
     if (state.kind === "error") {
       this.retrySource = state.source;
       this.footer.replaceChildren(
-        errorBar(
-          state.source === "sketch"
-            ? "Could not update the 3D structure."
-            : "Could not update the 2D drawing.",
-          state.message,
-          {
-            explanation:
-              state.source === "sketch"
-                ? "Your 2D drawing is preserved."
-                : undefined,
-          },
-        ),
+        createNativeErrorBar({
+          sentence:
+            state.source === "sketch"
+              ? "Could not update the 3D structure."
+              : "Could not update the 2D drawing.",
+          detail: state.message,
+          explanation:
+            state.source === "sketch"
+              ? "Your 2D drawing is preserved."
+              : undefined,
+        }),
       );
     } else if (state.kind === "syncing") {
       this.status.textContent = `Updating ${state.target === "stage" ? "3D" : "2D"}…`;

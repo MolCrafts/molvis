@@ -16,9 +16,9 @@ import {
   snapshotFramesForAnalysis,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
 import { WorkbenchLineChart } from "@/ui/layout/analysis/chart-typography";
@@ -300,7 +300,7 @@ export function MsdPanel({
 
         {error && (
           <ErrorBar
-            message="Could not compute mean squared displacement."
+            sentence="Could not compute mean squared displacement."
             detail={error}
           />
         )}

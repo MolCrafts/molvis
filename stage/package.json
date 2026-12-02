@@ -92,6 +92,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@molcrafts/ui": "0.2.0-alpha.0",
     "@babylonjs/core": "^9.10.1",
     "@babylonjs/gui": "^9.10.1",
     "@babylonjs/materials": "^9.10.1",

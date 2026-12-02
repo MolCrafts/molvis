@@ -15,8 +15,8 @@ import {
   type SurfaceDomain,
   type SurfaceReport,
 } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
 import { ScalarSliderRow } from "./ScalarSliderRow";
@@ -391,7 +391,7 @@ export const MolecularSurfaceModifier: React.FC<Props> = ({
           )}
           {(!!report?.tooManyAtoms || report?.degenerate) && (
             <ErrorBar
-              message="Could not build the molecular surface."
+              sentence="Could not build the molecular surface."
               explanation={
                 report.tooManyAtoms
                   ? `Alpha shape is limited to ${MAX_ALPHA_SHAPE_ATOMS.toLocaleString()} atoms. This frame has ${report.tooManyAtoms.toLocaleString()}. Choose a solvent surface.`

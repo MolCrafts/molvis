@@ -11,9 +11,9 @@ import {
   SpinnerIosRegular,
 } from "@fluentui/react-icons";
 import type { Session } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 
 import {
   type BackendStatus,
@@ -193,7 +193,7 @@ export const SessionPanel: React.FC<SessionPanelProps> = () => {
 
       {shownError && (
         <ErrorBar
-          message="Could not connect to the controller."
+          sentence="Could not connect to the controller."
           detail={shownError}
         />
       )}

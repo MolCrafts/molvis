@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ViewerOperationPhase } from "@/components/viewer/ViewerOperationState";
 import { formatStatusLine, logStatusToConsole } from "@/lib/status-report";
 
-export interface ViewerOperationFeedback {
-  phase: Extract<ViewerOperationPhase, "running" | "success" | "error">;
+export type ViewerOperationFeedback = {
   message: string;
-  detail?: string;
   explanation?: string;
-}
+} & (
+  | { phase: "running" | "success"; detail?: string }
+  | { phase: "error"; detail: string }
+);
 
 export interface ViewerOperationCopy {
   running: string;

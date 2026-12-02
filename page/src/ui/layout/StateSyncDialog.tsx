@@ -15,7 +15,7 @@ import { DismissRegular, SpinnerIosRegular } from "@fluentui/react-icons";
 import type React from "react";
 
 import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
-import type { BackendStateSyncFeedback } from "@/hooks/useBackendStateSync";
+import type { ViewerOperationFeedback } from "@/hooks/useViewerOperation";
 
 const useStyles = makeStyles({
   dialogSurface: { maxWidth: "28rem" },
@@ -30,7 +30,7 @@ const useStyles = makeStyles({
 export interface StateSyncDialogProps {
   open: boolean;
   /** In-dialog apply progress/error only (tips go to the bottom status bar). */
-  feedback: BackendStateSyncFeedback | null;
+  feedback: ViewerOperationFeedback | null;
   onKeepLocal(): void;
   onApplyBackend(): void;
 }

@@ -4,30 +4,24 @@ import {
   MessageBarTitle,
   Spinner,
 } from "@fluentui/react-components";
-import { ErrorBar } from "@/components/ErrorBar";
-export type ViewerOperationPhase =
-  | "loading"
-  | "empty"
-  | "error"
-  | "disabled"
-  | "running"
-  | "success";
+import { ErrorBar } from "@molcrafts/ui/react-error";
+import type { ViewerOperationFeedback } from "@/hooks/useViewerOperation";
 
-export interface ViewerOperationStateProps {
-  phase: ViewerOperationPhase;
-  message: string;
-  detail?: string;
-}
+type ViewerOperationStateProps =
+  | ViewerOperationFeedback
+  | {
+      phase: "loading" | "empty" | "disabled";
+      message: string;
+      detail?: string;
+    };
 
-export function ViewerOperationState({
-  phase,
-  message,
-  detail,
-}: ViewerOperationStateProps) {
+export function ViewerOperationState(feedback: ViewerOperationStateProps) {
+  const { phase, message, detail } = feedback;
   if (phase === "error")
     return (
       <ErrorBar
-        message={message.endsWith(".") ? message : `${message}.`}
+        sentence={message.endsWith(".") ? message : `${message}.`}
+        explanation={feedback.explanation}
         detail={detail}
       />
     );

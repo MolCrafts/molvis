@@ -1,4 +1,4 @@
-import { errorBar } from "@molcrafts/molvis-core/native-chrome";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import type { GUIComponent } from "../types";
 
 /** One `status-message` beat, as the app emits it. */
@@ -68,11 +68,11 @@ export class StatusPanel implements GUIComponent {
 
     if (type === "error") {
       this.label.replaceChildren(
-        errorBar(
-          beat.detail ? line : "The stage operation failed.",
-          beat.detail ?? line,
-          { dismiss: () => this.hide() },
-        ),
+        createNativeErrorBar({
+          sentence: beat.detail ? line : "The stage operation failed.",
+          detail: beat.detail ?? line,
+          dismiss: () => this.hide(),
+        }),
       );
     } else {
       this.label.textContent = line;

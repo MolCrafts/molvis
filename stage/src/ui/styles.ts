@@ -53,7 +53,7 @@ molvis-context-menu {
   position: absolute;
   pointer-events: auto;
 }
-.molvis-mode-panel, .molvis-perf-panel, .molvis-status-panel {
+.molvis-mode-panel, .molvis-perf-panel, .molvis-status-panel:not([data-type="error"]) {
   padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
   background: var(--colorNeutralBackground1);
   border-radius: var(--borderRadiusMedium);
@@ -109,10 +109,6 @@ molvis-context-menu {
 }
 .molvis-status-panel fluent-progress-bar[hidden] {
   display: none;
-}
-.molvis-status-panel[data-type="error"] {
-  padding:0;
-  pointer-events:auto;
 }
 .molvis-status-panel[data-type="warning"] {
   color: var(--colorStatusWarningForeground1);

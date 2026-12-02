@@ -17,6 +17,7 @@ import {
   DismissRegular,
 } from "@fluentui/react-icons";
 
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -204,7 +205,9 @@ function ChartMount({
     try {
       handle = controller.mount(el);
     } catch (error) {
-      setMountError(error instanceof Error ? error.message : String(error));
+      setMountError(
+        error instanceof Error ? error.message || error.name : String(error),
+      );
       return;
     }
 
@@ -218,7 +221,9 @@ function ChartMount({
       .catch((error) => {
         if (disposed) return;
         setReady(false);
-        setMountError(error instanceof Error ? error.message : String(error));
+        setMountError(
+          error instanceof Error ? error.message || error.name : String(error),
+        );
       });
 
     return () => {
@@ -230,7 +235,7 @@ function ChartMount({
 
   return (
     <div
-      aria-busy={!ready && !mountError}
+      aria-busy={!ready && mountError === null}
       className={mergeClasses(
         // Layout box for the rail / modal. molplot measures this host via
         // getBoundingClientRect + ResizeObserver — it must track the panel,
@@ -249,21 +254,24 @@ function ChartMount({
       />
       {!ready && (
         <div className={styles.row}>
-          {mountError && (
-            <Tooltip relationship="label" content="Refresh chart">
-              <Button
-                size="small"
-                appearance="subtle"
-                icon={<ArrowClockwiseRegular />}
-                onClick={() => setAttempt((value) => value + 1)}
+          {mountError !== null ? (
+            <>
+              <Tooltip relationship="label" content="Refresh chart">
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<ArrowClockwiseRegular />}
+                  onClick={() => setAttempt((value) => value + 1)}
+                />
+              </Tooltip>
+              <ErrorBar
+                sentence="Chart could not render."
+                detail={mountError}
               />
-            </Tooltip>
+            </>
+          ) : (
+            <ViewerOperationState phase="loading" message="Rendering chart…" />
           )}
-          <ViewerOperationState
-            phase={mountError ? "error" : "loading"}
-            message={mountError ? "Chart could not render" : "Rendering chart…"}
-            detail={mountError ?? undefined}
-          />
         </div>
       )}
     </div>

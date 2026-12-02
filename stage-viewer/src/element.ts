@@ -1,7 +1,8 @@
 import type { Engine } from "@babylonjs/core";
-import { errorBar, productHeader } from "@molcrafts/molvis-core/native-chrome";
+import { productHeader } from "@molcrafts/molvis-core/native-chrome";
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import type { Molvis } from "@molcrafts/molvis-stage";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 
 export const MOLVIS_VIEWER_CONTROLS = [
   "view",
@@ -423,7 +424,10 @@ export class MolvisViewerElement extends HTMLElement {
   private showError(value: unknown): void {
     this.teardownMounted();
     const error = value instanceof Error ? value : new Error(String(value));
-    const message = errorBar("Could not display the structure.", error.message);
+    const message = createNativeErrorBar({
+      sentence: "Could not display the structure.",
+      detail: error.message,
+    });
     message.dataset.molvisViewerError = "";
     this.appendChild(message);
     this.dataset.state = "error";
@@ -558,10 +562,10 @@ export class MolvisStyleGalleryElement extends HTMLElement {
   private showError(value: unknown): void {
     this.teardownMounted();
     const error = value instanceof Error ? value : new Error(String(value));
-    const message = errorBar(
-      "Could not display the style gallery.",
-      error.message,
-    );
+    const message = createNativeErrorBar({
+      sentence: "Could not display the style gallery.",
+      detail: error.message,
+    });
     message.dataset.molvisStyleGalleryError = "";
     this.appendChild(message);
     this.dataset.state = "error";

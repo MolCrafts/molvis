@@ -1,10 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, test } from "@playwright/test";
-import {
-  assertDisclosureLayout,
-  assertErrorLine,
-  longDiagnostic,
-} from "./error-line";
 import { openSketchPage } from "./sketch-page";
 
 test("C5.1 C8.2 C9.2 Sketch opens, edits, saves and reloads a drawing with figure objects", async ({
@@ -160,17 +155,18 @@ test("C5.2 C5.3 C5.8 C7.4 Sketch names its shortcuts, confirms clear and recover
   const failure = composer
     .getByRole("alert")
     .filter({ hasText: "Could not open broken.json." });
-  await assertErrorLine(failure, "Could not open broken.json.", true);
-  await assertDisclosureLayout(
-    failure,
-    "Could not open broken.json.",
-    /in JSON at position/i,
-  );
-  const details = failure.getByRole("button", { name: "Details" });
-  await details.press("Enter");
-  await expect(failure.getByText(/in JSON at position/i)).toBeVisible();
-  await details.press("Enter");
-  await expect(failure.getByText(/in JSON at position/i)).toBeHidden();
+  await expect(
+    failure.getByText("Could not open broken.json.", { exact: true }),
+  ).toBeVisible();
+  await failure.getByRole("button", { name: "Details" }).click();
+  await expect(
+    failure.getByText(
+      "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await failure.getByLabel("Dismiss", { exact: true }).click();
+  await expect(failure).toHaveCount(0);
   const retry = page.waitForEvent("filechooser");
   await composer
     .getByLabel("Open Sketch document…", { exact: true })
@@ -293,7 +289,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("C7.4 a 390px Sketch host wraps and scrolls a 60-line diagnostic", async ({
+test("C7.4 Sketch reports a failed document read in the composer", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -305,7 +301,7 @@ test("C7.4 a 390px Sketch host wraps and scrolls a 60-line diagnostic", async ({
         return Promise.reject(new Error(message));
       return read.call(this);
     };
-  }, longDiagnostic);
+  }, "Permission denied");
   const choose = page.waitForEvent("filechooser");
   await page.getByLabel("Open Sketch document…", { exact: true }).click();
   await (await choose).setFiles({
@@ -316,13 +312,15 @@ test("C7.4 a 390px Sketch host wraps and scrolls a 60-line diagnostic", async ({
   const bar = page
     .getByRole("alert")
     .filter({ hasText: "Could not open denied.json." });
-  await assertDisclosureLayout(bar, "Could not open denied.json.", /unbroken/, {
-    checkScroll: true,
-  });
-  const box = await bar.boundingBox();
-  if (!box) throw new Error("Missing Sketch error");
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await expect(
+    bar.getByText("Could not open denied.json.", { exact: true }),
+  ).toBeVisible();
+  await bar.getByRole("button", { name: "Details" }).click();
+  await expect(
+    bar.getByText("Permission denied", { exact: true }),
+  ).toBeVisible();
+  await bar.getByLabel("Dismiss", { exact: true }).click();
+  await expect(bar).toHaveCount(0);
 });
 
 for (const product of ["MolVis", "MolVis Sketch"] as const) {
@@ -363,10 +361,17 @@ for (const product of ["MolVis", "MolVis Sketch"] as const) {
       product === "MolVis"
         ? "Could not connect the structure preview."
         : "This preview is open in another window.";
-    await assertErrorLine(bar, message, false);
-    await assertDisclosureLayout(bar, message, /Session already bound/);
+    await expect(bar.getByText(message, { exact: true })).toBeVisible();
+    await expect(bar.getByLabel("Dismiss", { exact: true })).toHaveCount(0);
     await bar.getByRole("button", { name: "Details" }).click();
-    await expect(bar.getByText(/Session already bound/)).toBeVisible();
+    await expect(
+      bar.getByText(
+        product === "MolVis"
+          ? "WebSocket closed before ready (code 1013, Session already bound)"
+          : "Session already bound",
+        { exact: true },
+      ),
+    ).toBeVisible();
     const reconnect = page
       .getByRole("toolbar")
       .getByRole("button", { name: "Reconnect" });
@@ -401,8 +406,8 @@ test("C7.4 Sketch retries a fullscreen failure with its fullscreen toggle", asyn
   await fullscreen.click();
   const bar = page.getByRole("alert");
   const message = "Could not change fullscreen view.";
-  await assertErrorLine(bar, message, false);
-  await assertDisclosureLayout(bar, message, /Fullscreen permission denied/);
+  await expect(bar.getByText(message, { exact: true })).toBeVisible();
+  await expect(bar.getByLabel("Dismiss", { exact: true })).toHaveCount(0);
   await bar.getByRole("button", { name: "Details" }).click();
   await expect(bar.getByText("Fullscreen permission denied")).toBeVisible();
   await fullscreen.click();

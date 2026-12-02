@@ -5,6 +5,7 @@ import {
 } from "@molcrafts/molvis-stage";
 import { useCallback, useEffect, useState } from "react";
 import { sceneHasLoadedData } from "@/components/file-load-confirm-dialog";
+import type { ViewerOperationFeedback } from "@/hooks/useViewerOperation";
 import { reportStatus } from "@/lib/status-report";
 
 /**
@@ -17,16 +18,10 @@ import { reportStatus } from "@/lib/status-report";
  *
  * Tips go to the bottom status bar.
  */
-export interface BackendStateSyncFeedback {
-  phase: "running" | "success" | "error";
-  message: string;
-  detail?: string;
-}
-
 export interface UseBackendStateSyncResult {
   pending: BackendStateSync | null;
   /** Dialog-only apply progress/error while a conflict prompt is open. */
-  feedback: BackendStateSyncFeedback | null;
+  feedback: ViewerOperationFeedback | null;
   applyBackend(): Promise<void>;
   keepLocal(): void;
 }
@@ -54,7 +49,7 @@ export function useBackendStateSync(
 ): UseBackendStateSyncResult {
   const readonly = options.readonly === true;
   const [pending, setPending] = useState<BackendStateSync | null>(null);
-  const [feedback, setFeedback] = useState<BackendStateSyncFeedback | null>(
+  const [feedback, setFeedback] = useState<ViewerOperationFeedback | null>(
     null,
   );
 
@@ -107,7 +102,7 @@ export function useBackendStateSync(
 
   const applyBackend = useCallback(async () => {
     if (!app || !pending) return;
-    const running: BackendStateSyncFeedback = {
+    const running: ViewerOperationFeedback = {
       phase: "running",
       message: "Replacing scene…",
     };
@@ -120,7 +115,7 @@ export function useBackendStateSync(
     } catch (err) {
       console.error("[molvis] apply backend state failed:", err);
       const detail = err instanceof Error ? err.message : String(err);
-      const next: BackendStateSyncFeedback = {
+      const next: ViewerOperationFeedback = {
         phase: "error",
         message: "Could not load the scene",
         detail,

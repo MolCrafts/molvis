@@ -40,9 +40,9 @@ import {
   UnsavedSceneError,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 import {
   sceneHasUnsavedEdits,
   UnsavedSceneDialog,
@@ -533,7 +533,7 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
       <div className={styles.content2}>
         {showTypeBlock && (
           <ErrorBar
-            message={`Cannot run ${potentialLabel}.`}
+            sentence={`Cannot run ${potentialLabel}.`}
             explanation={typeRisk.issues.join(" ")}
           />
         )}
@@ -550,14 +550,14 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
         )}
         {showRunError && (
           <ErrorBar
-            message="Could not optimize the structure."
+            sentence="Could not optimize the structure."
             detail={runError}
           />
         )}
         {showSizeRisk &&
           (sizeRisk.level !== "warn" ? (
             <ErrorBar
-              message="Cannot optimize this structure."
+              sentence="Cannot optimize this structure."
               explanation={sizeRisk.message}
             />
           ) : (

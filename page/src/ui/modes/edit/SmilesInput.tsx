@@ -7,9 +7,9 @@ import {
 } from "@fluentui/react-components";
 import { WandRegular } from "@fluentui/react-icons";
 import { SmilesIr } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 
 const useStyles = makeStyles({
   column: {
@@ -97,7 +97,10 @@ export const SmilesInput: React.FC<SmilesInputProps> = ({
       </div>
 
       {error && (
-        <ErrorBar message="Could not parse the SMILES string." detail={error} />
+        <ErrorBar
+          sentence="Could not parse the SMILES string."
+          detail={error}
+        />
       )}
     </div>
   );

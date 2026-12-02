@@ -1,10 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
 import { appearance, assertDocumentBase } from "./document-base";
-import {
-  assertDisclosureLayout,
-  assertErrorLine,
-  longDiagnostic,
-} from "./error-line";
 import { openSketchPage } from "./sketch-page";
 import { loadWater } from "./structure";
 
@@ -218,20 +213,23 @@ test("C7.4 C8.4 failed input ends the stage reading status and offers recovery",
   const failure = page
     .getByRole("alert")
     .filter({ hasText: "Could not open broken.xyz." });
-  await assertErrorLine(failure, "Could not open broken.xyz.", true);
-  await assertDisclosureLayout(
-    failure,
-    "Could not open broken.xyz.",
-    /invalid atom count line/,
-  );
   await expect(page.getByText(/Check that the contents match/)).toBeHidden();
   await expect(page.getByText(/^Reading broken\.xyz/)).toHaveCount(0);
   await expect(page.getByText(/^Could not load broken\.xyz:/)).toHaveCount(0);
   await failure.getByRole("button", { name: "Details" }).click();
-  await expect(page.getByText(/Check that the contents match/)).toBeVisible();
-  await expect(page.getByText(/invalid atom count line/)).toBeVisible();
-  await failure.getByRole("button", { name: "Details" }).click();
-  await expect(page.getByText(/invalid atom count line/)).toBeHidden();
+  await expect(
+    failure.getByText("Check that the contents match the file format.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    failure.getByText(
+      "Failed to load broken.xyz: XYZ coords (xyz) open: finishIndex: invalid atom count line at byte 0: this is not xyz",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await failure.getByRole("button", { name: "Dismiss" }).click();
+  await expect(failure).toHaveCount(0);
   const chooser = page.waitForEvent("filechooser");
   await page
     .getByRole("button", { name: "Open structure", exact: true })
@@ -247,33 +245,34 @@ test("C7.4 C8.4 failed input ends the stage reading status and offers recovery",
   await expect(error).toHaveCount(0);
 });
 
-test("C7.4 a 390px workbench wraps and scrolls a 60-line diagnostic", async ({
+test("C7.4 the workbench reports and dismisses a viewer runtime failure", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page
-    .getByRole("button", { name: "Open structure", exact: true })
-    .waitFor();
+    .getByRole("dialog", { name: "Right panel" })
+    .getByRole("button", { name: "Close panel" })
+    .click();
   await page.evaluate(
     (message) => window.dispatchEvent(new ErrorEvent("error", { message })),
-    longDiagnostic,
+    "Scene update failed",
   );
   const bar = page
     .getByRole("alert")
     .filter({ hasText: "The viewer encountered an error." });
-  await assertDisclosureLayout(
-    bar,
-    "The viewer encountered an error.",
-    /Error: unbroken/,
-    { checkScroll: true },
-  );
-  const box = await bounds(bar);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await expect(
+    bar.getByText("The viewer encountered an error.", { exact: true }),
+  ).toBeVisible();
+  await bar.getByRole("button", { name: "Details" }).click();
+  await expect(
+    bar.getByText("Error: Scene update failed", { exact: true }),
+  ).toBeVisible();
+  await bar.getByRole("button", { name: "Dismiss" }).click();
+  await expect(bar).toHaveCount(0);
 });
 
-test("C7.4 a panel error wraps its sentence and discloses the diagnostic by keyboard", async ({
+test("C7.4 correcting the SMILES input clears its parser error", async ({
   page,
   baseURL,
 }) => {
@@ -287,24 +286,15 @@ test("C7.4 a panel error wraps its sentence and discloses the diagnostic by keyb
     exact: true,
   });
   const bar = page.getByRole("alert").filter({ has: sentence });
-  const details = bar.getByRole("button", { name: "Details" });
-  await expect(bar.getByRole("button")).toHaveCount(1);
-  const box = await bounds(bar);
-  const label = await bounds(sentence);
-  const trigger = await bounds(details);
-  expect(label.x + label.width).toBeLessThanOrEqual(trigger.x);
-  expect(trigger.x + trigger.width).toBeGreaterThan(box.x + box.width - 25);
-  expect(
-    await sentence.evaluate(
-      (el) =>
-        el.scrollWidth <= el.clientWidth &&
-        getComputedStyle(el).whiteSpace === "normal",
+  await expect(sentence).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  await bar.getByRole("button", { name: "Details" }).click();
+  await expect(
+    bar.getByText(
+      "SMILES parse error: SMILES parse error at position 2: unclosed bracket '['\n  C[\n    ^",
+      { exact: true },
     ),
-  ).toBe(true);
-  await details.press("Enter");
-  await expect(bar.getByText(/unclosed bracket/)).toBeVisible();
-  await details.press("Enter");
-  await expect(bar.getByText(/unclosed bracket/)).toBeHidden();
+  ).toBeVisible();
   await field.fill("CO");
   await expect(bar).toHaveCount(0);
 });

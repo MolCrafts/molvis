@@ -12,7 +12,7 @@ import {
   WarningRegular,
 } from "@fluentui/react-icons";
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { ErrorBar } from "@/components/ErrorBar";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 
 import { useStatusMessage } from "@/hooks/useStatusMessage";
 import type { StatusReportType } from "@/lib/status-report";
@@ -139,14 +139,14 @@ export function ViewerStatusOverlay({ app }: { app: Molvis | null }) {
     return (
       <ErrorBar
         key={activity.pulse}
-        message={
+        sentence={
           activity.detail
             ? activity.text.replace(/([^.?!])$/, "$1.")
             : "The viewer operation failed."
         }
         explanation={activity.explanation}
         detail={activity.detail ?? activity.text}
-        onDismiss={dismissActivity}
+        dismiss={dismissActivity}
       />
     );
   const isAlert = activity.type === "warning";

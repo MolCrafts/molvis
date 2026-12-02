@@ -8,10 +8,8 @@ import {
 import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-import {
-  type ViewerOperationPhase,
-  ViewerOperationState,
-} from "@/components/viewer/ViewerOperationState";
+import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
+import type { ViewerOperationFeedback } from "@/hooks/useViewerOperation";
 import { NumericSetting } from "@/ui/layout/NumericSetting";
 
 import { canEncodeVideo, recordTurntableVideo } from "./gif-encode";
@@ -52,12 +50,6 @@ interface CameraTrajectoryOverlayProps {
   app: Molvis | null;
 }
 
-interface ExportFeedback {
-  phase: Extract<ViewerOperationPhase, "running" | "success" | "error">;
-  message: string;
-  detail?: string;
-}
-
 /**
  * Camera-trajectory editor + preview, shown as a floating panel in the
  * fullscreen (canvas-only) view. Fullscreen is the "compose a shot" mode, so
@@ -77,7 +69,9 @@ export const CameraTrajectoryOverlay: React.FC<
   const [fps, setFps] = useState(30);
   const [previewing, setPreviewing] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [feedback, setFeedback] = useState<ExportFeedback | null>(null);
+  const [feedback, setFeedback] = useState<ViewerOperationFeedback | null>(
+    null,
+  );
 
   // Stop any running preview when the panel unmounts (i.e. on leaving
   // fullscreen), so the animation camera never lingers as the active view.

@@ -1,4 +1,4 @@
-import { errorBar, productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
+import { productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
 /**
  * The read-only sketch board's header: the MolCrafts preview header
  * (`@molcrafts/ui/preview`, React in a shadow root), the same one MolPlot
@@ -8,6 +8,7 @@ import { errorBar, productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
  * The sketch engine stays React-free: only this host package loads the UI.
  */
 import type { SketchComposer } from "@molcrafts/molvis-sketch";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import type {
   MountedPreviewHeader,
   MountedPreviewNotice,
@@ -196,10 +197,10 @@ export function createSketchPreview(
     })
     .catch((error: unknown) => {
       slot.replaceChildren(
-        errorBar(
-          "Could not show the preview header.",
-          error instanceof Error ? error.message : String(error),
-        ),
+        createNativeErrorBar({
+          sentence: "Could not show the preview header.",
+          detail: error instanceof Error ? error.message : String(error),
+        }),
       );
     });
 

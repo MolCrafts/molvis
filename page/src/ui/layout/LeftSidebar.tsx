@@ -27,6 +27,7 @@ import {
   type PipelineEntry,
   RDF_ANALYSIS_ID,
 } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PanelEmpty } from "@/components/viewer/PanelEmpty";
@@ -355,9 +356,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ app, onClose }) => {
   };
   const analysisBody = catalog.error ? (
     <div className={styles.row}>
-      <ViewerOperationState
-        phase="error"
-        message="Could not check compute requirements"
+      <ErrorBar
+        sentence="Could not check compute requirements."
         detail={catalog.error}
       />
     </div>

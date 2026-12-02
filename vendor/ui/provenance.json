@@ -7,19 +7,19 @@
       "name": "@molcrafts/ui",
       "file": "molcrafts-ui-0.2.0-alpha.0.tgz",
       "version": "0.2.0-alpha.0",
-      "sha256": "787d3301e9e2ca1ec87210deb2553630d5a621fa91dcb153669bb26b0e6b513f"
+      "sha256": "0e206762308441c9d2cd0ffb9a5f81de7519f791ab5545ca8d19a552dd13f816"
     },
     {
       "name": "@molcrafts/ui-vega",
       "file": "molcrafts-ui-vega-0.2.0-alpha.0.tgz",
       "version": "0.2.0-alpha.0",
-      "sha256": "1a69780cbfeeffb62e398890739643dc30cd481c3bc131e20b260135a13707d5"
+      "sha256": "15bd8daf74654c022c878d3ef423d838564284b0b51cd923f05e35ee11a38361"
     },
     {
       "name": "@molcrafts/ui-vega-lite",
       "file": "molcrafts-ui-vega-lite-0.2.0-alpha.0.tgz",
       "version": "0.2.0-alpha.0",
-      "sha256": "0e88249a7161d9a113bba7cffcc6d7d17382e60e40c6996f022cf3ef338e93ab"
+      "sha256": "529852f6b62ee38300bd0e5e30b51fd18698f026717a731878da9976a42cc9f8"
     },
     {
       "name": "@molcrafts/ui-conformance",

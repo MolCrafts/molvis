@@ -1,8 +1,8 @@
 import { makeStyles, tokens } from "@fluentui/react-components";
 import type { AnalysisParamValues, Molvis } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 import {
   getPluginAnalysisSpec,
   pluginSpecToDefinition,
@@ -29,11 +29,10 @@ interface PluginAnalysisPanelProps {
   analysisId: string;
 }
 
-interface RunState {
-  status: "idle" | "running" | "done" | "error";
-  result?: PluginAnalysisResult;
-  message?: string;
-}
+type RunState =
+  | { status: "idle" | "running" }
+  | { status: "done"; result: PluginAnalysisResult }
+  | { status: "error"; message: string };
 
 /**
  * Runs a page-side plugin analysis registered via `api.analysis.register`.
@@ -68,7 +67,7 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
   if (!spec || !definition) {
     return (
       <ErrorBar
-        message="Could not open the plugin analysis."
+        sentence="Could not open the plugin analysis."
         explanation={`No active plugin provides ${analysisId}. Check the plugin in Settings.`}
       />
     );
@@ -114,12 +113,12 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
 
       {run.status === "error" && (
         <ErrorBar
-          message={`Could not run ${spec.label}.`}
+          sentence={`Could not run ${spec.label}.`}
           detail={run.message}
         />
       )}
 
-      {run.status === "done" && run.result && (
+      {run.status === "done" && (
         <ResultSection>
           {CustomResult ? (
             <CustomResult result={run.result} />

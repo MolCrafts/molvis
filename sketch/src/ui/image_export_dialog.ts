@@ -6,7 +6,7 @@ import {
   contentBounds,
   loadImage,
 } from "@molcrafts/molvis-core/image-crop";
-import { errorBar } from "@molcrafts/molvis-core/native-chrome";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import {
   type EXPORT_FORMATS,
   encodeImageExport,
@@ -199,10 +199,10 @@ export function showSketchExport(
       status.textContent = "";
       if (!(error instanceof DOMException && error.name === "AbortError"))
         failure.replaceChildren(
-          errorBar(
-            "Could not export the drawing.",
-            error instanceof Error ? error.message : String(error),
-          ),
+          createNativeErrorBar({
+            sentence: "Could not export the drawing.",
+            detail: error instanceof Error ? error.message : String(error),
+          }),
         );
     } finally {
       busy = false;

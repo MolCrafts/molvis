@@ -16,9 +16,9 @@ import {
   type Molvis,
   type RingInfo,
 } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
-import { ErrorBar } from "@/components/ErrorBar";
 
 import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
 import { AnalysisPanelShell } from "./AnalysisPanelShell";
@@ -150,7 +150,7 @@ export const RingsPanel: React.FC<RingsPanelProps> = ({ app }) => {
       </Accordion>
 
       {error ? (
-        <ErrorBar message="Could not detect rings." detail={error} />
+        <ErrorBar sentence="Could not detect rings." detail={error} />
       ) : null}
 
       {emptyTitle && !hasPositiveRings ? (

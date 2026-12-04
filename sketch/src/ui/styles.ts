@@ -21,7 +21,7 @@ export const composerStyles = `
   grid-template-columns: minmax(0, 1fr);
 }
 [data-readonly="false"][data-gui="true"].molvis-sketch-composer {
-  grid-template: 40px 40px minmax(0, 1fr) / 48px minmax(0, 1fr) auto;
+  grid-template: auto auto minmax(0, 1fr) / auto minmax(0, 1fr) auto;
 }
 .molvis-sketch-composer__common,
 .molvis-sketch-composer__assoc {
@@ -33,13 +33,12 @@ export const composerStyles = `
   white-space: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
-  padding-inline: var(--spacingHorizontalS);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
   background: var(--colorNeutralBackground1);
   border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
 }
 .molvis-sketch-composer__common {
   grid-row: 1;
-  background: var(--colorNeutralBackground3);
 }
 .molvis-sketch-composer__assoc {
   grid-row: 2;
@@ -140,7 +139,9 @@ export const composerStyles = `
   grid-column: 1;
   width: 100%;
   box-sizing: border-box;
-  background: var(--colorNeutralBackground2);
+  padding-inline: var(--spacingHorizontalXS);
+  scrollbar-width: none;
+  background: var(--colorNeutralBackground1);
   border-inline-end: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
   align-items: center;
 }
@@ -224,8 +225,8 @@ export const composerStyles = `
 }
 @container (max-width: 34rem) {
   .molvis-sketch-properties {
-    position: absolute;
-    inset: 80px 0 0 auto;
+    grid-column: 2 / -1;
+    justify-self: end;
     width: min(19rem, 80%);
     z-index: 2;
   }

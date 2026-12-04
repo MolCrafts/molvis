@@ -11,6 +11,7 @@ import {
   Input,
   makeStyles,
   Select,
+  ToolbarButton,
   Tooltip,
   tokens,
 } from "@fluentui/react-components";
@@ -189,11 +190,10 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     >
       <Tooltip content="Export" relationship="label">
         <DialogTrigger disableButtonEnhancement>
-          <Button
+          <ToolbarButton
+            aria-label="Export"
             disabled={disabled}
             icon={<ArrowDownloadRegular />}
-            appearance="subtle"
-            size="small"
           />
         </DialogTrigger>
       </Tooltip>

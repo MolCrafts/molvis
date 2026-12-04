@@ -52,11 +52,10 @@ import { IosInstallTipDialog } from "./IosInstallTipDialog";
 const useStyles = makeStyles({
   bar: {
     display: "flex",
-    height: "40px",
     flexShrink: 0,
     boxSizing: "border-box",
     position: "relative",
-    backgroundColor: tokens.colorNeutralBackground3,
+    backgroundColor: tokens.colorNeutralBackground1,
     alignItems: "center",
     justifyContent: "space-between",
     paddingInline: tokens.spacingHorizontalS,
@@ -67,12 +66,7 @@ const useStyles = makeStyles({
     alignItems: "center",
     gap: tokens.spacingHorizontalS,
   },
-  commands: {
-    minWidth: 0,
-    padding: 0,
-    gap: tokens.spacingHorizontalXS,
-    "& button": { minWidth: "28px", height: "28px" },
-  },
+  commands: { minWidth: 0 },
 });
 
 interface ViewerToolbarProps {

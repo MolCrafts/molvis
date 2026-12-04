@@ -40,12 +40,7 @@ const useStyles = makeStyles({
       flex: 1,
     },
   },
-  input: {
-    height: "28px",
-    minHeight: "28px",
-    width: "100%",
-    boxSizing: "border-box",
-  },
+  input: { width: "100%" },
   popup: {
     position: "absolute",
     top: "100%",
@@ -514,6 +509,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     <div ref={containerRef} className={styles.control}>
       <Input
         appearance="underline"
+        size="small"
         ref={inputRef}
         contentBefore={<SearchRegular />}
         onClick={() => onOpenChange(true)}

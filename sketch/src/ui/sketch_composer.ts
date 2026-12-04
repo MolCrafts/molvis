@@ -536,7 +536,6 @@ export class SketchComposer {
       const button = document.createElement(
         "fluent-toggle-button",
       ) as ToggleButton;
-      button.setAttribute("size", "small");
       button.toggleAttribute("icon-only", true);
       button.append(toolIcon(id));
 
@@ -639,7 +638,6 @@ export class SketchComposer {
         "fluent-toggle-button",
       ) as ToggleButton;
       button.setAttribute("icon-only", "");
-      button.setAttribute("size", "small");
       button.append(toolIcon(kind));
       const tooltip = sketchCommandHint(
         button,

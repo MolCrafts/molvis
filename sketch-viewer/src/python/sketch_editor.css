@@ -15,7 +15,7 @@
 }
 .msk-editor[data-open="true"]
   .molvis-sketch-composer[data-gui="true"][data-readonly="false"] {
-  grid-template-columns: 48px minmax(0, var(--molvis-drawing-width)) auto 6px minmax(
+  grid-template-columns: auto minmax(0, var(--molvis-drawing-width)) auto 6px minmax(
       0,
       var(--molvis-structure-width)
     );
@@ -115,8 +115,8 @@
 @container sketch-editor (max-width: 720px) {
   .msk-editor[data-open="true"]
     .molvis-sketch-composer[data-gui="true"][data-readonly="false"] {
-    grid-template-columns: 48px minmax(0, 1fr) auto;
-    grid-template-rows: 40px 40px minmax(0, var(--molvis-drawing-width)) 6px minmax(
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, var(--molvis-drawing-width)) 6px minmax(
         0,
         var(--molvis-structure-width)
       );

@@ -546,7 +546,6 @@ const App: React.FC<AppProps> = ({
                                       openFile={openFile}
                                       linkOpen={linkOpen}
                                       onLinkOpenChange={setLinkOpen}
-                                      hasStructure={hasStructure}
                                       onMount={setApp}
                                       onDropUris={onDropUris}
                                     />

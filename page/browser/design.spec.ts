@@ -273,6 +273,26 @@ test("C7.3 C8.2 with nothing loaded the bar still offers Open structure, and a n
   ).toBeVisible();
 });
 
+test("C4.4 on a narrow screen the command palette opens just below the application bar", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await loadWater(page, baseURL);
+  const bar = page
+    .locator("header")
+    .filter({ has: page.getByRole("toolbar", { name: "File commands" }) });
+  await page.getByRole("combobox", { name: "Search commands" }).click();
+  const list = page.getByRole("listbox", { name: "Commands" });
+  await expect(list).toBeVisible();
+  const barBox = await bar.boundingBox();
+  const popupBox = await list.locator("..").boundingBox();
+  if (!barBox || !popupBox) throw Error("Missing bar or palette");
+  expect(Math.abs(popupBox.y - (barBox.y + barBox.height))).toBeLessThanOrEqual(
+    1,
+  );
+});
+
 test("C8.2 C9.3 the named 3D canvas follows the application bar in keyboard order and describes its frame", async ({
   page,
   baseURL,

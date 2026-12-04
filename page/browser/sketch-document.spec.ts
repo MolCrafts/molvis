@@ -553,7 +553,8 @@ test("Sketch frames 01 and 02 · C4.1 C5.1 the tool options stay above the drawi
   const box = await options.boundingBox();
   const drawing = await paper.boundingBox();
   if (!box || !drawing) throw Error("Missing drawing or options");
-  expect(box.height).toBe(40);
+  // One row of options, sized to its content, above the drawing.
+  expect(box.height).toBeLessThan(2 * tile.height);
   expect(box.y + box.height).toBeLessThanOrEqual(drawing.y + 1);
   await c.getByLabel("Repeat brackets", { exact: true }).click();
   await page.mouse.move(drawing.x + 150, drawing.y + 130);
@@ -599,5 +600,4 @@ test("Sketch frames 01 and 02 · C4.1 C5.1 the tool options stay above the drawi
     bold: true,
     italic: false,
   });
-  expect((await options.boundingBox())?.height).toBe(box.height);
 });

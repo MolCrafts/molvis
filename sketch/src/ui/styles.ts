@@ -34,6 +34,13 @@ export const composerStyles = `
   overflow-x: auto;
   scrollbar-width: thin;
   padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+  /* As tall as the tallest small control a tool shows (the bracket style
+     dropdown, 26px), so the row and the drawing below it keep their place
+     whichever tool is active. */
+  box-sizing: border-box;
+  min-height: calc(
+    26px + 2 * var(--spacingVerticalXS) + var(--strokeWidthThin)
+  );
   background: var(--colorNeutralBackground1);
   border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
 }
@@ -255,6 +262,12 @@ export const composerStyles = `
 .molvis-geometry-affix {
   color: var(--colorNeutralForeground2);
   font: var(--fontSizeBase300) / var(--lineHeightBase300) var(--fontFamilyBase);
+}
+/* A tool option field is named by a visually hidden caption in its label
+   slot; out of flow, the label part adds no height to the one-row options
+   bar, and the caption still names the field. */
+.molvis-tool-option-field::part(label) {
+  position: absolute;
 }
 .molvis-figure-style {
   display: flex;

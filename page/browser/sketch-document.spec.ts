@@ -600,4 +600,6 @@ test("Sketch frames 01 and 02 · C4.1 C5.1 the tool options stay above the drawi
     bold: true,
     italic: false,
   });
+  // Every tool's options fit the same row: the drawing below never moves.
+  expect((await options.boundingBox())?.height).toBe(box.height);
 });

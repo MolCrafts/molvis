@@ -10,7 +10,15 @@ import { SearchRegular } from "@fluentui/react-icons";
 import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { builtinModes } from "@/components/viewer/mode-items";
 import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { cacheGroups, clearGroups } from "@/lib/molvis-storage";
@@ -56,7 +64,9 @@ const useStyles = makeStyles({
       transform: "none",
       position: "fixed",
       insetInline: "12px",
-      top: "40px",
+      // Just below the bar the palette sits in (measured when it opens: the
+      // bar is as tall as its content).
+      top: "var(--molvis-palette-top)",
     },
   },
   scrollArea: {
@@ -366,6 +376,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [barBottom, setBarBottom] = useState(0);
+
+  // Where the bar holding the search field ends, for the narrow layout's
+  // fixed popup; kept current while the palette is open.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const control = containerRef.current;
+    const bar = control?.closest("header") ?? control;
+    if (!bar) return;
+    const measure = () => setBarBottom(bar.getBoundingClientRect().bottom);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [open]);
 
   // Re-render when any contribution store changes.
   const tickToolbar = useStoreTick((l) => toolbarActionStore.subscribe(l));
@@ -531,7 +555,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         aria-controls={open ? "molvis-command-palette-list" : undefined}
       />
       {open && (
-        <div className={styles.popup}>
+        <div
+          className={styles.popup}
+          style={{ "--molvis-palette-top": `${barBottom}px` } as CSSProperties}
+        >
           {!query &&
             recent.some((id) => allItems.some((item) => item.id === id)) && (
               <span className={styles.recent}>Recent</span>

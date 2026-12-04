@@ -50,7 +50,7 @@ test("C3.7 the empty document, bare elements and open dialog follow the root pro
     expect(theme.brand).not.toBe("");
     expect(await appearance(body)).toEqual(theme);
     await assertDocumentBase(body);
-    await page.keyboard.press("Control+Shift+P");
+    await page.keyboard.press("ControlOrMeta+Shift+P");
     const trigger = page.getByRole("option", { name: /Reset MolVis…/ });
     const opener = await appearance(trigger);
     await trigger.click();

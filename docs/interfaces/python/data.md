@@ -41,6 +41,15 @@ shorter than `frames` silently left the later frames unboxed.
 frames to a run that is still going, see
 [Streaming a live simulation](streaming.md).
 
+A frame's metadata travels with it: numbers, strings and JSON documents
+(lists and objects) reach the page as `frame.meta` holds them. Booleans and
+fixed-length vectors stay behind (a list of three booleans too: the page
+would take it for one), and a value the wire cannot carry, such as NaN, is
+left out with a warning. A crystal
+that states P1 — `meta["symops"] == ["x,y,z"]`, as `molpy.io.read_cif`
+leaves a crystal file and `molpy.builder.Lattice.crystal` builds one — is a
+crystal cell to the page, and its **Boundary** step attaches by itself.
+
 ## Set global visual state
 
 ```python

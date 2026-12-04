@@ -28,6 +28,7 @@ import {
   Cell,
   type Column,
   Frame,
+  type MetaValue,
   type NumericColumn,
 } from "@molcrafts/molvis-core/molrs";
 
@@ -111,12 +112,23 @@ export interface WireBox {
   pbc: [boolean, boolean, boolean];
 }
 
-/** A frame: named blocks, an optional box, and scalar metadata. */
+/**
+ * One metadata value: a finite f64 as a JSON number, an exact 64-bit integer
+ * as decimal text, a string, or a JSON document (a list or object — the
+ * `symops` a CIF crystal states). Booleans and fixed-length vectors are not
+ * carried.
+ */
+export type WireMetaValue =
+  | number
+  | { dtype: "i64" | "u64"; data: string }
+  | { dtype: "string"; data: string }
+  | { dtype: "json"; data: unknown };
+
+/** A frame: named blocks, an optional box, and its metadata. */
 export interface WireFrame {
   blocks: Record<string, WireBlock>;
   box?: WireBox | null;
-  /** Finite f64 scalars or exact 64-bit integers encoded as decimal text. */
-  meta?: Record<string, number | { dtype: "i64" | "u64"; data: string }>;
+  meta?: Record<string, WireMetaValue>;
 }
 
 /** A frame plus the binary buffers its {@link BufferRef}s point into. */
@@ -373,7 +385,29 @@ export function decodeFrame(
       const meta = asRecord(wire.meta, "", "frame 'meta'");
       for (const [name, value] of Object.entries(meta)) {
         if (typeof value === "object" && value !== null) {
-          const integer = asRecord(value, `meta.${name}`, "integer metadata");
+          const tagged = asRecord(value, `meta.${name}`, "tagged metadata");
+          if (tagged.dtype === "string") {
+            if (typeof tagged.data !== "string") {
+              throw new WireError(`meta.${name}`, "expected string data");
+            }
+            frame.setMeta(name, tagged.data);
+            continue;
+          }
+          if (tagged.dtype === "json") {
+            if (!("data" in tagged) || tagged.data === undefined) {
+              throw new WireError(`meta.${name}`, "json metadata has no data");
+            }
+            // setMeta stores by JS type: only a document stays `json`.
+            if (!isJsonDocument(tagged.data)) {
+              throw new WireError(
+                `meta.${name}`,
+                "json metadata must be an array or an object (not three booleans)",
+              );
+            }
+            frame.setMeta(name, tagged.data as MetaValue);
+            continue;
+          }
+          const integer = tagged;
           if (
             (integer.dtype !== "i64" && integer.dtype !== "u64") ||
             typeof integer.data !== "string" ||
@@ -489,6 +523,24 @@ export function decodeBox(
 // ---------------------------------------------------------------------------
 
 /**
+ * A `json` metadata value as `getMeta` hands it out and `setMeta` stores it
+ * back as `json`: a plain array or object, or `null`. Typed arrays are the
+ * fixed-length vector dtypes and an array of three booleans is `bool3`,
+ * which the wire does not carry; a JSON scalar is stored as its own dtype.
+ */
+function isJsonDocument(value: unknown): boolean {
+  if (value === null) return true;
+  if (Array.isArray(value)) {
+    return !(value.length === 3 && value.every((v) => typeof v === "boolean"));
+  }
+  return (
+    typeof value === "object" &&
+    !ArrayBuffer.isView(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+/**
  * Serialize a molrs `Frame` for the wire.
  *
  * Every block and every column is emitted — there is no field whitelist, so a
@@ -586,6 +638,10 @@ export function encodeFrame(frame: Frame): EncodedFrame {
         };
       } else if (typeof value === "number" && Number.isFinite(value)) {
         meta[name] = value;
+      } else if (typeof value === "string") {
+        meta[name] = { dtype: "string", data: value };
+      } else if (isJsonDocument(value)) {
+        meta[name] = { dtype: "json", data: value };
       }
     }
     if (Object.keys(meta).length > 0) wire.meta = meta;

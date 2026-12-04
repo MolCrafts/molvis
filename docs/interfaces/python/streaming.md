@@ -34,6 +34,28 @@ keep arriving:
 scene.append_frame(system.frame, follow=False)
 ```
 
+## The producer writes a trajectory file
+
+A run that writes a LAMMPS dump (`.lammpstrj`, `.dump`) is followed from the
+shell, with no change to the run:
+
+```bash
+molvis stage run.lammpstrj --follow             # look every 2 s
+molvis stage run.lammpstrj --follow --interval 10
+```
+
+Every whole frame the file holds is drawn at once, then each new one as the
+run writes it, until the page closes or `Ctrl+C`; the file need not exist
+yet. A frame still being written is never drawn: only whole lines are read,
+and a last frame with fewer atom rows than its header states waits for the
+next look. Each look reads only what follows the frames already drawn. A
+rewritten file (a restarted run) — one that became shorter, was replaced,
+or now starts differently — stops the follower with an error rather than
+drawing frames that no longer describe it. Have the writer flush each frame (LAMMPS: `dump_modify ID flush
+yes`) so frames appear as they are written. In Python the same follower is
+`molvis.follow.TrajectoryFollower(path).poll()`, which yields each new whole
+frame once, for `append_frame`.
+
 ## The producer is somewhere else
 
 When the simulation is a Rust binary, a job on a cluster, or anything that

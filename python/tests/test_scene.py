@@ -742,3 +742,92 @@ def test_complete_material_preserves_shading_and_power_parameter_names() -> None
         "specular": 0.7,
         "specularPower": 42,
     }
+
+
+def test_set_element_palette_sends_lowercased_name() -> None:
+    assert Molvis.ELEMENT_PALETTE == ("ovito", "cpk", "vivid", "vesta")
+    fake = FakeTransport()
+    scene = Molvis(name="vesta-colors", transport=fake)
+    scene.set_element_palette("VESTA")
+
+    method, params, _meta = fake.sent[0]
+    assert method == "view.set_element_palette"
+    assert params == {"palette": "vesta"}
+
+
+def test_set_element_palette_rejects_unknown() -> None:
+    import pytest
+
+    fake = FakeTransport()
+    scene = Molvis(name="bad-palette", transport=fake)
+    with pytest.raises(ValueError, match="unknown element palette"):
+        scene.set_element_palette("jmol")
+    assert fake.sent == []
+
+
+def test_set_element_colors_sends_normalised_patch() -> None:
+    fake = FakeTransport()
+    scene = Molvis(name="garnet-colors", transport=fake)
+    assert scene.set_element_colors({"Zr": "#3B8FC4", "La": " #e0b04a", "Li": None}) is scene
+    scene.set_element_colors({"O": "#d03c3c"}, replace=True)
+
+    (method, params, meta), (_, replaced, _) = fake.sent
+    assert method == "view.set_element_colors"
+    assert params == {
+        "colors": {"Zr": "#3b8fc4", "La": "#e0b04a", "Li": None},
+        "replace": False,
+    }
+    assert meta["wait"] is True
+    assert replaced == {"colors": {"O": "#d03c3c"}, "replace": True}
+
+
+@pytest.mark.parametrize(
+    ("colors", "error", "match"),
+    [
+        ({"Zr": "blue"}, ValueError, "#rrggbb"),
+        ({"Zr": "#3b8fc"}, ValueError, "#rrggbb"),
+        ({"Zr": 0x3B8FC4}, ValueError, "#rrggbb"),
+        ({"": "#3b8fc4"}, ValueError, "symbol"),
+        ([("Zr", "#3b8fc4")], TypeError, "mapping"),
+    ],
+)
+def test_set_element_colors_rejects_bad_input(colors, error, match) -> None:
+    fake = FakeTransport()
+    scene = Molvis(name="bad-colors", transport=fake)
+    with pytest.raises(error, match=match):
+        scene.set_element_colors(colors)
+    assert fake.sent == []
+
+
+def test_set_element_colors_is_in_the_catalog() -> None:
+    from molvis.commands.catalog import FrontendCommands, rpc_method_names
+
+    assert FrontendCommands.SET_ELEMENT_COLORS.method == "view.set_element_colors"
+    assert "view.set_element_colors" in rpc_method_names()
+
+
+def test_set_background_validates_and_sends_the_colour() -> None:
+    fake = FakeTransport()
+    scene = Molvis(name="white-bg", transport=fake)
+    assert scene.set_background("#FFFFFF") is scene
+    scene.set_background("#ffffff80")
+    assert fake.sent[0][:2] == ("view.set_background", {"color": "#FFFFFF"})
+    assert fake.sent[0][2]["wait"] is True
+    assert fake.sent[1][1] == {"color": "#ffffff80"}
+    for bad in ("white", "#fff", 0xFFFFFF):
+        with pytest.raises(ValueError, match="background"):
+            scene.set_background(bad)
+    assert len(fake.sent) == 2
+
+
+def test_camera_set_projection_sends_a_known_projection() -> None:
+    fake = FakeTransport()
+    scene = Molvis(name="parallel", transport=fake)
+    assert scene.camera.set_projection("Orthographic") is scene.camera
+    assert fake.sent[-1][:2] == (
+        "camera.set_projection",
+        {"projection": "orthographic"},
+    )
+    with pytest.raises(ValueError, match="unknown projection"):
+        scene.camera.set_projection("fisheye")
+    assert len(fake.sent) == 1

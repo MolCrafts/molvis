@@ -444,8 +444,10 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       const overIsSource = overModifier instanceof DataSource;
       if (activeIsSource !== overIsSource) return;
 
+      // The pipeline may refuse the move (a periodic-cell step dragged past
+      // the step that ends the cell); the list follows only what it accepts.
+      if (!app.modifierPipeline.reorderEntry(fromId, newIndex)) return;
       setEntries((current) => arrayMove(current, oldIndex, newIndex));
-      app.modifierPipeline.reorderEntry(fromId, newIndex);
       void run(() => app.applyPipeline({ fullRebuild: true }), REORDER_COPY);
     },
     [app, entries, pipelineRunning, run],

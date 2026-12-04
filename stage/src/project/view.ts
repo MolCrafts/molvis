@@ -1,11 +1,18 @@
 import { Material } from "../artist/material";
 import { Representation } from "../artist/representation";
+import {
+  isElementPaletteId,
+  parseElementColorsPatch,
+} from "../artist/style_manager";
+import { isCameraProjection } from "../camera/control";
 import { Settings } from "../settings";
+import { logger } from "../utils/logger";
 import type { ProjectViewState } from "./types";
 
 /** Portable view validation and the fixed v1 migration. No live app is mutated. */
 export class ProjectView implements ProjectViewState {
   declare readonly camera: ProjectViewState["camera"];
+  declare readonly projection?: ProjectViewState["projection"];
   declare readonly representation: ProjectViewState["representation"];
   declare readonly showBox: boolean;
   declare readonly coloring: ProjectViewState["coloring"];
@@ -85,6 +92,7 @@ export class ProjectView implements ProjectViewState {
         throw new Error(`Invalid project camera.${key}`);
     if (camera.up.every((component) => component === 0))
       throw new Error("Project camera.up must be nonzero");
+    const projection = readProjection(value.projection);
     if (typeof value.showBox !== "boolean")
       throw new Error("Invalid project box visibility");
     if (
@@ -93,6 +101,13 @@ export class ProjectView implements ProjectViewState {
       !["split", "theme"].includes(value.coloring.bondColorMode)
     )
       throw new Error("Invalid project coloring");
+    const { elementPalette, elementColors } = value.coloring;
+    if (elementPalette !== undefined && !isElementPaletteId(elementPalette))
+      throw new Error("Invalid project element palette");
+    const colors =
+      elementColors === undefined
+        ? undefined
+        : readElementColors(elementColors);
     if (
       typeof value.background !== "string" ||
       !/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(value.background)
@@ -119,9 +134,15 @@ export class ProjectView implements ProjectViewState {
         position: [...camera.position],
         up: [...camera.up],
       },
+      ...(projection === undefined ? {} : { projection }),
       representation: new Representation(value.representation),
       showBox: value.showBox,
-      coloring: { ...value.coloring },
+      coloring: {
+        categoricalTheme: value.coloring.categoricalTheme,
+        bondColorMode: value.coloring.bondColorMode,
+        ...(elementPalette === undefined ? {} : { elementPalette }),
+        ...(colors === undefined ? {} : { elementColors: colors }),
+      },
       materials: {
         atom: new Material(value.materials.atom),
         bond: new Material(value.materials.bond),
@@ -131,4 +152,40 @@ export class ProjectView implements ProjectViewState {
       background: value.background,
     } satisfies ProjectViewState);
   }
+}
+
+/**
+ * The saved camera projection. Absent (a project saved before it was kept)
+ * or not one the camera supports: `undefined`, and the hydrated view is
+ * perspective. An unknown value is a cosmetic loss, not a broken document,
+ * so it is reported rather than refusing the whole project.
+ */
+function readProjection(
+  value: unknown,
+): ProjectViewState["projection"] | undefined {
+  if (value === undefined) return undefined;
+  if (isCameraProjection(value)) return value;
+  logger.warn(
+    `[molvis.project] ignored view.projection ${JSON.stringify(value)}: expected "perspective" or "orthographic"; loading as perspective`,
+  );
+  return undefined;
+}
+
+/** Saved overrides: every entry an element and a `#rrggbb` colour. */
+function readElementColors(value: unknown): Record<string, string> {
+  let patch: ReturnType<typeof parseElementColorsPatch>;
+  try {
+    patch = parseElementColorsPatch(value);
+  } catch (error) {
+    throw new Error(
+      `Invalid project element colors: ${(error as Error).message}`,
+    );
+  }
+  const colors: Record<string, string> = {};
+  for (const [element, color] of Object.entries(patch)) {
+    if (color === null)
+      throw new Error(`Invalid project element colors: ${element} is null`);
+    colors[element] = color;
+  }
+  return colors;
 }

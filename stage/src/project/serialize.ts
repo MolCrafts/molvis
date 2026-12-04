@@ -7,7 +7,7 @@
  */
 
 import type { MolvisApp } from "../app";
-import { readCameraPose } from "../camera/control";
+import { getCameraProjection, readCameraPose } from "../camera/control";
 import { DataSource } from "../pipeline/data_source";
 import type { Modifier } from "../pipeline/modifier";
 import { Session } from "../pipeline/session";
@@ -113,11 +113,14 @@ export async function serializeProject(
     title: options?.title,
     view: {
       camera,
+      projection: getCameraProjection(app),
       representation,
       showBox,
       coloring: {
         categoricalTheme: app.styleManager.getCategoricalTheme(),
         bondColorMode: app.styleManager.getBondColorMode(),
+        elementPalette: app.styleManager.getElementPalette(),
+        elementColors: app.styleManager.getElementColors(),
       },
       materials: {
         atom: app.styleManager.getMaterial("atom"),

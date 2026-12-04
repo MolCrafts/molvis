@@ -38,11 +38,26 @@ uniform vec3 lightDir;
 uniform float opacity;
 uniform float surfaceStyle; // 0 solid, 1 mesh, 2 contour, 3 dot
 uniform float contourSpacing;
+uniform float linearRgb; // 1: colours are linear RGB, encode sRGB on output
 
 varying vec3 vBarycentric;
 varying vec3 vNormalView;
 varying vec3 vViewPosition;
 varying float vClass;
+
+vec3 linearToSrgb(vec3 c) {
+    vec3 lo = c * 12.92;
+    vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(hi, lo, vec3(lessThanEqual(c, vec3(0.0031308))));
+}
+
+// A surface's colours are written to the sRGB canvas as given (the panels
+// pick them as #RRGGBB / 255). A layer fed linear RGB (linearRgb: the
+// coordination polyhedra, which take their centre atom's colour) is lit in
+// linear space and encoded on output, as the atom impostors do.
+vec3 toCanvas(vec3 c) {
+    return linearRgb > 0.5 ? linearToSrgb(c) : c;
+}
 
 vec3 adaptiveInk(vec3 base) {
     float backgroundLuma = dot(backgroundColor, vec3(0.2126, 0.7152, 0.0722));
@@ -76,7 +91,7 @@ void main() {
     vec3 ink = adaptiveInk(base);
 
     if (surfaceStyle < 0.5) {
-        gl_FragColor = vec4(shaded, opacity);
+        gl_FragColor = vec4(toCanvas(shaded), opacity);
         return;
     }
 
@@ -86,7 +101,7 @@ void main() {
         float edge = 1.0 - min(min(antialiased.x, antialiased.y), antialiased.z);
         vec3 color = mix(surfaceColor * 0.72, ink, edge);
         float alpha = opacity * mix(0.14, 1.0, edge);
-        gl_FragColor = vec4(color, alpha);
+        gl_FragColor = vec4(toCanvas(color), alpha);
         return;
     }
 
@@ -94,7 +109,7 @@ void main() {
     if (surfaceStyle < 2.5) {
         vec3 color = mix(surfaceColor * 0.82, ink, line);
         float alpha = opacity * mix(0.2, 1.0, line);
-        gl_FragColor = vec4(color, alpha);
+        gl_FragColor = vec4(toCanvas(color), alpha);
         return;
     }
 
@@ -103,7 +118,7 @@ void main() {
     vec2 cell = mod(gl_FragCoord.xy, 5.0) - vec2(2.5);
     float stipple = 1.0 - smoothstep(1.15, 1.8, length(cell));
     if (stipple * line < 0.3) discard;
-    gl_FragColor = vec4(mix(surfaceColor, ink, 0.55), opacity * stipple);
+    gl_FragColor = vec4(toCanvas(mix(surfaceColor, ink, 0.55)), opacity * stipple);
 }
 `;
 

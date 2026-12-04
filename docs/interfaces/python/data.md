@@ -62,6 +62,36 @@ Available styles are `ball-and-stick`, `flat`, `ball-and-tube`, `tube`,
 `metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal`, and `graph`.
 Outline is configurable only for `flat`, `skeletal`, and `graph`.
 
+Element colours come from a palette (`mv.Molvis.ELEMENT_PALETTE`: `ovito`,
+the default, `cpk`, `vivid`, `vesta`), with per-element overrides on top of
+it; coordination polyhedra take their centre atom's colour. The camera
+projection is `perspective` or `orthographic`:
+
+```python
+scene.set_element_palette("vesta")
+scene.set_element_colors({"Zr": "#3d97bd", "La": "#e6b85c"})  # None removes one
+scene.camera.set_projection("orthographic")
+```
+
+### An ionic crystal as VESTA draws it
+
+Bonds searched per element pair (VESTA's "Search A2 bonded to A1"), with the
+coordination polyhedra of the pairs that ask for them; a crystal cell's
+Boundary step brings in the ligands across the cell faces, so no polyhedron
+is cut (VESTA's boundary mode 2). Add `Create bonds` after Boundary:
+
+```python
+scene.set_trajectory([mp.io.read_cif(Path("llzo.cif"))])  # states P1: Boundary attaches
+scene.add_modifier("Create bonds")       # also adds "Coordination polyhedra"
+scene.get_modifier("Create bonds").set_params(criterion="pairs", pairs=[
+    {"a1": "Zr", "a2": "O", "min": 0.0, "max": 2.4, "polyhedra": True},
+    {"a1": "La", "a2": "O", "min": 0.0, "max": 2.8, "polyhedra": True},
+    {"a1": "Li", "a2": "O", "min": 0.0, "max": 2.4, "polyhedra": False},
+])
+scene.get_modifier("Coordination polyhedra").set_params(
+    opacity=0.9, showEdges=True, edgeWidth=0.03, edgeColor="#333333")
+```
+
 ## Export molecular data
 
 ```python

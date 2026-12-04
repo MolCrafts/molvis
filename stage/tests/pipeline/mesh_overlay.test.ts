@@ -35,6 +35,7 @@ function context(frameIndex: number): PipelineContext {
     postRenderEffects: [],
     selectionCache: new Map(),
     surfaces: new Map(),
+    polyhedra: new Map(),
     frameIndex,
     app: undefined as never,
     changeKind: "full",

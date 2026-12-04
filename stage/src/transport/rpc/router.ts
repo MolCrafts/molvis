@@ -12,17 +12,26 @@ import {
   findRepresentation,
   type RepresentationId,
 } from "../../artist/representation";
-import type { CategoricalThemeId } from "../../artist/style_manager";
+import {
+  type CategoricalThemeId,
+  ELEMENT_PALETTES,
+  isElementPaletteId,
+  parseElementColorsPatch,
+} from "../../artist/style_manager";
 import {
   findVisualPreset,
   type VisualPresetId,
 } from "../../artist/visual_preset";
 import {
+  CAMERA_PROJECTIONS,
   fitCameraView,
+  getCameraProjection,
+  isCameraProjection,
   lookAtCamera,
   readCameraPose,
   resetCameraView,
   setCameraPose,
+  setCameraProjection,
 } from "../../camera/control";
 import { AXIS_VIEWS, type FitView } from "../../camera/fit";
 import { DrawAtomCommand, DrawBondCommand } from "../../commands/draw";
@@ -32,6 +41,7 @@ import {
   SetVisualStyleCommand,
   type VisualStyleChange,
 } from "../../commands/representation";
+import { SetSceneBoxCommand } from "../../commands/scene_box";
 import {
   resolveSnapshotOptions,
   type SnapshotOptions,
@@ -445,11 +455,15 @@ export class RPCRouter {
       ["view.set_material", this.handleSetMaterial],
       ["view.color_atoms", this.handleColorAtoms],
       ["view.set_theme", this.handleSetTheme],
+      ["view.set_element_palette", this.handleSetElementPalette],
+      ["view.set_element_colors", this.handleSetElementColors],
+      ["view.set_background", this.handleSetBackground],
       ["view.set_mode", this.handleSetMode],
       ["camera.get_pose", this.handleCameraGetPose],
       ["camera.set_pose", this.handleCameraSetPose],
       ["camera.look_at", this.handleCameraLookAt],
       ["camera.fit", this.handleCameraFit],
+      ["camera.set_projection", this.handleCameraSetProjection],
       ["camera.project", this.handleCameraProject],
       ["camera.reset", this.handleCameraReset],
       ["camera.track", this.handleCameraTrack],
@@ -755,19 +769,22 @@ export class RPCRouter {
     return { success: true };
   };
 
+  /**
+   * Make the box the scene's cell (HEAD's `frame.box`), so the Simulation
+   * cell draws it and commit keeps it. A controller action: it runs the
+   * command without entering the undo history (see `commands/base.ts`).
+   */
   private handleDrawBox: RPCHandler = (params, buffers) => {
     if (!params.box) {
       throw invalidParams("scene.draw_box requires a 'box' payload");
     }
     const box = decodeBox(params.box, buffers, "scene.draw_box box");
-
-    this.app.artist.drawBox(box);
-
-    const currentFrame = this.app.frame;
-    if (currentFrame) {
-      this.app.system.updateCurrentFrame(currentFrame, box);
+    try {
+      new SetSceneBoxCommand(this.app, box).do();
+    } finally {
+      box.free();
     }
-
+    this.app.world.renderOnce();
     return { success: true };
   };
 
@@ -1106,6 +1123,8 @@ export class RPCRouter {
         representation: this.app.styleManager.getRepresentation(),
         coloring: {
           categoricalTheme: this.app.styleManager.getCategoricalTheme(),
+          elementPalette: this.app.styleManager.getElementPalette(),
+          elementColors: this.app.styleManager.getElementColors(),
           bondColorMode: this.app.styleManager.getBondColorMode(),
         },
         materials: {
@@ -1115,6 +1134,7 @@ export class RPCRouter {
         lighting: this.app.settings.getLighting(),
         effects: this.app.settings.getEffects(),
         background: this.app.getBackgroundColor(),
+        projection: getCameraProjection(this.app),
       },
     };
   };
@@ -1181,6 +1201,23 @@ export class RPCRouter {
     const pose = fitCameraView(this.app, view as FitView);
     this.app.world.renderOnce();
     return { pose };
+  };
+
+  /**
+   * Perspective or orthographic (VESTA's View ⇒ Parallel). Params:
+   * `projection`. Answers with the pose, which the switch leaves unchanged.
+   */
+  private handleCameraSetProjection: RPCHandler = (params) => {
+    const projection = String(params.projection ?? "")
+      .trim()
+      .toLowerCase();
+    if (!isCameraProjection(projection)) {
+      throw invalidParams(
+        `projection must be one of ${CAMERA_PROJECTIONS.map((p) => `'${p}'`).join(", ")}; got ${JSON.stringify(params.projection)}`,
+      );
+    }
+    setCameraProjection(this.app, projection);
+    return { projection, pose: readCameraPose(this.app.world.camera) };
   };
 
   /**
@@ -1476,6 +1513,62 @@ export class RPCRouter {
     }
     this.app.world.renderOnce();
     return { success: true, theme: name };
+  };
+
+  /**
+   * Element colour table for atoms (and the polyhedra around them). Separate
+   * from `view.set_theme`, which picks the categorical palette for types and
+   * clusters.
+   */
+  private handleSetElementPalette: RPCHandler = async (params) => {
+    const name = String(asRecord(params).palette ?? "")
+      .trim()
+      .toLowerCase();
+    if (!isElementPaletteId(name)) {
+      throw invalidParams(
+        `palette must be one of ${ELEMENT_PALETTES.map((p) => `'${p}'`).join(", ")}; got '${String(params.palette)}'`,
+      );
+    }
+    await this.app.setElementPalette(name);
+    this.app.world.renderOnce();
+    return { success: true, palette: name };
+  };
+
+  /**
+   * Per-element colour overrides on top of the element palette
+   * (`{colors: {Zr: "#3b8fc4", La: null}, replace?: bool}`; `null` drops an
+   * override). Answers with every override now in force.
+   */
+  /** Canvas colour, `#rrggbb` or `#rrggbbaa` (VESTA's Background). */
+  private handleSetBackground: RPCHandler = (params) => {
+    const color = asRecord(params).color;
+    try {
+      this.app.setBackgroundColor(color as string);
+    } catch (error) {
+      throw invalidParams(
+        `${(error as Error).message}; got ${JSON.stringify(color)}`,
+      );
+    }
+    return { success: true, background: this.app.getBackgroundColor() };
+  };
+
+  private handleSetElementColors: RPCHandler = async (params) => {
+    const record = asRecord(params);
+    const replace = record.replace ?? false;
+    if (typeof replace !== "boolean") {
+      throw invalidParams(
+        `replace must be true or false; got ${JSON.stringify(replace)}`,
+      );
+    }
+    let patch: ReturnType<typeof parseElementColorsPatch>;
+    try {
+      patch = parseElementColorsPatch(record.colors);
+    } catch (error) {
+      throw invalidParams((error as Error).message);
+    }
+    await this.app.setElementColors(patch, replace);
+    this.app.world.renderOnce();
+    return { success: true, colors: this.app.getElementColors() };
   };
 
   private handleSetMode: RPCHandler = (params) => {

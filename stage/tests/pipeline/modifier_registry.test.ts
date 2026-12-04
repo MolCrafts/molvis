@@ -124,7 +124,8 @@ describe("ModifierRegistry — OVITO-aligned menu", () => {
     expect(byName.get("Solid-liquid")).toBe("Structure identification");
     expect(byName.get("Create bonds")).toBe("Visualization");
     expect(byName.get(DrawBoxModifier.NAME)).toBe("Visualization");
-    expect(byName.get("Coordination polyhedra")).toBe("Visualization");
+    // Create bonds' draw companion, not an Add-menu entry of its own.
+    expect(byName.has("Coordination polyhedra")).toBe(false);
     expect(byName.get("Displacement vectors")).toBe("Analysis");
   });
 

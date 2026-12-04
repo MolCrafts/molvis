@@ -30,6 +30,27 @@ function twoAtomBox(): Frame {
 describe("ReplicateModifier", () => {
   const mockApp = {} as MolvisApp;
 
+  test("a frame the core refuses fails loudly, not drawn unrepeated", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("element", ["H"]);
+    frame.set("atoms", atoms);
+    frame.box = new Box(
+      Cell.lengths(new Float64Array([10, 10, 10])),
+      new Float64Array(3),
+      [true, true, true],
+    );
+    const mod = new ReplicateModifier();
+    mod.setCounts(2, 1, 1);
+    try {
+      expect(() =>
+        mod.apply(frame, createDefaultContext(frame, mockApp)),
+      ).toThrow();
+    } finally {
+      frame.free();
+    }
+  });
+
   test("nx=2 doubles atom and bond counts", () => {
     const frame = twoAtomBox();
     const mod = new ReplicateModifier();

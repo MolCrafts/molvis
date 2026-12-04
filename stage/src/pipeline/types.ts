@@ -151,6 +151,7 @@ export class SelectionMask {
   }
 }
 
+import type { CoordinationPolyhedron } from "../algo/coord_polyhedra";
 import type { SurfacePart } from "../algo/surface_mesh";
 import type { MolvisApp } from "../app";
 
@@ -220,6 +221,15 @@ export interface PipelineContext {
   surfaces: Map<string, SurfacePart[]>;
 
   /**
+   * Coordination polyhedra published this run, keyed by the producing
+   * modifier's id (`Create bonds` with polyhedra pair specs). The producer's
+   * `Coordination polyhedra` companion paints them. Same lifetime as
+   * {@link surfaces}: rebuilt every run, so a producer that publishes
+   * nothing leaves its companion dark.
+   */
+  polyhedra: Map<string, readonly CoordinationPolyhedron[]>;
+
+  /**
    * Frame index in trajectory (if applicable).
    */
   frameIndex?: number;
@@ -255,6 +265,7 @@ export function createDefaultContext(
     postRenderEffects: [],
     selectionCache: new Map(),
     surfaces: new Map(),
+    polyhedra: new Map(),
     frameIndex,
     app,
     changeKind,

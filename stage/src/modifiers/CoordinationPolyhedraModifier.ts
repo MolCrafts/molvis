@@ -1,155 +1,190 @@
 /**
- * OVITO-style **Coordination polyhedra**: wireframe polyhedra connecting
- * neighbors of each center atom within cutoff.
+ * **Coordination polyhedra** — the draw companion of `Create bonds`.
+ *
+ * `Create bonds` with element-pair specs (VESTA's "Search A2 bonded to A1")
+ * publishes a polyhedron around every A1 atom of a spec with `polyhedra` set
+ * (`context.polyhedra`, keyed by the producer's id). This step paints them
+ * the VESTA way (manual §12.1.4): filled faces in the central atom's element
+ * colour at a chosen opacity, and the edges as thin tubes. Atoms and bonds
+ * stay shown — VESTA's default "atoms, bonds and polyhedra" style.
+ *
+ * It finds its producer through `sourceOwnerId`, which the pipeline sets
+ * when it attaches the companion and which project load remaps. A selection
+ * scope limits the polyhedra to selected centres.
  */
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import {
-  buildPolyhedronEdges,
-  edgesToLinePoints,
+  type CoordinationPolyhedron,
+  polyhedraEdgeMesh,
+  polyhedraFaceMesh,
 } from "../algo/coord_polyhedra";
-import { SpatialNeighborQuery } from "../algo/neighbor_list";
-import { viewAtomCoords } from "../io/atom_coords";
-import { LineSystemOverlay } from "../overlays/line_system";
+import type { MolvisApp } from "../app";
+import { hexToLinearRgb } from "../artist/palette";
+import {
+  DEFAULT_SURFACE_DRAW_STYLE,
+  type SurfaceDrawStyle,
+} from "../artist/surface/surface_mesh_renderer";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  type ProjectParamsCarrier,
+  readNumber,
+} from "../project/params";
 
-export class CoordinationPolyhedraModifier extends BaseModifier {
+/** How the polyhedra look. */
+export interface PolyhedraStyle {
+  /** Face opacity, 0 (invisible) to 1 (opaque) — VESTA's 0–255 scaled. */
+  opacity: number;
+  /** Draw the polyhedron edges. */
+  showEdges: boolean;
+  /** Edge width in Å. */
+  edgeWidth: number;
+  /** Edge colour, `#RRGGBB`. */
+  edgeColor: string;
+}
+
+export const DEFAULT_POLYHEDRA_STYLE: Readonly<PolyhedraStyle> = {
+  opacity: 0.6,
+  showEdges: true,
+  edgeWidth: 0.04,
+  edgeColor: "#333333",
+};
+
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
+
+export class CoordinationPolyhedraModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Coordination polyhedra";
 
-  private _cutoff = 3.0;
-  private _onlySelection = false;
-  private _color = "#66ccff";
-  private _opacity = 0.85;
-  private _overlayId: string | null = null;
+  private _style: PolyhedraStyle = { ...DEFAULT_POLYHEDRA_STYLE };
+  private _app: MolvisApp | null = null;
 
   constructor(id = "coord-polyhedra-default") {
     super(
       id,
       CoordinationPolyhedraModifier.NAME,
-      new Set([ModifierCapability.Draws]),
+      new Set([ModifierCapability.Draws, ModifierCapability.ConsumesSelection]),
     );
   }
 
-  get cutoff(): number {
-    return this._cutoff;
-  }
-  get onlySelection(): boolean {
-    return this._onlySelection;
-  }
-  get color(): string {
-    return this._color;
-  }
-  get opacity(): number {
-    return this._opacity;
+  get style(): PolyhedraStyle {
+    return { ...this._style };
   }
 
-  setCutoff(v: number): void {
-    this._cutoff = Math.max(0.1, v);
+  /** Change part of the style. Throws on a value it cannot draw. */
+  setStyle(patch: Partial<PolyhedraStyle>): void {
+    const next = { ...this._style, ...patch };
+    if (!(next.opacity >= 0 && next.opacity <= 1)) {
+      throw new Error(
+        `Coordination polyhedra: opacity must be in [0, 1], got ${next.opacity}`,
+      );
+    }
+    if (!(next.edgeWidth >= 0) || !Number.isFinite(next.edgeWidth)) {
+      throw new Error(
+        `Coordination polyhedra: edge width must be ≥ 0 Å, got ${next.edgeWidth}`,
+      );
+    }
+    if (!HEX_COLOR.test(next.edgeColor)) {
+      throw new Error(
+        `Coordination polyhedra: edge colour must be #RRGGBB, got ${next.edgeColor}`,
+      );
+    }
+    this._style = next;
   }
-  setOnlySelection(v: boolean): void {
-    this._onlySelection = v;
+
+  toProjectParams(): ProjectParams {
+    return { ...this._style };
   }
-  setColor(v: string): void {
-    this._color = v;
-  }
-  setOpacity(v: number): void {
-    this._opacity = Math.max(0, Math.min(1, v));
+
+  /** Untrusted input: invalid fields keep their current value. */
+  fromProjectParams(params: ProjectParams): void {
+    const opacity = readNumber(params.opacity, this._style.opacity);
+    const edgeWidth = readNumber(params.edgeWidth, this._style.edgeWidth);
+    this._style = {
+      opacity: opacity >= 0 && opacity <= 1 ? opacity : this._style.opacity,
+      showEdges:
+        typeof params.showEdges === "boolean"
+          ? params.showEdges
+          : this._style.showEdges,
+      edgeWidth: edgeWidth >= 0 ? edgeWidth : this._style.edgeWidth,
+      edgeColor:
+        typeof params.edgeColor === "string" && HEX_COLOR.test(params.edgeColor)
+          ? params.edgeColor
+          : this._style.edgeColor,
+    };
   }
 
   getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._cutoff}:${this._onlySelection}:${this._color}:${this._opacity}`;
+    return `${super.getCacheKey()}:${JSON.stringify(this._style)}`;
+  }
+
+  /** The polyhedra this step paints for `context`: its producer's, scoped. */
+  shownPolyhedra(context: PipelineContext): CoordinationPolyhedron[] {
+    const owner = this.sourceOwnerId;
+    const all = owner ? (context.polyhedra.get(owner) ?? []) : [];
+    const selection = context.currentSelection;
+    if (selection.isAll()) return [...all];
+    return all.filter((p) => selection.isSelected(p.center));
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
-    if (!this.enabled) return input;
-    if (!input.has("atoms")) return input;
-    const atoms = input.get("atoms");
-    const coords = viewAtomCoords(atoms);
-    if (!coords?.x || !coords.y || !coords.z) return input;
-    const n = atoms.nRows;
+    this._app = context.app;
+    const layer = context.app.artist.surfaceLayer(this.id);
+    layer.dispose();
+    const shown = this.shownPolyhedra(context);
+    if (shown.length === 0) return input;
 
-    const positions = new Float64Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      positions[i * 3] = coords.x[i];
-      positions[i * 3 + 1] = coords.y[i];
-      positions[i * 3 + 2] = coords.z[i];
+    const byElement = new Map<string, CoordinationPolyhedron[]>();
+    for (const p of shown) {
+      const group = byElement.get(p.element);
+      if (group) group.push(p);
+      else byElement.set(p.element, [p]);
     }
-
-    // Neighbor graph via SpatialNeighborQuery (LinkedCell)
-    const adj: number[][] = Array.from({ length: n }, () => []);
-    const query = new SpatialNeighborQuery(this._cutoff);
-    let neighbors: ReturnType<SpatialNeighborQuery["build"]> | null = null;
-    try {
-      neighbors = query.build(input);
-      const qi = new Uint32Array(neighbors.queryPointIndices());
-      const pj = new Uint32Array(neighbors.pointIndices());
-      for (let p = 0; p < qi.length; p++) {
-        const i = qi[p];
-        const j = pj[p];
-        if (i < n && j < n) {
-          adj[i].push(j);
-          adj[j].push(i);
-        }
-      }
-    } catch {
-      neighbors?.free();
-      query.free();
-      return input;
-    }
-    neighbors?.free();
-    query.free();
-
-    let centers: number[];
-    if (this._onlySelection) {
-      centers = context.currentSelection.getIndices().filter((i) => i < n);
-    } else {
-      centers = Array.from({ length: n }, (_, i) => i);
-    }
-    // Cap centers for performance
-    const maxCenters = 500;
-    if (centers.length > maxCenters) centers = centers.slice(0, maxCenters);
-
-    const neighborLists = centers.map((c) => adj[c]);
-    const edges = buildPolyhedronEdges(positions, centers, neighborLists);
-    const lines = edgesToLinePoints(edges);
-
-    const app = context.app;
-    const overlayId = this._overlayId;
-    const color = this._color;
-    const opacity = this._opacity;
-
-    context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
-        const existing = app.overlayManager.get(overlayId) as LineSystemOverlay;
-        existing.update({ lines, color, opacity, name: "CoordPolyhedra" });
-        app.events.emit("overlay-changed", { overlay: existing });
-      } else {
-        const overlay = LineSystemOverlay.create(app.scene, {
-          lines,
+    // Linear colours, lit in linear space and encoded sRGB on output — the
+    // atom impostors' pipeline, so a face matches its centre atom.
+    const faces: SurfaceDrawStyle = {
+      ...DEFAULT_SURFACE_DRAW_STYLE,
+      finish: "solid",
+      opacity: this._style.opacity,
+      linearRgb: true,
+    };
+    if (this._style.opacity > 0) {
+      for (const [element, group] of byElement) {
+        // VESTA: a polyhedron takes its central atom's colour.
+        const color = hexToLinearRgb(
+          context.app.styleManager.getAtomStyle(element).color,
+        );
+        layer.add(
+          `polyhedra_${element}#${this.id}`,
+          polyhedraFaceMesh(group),
           color,
-          opacity,
-          name: "CoordPolyhedra",
-        });
-        this._overlayId = overlay.id;
-        app.overlayManager.add(overlay);
-        app.events.emit("overlay-added", { overlay });
+          { ...faces, color },
+        );
       }
-    });
-
+    }
+    if (this._style.showEdges && this._style.edgeWidth > 0) {
+      const color = hexToLinearRgb(this._style.edgeColor);
+      layer.add(
+        `polyhedra_edges#${this.id}`,
+        polyhedraEdgeMesh(shown, this._style.edgeWidth / 2),
+        color,
+        { ...faces, color, opacity: 1 },
+      );
+    }
+    layer.setVisible(true);
     return input;
   }
 
-  cleanup(app: { overlayManager: { remove(id: string): void } }): void {
-    if (this._overlayId) {
-      app.overlayManager.remove(this._overlayId);
-      this._overlayId = null;
-    }
+  applyVisibility(app: MolvisApp, visible: boolean): void {
+    app.artist.surfaceLayer(this.id).setVisible(visible);
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
-    if (!this._overlayId) return;
-    const o = app.overlayManager.get(this._overlayId);
-    if (o) o.visible = visible;
+  onRemoved(): void {
+    this._app?.artist.releaseSurfaceLayer(this.id);
+    this._app = null;
   }
 }

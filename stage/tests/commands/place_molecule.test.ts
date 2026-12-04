@@ -1,9 +1,10 @@
 import { Vector3 } from "@babylonjs/core";
-import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
 import { PlaceMoleculeCommand } from "../../src/commands/place_molecule";
 import type { PlacementBasis } from "../../src/mode/placement_orientation";
+import { System } from "../../src/system";
 
 /**
  * PlaceMoleculeCommand must center the template on the click target — the same
@@ -204,5 +205,163 @@ describe("PlaceMoleculeCommand", () => {
     expect(placed[1].z - placed[0].z).toBeCloseTo(2, 6);
 
     frame.free();
+  });
+});
+
+/** Two atoms whose centroid is (1, 1, 1), optionally in a cubic cell. */
+function templateFrame(edge?: number): Frame {
+  const frame = new Frame();
+  const atoms = new Block();
+  atoms.set("element", ["Li", "O"]);
+  atoms.set("x", new Float64Array([0, 2]));
+  atoms.set("y", new Float64Array([1, 1]));
+  atoms.set("z", new Float64Array([1, 1]));
+  frame.set("atoms", atoms);
+  if (edge !== undefined) {
+    frame.box = new Box(
+      Cell.lengths(new Float64Array([edge, edge, edge])),
+      new Float64Array([0, 0, 0]),
+      [true, true, true],
+    );
+  }
+  return frame;
+}
+
+/** Cell of the scene HEAD as plain numbers, or null when it has none. */
+function headCell(
+  system: System,
+): { lengths: number[]; origin: number[] } | null {
+  const box = system.frame.box;
+  if (!box) return null;
+  try {
+    const lengths = box.lengths();
+    const origin = box.origin();
+    try {
+      return {
+        lengths: Array.from(lengths.toCopy()),
+        origin: Array.from(origin.toCopy()),
+      };
+    } finally {
+      lengths.free();
+      origin.free();
+    }
+  } finally {
+    box.free();
+  }
+}
+
+/** App with a real System (the scene HEAD) and a recording box renderer. */
+function boxedApp() {
+  const system = new System();
+  const drawnBoxes: Array<number[] | null> = [];
+  let nextAtomId = 0;
+  const app = {
+    system,
+    modifierPipeline: { modifiers: () => [] },
+    styleManager: { getShowBox: () => true },
+    world: {
+      sceneIndex: {
+        getNextAtomId: () => nextAtomId++,
+        getNextBondId: () => 0,
+      },
+    },
+    artist: {
+      async drawAtom(_position: Vector3, options: { atomId?: number }) {
+        return { atomId: options.atomId ?? 0, meshId: 0 };
+      },
+      async drawBond() {
+        return { bondId: 0, meshId: 0 };
+      },
+      drawBox(box: Box | undefined) {
+        if (!box) {
+          drawnBoxes.push(null);
+          return;
+        }
+        const lengths = box.lengths();
+        drawnBoxes.push(Array.from(lengths.toCopy()));
+        lengths.free();
+      },
+    },
+  } as unknown as MolvisApp;
+  return { app, system, drawnBoxes };
+}
+
+describe("PlaceMoleculeCommand with a boxed frame", () => {
+  it("makes the frame's box the scene cell and shows it", async () => {
+    const { app, system, drawnBoxes } = boxedApp();
+    const frame = templateFrame(12);
+    // Centroid target: absolute coordinates (the draw_frame path).
+    await new PlaceMoleculeCommand(app, frame, new Vector3(1, 1, 1)).do();
+
+    expect(headCell(system)).toEqual({
+      lengths: [12, 12, 12],
+      origin: [0, 0, 0],
+    });
+    expect(drawnBoxes).toEqual([[12, 12, 12]]);
+    frame.free();
+  });
+
+  it("undo restores the previous cell and redo reapplies the new one", async () => {
+    const { app, system, drawnBoxes } = boxedApp();
+    const first = templateFrame(8);
+    const second = templateFrame(12);
+    await new PlaceMoleculeCommand(app, first, new Vector3(1, 1, 1)).do();
+    const placeSecond = new PlaceMoleculeCommand(
+      app,
+      second,
+      new Vector3(1, 1, 1),
+    );
+    await placeSecond.do();
+    expect(headCell(system)?.lengths).toEqual([12, 12, 12]);
+
+    await placeSecond.undo();
+    expect(headCell(system)?.lengths).toEqual([8, 8, 8]);
+
+    await placeSecond.do();
+    expect(headCell(system)?.lengths).toEqual([12, 12, 12]);
+    expect(drawnBoxes).toEqual([
+      [8, 8, 8],
+      [12, 12, 12],
+      [8, 8, 8],
+      [12, 12, 12],
+    ]);
+    first.free();
+    second.free();
+  });
+
+  it("undo of the first boxed placement leaves the scene without a cell", async () => {
+    const { app, system, drawnBoxes } = boxedApp();
+    const frame = templateFrame(10);
+    const place = new PlaceMoleculeCommand(app, frame, new Vector3(1, 1, 1));
+    await place.do();
+    await place.undo();
+    expect(headCell(system)).toBeNull();
+    expect(drawnBoxes.at(-1)).toBeNull();
+    frame.free();
+  });
+
+  it("moves the cell with the atoms when placed off its own coordinates", async () => {
+    const { app, system } = boxedApp();
+    const frame = templateFrame(10);
+    await new PlaceMoleculeCommand(app, frame, new Vector3(11, 21, 31)).do();
+    // Centroid (1,1,1) lands on (11,21,31): the origin shifts by (10,20,30).
+    expect(headCell(system)?.origin).toEqual([10, 20, 30]);
+    frame.free();
+  });
+
+  it("leaves the scene cell alone for a frame without a box", async () => {
+    const { app, system, drawnBoxes } = boxedApp();
+    await new PlaceMoleculeCommand(
+      app,
+      templateFrame(9),
+      new Vector3(1, 1, 1),
+    ).do();
+    await new PlaceMoleculeCommand(
+      app,
+      templateFrame(),
+      new Vector3(1, 1, 1),
+    ).do();
+    expect(headCell(system)?.lengths).toEqual([9, 9, 9]);
+    expect(drawnBoxes).toHaveLength(1);
   });
 });

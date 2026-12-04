@@ -74,6 +74,32 @@ export function applyAutoAttach(
   return attached;
 }
 
+/**
+ * Give a scene that has gained a cell its Simulation cell: attach one under
+ * `sourceOwner` when `frame` carries a box and the pipeline has none. The
+ * commit path calls this when its other layers already exist (a box drawn
+ * or placed into a scene that had none), where a full {@link applyAutoAttach}
+ * would bring back layers the user removed.
+ *
+ * @returns Whether a Simulation cell was attached.
+ */
+export function attachSimulationCell(
+  pipeline: ModifierPipeline,
+  frame: Frame,
+  sourceOwner?: DataSource,
+): boolean {
+  if (pipeline.modifiers().some((m) => m instanceof DrawBoxModifier)) {
+    return false;
+  }
+  const cell = new DrawBoxModifier();
+  if (!cell.matches(frame)) return false;
+  cell.enabled = defaultSimulationCellEnabled(frame);
+  pipeline.addModifier(cell);
+  nestUnderSource(pipeline, cell.id, sourceOwner);
+  logger.info(`[auto-attach] attached ${DrawBoxModifier.NAME}`);
+  return true;
+}
+
 function nestUnderSource(
   pipeline: ModifierPipeline,
   modifierId: string,

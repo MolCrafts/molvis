@@ -111,6 +111,58 @@ describe("Pipeline System", () => {
       const ids = pipeline.getEntries().map((m) => m.name);
       expect(ids.indexOf("Wrap")).toBeLessThan(ids.indexOf("Draw"));
     });
+
+    it("puts a step that reads the periodic cell before the step that ends it", () => {
+      const pipeline = new ModifierPipeline();
+      const cap = ModifierCapability;
+      pipeline.addModifier(
+        makeTestModifier("draw", "Draw", new Set([cap.Draws])),
+      );
+      pipeline.addModifier(
+        makeTestModifier(
+          "boundary",
+          "Boundary",
+          new Set([cap.TransformsData, cap.EndsPeriodicCell]),
+        ),
+      );
+      pipeline.addModifier(makeTestModifier("bonds", "Create bonds"));
+      pipeline.addModifier(
+        makeTestModifier(
+          "replicate",
+          "Replicate",
+          new Set([cap.TransformsData, cap.NeedsPeriodicCell]),
+        ),
+      );
+      // Replicate tiles the cell, Boundary closes it, bonds see the cluster.
+      expect(pipeline.getEntries().map((m) => m.name)).toEqual([
+        "Replicate",
+        "Boundary",
+        "Create bonds",
+        "Draw",
+      ]);
+    });
+
+    it("refuses a drag that puts the cell's reader after the step that ends it", () => {
+      const pipeline = new ModifierPipeline();
+      const cap = ModifierCapability;
+      const replicate = makeTestModifier(
+        "replicate",
+        "Replicate",
+        new Set([cap.TransformsData, cap.NeedsPeriodicCell]),
+      );
+      const boundary = makeTestModifier(
+        "boundary",
+        "Boundary",
+        new Set([cap.TransformsData, cap.EndsPeriodicCell]),
+      );
+      pipeline.addModifier(replicate);
+      pipeline.addModifier(boundary);
+      const names = () => pipeline.getEntries().map((m) => m.name);
+      // Either side of the pair dragged past the other: the order stays.
+      expect(pipeline.reorderEntry(replicate.id, 1)).toBe(false);
+      expect(pipeline.reorderEntry(boundary.id, 0)).toBe(false);
+      expect(names()).toEqual(["Replicate", "Boundary"]);
+    });
   });
 
   describe("executionOrder", () => {

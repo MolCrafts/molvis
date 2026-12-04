@@ -1,11 +1,71 @@
-import { Tools } from "@babylonjs/core";
+import { type Scene, Tools } from "@babylonjs/core";
 import {
   type CropBounds,
   contentBounds,
   cropToRect,
 } from "@molcrafts/molvis-core/image-crop";
 import type { MolvisApp } from "../app";
+import { createLogger } from "../utils/logger";
 import { Command, command } from "./base";
+
+const logger = createLogger("snapshot");
+
+/** How long a capture waits for pending shaders before taking the frame. */
+export const SCENE_READY_TIMEOUT_MS = 5000;
+
+/**
+ * Wait until every material in `scene` is ready, so the captured frame does
+ * not skip a mesh whose shader is still compiling (a new surface or cell
+ * colour). `whenReadyAsync` alone may never settle — a material that never
+ * compiles, a lost context — and would hang a snapshot and every video frame
+ * after it, so:
+ *
+ * - after `timeoutMs` it warns and resolves: the frame is captured anyway,
+ *   possibly missing the meshes that are not ready (a picture beats a hang);
+ * - a scene disposed before or while waiting rejects: there is nothing left
+ *   to capture.
+ */
+export function waitForSceneReady(
+  scene: Pick<Scene, "isDisposed" | "whenReadyAsync" | "onDisposeObservable">,
+  timeoutMs = SCENE_READY_TIMEOUT_MS,
+): Promise<void> {
+  const disposed = () => new Error("snapshot: the scene was disposed");
+  if (scene.isDisposed) return Promise.reject(disposed());
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      scene.onDisposeObservable.remove(observer);
+      if (error) reject(error);
+      else resolve();
+    };
+    const timer = setTimeout(() => {
+      logger.warn(
+        `snapshot: scene not ready after ${timeoutMs} ms; capturing anyway (meshes still compiling may be missing)`,
+      );
+      finish();
+    }, timeoutMs);
+    const observer = scene.onDisposeObservable.addOnce(() =>
+      finish(disposed()),
+    );
+    scene.whenReadyAsync().then(
+      () => finish(scene.isDisposed ? disposed() : undefined),
+      (cause: unknown) => {
+        if (scene.isDisposed) {
+          finish(disposed());
+          return;
+        }
+        logger.warn(
+          "snapshot: waiting for the scene failed; capturing anyway",
+          cause,
+        );
+        finish();
+      },
+    );
+  });
+}
 
 /** What a snapshot captures. Every field is optional. */
 export interface SnapshotOptions {
@@ -104,6 +164,9 @@ export class TakeSnapshotCommand extends Command<SnapshotResult> {
     if (!camera) throw new Error("No active camera");
     const engine = scene.getEngine();
     const { scale, transparent, axes, cropMargin } = this.options;
+    // Shaders compile in parallel: a mesh whose material is still compiling
+    // (a new surface or cell colour) is skipped by the frame we would copy.
+    await waitForSceneReady(scene);
     const width = Math.round(engine.getRenderWidth() * scale);
     const height = Math.round(engine.getRenderHeight() * scale);
     // Output pixels per CSS pixel: the render buffer may be at device ratio.

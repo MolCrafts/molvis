@@ -240,7 +240,13 @@ export type {
   RibbonColorMode,
   RibbonStyle,
 } from "./artist/ribbon/ribbon_style";
-export type { CategoricalThemeId } from "./artist/style_manager";
+export {
+  type CategoricalThemeId,
+  ELEMENT_PALETTES,
+  type ElementColors,
+  type ElementColorsPatch,
+  type ElementPaletteId,
+} from "./artist/style_manager";
 export {
   DEFAULT_SURFACE_DRAW_STYLE,
   type SurfaceDrawStyle,
@@ -265,11 +271,15 @@ export {
 export { pickViewDirection } from "./camera/auto_view";
 export type { CameraPosePayload } from "./camera/control";
 export {
+  CAMERA_PROJECTIONS,
+  type CameraProjection,
   fitCameraView,
+  getCameraProjection,
   lookAtCamera,
   readCameraPose,
   resetCameraView,
   setCameraPose,
+  setCameraProjection,
 } from "./camera/control";
 export {
   aabbToObb,
@@ -369,6 +379,7 @@ export {
   AffineTransformationModifier,
 } from "./modifiers/AffineTransformationModifier";
 export { AssignColorModifier } from "./modifiers/AssignColorModifier";
+export { BoundaryModifier } from "./modifiers/BoundaryModifier";
 export {
   type CameraTrackKey,
   CameraTrackModifier,
@@ -380,10 +391,15 @@ export { ColorByPropertyModifier } from "./modifiers/ColorByPropertyModifier";
 export { ColorByTypeModifier } from "./modifiers/ColorByTypeModifier";
 export {
   type BondCriterion,
+  type BondPairSpec,
   ComputeBondsModifier,
 } from "./modifiers/ComputeBondsModifier";
 export { ComputePropertyModifier } from "./modifiers/ComputePropertyModifier";
-export { CoordinationPolyhedraModifier } from "./modifiers/CoordinationPolyhedraModifier";
+export {
+  CoordinationPolyhedraModifier,
+  DEFAULT_POLYHEDRA_STYLE,
+  type PolyhedraStyle,
+} from "./modifiers/CoordinationPolyhedraModifier";
 export { DeleteSelectedModifier } from "./modifiers/DeleteSelectedModifier";
 export {
   DISPLACEMENT_X,

@@ -62,6 +62,7 @@ function context(
     postRenderEffects: [],
     selectionCache: new Map(),
     surfaces: parts,
+    polyhedra: new Map(),
     frameIndex: 0,
     app: { artist } as never,
     changeKind: "full",

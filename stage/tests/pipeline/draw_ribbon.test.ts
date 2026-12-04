@@ -20,6 +20,7 @@ function testContext(): PipelineContext {
     postRenderEffects: [],
     selectionCache: new Map(),
     surfaces: new Map(),
+    polyhedra: new Map(),
     app: stubApp,
     changeKind: "full",
   };

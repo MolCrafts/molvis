@@ -1,6 +1,7 @@
 import type { Observer, Scene } from "@babylonjs/core";
 import { frameHasStructure } from "../../analysis/requirements";
 import type { MolvisApp } from "../../app";
+import { setCameraProjection } from "../../camera/control";
 import type { MenuItem } from "../../mode/types";
 import { ContextMenuHost } from "../menus/host";
 import type { GUIComponent } from "../types";
@@ -66,12 +67,7 @@ export class ViewPanel implements GUIComponent {
         type: "button",
         title: "Perspective",
         action: () => {
-          const camera = this.app.world.camera;
-          camera.mode = 0; // PERSPECTIVE_CAMERA
-          camera.orthoLeft = null;
-          camera.orthoRight = null;
-          camera.orthoTop = null;
-          camera.orthoBottom = null;
+          setCameraProjection(this.app, "perspective");
           this.updateDisplay();
         },
       },
@@ -79,22 +75,7 @@ export class ViewPanel implements GUIComponent {
         type: "button",
         title: "Orthographic",
         action: () => {
-          const camera = this.app.world.camera;
-          const dist = camera.radius;
-          const fov = camera.fov;
-          const aspect = this.app.world.scene
-            .getEngine()
-            .getAspectRatio(camera);
-
-          const height = 2 * dist * Math.tan(fov / 2);
-          const width = height * aspect;
-
-          camera.orthoTop = height / 2;
-          camera.orthoBottom = -height / 2;
-          camera.orthoLeft = -width / 2;
-          camera.orthoRight = width / 2;
-
-          camera.mode = 1; // ORTHOGRAPHIC_CAMERA
+          setCameraProjection(this.app, "orthographic");
           this.updateDisplay();
         },
       },

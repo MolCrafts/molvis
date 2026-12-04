@@ -56,10 +56,6 @@ const useStyles = makeStyles({
     flex: "1",
     flexDirection: "column",
   },
-  empty: {
-    paddingInline: tokens.spacingHorizontalS,
-    color: tokens.colorNeutralForeground2,
-  },
   scrollArea: {
     overflow: "auto",
     minHeight: "0px",
@@ -406,7 +402,9 @@ export function PipelineList({
     void runPipelineOperation(async () => {
       await app.addDataSource(source);
       source.connect(() => {
-        void app.applyPipeline({ fullRebuild: false });
+        void app.applyPipeline({ fullRebuild: false }).catch((error) => {
+          console.error("[pipeline] stream frame failed", error);
+        });
       });
     }, STREAM_CONNECT_COPY);
   };
@@ -438,9 +436,7 @@ export function PipelineList({
             onReorder={onReorder}
             items={flatNodes.map((n) => n.entry.id)}
           >
-            {flatNodes.length === 0 ? (
-              <p className={styles.empty}>No structure</p>
-            ) : (
+            {flatNodes.length === 0 ? null : (
               <div className={styles.surface}>
                 {flatNodes.map((node, index) => {
                   const meta = siblingMeta.get(node.entry.id);

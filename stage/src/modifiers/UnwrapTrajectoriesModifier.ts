@@ -30,7 +30,10 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
     super(
       id,
       UnwrapTrajectoriesModifier.NAME,
-      new Set([ModifierCapability.TransformsData]),
+      new Set([
+        ModifierCapability.TransformsData,
+        ModifierCapability.NeedsPeriodicCell,
+      ]),
     );
   }
 

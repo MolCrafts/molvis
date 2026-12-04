@@ -106,4 +106,32 @@ describe("DrawBoxModifier", () => {
     // Immutability: input frame is left untouched.
     expect(frame.box).toBeUndefined();
   });
+
+  it("draws the edges in a chosen colour and thickness, set like any params", () => {
+    const drawn: unknown[] = [];
+    const ctx = testContext();
+    (ctx.app as unknown as { artist: unknown }).artist = {
+      drawBox: (_box: unknown, style: unknown) => drawn.push(style),
+    };
+    const mod = new DrawBoxModifier();
+    mod.fromProjectParams({ color: "#333333", thicknessScale: 0.4 });
+    mod.apply(makePeriodicFrame(), ctx);
+    expect(drawn).toEqual([{ thicknessScale: 0.4, color: "#333333" }]);
+    expect(mod.toProjectParams()).toEqual({
+      thicknessScale: 0.4,
+      color: "#333333",
+    });
+
+    // Invalid values keep the current ones; null returns to the theme.
+    mod.fromProjectParams({ color: "black", thicknessScale: -1 });
+    expect(mod.toProjectParams()).toEqual({
+      thicknessScale: 0.4,
+      color: "#333333",
+    });
+    mod.fromProjectParams({ color: null });
+    expect(mod.color).toBeNull();
+    expect(() => {
+      mod.color = "dark";
+    }).toThrow(/#RRGGBB/);
+  });
 });

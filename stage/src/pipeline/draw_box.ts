@@ -1,6 +1,11 @@
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { hMatrixFromLammps } from "../io/box_lammps";
 import { hasPresentBox, shouldDrawBox } from "../io/box_presence";
+import {
+  type ProjectParams,
+  type ProjectParamsCarrier,
+  readNumber,
+} from "../project/params";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -48,10 +53,17 @@ export interface DrawBoxSpec {
  * width — small/large values keep the wireframe legible at zoom
  * extremes that the auto-thickness alone can't cover.
  */
-export class DrawBoxModifier extends BaseModifier {
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
+
+export class DrawBoxModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   /** OVITO-style visual-element name (not "Draw …"). */
   static readonly NAME = "Simulation cell";
   private _thicknessScale = 1.0;
+  /** Edge colour `#RRGGBB`; `null` follows the theme. */
+  private _color: string | null = null;
   private _manualBox: DrawBoxSpec | null = null;
   /** Fingerprint of the last drawn cell; `"position"` skips a rebuild. */
   private _lastBoxKey: string | null = null;
@@ -86,6 +98,31 @@ export class DrawBoxModifier extends BaseModifier {
     this._thicknessScale = value;
   }
 
+  /** Edge colour `#RRGGBB` (VESTA draws the cell dark on white); `null` = theme. */
+  get color(): string | null {
+    return this._color;
+  }
+  set color(value: string | null) {
+    if (value !== null && !HEX_COLOR.test(value)) {
+      throw new Error(`Simulation cell: color must be #RRGGBB, got ${value}`);
+    }
+    this._color = value === null ? null : value.toLowerCase();
+  }
+
+  /** Edge look only; a manual lattice is not part of the record. */
+  toProjectParams(): ProjectParams {
+    return { thicknessScale: this._thicknessScale, color: this._color };
+  }
+
+  /** Untrusted input: invalid fields keep their current value. */
+  fromProjectParams(params: ProjectParams): void {
+    const scale = readNumber(params.thicknessScale, this._thicknessScale);
+    if (scale > 0) this._thicknessScale = scale;
+    if (params.color === null) this._color = null;
+    else if (typeof params.color === "string" && HEX_COLOR.test(params.color))
+      this._color = params.color.toLowerCase();
+  }
+
   get manualBox(): DrawBoxSpec | null {
     return this._manualBox
       ? {
@@ -109,7 +146,7 @@ export class DrawBoxModifier extends BaseModifier {
   }
 
   getCacheKey(): string {
-    return `${super.getCacheKey()}:t=${this._thicknessScale}:box=${JSON.stringify(this._manualBox)}`;
+    return `${super.getCacheKey()}:t=${this._thicknessScale}:c=${this._color}:box=${JSON.stringify(this._manualBox)}`;
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
@@ -130,7 +167,7 @@ export class DrawBoxModifier extends BaseModifier {
       ctx.app.artist.drawBox(undefined);
       return frame;
     }
-    const key = boxFingerprint(frame.box, this._thicknessScale);
+    const key = this.drawnKey(frame.box);
     if (
       ctx.changeKind === "position" &&
       key !== null &&
@@ -139,9 +176,7 @@ export class DrawBoxModifier extends BaseModifier {
       return frame;
     }
     this._lastBoxKey = key;
-    ctx.app.artist.drawBox(frame.box, {
-      thicknessScale: this._thicknessScale,
-    });
+    ctx.app.artist.drawBox(frame.box, this.edgeStyle());
     return frame;
   }
 
@@ -170,7 +205,7 @@ export class DrawBoxModifier extends BaseModifier {
       const box = this.createManualBox();
       if (!box) return;
       try {
-        app.artist.drawBox(box, { thicknessScale: this._thicknessScale });
+        app.artist.drawBox(box, this.edgeStyle());
       } finally {
         // drawBox only samples corners — free the temporary we own.
         box.free();
@@ -179,8 +214,38 @@ export class DrawBoxModifier extends BaseModifier {
     }
     const frameBox = app.system.frame?.box;
     if (frameBox) {
-      app.artist.drawBox(frameBox, { thicknessScale: this._thicknessScale });
+      app.artist.drawBox(frameBox, this.edgeStyle());
     }
+  }
+
+  /**
+   * Draw `box` in this cell's edge style outside a pipeline run — a scene
+   * cell edit (`SetSceneBoxCommand`: draw_box, a placed frame's box, their
+   * undo). The drawn cell is recorded as the last one, so the next
+   * position-only run redraws whenever its cell differs from what is on
+   * screen instead of trusting the cell this step itself last drew.
+   * `box` is only read; `undefined` (or a placeholder cell) clears it.
+   */
+  drawOutsidePipeline(
+    app: import("../app").MolvisApp,
+    box: Box | undefined,
+  ): void {
+    const shown = shouldDrawBox(box) ? box : undefined;
+    this._lastBoxKey = this.drawnKey(shown?.clone());
+    app.artist.drawBox(shown, this.edgeStyle());
+  }
+
+  /** Fingerprint of `box` drawn in this style; frees `box` (an owned copy). */
+  private drawnKey(box: Box | undefined): string | null {
+    const shape = boxFingerprint(box, this._thicknessScale);
+    return shape === null ? null : `${shape}:${this._color}`;
+  }
+
+  private edgeStyle(): { thicknessScale: number; color?: string } {
+    return {
+      thicknessScale: this._thicknessScale,
+      ...(this._color === null ? {} : { color: this._color }),
+    };
   }
 
   /**
@@ -200,18 +265,21 @@ export class DrawBoxModifier extends BaseModifier {
 }
 
 /**
- * Shallow re-pack of blocks onto a new Frame with `box` attached.
- * Blocks are shared (set takes a handle); only the frame shell
- * and box ownership are new. Caller transfers `box` ownership to the
- * returned frame — do not free it afterwards.
+ * A new Frame with `input`'s blocks and metadata and `box` as its cell
+ * (`undefined`: no cell). `input` is only read. Ownership of `box` moves to
+ * the returned frame — do not free it afterwards.
  */
-function frameWithBox(input: Frame, box: Box): Frame {
+export function frameWithBox(input: Frame, box: Box | undefined): Frame {
   const result = new Frame();
   for (const name of input.keys()) {
     const block = input.has(name) ? input.get(name) : undefined;
     if (block) result.set(name, block);
   }
-  result.box = box;
+  for (const key of input.metaKeys()) {
+    const value = input.getMeta(key);
+    if (value !== undefined) result.setMeta(key, value);
+  }
+  if (box) result.box = box;
   return result;
 }
 

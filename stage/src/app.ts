@@ -28,6 +28,7 @@ import {
 import { CommandManager } from "./commands/manager";
 import { SetMaterialCommand } from "./commands/material";
 import { SetVisualStyleCommand } from "./commands/representation";
+import { commitSceneBox, restoreCommittedSceneBox } from "./commands/scene_box";
 import { disposeComputeRuntime } from "./compute/runtime";
 import { defaultMolvisConfig, type MolvisConfig } from "./config";
 import { createMolvisDOM, registerWebComponents } from "./dom_helpers";
@@ -42,7 +43,7 @@ import { SelectModifier } from "./modifiers/SelectModifier";
 import { OverlayManager } from "./overlays/overlay_manager";
 import type { AtomAnchored, Overlay } from "./overlays/types";
 import { ModifierPipeline, PipelineEvents } from "./pipeline";
-import { applyAutoAttach } from "./pipeline/auto_attach";
+import { applyAutoAttach, attachSimulationCell } from "./pipeline/auto_attach";
 import {
   DataSource,
   type DataSourceOptions,
@@ -571,6 +572,8 @@ export class MolvisApp implements App {
    * when structure appears for the first time, and rebuilds the GPU scene.
    */
   public async commitScene(): Promise<void> {
+    // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
+    // frame's box); the committed frame inherits it from `sourceFrame`.
     const sourceFrame = this._system.frame;
     if (!sourceFrame) return;
     const built = materializeFrameFromScene(this._world.sceneIndex, {
@@ -594,6 +597,7 @@ export class MolvisApp implements App {
     }
 
     this._system.updateCurrentFrame(saved);
+    commitSceneBox(this);
 
     let primary = primaryDataSource(this._modifierPipeline);
     // Sketch/edit on an empty pipeline: install a memory primary so commit
@@ -638,6 +642,9 @@ export class MolvisApp implements App {
         .some((m) => m.capabilities.has(ModifierCapability.Draws));
       if (!hadDraw) {
         applyAutoAttach(this._modifierPipeline, saved, undefined, primary);
+      } else {
+        // A cell drawn or placed into a scene that had none.
+        attachSimulationCell(this._modifierPipeline, saved, primary);
       }
       // Rebuild GPU from HEAD so impostor pick IDs + frameOffset match the
       // committed frame.
@@ -649,8 +656,12 @@ export class MolvisApp implements App {
    * Discard working-tree edits and restore the scene from committed HEAD
    * (`system.frame`), like `git checkout -- .`. Clears command history.
    * Empty HEAD clears the artist meshes / scene index.
+   *
+   * A scene-cell change (draw_box, a boxed placement) writes HEAD's cell at
+   * once, so discard first puts back the cell of the last commit.
    */
   public discardScene(): void {
+    restoreCommittedSceneBox(this);
     const frame = this._system.frame;
     if (frameHasStructure(frame)) {
       // Force pipeline path so Draw modifiers rebuild GPU state from HEAD.
@@ -1206,7 +1217,9 @@ export class MolvisApp implements App {
     if (this._activeSelectionId === id) {
       this.activateSelection(next);
     }
-    void this.applyPipeline({ changeKind: "full" });
+    void this.applyPipeline({ changeKind: "full" }).catch((error) => {
+      logger.error("removeSelection applyPipeline failed", error);
+    });
     return true;
   }
 
@@ -1282,6 +1295,45 @@ export class MolvisApp implements App {
 
   public getCategoricalTheme(): import("./artist/style_manager").CategoricalThemeId {
     return this._styleManager.getCategoricalTheme();
+  }
+
+  /**
+   * @description Element colour table (`ovito` default, `cpk`, `vivid`,
+   * `vesta`). Repaints atoms placed in the edit pool at once and the
+   * pipeline's layers on a full rebuild.
+   */
+  public async setElementPalette(
+    id: import("./artist/style_manager").ElementPaletteId,
+  ): Promise<void> {
+    this._styleManager.setElementPalette(id);
+    this.events.emit("coloring-change", undefined);
+    this.artist.recolorFromTheme();
+    await this.applyPipeline({ changeKind: "full" });
+  }
+
+  public getElementPalette(): import("./artist/style_manager").ElementPaletteId {
+    return this._styleManager.getElementPalette();
+  }
+
+  /**
+   * @description Override single element colours on top of the palette
+   * (`{Zr: "#3b8fc4"}`; `null` drops one). Atoms and coordination polyhedra
+   * repaint. Throws on an invalid patch before changing anything.
+   * @param replace - Drop every override not in `patch` first.
+   */
+  public async setElementColors(
+    patch: import("./artist/style_manager").ElementColorsPatch,
+    replace = false,
+  ): Promise<void> {
+    this._styleManager.setElementColors(patch, replace);
+    this.events.emit("coloring-change", undefined);
+    this.artist.recolorFromTheme();
+    await this.applyPipeline({ changeKind: "full" });
+  }
+
+  /** Copy of the per-element colour overrides. */
+  public getElementColors(): import("./artist/style_manager").ElementColors {
+    return this._styleManager.getElementColors();
   }
 
   /**
@@ -1480,7 +1532,9 @@ export class MolvisApp implements App {
     this._currentFrame = this._system.trajectory.currentIndex;
 
     // Fire-and-forget: trigger computed so analysis panels clear themselves.
-    void this.applyPipeline({ fullRebuild: true });
+    void this.applyPipeline({ fullRebuild: true }).catch((error) => {
+      logger.error("reset applyPipeline failed", error);
+    });
   }
 
   /**
@@ -1586,14 +1640,18 @@ export class MolvisApp implements App {
     // (topology + DCD augment looks loaded but next/play do nothing).
     const frameIndex = this._system.trajectory.currentIndex;
     this._currentFrame = frameIndex;
-    const computed = await this._modifierPipeline.compute(
-      frameIndex,
-      this,
-      changeKind,
-      options?.composed,
-    );
-
-    this._modifierPipeline.off(PipelineEvents.COMPUTED, captureContext);
+    // A modifier that throws fails the pass; the listener must not outlive it.
+    let computed: Frame;
+    try {
+      computed = await this._modifierPipeline.compute(
+        frameIndex,
+        this,
+        changeKind,
+        options?.composed,
+      );
+    } finally {
+      this._modifierPipeline.off(PipelineEvents.COMPUTED, captureContext);
+    }
 
     // After all Draw modifiers have registered their layers, flush the
     // accumulated buffer state to the GPU and run the once-per-frame

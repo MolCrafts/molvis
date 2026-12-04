@@ -2,6 +2,8 @@ import { Vector3 } from "@babylonjs/core";
 import { AtomSpecies, toRowIndex } from "@molcrafts/molvis-core";
 import {
   assignKekuleBondOrders,
+  Box,
+  Cell,
   Frame,
   fillAtomicNumbers,
 } from "@molcrafts/molvis-core/molrs";
@@ -16,12 +18,17 @@ import { BOND_TYPE_SINGLE } from "../utils/bond_order";
 import { Command } from "./base";
 import { CompositeCommand } from "./composite";
 import { DrawAtomCommand, DrawBondCommand } from "./draw";
+import { SetSceneBoxCommand } from "./scene_box";
 
 /**
  * Extracts atom and bond data from a Frame, orients relative offsets onto a
  * placement basis (default: identity; edit mode passes camera-facing axes),
  * centers on the click target, and executes batch DrawAtom + DrawBond.
  * Undo removes all placed atoms/bonds as a single atomic action.
+ *
+ * A Frame that carries a box brings its cell along: the box, moved and
+ * turned with the atoms, becomes the scene's cell ({@link SetSceneBoxCommand})
+ * in the same undo step. A Frame without one leaves the scene's cell alone.
  *
  * Read-only on the caller's Frame: stamps go through molrs
  * `assignKekuleBondOrders` on an owned copy (freed after column snapshot) so
@@ -193,11 +200,68 @@ export class PlaceMoleculeCommand extends Command<void> {
       }
     }
 
+    const boxCommands: Command<unknown>[] = [];
+    const placedBox = this.placeBox([cx, cy, cz]);
+    if (placedBox) {
+      try {
+        boxCommands.push(new SetSceneBoxCommand(this.app, placedBox));
+      } finally {
+        // The command keeps its own copy.
+        placedBox.free();
+      }
+    }
+
     this.composite = new CompositeCommand(this.app, [
+      ...boxCommands,
       ...atomCommands,
       ...bondCommands,
     ]);
     await this.composite.do();
+  }
+
+  /**
+   * The template's box carried along with its atoms: the origin follows the
+   * centroid onto the target, and the lattice vectors turn with the placement
+   * basis. `undefined` when the template has no box. Caller owns the result.
+   */
+  private placeBox(
+    centroid: readonly [number, number, number],
+  ): Box | undefined {
+    const source = this.frame.box;
+    if (!source) return undefined;
+    const hArr = source.h();
+    const originArr = source.origin();
+    try {
+      const h = hArr.toCopy();
+      const origin = originArr.toCopy();
+      // Row-major with the lattice vectors as columns (molrs `Box.h`).
+      const placedH = new Float64Array(9);
+      for (let col = 0; col < 3; col++) {
+        const v = orientLocalOffset(h[col], h[3 + col], h[6 + col], this.basis);
+        placedH[col] = v.x;
+        placedH[3 + col] = v.y;
+        placedH[6 + col] = v.z;
+      }
+      const o = orientLocalOffset(
+        origin[0] - centroid[0],
+        origin[1] - centroid[1],
+        origin[2] - centroid[2],
+        this.basis,
+      );
+      return new Box(
+        Cell.matrix(placedH),
+        Float64Array.from([
+          this.target.x + o.x,
+          this.target.y + o.y,
+          this.target.z + o.z,
+        ]),
+        source.pbc(),
+      );
+    } finally {
+      hArr.free();
+      originArr.free();
+      source.free();
+    }
   }
 
   async undo(): Promise<Command> {

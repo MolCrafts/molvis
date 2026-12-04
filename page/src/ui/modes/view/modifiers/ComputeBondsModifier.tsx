@@ -9,15 +9,19 @@ import {
   tokens,
 } from "@fluentui/react-components";
 
+import { AtomSpecies } from "@molcrafts/molvis-core";
 import {
   type BondCriterion,
+  type BondPairSpec,
   ComputeBondsModifier as CoreComputeBondsModifier,
   type ComputeBondsModifier as CoreModifier,
   type Molvis,
 } from "@molcrafts/molvis-stage";
 
 import type React from "react";
+import { useMemo } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { BondPairRows } from "./BondPairRows";
 
 const useStyles = makeStyles({
   fieldset: {
@@ -115,6 +119,7 @@ export const ComputeBondsModifier: React.FC<Props> = ({
   };
 
   const isCovalent = modifier.criterion === "covalent";
+  const isPairs = modifier.criterion === "pairs";
 
   // Covalent mode needs per-atom element symbols. Disable it (with an
   // explanatory tooltip) when the loaded frame carries only numeric types.
@@ -123,6 +128,16 @@ export const ComputeBondsModifier: React.FC<Props> = ({
     ? CoreComputeBondsModifier.hasElementData(frame)
     : true;
   const covalentDisabledReason = "No element column — use Fixed distance";
+  const frameElements = useMemo(() => {
+    const atoms = frame?.has("atoms") ? frame.get("atoms") : undefined;
+    if (!atoms || !new AtomSpecies(atoms).has()) return [] as string[];
+    return [...new Set(new AtomSpecies(atoms).symbols())].sort();
+  }, [frame]);
+
+  const setPairs = (next: BondPairSpec[]) => {
+    modifier.pairs = next;
+    triggerUpdate();
+  };
 
   return (
     <fieldset
@@ -150,8 +165,15 @@ export const ComputeBondsModifier: React.FC<Props> = ({
             Covalent radii
           </option>
           <option value="distance">Fixed distance</option>
+          <option
+            value="pairs"
+            disabled={!hasElementData}
+            title={hasElementData ? undefined : covalentDisabledReason}
+          >
+            Element pairs
+          </option>
         </Select>
-        {isCovalent && !hasElementData && (
+        {(isCovalent || isPairs) && !hasElementData && (
           <p className={styles.text}>
             No element column — switch to Fixed distance
           </p>
@@ -160,7 +182,17 @@ export const ComputeBondsModifier: React.FC<Props> = ({
 
       <Divider />
 
-      {isCovalent ? (
+      {isPairs ? (
+        <div className={styles.content}>
+          <Label className={styles.label}>Bonded pairs</Label>
+          <BondPairRows
+            pairs={modifier.pairs}
+            elements={frameElements}
+            disabled={!app || pipelineRunning}
+            onChange={setPairs}
+          />
+        </div>
+      ) : isCovalent ? (
         <div className={styles.content}>
           <div className={styles.row}>
             <Label className={styles.label}>Tolerance</Label>
@@ -212,25 +244,27 @@ export const ComputeBondsModifier: React.FC<Props> = ({
         </Field>
       )}
 
-      <Divider />
+      {!isPairs && <Divider />}
 
-      <Field
-        className={styles.content}
-        label={{ children: "Min distance", className: styles.label2 }}
-      >
-        <Input
-          appearance="underline"
-          contentAfter="Å"
-          aria-label="Minimum bond distance in angstroms"
-          input={{ style: { textAlign: "end" } }}
-          type="number"
-          min="0"
-          step="0.1"
-          value={String(modifier.minDistance)}
-          onChange={(e) => updateNumber("minDistance", e.target.value)}
-          className={styles.input3}
-        />
-      </Field>
+      {!isPairs && (
+        <Field
+          className={styles.content}
+          label={{ children: "Min distance", className: styles.label2 }}
+        >
+          <Input
+            appearance="underline"
+            contentAfter="Å"
+            aria-label="Minimum bond distance in angstroms"
+            input={{ style: { textAlign: "end" } }}
+            type="number"
+            min="0"
+            step="0.1"
+            value={String(modifier.minDistance)}
+            onChange={(e) => updateNumber("minDistance", e.target.value)}
+            className={styles.input3}
+          />
+        </Field>
+      )}
     </fieldset>
   );
 };

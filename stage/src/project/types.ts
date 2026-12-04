@@ -12,8 +12,12 @@ import type {
   BondColorMode,
   RepresentationStyle,
 } from "../artist/representation";
-import type { CategoricalThemeId } from "../artist/style_manager";
-import type { CameraPosePayload } from "../camera/control";
+import type {
+  CategoricalThemeId,
+  ElementColors,
+  ElementPaletteId,
+} from "../artist/style_manager";
+import type { CameraPosePayload, CameraProjection } from "../camera/control";
 import type { EffectsSettings, LightingSettings } from "../settings";
 export const MOLVIS_PROJECT_FORMAT = "molvis.project/v2" as const;
 
@@ -65,11 +69,17 @@ export interface ProjectPipelineEntry {
 
 export interface ProjectViewState {
   camera: CameraPosePayload;
+  /** Camera projection; absent in projects saved before it was kept (perspective). */
+  projection?: CameraProjection;
   representation: RepresentationStyle;
   showBox: boolean;
   coloring: {
     categoricalTheme: CategoricalThemeId;
     bondColorMode: BondColorMode;
+    /** Element colour table; absent in projects saved before it was kept. */
+    elementPalette?: ElementPaletteId;
+    /** Per-element colour overrides on top of {@link elementPalette}. */
+    elementColors?: ElementColors;
   };
   materials: { atom: MaterialStyle; bond: MaterialStyle };
   lighting: LightingSettings;

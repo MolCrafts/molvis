@@ -48,7 +48,7 @@
         "../stage:dev",
         "../sketch:dev",
         "../plugin:dev",
-        "../sketch-viewer:build"
+        "../sketch-viewer:dev"
       ],
       "service": {
         "readyWhen": {
@@ -63,7 +63,7 @@
         "../stage:dev",
         "../sketch:dev",
         "../plugin:dev",
-        "../sketch-viewer:build"
+        "../sketch-viewer:dev"
       ],
       "service": true
     }

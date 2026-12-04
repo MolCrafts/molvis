@@ -17,6 +17,9 @@ const watching = process.argv.includes("--watch");
 export default defineConfig({
   lib: [
     {
+      // The unbundled modules (`./element`, `./editor`): what the workbench
+      // imports, and all `npm run dev` watches (`--lib modules`).
+      id: "modules",
       format: "esm",
       bundle: false,
       dts: !watching,

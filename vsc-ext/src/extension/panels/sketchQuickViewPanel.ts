@@ -89,7 +89,7 @@ export async function openSketchQuickViewPanel(
           panel.title = message.isDirty ? `● ${baseTitle}` : baseTitle;
           break;
         case "error":
-          logger.error(`MolVis Sketch QV: ${message.message}`);
+          logger.error(message.message, message.detail);
           break;
         default:
           break;

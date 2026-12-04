@@ -1,10 +1,28 @@
+import { Field, Input, makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   SmoothTrajectoryModifier as Core,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Input, Label } from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -17,6 +35,8 @@ export const SmoothTrajectoryModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -27,26 +47,27 @@ export const SmoothTrajectoryModifier: React.FC<Props> = ({
     },
   );
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
-    >
-      <div className="space-y-1.5">
-        <Label className="text-micro">Window half-width</Label>
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
+      <Field
+        className={styles.content}
+        label={{ children: "Window half-width", className: styles.label }}
+      >
         <Input
+          appearance="underline"
+          input={{ style: { textAlign: "end" } }}
           type="number"
           min={0}
           max={50}
           step={1}
-          className="h-control-compact text-label"
-          value={modifier.windowHalf}
+          className={styles.input}
+          value={String(modifier.windowHalf)}
           onChange={(e) => {
             modifier.setWindowHalf(Number(e.target.value));
             onUpdate();
           }}
           onBlur={() => void applyPipeline()}
         />
-      </div>
+      </Field>
     </fieldset>
   );
 };

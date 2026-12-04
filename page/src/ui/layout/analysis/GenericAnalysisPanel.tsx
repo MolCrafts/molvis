@@ -1,4 +1,13 @@
 import {
+  Link,
+  MessageBar,
+  MessageBarBody,
+  makeStyles,
+  Slider,
+  tokens,
+} from "@fluentui/react-components";
+import { OpenRegular } from "@fluentui/react-icons";
+import {
   type AnalysisAtomSelection,
   type AnalysisDefinition,
   type AnalysisParamValues,
@@ -17,10 +26,10 @@ import {
   type Trajectory,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
-import { Callout, EmptyState, Slider } from "@molcrafts/ui";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DocsLink } from "@/components/viewer/DocsLink";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
 
 import { AnalysisPanelShell } from "./AnalysisPanelShell";
@@ -31,6 +40,29 @@ import { InlineCode } from "./InlineCode";
 import { ResultSection } from "./ResultSection";
 import { ResultView } from "./ResultView";
 import { wireAtomSelection } from "./selectionOptions";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    padding: tokens.spacingHorizontalS,
+  },
+  row: {
+    marginBottom: tokens.spacingVerticalS,
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  text: {
+    flexShrink: "0",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+  slider: { minWidth: "0px", flex: "1" },
+});
 
 interface GenericAnalysisPanelProps {
   app: Molvis | null;
@@ -44,14 +76,16 @@ interface GenericAnalysisPanelProps {
   children?: React.ReactNode;
 }
 
-interface RunState {
-  status: "idle" | "running" | "done" | "error";
-  payload?: unknown;
-  perFrame?: boolean;
-  frameIndices?: number[];
-  failures?: number;
-  message?: string;
-}
+type RunState =
+  | { status: "idle" | "running" }
+  | { status: "error"; message: string }
+  | {
+      status: "done";
+      payload: unknown;
+      perFrame: boolean;
+      frameIndices?: number[];
+      failures: number;
+    };
 
 function fingerprint(
   definitionId: string,
@@ -277,6 +311,8 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
   scopeSummary,
   children,
 }) => {
+  const styles = useStyles();
+
   const [params, setParams] = useState<AnalysisParamValues>(() =>
     defaultAnalysisParams(definition),
   );
@@ -389,13 +425,16 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
     }
   };
 
-  const frames = run.frameIndices ?? [];
-  const perFrameEntries = run.perFrame
-    ? (run.payload as Array<{ frameIndex: number; value: unknown }> | undefined)
+  const result = run.status === "done" ? run : undefined;
+  const frames = result?.frameIndices ?? [];
+  const perFrameEntries = result?.perFrame
+    ? (result.payload as
+        | Array<{ frameIndex: number; value: unknown }>
+        | undefined)
     : undefined;
-  const shown = run.perFrame
+  const shown = result?.perFrame
     ? perFrameEntries?.[shownFrame]?.value
-    : run.payload;
+    : result?.payload;
 
   const emptyTitle = isSeriesLike ? "No series yet" : "No result yet";
 
@@ -415,10 +454,15 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
         />
       }
     >
-      <div className="flex flex-col gap-2 p-2">
-        <DocsLink href={molpyDocsForAnalysis(definition.id)}>
+      <div className={styles.column}>
+        <Link
+          target="_blank"
+          rel="noreferrer"
+          href={molpyDocsForAnalysis(definition.id)}
+        >
           {definition.label} · molpy handbook
-        </DocsLink>
+          <OpenRegular aria-hidden />
+        </Link>
 
         <AnalysisParamsForm
           params={definition.params}
@@ -428,34 +472,36 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
         />
 
         {blockedReason && (
-          <Callout tone="warning">
-            <InlineCode text={blockedReason} />
-          </Callout>
+          <MessageBar intent="warning">
+            <MessageBarBody>
+              <InlineCode text={blockedReason} />
+            </MessageBarBody>
+          </MessageBar>
         )}
 
         {run.status === "error" && (
-          <Callout tone="error">{run.message}</Callout>
+          <ErrorBar
+            sentence={`Could not run ${definition.label}.`}
+            detail={run.message}
+          />
         )}
       </div>
 
       {run.status === "idle" && !blockedReason && (
-        <EmptyState density="compact" title={emptyTitle} />
+        <PanelEmpty>{emptyTitle}</PanelEmpty>
       )}
 
-      {run.status === "done" && (
-        <ResultSection stale={stale} failures={run.failures ?? 0}>
-          {run.perFrame && frames.length > 1 && (
-            <div className="mb-2 flex items-center gap-2">
-              <span className="shrink-0 text-micro tabular-nums text-muted-foreground">
-                Frame {frames[shownFrame]}
-              </span>
+      {result && (
+        <ResultSection stale={stale} failures={result.failures}>
+          {result.perFrame && frames.length > 1 && (
+            <div className={styles.row}>
+              <span className={styles.text}>Frame {frames[shownFrame]}</span>
               <Slider
                 min={0}
                 max={frames.length - 1}
-                step={1}
-                value={[shownFrame]}
-                onValueChange={(v) => setShownFrame(v[0] ?? 0)}
-                className="min-w-0 flex-1"
+                value={shownFrame}
+                onChange={(_, data) => setShownFrame(data.value)}
+                className={styles.slider}
                 aria-label="Result frame"
               />
             </div>

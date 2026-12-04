@@ -8,6 +8,7 @@ import {
   AffineTransformationModifier as CoreAffineTransformationModifier,
   AssignColorModifier as CoreAssignColorModifier,
   BondColumnRemapModifier as CoreBondColumnRemapModifier,
+  BoundaryModifier as CoreBoundaryModifier,
   CameraTrackModifier as CoreCameraTrackModifier,
   CenterOfMassModifier as CoreCenterOfMassModifier,
   ClusterModifier as CoreClusterModifier,
@@ -51,6 +52,7 @@ import {
 import { AffineTransformationModifier } from "@/ui/modes/view/modifiers/AffineTransformationModifier";
 import { AssignColorModifier } from "@/ui/modes/view/modifiers/AssignColorModifier";
 import { BondColumnRemapModifier } from "@/ui/modes/view/modifiers/BondColumnRemapModifier";
+import { BoundaryModifier } from "@/ui/modes/view/modifiers/BoundaryModifier";
 import { CameraTrackModifier } from "@/ui/modes/view/modifiers/CameraTrackModifier";
 import { CenterOfMassModifier } from "@/ui/modes/view/modifiers/CenterOfMassModifier";
 import { ClusterModifier } from "@/ui/modes/view/modifiers/ClusterModifier";
@@ -164,6 +166,11 @@ export function registerBuiltinModifierPanels(): void {
       id: "builtin:Replicate",
       match: (m) => m instanceof CoreReplicateModifier,
       component: asPanel(ReplicateModifier),
+    },
+    {
+      id: "builtin:Boundary",
+      match: (m) => m instanceof CoreBoundaryModifier,
+      component: asPanel(BoundaryModifier),
     },
     {
       id: "builtin:UnwrapTrajectories",

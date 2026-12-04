@@ -51,12 +51,20 @@ export class ConvexHull {
    */
   readonly degenerate: boolean;
   readonly faceCount: number;
+  /**
+   * The hull's faces as index triples into the input points, wound so the
+   * right-hand normal points outward. Empty when {@link degenerate}.
+   */
+  readonly triangles: Uint32Array;
 
   constructor(points: HullPoints) {
     const faces = buildHull(points);
     this.degenerate = faces === null;
     this.faceCount = faces?.length ?? 0;
     this.mesh = faces ? toMesh(points, faces) : EMPTY_MESH;
+    this.triangles = Uint32Array.from(
+      (faces ?? []).flatMap((face) => [face.a, face.b, face.c]),
+    );
   }
 }
 

@@ -1,21 +1,23 @@
 import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import {
-  DocumentAddRegular as FilePlus2,
-  SubtractRegular as Minus,
-} from "@fluentui/react-icons";
+  Button,
+  Caption1Strong,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Input,
+  Label,
+  makeStyles,
+  mergeClasses,
+  shorthands,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
 import {
   DataSource,
   DrawBoxModifier,
@@ -32,31 +34,115 @@ import {
   getAllAcceptExtensions,
   type LoadMode,
 } from "@molcrafts/molvis-stage/io";
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  IconAction,
-  Input,
-  Label,
-  ScrollArea,
-} from "@molcrafts/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useBondMappingPicker } from "@/components/bond-column-mapping-dialog";
 import {
   loadFileSmart,
   useFormatPicker,
 } from "@/components/format-picker-dialog";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
-import { cn } from "@/lib/utils";
+import { PipelineSortContext } from "@/components/viewer/PipelineSortContext";
+import { chooseFile } from "@/lib/choose-file";
+
 import { PipelineAddMenu } from "./PipelineAddMenu";
 import { SortableModifierItem } from "./SortableModifierItem";
 import { buildTree, flattenTree } from "./tree_utils";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    minHeight: "0px",
+    minWidth: "0px",
+    flex: "1",
+    flexDirection: "column",
+  },
+  scrollArea: {
+    overflow: "auto",
+    minHeight: "0px",
+    minWidth: "0px",
+    flex: "1",
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  column2: {
+    display: "flex",
+    minWidth: "0px",
+    flexDirection: "column",
+    padding: 0,
+  },
+
+  surface: { backgroundColor: tokens.colorNeutralBackground1 },
+  content: {
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+  content2: { ...shorthands.borderColor(tokens.colorNeutralStroke2) },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    height: "36px",
+    paddingInline: tokens.spacingHorizontalS,
+    gap: tokens.spacingHorizontalSNudge,
+    paddingTop: tokens.spacingVerticalS,
+  },
+  input: { display: "none" },
+  dialogSurface: {
+    maxWidth: "28rem",
+    gap: tokens.spacingHorizontalM,
+    padding: tokens.spacingHorizontalL,
+  },
+  content3: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input2: {
+    height: "24px",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content4: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content5: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightSemibold,
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalS,
+  },
+  label2: {
+    display: "flex",
+    height: "24px",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  input3: {
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+});
 
 type DrawBoxForm = {
   lx: string;
@@ -164,7 +250,7 @@ interface PipelineListProps {
   onToggleModifier: (entry: PipelineEntry) => void;
   onRemoveModifier: (id: string) => void;
   onAddModifier: (factory: () => Modifier) => void;
-  onDragEnd: (event: DragEndEvent) => void;
+  onReorder: (fromId: string, toId: string) => void;
   onToggleExpand: (id: string) => void;
 }
 
@@ -177,25 +263,15 @@ export function PipelineList({
   onToggleModifier,
   onRemoveModifier,
   onAddModifier,
-  onDragEnd,
+  onReorder,
   onToggleExpand,
 }: PipelineListProps) {
+  const styles = useStyles();
+
   const { run: runPipelineOperation, running: pipelineOperationRunning } =
     usePipelineOperation();
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      // Avoid treating every click as a drag (row is the handle now).
-      activationConstraint: { distance: 6 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
   const pickFormat = useFormatPicker();
   const pickBondMapping = useBondMappingPicker();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  /** Explicit load mode for the shared file input (Replace vs Add). */
-  const pendingLoadModeRef = useRef<LoadMode>("replace");
   const [drawBoxDialogOpen, setDrawBoxDialogOpen] = useState(false);
   const [streamDialogOpen, setStreamDialogOpen] = useState(false);
   const [streamAddress, setStreamAddress] = useState("ws://localhost:8765");
@@ -221,22 +297,11 @@ export function PipelineList({
     }, FILE_LOAD_COPY);
   };
 
-  const handleDataSourceFile = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file || !app) return;
-    try {
-      await loadDataSourceFile(file, pendingLoadModeRef.current);
-    } finally {
-      e.target.value = "";
-    }
-  };
-
-  const openFilePicker = (mode: LoadMode) => {
-    pendingLoadModeRef.current = mode;
-    requestAnimationFrame(() => fileInputRef.current?.click());
-  };
+  const openFilePicker = (mode: LoadMode) =>
+    chooseFile(
+      getAllAcceptExtensions(),
+      (file) => void loadDataSourceFile(file, mode),
+    );
 
   const hasSources = entries.some(
     (e) => e instanceof DataSource || e instanceof Session,
@@ -279,28 +344,14 @@ export function PipelineList({
     return meta;
   }, [tree]);
 
-  // Bump on every frame-change so the manual-add picker re-evaluates
-  // each entry's `isApplicable(currentFrame)`. Without this the picker
-  // would freeze its applicability snapshot at first render.
-  const [frameVersion, setFrameVersion] = useState(0);
+  const [snapshot, setSnapshot] = useState(() => ({ frame: app?.frame }));
   useEffect(() => {
-    if (!app) return;
-    const bump = () => setFrameVersion((v) => v + 1);
-    bump();
-    const unsub = app.events.on("frame-change", bump);
-    return () => {
-      app.events.off("frame-change", bump);
-      unsub?.();
-    };
+    const refresh = () => setSnapshot({ frame: app?.frame });
+    refresh();
+    return app?.events.on("frame-change", refresh);
   }, [app]);
-
-  // Probe each registered modifier against the current frame to decide
-  // whether the manual-add picker should render it as enabled. Done as
-  // a memo because `isApplicable()` may scan column data (e.g. the
-  // BackboneRibbon CA scan), which we don't want to re-run per render.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: frameVersion is the cache-busting signal — app.frame may keep the same reference while content changes underneath.
   const availableEntries = useMemo(() => {
-    const frame = app?.frame ?? null;
+    const { frame } = snapshot;
     // Only user-addable entries (auto-attach visual elements like Draw
     // Atoms / Cartoon / Isosurface stay out of the menu — OVITO-style).
     return ModifierRegistry.getUserAddableModifiers().map((entry) => {
@@ -316,7 +367,7 @@ export function PipelineList({
         return { entry, applicable: true };
       }
     });
-  }, [app, frameVersion]);
+  }, [snapshot]);
 
   const pickModifier = (name: string) => {
     const found = availableEntries.find((item) => item.entry.name === name);
@@ -351,129 +402,95 @@ export function PipelineList({
     void runPipelineOperation(async () => {
       await app.addDataSource(source);
       source.connect(() => {
-        void app.applyPipeline({ fullRebuild: false });
+        void app.applyPipeline({ fullRebuild: false }).catch((error) => {
+          console.error("[pipeline] stream frame failed", error);
+        });
       });
     }, STREAM_CONNECT_COPY);
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className={styles.column}>
       {/*
         Single pipeline surface: sources read as section heads, steps as the
         stack beneath. Real ownership nesting still uses the tree + branch rail.
       */}
-      <ScrollArea className="min-h-0 min-w-0 flex-1 bg-background">
-        <div className="flex min-w-0 flex-col p-2">
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={onDragEnd}
+      <div className={styles.scrollArea}>
+        <div className={styles.column2}>
+          <header className={styles.row}>
+            <Caption1Strong as="h3">Pipeline</Caption1Strong>
+            {hasSources && (
+              <PipelineAddMenu
+                busy={pipelineOperationRunning}
+                modifiers={availableEntries}
+                hasSources={hasSources}
+                wrapEnabled={app?.wrapEnabled ?? false}
+                onOpenFile={openFilePicker}
+                onStream={() => setStreamDialogOpen(true)}
+                onAddModifier={pickModifier}
+                onToggleWrap={toggleWrapPbc}
+              />
+            )}
+          </header>
+          <PipelineSortContext
+            onReorder={onReorder}
+            items={flatNodes.map((n) => n.entry.id)}
           >
-            <SortableContext
-              items={flatNodes.map((n) => n.entry.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              {flatNodes.length === 0 ? (
-                // Silent drop / open surface — no caption; emptiness is visible.
-                <Button
-                  variant="ghost"
-                  size="content"
-                  aria-label="Open structure"
-                  title="Open structure"
-                  className="flex min-h-16 w-full items-center justify-center font-normal text-muted-foreground hover:bg-interactive/40 hover:text-foreground"
-                  onClick={() => openFilePicker("replace")}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "copy";
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const file = e.dataTransfer.files?.[0];
-                    if (!file) return;
-                    void loadDataSourceFile(file, "replace");
-                  }}
-                >
-                  <FilePlus2 className="h-4 w-4 opacity-50" aria-hidden />
-                </Button>
-              ) : (
-                <div className="overflow-hidden rounded-control border border-border bg-panel">
-                  {flatNodes.map((node, index) => {
-                    const meta = siblingMeta.get(node.entry.id);
-                    const prev = flatNodes[index - 1];
-                    // Hairline between consecutive roots (source → step, or
-                    // source → source). Nested children rely on the row band.
-                    const showTopRule = index > 0 && node.depth === 0;
-                    const prevIsSource =
-                      prev !== undefined &&
-                      (prev.entry instanceof DataSource ||
-                        prev.entry instanceof Session);
-                    const thisIsSource =
-                      node.entry instanceof DataSource ||
-                      node.entry instanceof Session;
-                    // Stronger seam when a new source starts after steps.
-                    const sourceSectionStart =
-                      showTopRule && thisIsSource && !prevIsSource;
-                    return (
-                      <div
-                        key={node.entry.id}
-                        className={cn(
-                          showTopRule && "border-t border-border",
-                          sourceSectionStart && "border-border",
-                        )}
-                      >
-                        <SortableModifierItem
-                          modifier={node.entry}
-                          selected={selectedId === node.entry.id}
-                          depth={node.depth}
-                          hasChildren={node.children.length > 0}
-                          isExpanded={expandedIds.has(node.entry.id)}
-                          isFirstSibling={meta?.isFirstSibling}
-                          isLastSibling={meta?.isLastSibling}
-                          onSelect={() => onSelectModifier(node.entry.id)}
-                          onToggle={() => onToggleModifier(node.entry)}
-                          onToggleExpand={() => onToggleExpand(node.entry.id)}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </SortableContext>
-          </DndContext>
-
-          <div className="flex items-center justify-end gap-1.5 pt-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="hidden"
-              onChange={handleDataSourceFile}
-              accept={getAllAcceptExtensions()}
-            />
-            <PipelineAddMenu
-              modifiers={availableEntries}
-              hasSources={hasSources}
-              wrapEnabled={app?.wrapEnabled ?? false}
-              onOpenFile={openFilePicker}
-              onStream={() => setStreamDialogOpen(true)}
-              onAddModifier={pickModifier}
-              onToggleWrap={toggleWrapPbc}
-            />
-            <IconAction
-              icon={<Minus />}
-              label="Remove selected modifier"
-              disabled={!selectedId}
-              onClick={() => {
-                if (selectedId) onRemoveModifier(selectedId);
-              }}
-            />
-          </div>
+            {flatNodes.length === 0 ? null : (
+              <div className={styles.surface}>
+                {flatNodes.map((node, index) => {
+                  const meta = siblingMeta.get(node.entry.id);
+                  const prev = flatNodes[index - 1];
+                  // Hairline between consecutive roots (source → step, or
+                  // source → source). Nested children rely on the row band.
+                  const showTopRule = index > 0 && node.depth === 0;
+                  const prevIsSource =
+                    prev !== undefined &&
+                    (prev.entry instanceof DataSource ||
+                      prev.entry instanceof Session);
+                  const thisIsSource =
+                    node.entry instanceof DataSource ||
+                    node.entry instanceof Session;
+                  // Stronger seam when a new source starts after steps.
+                  const sourceSectionStart =
+                    showTopRule && thisIsSource && !prevIsSource;
+                  return (
+                    <div
+                      key={node.entry.id}
+                      className={mergeClasses(
+                        showTopRule && styles.content,
+                        sourceSectionStart && styles.content2,
+                      )}
+                    >
+                      <SortableModifierItem
+                        busy={pipelineOperationRunning}
+                        modifier={node.entry}
+                        selected={selectedId === node.entry.id}
+                        depth={node.depth}
+                        hasChildren={node.children.length > 0}
+                        isExpanded={expandedIds.has(node.entry.id)}
+                        isFirstSibling={meta?.isFirstSibling}
+                        isLastSibling={meta?.isLastSibling}
+                        onRemove={() => onRemoveModifier(node.entry.id)}
+                        onSelect={() => onSelectModifier(node.entry.id)}
+                        onToggle={() => onToggleModifier(node.entry)}
+                        onToggleExpand={() => onToggleExpand(node.entry.id)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </PipelineSortContext>
         </div>
-      </ScrollArea>
+      </div>
 
       <DrawBoxDialog
         open={drawBoxDialogOpen}
         form={drawBoxForm}
-        valid={drawBoxSpecFromForm(drawBoxForm) !== null}
+        valid={
+          !pipelineOperationRunning && drawBoxSpecFromForm(drawBoxForm) !== null
+        }
         onOpenChange={setDrawBoxDialogOpen}
         onFormChange={setDrawBoxForm}
         onSubmit={addManualDrawBox}
@@ -514,38 +531,59 @@ function StreamSourceDialog({
   onAddressChange,
   onSubmit,
 }: StreamSourceDialogProps) {
+  const styles = useStyles();
+
   const valid = /^wss?:\/\/.+/.test(address.trim());
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-dialog-sm gap-3 p-4">
-        <DialogHeader>
-          <DialogTitle className="text-body">Live stream</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-2 text-label">
-          <Input
-            className="h-control-compact font-mono text-label"
-            aria-label="Producer WebSocket address"
-            placeholder="ws://host:8765"
-            value={address}
-            onChange={(e) => onAddressChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && valid && !busy) onSubmit();
-            }}
-          />
-        </div>
-        <DialogFooter>
-          <ViewerAction
-            purpose="dismiss"
-            onClick={() => onOpenChange(false)}
-            disabled={busy}
+    <Dialog open={open} onOpenChange={(_, { open }) => onOpenChange(open)}>
+      <DialogSurface className={styles.dialogSurface}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
           >
-            Cancel
-          </ViewerAction>
-          <ViewerAction onClick={onSubmit} disabled={!valid || busy}>
-            Connect
-          </ViewerAction>
-        </DialogFooter>
-      </DialogContent>
+            Live stream
+          </DialogTitle>
+          <DialogContent>
+            <div className={styles.content3}>
+              <Input
+                appearance="underline"
+                className={styles.input2}
+                aria-label="Producer WebSocket address"
+                placeholder="ws://host:8765"
+                value={address}
+                onChange={(e) => onAddressChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && valid && !busy) onSubmit();
+                }}
+              />
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() => onOpenChange(false)}
+              disabled={busy}
+              appearance="secondary"
+              size="small"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={onSubmit}
+              disabled={!valid || busy}
+              appearance="primary"
+              size="small"
+            >
+              Connect
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 }
@@ -567,6 +605,8 @@ function DrawBoxDialog({
   onFormChange,
   onSubmit,
 }: DrawBoxDialogProps) {
+  const styles = useStyles();
+
   const setField =
     (key: keyof DrawBoxForm) => (event: React.ChangeEvent<HTMLInputElement>) =>
       onFormChange({ ...form, [key]: event.target.value });
@@ -574,64 +614,85 @@ function DrawBoxDialog({
     onFormChange({ ...form, [key]: checked });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-dialog-sm gap-3 p-4">
-        <DialogHeader>
-          <DialogTitle className="text-body">Simulation cell</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3 text-label">
-          <BoxVectorInputs
-            label="Lengths"
-            axes={["lx", "ly", "lz"]}
-            values={[form.lx, form.ly, form.lz]}
-            min="0"
-            onChange={[setField("lx"), setField("ly"), setField("lz")]}
-          />
-          <BoxVectorInputs
-            label="Tilts (LAMMPS)"
-            axes={["xy", "xz", "yz"]}
-            values={[form.xy, form.xz, form.yz]}
-            onChange={[setField("xy"), setField("xz"), setField("yz")]}
-          />
-          <div className="space-y-1">
-            <Label className="text-label font-semibold">PBC</Label>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  ["px", "X"],
-                  ["py", "Y"],
-                  ["pz", "Z"],
-                ] as const
-              ).map(([key, label]) => (
-                <label
-                  key={key}
-                  htmlFor={`pbc-${key}`}
-                  className="flex h-control-compact items-center gap-2 rounded-control border px-2 text-label"
-                >
-                  <Checkbox
-                    id={`pbc-${key}`}
-                    checked={form[key]}
-                    onCheckedChange={(checked) => setPbc(key)(checked === true)}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-        </div>
-        <DialogFooter>
-          <ViewerAction
-            type="button"
-            purpose="dismiss"
-            onClick={() => onOpenChange(false)}
+    <Dialog open={open} onOpenChange={(_, { open }) => onOpenChange(open)}>
+      <DialogSurface className={styles.dialogSurface}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
           >
-            Cancel
-          </ViewerAction>
-          <ViewerAction type="button" disabled={!valid} onClick={onSubmit}>
-            Add
-          </ViewerAction>
-        </DialogFooter>
-      </DialogContent>
+            Simulation cell
+          </DialogTitle>
+          <DialogContent>
+            <div className={styles.content4}>
+              <BoxVectorInputs
+                label="Lengths"
+                axes={["lx", "ly", "lz"]}
+                values={[form.lx, form.ly, form.lz]}
+                min="0"
+                onChange={[setField("lx"), setField("ly"), setField("lz")]}
+              />
+              <BoxVectorInputs
+                label="Tilts (LAMMPS)"
+                axes={["xy", "xz", "yz"]}
+                values={[form.xy, form.xz, form.yz]}
+                onChange={[setField("xy"), setField("xz"), setField("yz")]}
+              />
+              <div className={styles.content5}>
+                <Label className={styles.label}>PBC</Label>
+                <div className={styles.grid}>
+                  {(
+                    [
+                      ["px", "X"],
+                      ["py", "Y"],
+                      ["pz", "Z"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label
+                      key={key}
+                      htmlFor={`pbc-${key}`}
+                      className={styles.label2}
+                    >
+                      <Checkbox
+                        id={`pbc-${key}`}
+                        checked={form[key]}
+                        onChange={(_, { checked }) =>
+                          setPbc(key)(checked === true)
+                        }
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              appearance="secondary"
+              size="small"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!valid}
+              onClick={onSubmit}
+              appearance="primary"
+              size="small"
+            >
+              Add
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 }
@@ -655,21 +716,25 @@ function BoxVectorInputs({
   min,
   onChange,
 }: BoxVectorInputsProps) {
+  const styles = useStyles();
+
   return (
-    <div className="space-y-1">
-      <Label className="text-label font-semibold">{label}</Label>
-      <div className="grid grid-cols-3 gap-2">
+    <div className={styles.content5}>
+      <Label className={styles.label}>{label}</Label>
+      <div className={styles.grid}>
         {axes.map((axis, index) => (
-          <div key={axis} className="space-y-1">
-            <span className="text-micro text-muted-foreground">{axis}</span>
+          <div key={axis} className={styles.content5}>
+            <span className={styles.text}>{axis}</span>
             <Input
+              appearance="underline"
+              input={{ style: { textAlign: "end" } }}
               type="number"
               min={min}
               step="0.1"
               value={values[index]}
               onChange={onChange[index]}
               aria-label={`${label} ${axis}`}
-              className="h-control-compact px-2 text-label"
+              className={styles.input3}
             />
           </div>
         ))}

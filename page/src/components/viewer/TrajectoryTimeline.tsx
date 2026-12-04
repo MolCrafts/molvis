@@ -1,9 +1,53 @@
+import {
+  makeStyles,
+  mergeClasses,
+  Select,
+  Slider,
+  tokens,
+} from "@fluentui/react-components";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/utils";
+
+import { playbackSpeeds } from "./playback-speed";
 import { TrajectoryPlaybackControls } from "./TrajectoryPlaybackControls";
-import { TrajectoryScrub } from "./TrajectoryScrub";
+
+const useStyles = makeStyles({
+  row: {
+    position: "relative",
+    display: "flex",
+    minHeight: "2.5rem",
+    width: "100%",
+    boxSizing: "border-box",
+    minWidth: "0px",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalMNudge,
+    paddingInline: tokens.spacingHorizontalMNudge,
+    color: tokens.colorNeutralForeground1,
+  },
+  content: { minWidth: "0px", flex: "1" },
+  slider: { width: "100%", minWidth: 0 },
+  surface: {
+    flexShrink: "0",
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorNeutralBackground3,
+    paddingInline: tokens.spacingHorizontalSNudge,
+    paddingBlock: tokens.spacingVerticalXXS,
+  },
+  content2: {
+    textAlign: "right",
+    fontFamily: tokens.fontFamilyBase,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: "1",
+    fontVariantNumeric: "tabular-nums",
+  },
+  label: {
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorNeutralForeground1,
+  },
+  text: { color: tokens.colorNeutralForeground2 },
+});
 
 interface TrajectoryTimelineProps {
   app: Molvis | null;
@@ -67,6 +111,8 @@ export const TrajectoryTimeline: React.FC<TrajectoryTimelineProps> = ({
   indexComplete = true,
   compact = false,
 }) => {
+  const styles = useStyles();
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentFrame, setCurrentFrame] = useState(0);
   const [speed, setSpeed] = useState<number>(1);
@@ -215,39 +261,12 @@ export const TrajectoryTimeline: React.FC<TrajectoryTimelineProps> = ({
   const displayFrame = totalFrames > 0 ? currentFrame + 1 : 0;
 
   return (
-    <div className="relative flex h-full w-full min-w-0 items-center gap-2.5 px-2.5 text-foreground">
-      <div className="min-w-0 flex-1">
-        <TrajectoryScrub
-          value={currentFrame}
-          max={Math.max(0, totalFrames - 1)}
-          disabled={!app || totalFrames <= 1}
-          onValueChange={handleScrubChange}
-          onValueCommit={handleScrubCommit}
-        />
-      </div>
-
-      <div
-        className={cn(
-          "shrink-0 rounded-control bg-muted px-1.5 py-0.5",
-          "text-right font-mono text-micro tabular-nums leading-none",
-        )}
-        style={{ width: frameReadoutWidth(totalFrames) }}
-        title={`Frame ${displayFrame} of ${totalFrames}${indexComplete ? "" : " (indexing)"}`}
-        aria-live="off"
-      >
-        <span className="font-semibold text-foreground">{displayFrame}</span>
-        <span className="text-muted-foreground">
-          /{totalFrames}
-          {indexComplete ? "" : "…"}
-        </span>
-      </div>
-
+    <div className={styles.row}>
       <TrajectoryPlaybackControls
         compact={compact}
         isPlaying={isPlaying}
-        disabled={!app}
+        disabled={!app || totalFrames <= 1}
         speed={speed}
-        onSpeedChange={setSpeed}
         onFirstFrame={goToStart}
         onPreviousFrame={stepBack}
         onTogglePlayback={togglePlay}
@@ -255,6 +274,47 @@ export const TrajectoryTimeline: React.FC<TrajectoryTimelineProps> = ({
         onLastFrame={goToEnd}
         lastFrameLabel={indexComplete ? "Last frame" : "Last indexed frame"}
       />
+      <div className={styles.content}>
+        <Slider
+          aria-label="Trajectory frame"
+          min={0}
+          className={styles.slider}
+          value={currentFrame}
+          max={Math.max(0, totalFrames - 1)}
+          disabled={!app || totalFrames <= 1}
+          onChange={(_, data) => handleScrubChange(data.value)}
+          onPointerUp={() => handleScrubCommit(currentFrameRef.current)}
+          onPointerCancel={() => handleScrubCommit(currentFrameRef.current)}
+          onKeyUp={() => handleScrubCommit(currentFrameRef.current)}
+        />
+      </div>
+
+      <div
+        className={mergeClasses(styles.surface, styles.content2)}
+        style={{ width: frameReadoutWidth(totalFrames) }}
+        title={`Frame ${displayFrame} of ${totalFrames}${indexComplete ? "" : " (indexing)"}`}
+        aria-live="off"
+      >
+        <span className={styles.label}>{displayFrame}</span>
+        <span className={styles.text}>
+          / {totalFrames}
+          {indexComplete ? "" : "…"}
+        </span>
+      </div>
+
+      <Select
+        appearance="underline"
+        size="small"
+        aria-label="Playback speed"
+        value={String(speed)}
+        onChange={(_, data) => setSpeed(Number(data.value))}
+      >
+        {playbackSpeeds.map((rate) => (
+          <option key={rate} value={rate}>
+            {rate}×
+          </option>
+        ))}
+      </Select>
     </div>
   );
 };

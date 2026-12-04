@@ -1,15 +1,25 @@
 import { AtomSpecies, toDomainUint } from "@molcrafts/molvis-core";
-import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { Block, type Box, Frame } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
-import { PeriodicTable } from "../system/elements";
+import { shouldDrawBox } from "../io/box_presence";
+import { normalizeElement, PeriodicTable } from "../system/elements";
 import {
   isExactOrigin,
   shouldSkipOriginSentinelsForFrame,
 } from "../system/occupancy";
+import { type BondPairSpec, BondPairTable } from "./bond_pairs";
 import { SpatialNeighborQuery } from "./neighbor_list";
+import {
+  BOND_IMAGE_COLUMNS,
+  needsExplicitImages,
+  periodicImagePairs,
+} from "./periodic_images";
 
-/** How a pair of atoms is judged to be bonded. */
-export type BondCriterion = "distance" | "covalent";
+/**
+ * How a pair of atoms is judged to be bonded: a fixed `distance`, summed
+ * `covalent` radii, or per-element-pair windows (`pairs`, VESTA style).
+ */
+export type BondCriterion = "distance" | "covalent" | "pairs";
 
 /** Fallback covalent radius (carbon, Å) when an element is unknown. */
 const FALLBACK_RADIUS = 0.77;
@@ -27,8 +37,13 @@ export class PerceiveBonds {
   cutoff = 1.8;
   /** Scale on summed covalent radii (`covalent` criterion). */
   tolerance = 1.2;
-  /** Lower distance bound in Å; pairs closer than this are rejected. */
+  /**
+   * Lower distance bound in Å; pairs closer than this are rejected
+   * (`distance` / `covalent` — a pair spec carries its own `min`).
+   */
   minDistance = 0.4;
+  /** Element-pair windows (`pairs` criterion). */
+  pairs: readonly BondPairSpec[] = [];
 
   /** True when `frame` has the string `element` column covalent mode needs. */
   static hasElementData(frame: Frame): boolean {
@@ -61,18 +76,22 @@ export class PerceiveBonds {
     if (!coords) return input;
 
     const elements = new AtomSpecies(atoms).has()
-      ? new AtomSpecies(atoms).symbols()
+      ? new AtomSpecies(atoms).symbols().map(normalizeElement)
       : undefined;
-    if (this.criterion === "covalent" && !elements) return input;
+    if (this.criterion !== "distance" && !elements) return input;
 
     const radii = elements
       ? elements.map((el) => PeriodicTable[el]?.radius ?? FALLBACK_RADIUS)
       : undefined;
+    const pairTable =
+      this.criterion === "pairs" ? new BondPairTable(this.pairs) : undefined;
 
-    const searchCutoff = this.searchCutoff(radii);
+    const searchCutoff = pairTable
+      ? pairTable.maxLength
+      : this.searchCutoff(radii);
     if (searchCutoff <= 0) return input;
 
-    const minSq = this.minDistance * this.minDistance;
+    const minSq = pairTable ? 0 : this.minDistance * this.minDistance;
     const tol = this.tolerance;
     const fixedSq = this.cutoff * this.cutoff;
     const covalent = this.criterion === "covalent";
@@ -95,6 +114,26 @@ export class PerceiveBonds {
     // so k coincident sentinels land in one cell and generate O(k²) pairs
     // before a per-pair check could discard them.
     const literalXyz = coords.columns.x === "x";
+    // A cell too thin for the minimum image: an A1–A2 pair can bond through
+    // two images (cubic SrTiO3, Ti–O), so list each image as its own bond.
+    const cell = literalXyz && pairTable && elements ? input.box : undefined;
+    if (
+      cell &&
+      pairTable &&
+      elements &&
+      shouldDrawBox(cell) &&
+      needsExplicitImages(cell, searchCutoff)
+    ) {
+      return PerceiveBonds.pairsThroughImages(
+        input,
+        atoms,
+        cell,
+        pairTable,
+        elements,
+        dropSentinels,
+        searchCutoff,
+      );
+    }
     let searchFrame: Frame;
     let tempFrame: Frame | undefined;
     // Maps a search-frame row back to its original atom index; undefined when
@@ -162,6 +201,14 @@ export class PerceiveBonds {
         const oi = indexMap ? indexMap[iIdx[p]] : iIdx[p];
         const oj = indexMap ? indexMap[jIdx[p]] : jIdx[p];
 
+        if (pairTable && elements) {
+          if (pairTable.match(elements[oi], elements[oj], Math.sqrt(d2))) {
+            bondI.push(oi);
+            bondJ.push(oj);
+          }
+          continue;
+        }
+
         let thresholdSq: number;
         if (covalent && radii) {
           const sum = (radii[oi] + radii[oj]) * tol;
@@ -197,19 +244,86 @@ export class PerceiveBonds {
     return 2 * maxRadius * this.tolerance;
   }
 
+  /**
+   * `pairs` bonds in a cell too thin for the minimum image: one bond row per
+   * lattice image a pair bonds through, with its image columns. Origin
+   * sentinels are left out of the search when `dropSentinels`.
+   */
+  private static pairsThroughImages(
+    input: Frame,
+    atoms: Block,
+    box: Box,
+    pairTable: BondPairTable,
+    elements: readonly string[],
+    dropSentinels: boolean,
+    cutoff: number,
+  ): Frame {
+    const coords = viewAtomCoords(atoms);
+    if (!coords) return input;
+    const bondI: number[] = [];
+    const bondJ: number[] = [];
+    const kept: number[] = [];
+    for (let i = 0; i < atoms.nRows; i++) {
+      const sentinel =
+        dropSentinels && isExactOrigin(coords.x[i], coords.y[i], coords.z[i]);
+      if (!sentinel) kept.push(i);
+    }
+    const pairs = periodicImagePairs(
+      kept.map((i) => coords.x[i]),
+      kept.map((i) => coords.y[i]),
+      kept.map((i) => coords.z[i]),
+      box,
+      cutoff,
+    );
+    const images: number[] = [];
+    for (let p = 0; p < pairs.count; p++) {
+      const oi = kept[pairs.i[p]];
+      const oj = kept[pairs.j[p]];
+      if (!pairTable.match(elements[oi], elements[oj], pairs.distance[p])) {
+        continue;
+      }
+      bondI.push(oi);
+      bondJ.push(oj);
+      images.push(...pairs.image.subarray(3 * p, 3 * p + 3));
+    }
+    return PerceiveBonds.withBonds(input, atoms, bondI, bondJ, images);
+  }
+
+  /**
+   * `input` with its `bonds` block replaced by the perceived pairs, with
+   * {@link BOND_IMAGE_COLUMNS} when `images` (xyz triples) are given. Every
+   * other block, the metadata and the box carry over unchanged.
+   */
   private static withBonds(
     input: Frame,
     atoms: Block,
     bondI: number[],
     bondJ: number[],
+    images?: readonly number[],
   ): Frame {
     const result = new Frame();
     result.set("atoms", atoms);
+    for (const name of input.keys()) {
+      if (name === "atoms" || name === "bonds") continue;
+      result.set(name, input.get(name));
+    }
+    for (const key of input.metaKeys()) {
+      const value = input.getMeta(key);
+      if (value !== undefined) result.setMeta(key, value);
+    }
 
     if (bondI.length > 0) {
       const bonds = new Block();
       bonds.set("atomi", toDomainUint(bondI));
       bonds.set("atomj", toDomainUint(bondJ));
+      if (images) {
+        BOND_IMAGE_COLUMNS.forEach((name, d) => {
+          bonds.set(
+            name,
+            Int32Array.from(bondI, (_, b) => images[3 * b + d]),
+          );
+        });
+      }
       result.set("bonds", bonds);
     }
 

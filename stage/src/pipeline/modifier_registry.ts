@@ -1,6 +1,7 @@
 import { AffineTransformationModifier } from "../modifiers/AffineTransformationModifier";
 import { AssignColorModifier } from "../modifiers/AssignColorModifier";
 import { AtomColorModifier } from "../modifiers/AtomColorModifier";
+import { BoundaryModifier } from "../modifiers/BoundaryModifier";
 import { CameraTrackModifier } from "../modifiers/CameraTrackModifier";
 import { CenterOfMassModifier } from "../modifiers/CenterOfMassModifier";
 import { ClusterModifier } from "../modifiers/ClusterModifier";
@@ -239,6 +240,13 @@ export class ModifierRegistry {
       "Modification",
       () => new ReplicateModifier(nextModifierId("replicate")),
     );
+    // VESTA boundary: auto-attaches to a crystal cell (`matches`), and is
+    // user-addable to any periodic frame.
+    ModifierRegistry.register(
+      BoundaryModifier.NAME,
+      "Modification",
+      () => new BoundaryModifier(nextModifierId("boundary")),
+    );
     ModifierRegistry.register(
       UnwrapTrajectoriesModifier.NAME,
       "Modification",
@@ -375,11 +383,15 @@ export class ModifierRegistry {
         { userAddable: false },
       );
     }
+    // Create bonds' draw companion: element-pair specs with `polyhedra` set
+    // produce the polyhedra it paints. Registered (out of the Add menu) so
+    // saved projects and state-sync rebuild it; an orphan would paint nothing.
     ModifierRegistry.register(
       CoordinationPolyhedraModifier.NAME,
       "Visualization",
       () =>
         new CoordinationPolyhedraModifier(nextModifierId("coord-polyhedra")),
+      { userAddable: false },
     );
     ModifierRegistry.register(
       TrajectoryLinesModifier.NAME,

@@ -16,6 +16,8 @@ import {
   type Modifier,
   ModifierCapability,
   producesGeometry,
+  type SharedDrawUser,
+  usesSharedDraw,
 } from "./modifier";
 import {
   generateNatoId,
@@ -32,8 +34,10 @@ import {
 
 export interface AddModifierOptions {
   /**
-   * Give a `ProducesGeometry` modifier its draw companion. Default true.
-   * Set false when the caller supplies the draw itself.
+   * Give a `ProducesGeometry` modifier its draw companion, and a
+   * {@link SharedDrawUser} its shared layer when none is present. Default
+   * true. Set false when the caller supplies the draws itself (project
+   * load, state sync).
    */
   attachDraw?: boolean;
 }
@@ -191,13 +195,39 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
 
   /** Index of the first `Draws`-capability modifier, or `null` if there is none. */
   private firstDrawIndex(): number | null {
-    const i = this.entries.findIndex(
-      (e) =>
-        !(e instanceof DataSource) &&
-        !(e instanceof Session) &&
-        (e as Modifier).capabilities.has(ModifierCapability.Draws),
+    return this.firstIndexWith(ModifierCapability.Draws);
+  }
+
+  /**
+   * The order around an `EndsPeriodicCell` step (Boundary) holds: every
+   * `NeedsPeriodicCell` step sits before the first one, and every
+   * `PerceivesBonds` step after the last one.
+   */
+  private keepsCellOrder(): boolean {
+    const cap = ModifierCapability;
+    const ends = this.firstIndexWith(cap.EndsPeriodicCell);
+    if (ends === null) return true;
+    const lastEnds = this.lastIndexWith(cap.EndsPeriodicCell) ?? ends;
+    const lastReader = this.lastIndexWith(cap.NeedsPeriodicCell);
+    const firstBonds = this.firstIndexWith(cap.PerceivesBonds);
+    return (
+      (lastReader === null || lastReader < ends) &&
+      (firstBonds === null || firstBonds > lastEnds)
     );
+  }
+
+  /** Index of the first modifier with `capability`, or `null` if there is none. */
+  private firstIndexWith(capability: ModifierCapability): number | null {
+    const i = this.entries.findIndex((e) => hasCapability(e, capability));
     return i === -1 ? null : i;
+  }
+
+  /** Index of the last modifier with `capability`, or `null` if there is none. */
+  private lastIndexWith(capability: ModifierCapability): number | null {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      if (hasCapability(this.entries[i], capability)) return i;
+    }
+    return null;
   }
 
   /**
@@ -212,6 +242,15 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    * `Draws` (e.g. DrawRibbon does both) and pure `Draws` modifiers
    * append normally, preserving the user's left-to-right ordering of
    * draw layers.
+   *
+   * A `NeedsPeriodicCell` modifier (Replicate) is further moved before the
+   * first `EndsPeriodicCell` one (Boundary): it reads the cell the other
+   * turns into a finite cluster. An `EndsPeriodicCell` modifier goes before
+   * the first `PerceivesBonds` one (Create bonds) and a `PerceivesBonds` one
+   * after the last `EndsPeriodicCell`: Boundary copies atoms alone, so the
+   * bonds are perceived over its copies. When both rules cannot hold (a
+   * cell reader already sits below a bond step), the cell rule wins and
+   * Boundary reports the bonds it was given instead of drawing.
    */
   addModifier(modifier: Modifier, options?: AddModifierOptions): void {
     this.assignId(modifier);
@@ -229,15 +268,48 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       const firstDraw = this.firstDrawIndex();
       if (firstDraw !== null) insertIndex = firstDraw;
     }
+    // A step that reads the periodic cell goes before the step that ends
+    // it (Replicate before Boundary), or it would tile the finite cluster.
+    if (modifier.capabilities.has(ModifierCapability.NeedsPeriodicCell)) {
+      const ends = this.firstIndexWith(ModifierCapability.EndsPeriodicCell);
+      if (ends !== null && ends < insertIndex) insertIndex = ends;
+    }
+    // Boundary goes before the step that perceives bonds, and that step
+    // after Boundary: Boundary cannot carry a bonds block.
+    if (modifier.capabilities.has(ModifierCapability.EndsPeriodicCell)) {
+      const bonds = this.firstIndexWith(ModifierCapability.PerceivesBonds);
+      if (bonds !== null && bonds < insertIndex) insertIndex = bonds;
+      const reader = this.lastIndexWith(ModifierCapability.NeedsPeriodicCell);
+      if (reader !== null && reader >= insertIndex) insertIndex = reader + 1;
+    }
+    if (modifier.capabilities.has(ModifierCapability.PerceivesBonds)) {
+      const ends = this.lastIndexWith(ModifierCapability.EndsPeriodicCell);
+      if (ends !== null && ends >= insertIndex) insertIndex = ends + 1;
+    }
     this.entries.splice(insertIndex, 0, modifier);
     this.emit(PipelineEvents.ENTRY_ADDED, {
       entry: modifier,
       index: insertIndex,
     });
 
-    if (options?.attachDraw !== false && producesGeometry(modifier)) {
-      this.attachDraw(modifier);
+    if (options?.attachDraw !== false) {
+      if (producesGeometry(modifier)) this.attachDraw(modifier);
+      if (usesSharedDraw(modifier)) this.attachSharedDraw(modifier);
     }
+  }
+
+  /**
+   * Give `user` its shared draw layer unless one of that name is already in
+   * the list (enabled or not — an unchecked layer is the user's choice).
+   * It nests under the first data source, where the same layer sits when a
+   * file brings it along.
+   */
+  private attachSharedDraw(user: Modifier & SharedDrawUser): void {
+    const draw = user.createSharedDraw();
+    if (this.modifiers().some((m) => m.name === draw.name)) return;
+    this.addModifier(draw);
+    const source = this.sources()[0];
+    if (source) this.setSourceOwner(draw.id, source.id);
   }
 
   /**
@@ -438,6 +510,12 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    * list, which is what the UI drags over. Reordering a {@link DataSource}
    * changes nothing about the computed frame — composition does not read list
    * position — so it is a display-order change only.
+   *
+   * A move that would put a `NeedsPeriodicCell` step after an
+   * `EndsPeriodicCell` one, or a `PerceivesBonds` step before one, is
+   * refused (`false`, the list unchanged): the order {@link addModifier}
+   * establishes holds for a drag too, or the reader would see the finite
+   * cluster instead of the cell, and Boundary a bonds block it cannot copy.
    */
   reorderEntry(entryId: string, newIndex: number): boolean {
     const oldIndex = this.entries.findIndex((e) => e.id === entryId);
@@ -445,8 +523,16 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       return false;
     }
 
+    // A list already out of order (see addModifier) stays draggable, so the
+    // user can mend it; a list in order is never broken by a drag.
+    const ordered = this.keepsCellOrder();
     const [entry] = this.entries.splice(oldIndex, 1);
     this.entries.splice(newIndex, 0, entry);
+    if (ordered && !this.keepsCellOrder()) {
+      this.entries.splice(newIndex, 1);
+      this.entries.splice(oldIndex, 0, entry);
+      return false;
+    }
     this.emit(PipelineEvents.ENTRY_REORDERED, {
       entry,
       oldIndex,
@@ -708,6 +794,18 @@ function bandPriority(m: Modifier): number {
   if (caps.has(ModifierCapability.ProducesGeometry) && !draws) return 5;
   // Draws and dual-capability modifiers render last.
   return 6;
+}
+
+/** Whether `entry` is a modifier (not a source or the session) with `capability`. */
+function hasCapability(
+  entry: PipelineEntry,
+  capability: ModifierCapability,
+): boolean {
+  return (
+    !(entry instanceof DataSource) &&
+    !(entry instanceof Session) &&
+    (entry as Modifier).capabilities.has(capability)
+  );
 }
 
 function isFrameBoxProvider(modifier: Modifier): boolean {

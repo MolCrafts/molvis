@@ -2,12 +2,12 @@ import { Matrix, type Mesh, type Scene, Vector3 } from "@babylonjs/core";
 import { toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import * as keys from "@molcrafts/molvis-core/keys";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { type Block, Frame as MolrsFrame } from "@molcrafts/molvis-core/molrs";
+import { Frame as MolrsFrame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import type { SceneIndex } from "../scene_index";
 import { materializeFrameFromScene } from "../scene_sync";
 import type { SelectedEntity } from "../selection_manager";
-import { DType } from "../utils/dtype";
+import { gatherRows } from "../system/block_rows";
 import { Command, command } from "./base";
 import { commands } from "./registry";
 
@@ -223,57 +223,6 @@ export class MoveSelectionCommand extends Command<void> {
       );
       if (bondPool) bondPool.uploadBuffer("matrix");
       else bondMesh.thinInstanceBufferUpdated("matrix");
-    }
-  }
-}
-
-/**
- * Copy the rows at `indices` out of `source` into `target`, column by column.
- *
- * Dispatches on each column's own dtype, so every column the source carries —
- * `charge`, `mol_id`, a force vector, anything — comes along. Row indices that
- * fall outside the block are skipped.
- */
-function gatherRows(source: Block, target: Block, indices: number[]): void {
-  const nrows = source.nRows;
-  const rows = indices.filter(
-    (i) => Number.isInteger(i) && i >= 0 && i < nrows,
-  );
-
-  for (const rawKey of source.keys()) {
-    const key = String(rawKey);
-    switch (source.dtype(key)) {
-      case DType.Float: {
-        const column = source.view(key) as Float64Array;
-        target.set(
-          key,
-          Float64Array.from(rows, (i) => column[i]),
-        );
-        break;
-      }
-      case DType.Int: {
-        const column = source.view(key) as Int32Array;
-        target.set(
-          key,
-          Int32Array.from(rows, (i) => column[i]),
-        );
-        break;
-      }
-      case DType.Uint: {
-        const column = source.view(key) as BigUint64Array;
-        target.set(key, toDomainUint(rows.map((i) => column[i])));
-        break;
-      }
-      case DType.String: {
-        const column = source.copy(key) as string[];
-        target.set(
-          key,
-          rows.map((i) => String(column[i])),
-        );
-        break;
-      }
-      // Any other dtype has no molrs-wasm accessor pair; leaving the column
-      // out is better than inventing values for it.
     }
   }
 }

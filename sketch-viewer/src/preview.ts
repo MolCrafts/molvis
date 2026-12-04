@@ -1,3 +1,4 @@
+import { productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
 /**
  * The read-only sketch board's header: the MolCrafts preview header
  * (`@molcrafts/ui/preview`, React in a shadow root), the same one MolPlot
@@ -7,11 +8,13 @@
  * The sketch engine stays React-free: only this host package loads the UI.
  */
 import type { SketchComposer } from "@molcrafts/molvis-sketch";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import type {
   MountedPreviewHeader,
   MountedPreviewNotice,
   PreviewAction,
   PreviewState,
+  PreviewTheme,
 } from "@molcrafts/ui/preview";
 
 export interface SketchPreview {
@@ -20,25 +23,19 @@ export interface SketchPreview {
   destroy(): void;
 }
 
-function loadUi() {
-  return Promise.all([
-    import("@molcrafts/ui/preview"),
-    import("@molcrafts/ui/styles.css?raw"),
-  ]).then(([mount, css]) => ({ mount, stylesheet: css.default }));
-}
-
 /**
  * Mount the header for a read-only composer. Title and state may be set
  * before the UI has loaded; they apply when it mounts. `null` for an editor.
  */
 export function createSketchPreview(
   composer: SketchComposer,
-  init: { title?: string; state?: PreviewState; theme?: "light" | "dark" } = {},
+  init: { title?: string; startDrawing(): void; reconnect?: () => void },
 ): SketchPreview | null {
   const slot = composer.previewSlot;
   if (!slot) return null;
   let title = init.title;
-  let state: PreviewState = init.state ?? { kind: "ready" };
+  let state: PreviewState = { kind: "ready" };
+  let fullscreenError: string | null = null;
   let header: MountedPreviewHeader | null = null;
   let notice: MountedPreviewNotice | null = null;
   let fileName: (
@@ -49,20 +46,22 @@ export function createSketchPreview(
   let destroyed = false;
 
   const noticeHost = slot.ownerDocument.createElement("div");
-  noticeHost.style.cssText =
-    "position:absolute;inset:0;pointer-events:none;z-index:1";
+  noticeHost.style.cssText = "position:absolute;inset:0";
   composer.stageElement.append(noticeHost);
 
-  const fail = (what: string, error: unknown) => {
-    state = {
-      kind: "error",
-      message: `${what}: ${error instanceof Error ? error.message : String(error)}`,
-    };
+  const setFullscreen = async (on: boolean) => {
+    try {
+      if (on) await composer.root.requestFullscreen();
+      else await slot.ownerDocument.exitFullscreen();
+      fullscreenError = null;
+    } catch (error) {
+      fullscreenError = error instanceof Error ? error.message : String(error);
+    }
     refresh();
   };
 
   const actions = (): PreviewAction[] => {
-    const empty = composer.counts().atoms === 0;
+    const empty = !composer.board.hasContent();
     const doc = slot.ownerDocument;
     const full = doc.fullscreenElement === composer.root;
     const list: PreviewAction[] = [
@@ -97,6 +96,16 @@ export function createSketchPreview(
         run: () => composer.board.zoomBy(0.8),
       },
     ];
+    if (state.kind === "error" && init.reconnect) {
+      list.unshift({
+        kind: "button",
+        id: "reconnect",
+        label: "Reconnect",
+        icon: "open",
+        group: "view",
+        run: init.reconnect,
+      });
+    }
     if (doc.fullscreenEnabled) {
       list.push({
         kind: "toggle",
@@ -105,66 +114,80 @@ export function createSketchPreview(
         icon: full ? "exit-fullscreen" : "fullscreen",
         group: "view",
         pressed: full,
-        onToggle: (next) =>
-          void (
-            next ? composer.root.requestFullscreen() : doc.exitFullscreen()
-          ).catch((error: unknown) =>
-            fail("Fullscreen is not allowed here", error),
-          ),
+        onToggle: (next) => void setFullscreen(next),
       });
     }
     list.push({
-      kind: "menu",
+      kind: "button",
       id: "export",
       label: "Export",
       icon: "export",
       group: "export",
       disabled: empty,
-      items: (["png", "svg"] as const).map((format) => ({
-        id: format,
-        label: format === "png" ? "PNG image" : "SVG vector",
-        run: () =>
-          void composer
-            .exportImage(format, fileName(title, format, "sketch"))
-            .catch((error: unknown) => fail("Export failed", error)),
-      })),
+      run: () => composer.openImageExport(fileName(title, "png", "sketch")),
     });
     return list;
   };
 
-  const shown = (): PreviewState =>
-    state.kind === "ready" && composer.counts().atoms === 0
-      ? { kind: "empty", message: "No molecule on the board." }
-      : state;
+  const shown = (): PreviewState => {
+    if (state.kind === "error") return state;
+    if (fullscreenError !== null) {
+      return {
+        kind: "error",
+        message: "Could not change fullscreen view.",
+        detail: fullscreenError,
+      };
+    }
+    if (state.kind === "ready" && !composer.board.hasContent()) {
+      return {
+        kind: "empty",
+        message: "No drawing on the board.",
+        action: { label: "Open editor", run: init.startDrawing },
+      };
+    }
+    return state;
+  };
 
   function refresh(): void {
     const { atoms, bonds } = composer.counts();
     const now = shown();
     header?.update({
       title,
-      state: now,
-      meta: atoms > 0 ? `${atoms} atoms · ${bonds} bonds` : undefined,
+      meta:
+        now.kind === "ready" && atoms > 0
+          ? `${atoms} atoms · ${bonds} bonds`
+          : undefined,
       actions: actions(),
     });
     notice?.update(now);
   }
 
   const unsubscribe = composer.board.subscribe(() => refresh());
+  const hostTheme = (): PreviewTheme | undefined => {
+    const scheme = getComputedStyle(slot).colorScheme;
+    return scheme === "light" || scheme === "dark" ? scheme : undefined;
+  };
+  const onTheme = () => {
+    const theme = hostTheme();
+    header?.setTheme(theme);
+    notice?.setTheme(theme);
+  };
+  window.addEventListener("molvis:theme-change", onTheme);
   const onFullscreen = () => refresh();
   slot.ownerDocument.addEventListener("fullscreenchange", onFullscreen);
 
-  loadUi()
-    .then(({ mount, stylesheet }) => {
+  import("@molcrafts/ui/preview")
+    .then((mount) => {
       if (destroyed) return;
       fileName = mount.previewFileName;
-      const options = { stylesheet, theme: init.theme };
+      const options = { theme: hostTheme() };
       header = mount.mountPreviewHeader(
         slot,
         {
           mode: "readonly",
-          product: "Sketch",
+          product: "MolVis Sketch",
+          productMarkUrl,
           title,
-          state: shown(),
           actions: actions(),
         },
         options,
@@ -173,7 +196,12 @@ export function createSketchPreview(
       refresh();
     })
     .catch((error: unknown) => {
-      slot.textContent = `Could not show the header: ${error instanceof Error ? error.message : String(error)}`;
+      slot.replaceChildren(
+        createNativeErrorBar({
+          sentence: "Could not show the preview header.",
+          detail: error instanceof Error ? error.message : String(error),
+        }),
+      );
     });
 
   return {
@@ -188,6 +216,7 @@ export function createSketchPreview(
     destroy() {
       destroyed = true;
       unsubscribe();
+      window.removeEventListener("molvis:theme-change", onTheme);
       slot.ownerDocument.removeEventListener("fullscreenchange", onFullscreen);
       header?.destroy();
       notice?.destroy();

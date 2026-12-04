@@ -1,5 +1,6 @@
+import { makeStyles, tokens } from "@fluentui/react-components";
 import type { AnalysisParamValues, Molvis } from "@molcrafts/molvis-stage";
-import { Callout, EmptyState } from "@molcrafts/ui";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useMemo, useState } from "react";
 import {
@@ -14,16 +15,24 @@ import { AnalysisRunBar } from "./AnalysisRunBar";
 import { ResultSection } from "./ResultSection";
 import { ResultView } from "./ResultView";
 
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    padding: tokens.spacingHorizontalS,
+  },
+});
+
 interface PluginAnalysisPanelProps {
   app: Molvis | null;
   analysisId: string;
 }
 
-interface RunState {
-  status: "idle" | "running" | "done" | "error";
-  result?: PluginAnalysisResult;
-  message?: string;
-}
+type RunState =
+  | { status: "idle" | "running" }
+  | { status: "done"; result: PluginAnalysisResult }
+  | { status: "error"; message: string };
 
 /**
  * Runs a page-side plugin analysis registered via `api.analysis.register`.
@@ -37,6 +46,8 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
   app,
   analysisId,
 }) => {
+  const styles = useStyles();
+
   const spec = getPluginAnalysisSpec(analysisId);
   const definition = useMemo(
     () => (spec ? pluginSpecToDefinition(spec) : null),
@@ -55,10 +66,9 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
 
   if (!spec || !definition) {
     return (
-      <EmptyState
-        density="compact"
-        title="Plugin compute unavailable"
-        description={`No active plugin registered compute '${analysisId}'.`}
+      <ErrorBar
+        sentence="Could not open the plugin analysis."
+        explanation={`No active plugin provides ${analysisId}. Check the plugin in Settings.`}
       />
     );
   }
@@ -87,16 +97,11 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
           disabled={!app}
           running={run.status === "running"}
           label={`Run ${spec.label}`}
-          hint={
-            run.status === "error" ? (
-              <span className="text-destructive">{run.message}</span>
-            ) : undefined
-          }
         />
       }
     >
       {definition.params.length > 0 && (
-        <div className="flex flex-col gap-2 p-2">
+        <div className={styles.column}>
           <AnalysisParamsForm
             params={definition.params}
             values={params}
@@ -106,9 +111,14 @@ export const PluginAnalysisPanel: React.FC<PluginAnalysisPanelProps> = ({
         </div>
       )}
 
-      {run.status === "error" && <Callout tone="error">{run.message}</Callout>}
+      {run.status === "error" && (
+        <ErrorBar
+          sentence={`Could not run ${spec.label}.`}
+          detail={run.message}
+        />
+      )}
 
-      {run.status === "done" && run.result && (
+      {run.status === "done" && (
         <ResultSection>
           {CustomResult ? (
             <CustomResult result={run.result} />

@@ -1,3 +1,4 @@
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import type { GUIComponent } from "../types";
 
 /** One `status-message` beat, as the app emits it. */
@@ -6,22 +7,13 @@ export interface StatusBeat {
   type: "info" | "error" | "success" | "warning";
   /** 0-100 while a run is in flight; absent for a terminal message. */
   progress?: number;
+  detail?: string;
 }
 
 /** How long a terminal (non-progress) message stays on screen. */
 const AUTO_HIDE_MS = 4000;
 
-/**
- * StatusPanel — renders the app's `status-message` stream.
- * Position: bottom-centre (the four corners are taken by view / mode / info /
- * perf).
- *
- * Until this existed, `status-message` had no renderer in the stage's own
- * chrome at all: it reached the console and the hosts that subscribe, so a
- * Quick look user saw neither load phases nor optimize progress — an empty
- * canvas and no explanation. The hover InfoPanel is left alone; status and
- * hover text are different streams and must not clobber each other.
- */
+/** Stage operation status, above the canvas between the view and mode controls. */
 export class StatusPanel implements GUIComponent {
   public element: HTMLElement;
   private label: HTMLElement;
@@ -30,18 +22,19 @@ export class StatusPanel implements GUIComponent {
 
   constructor() {
     this.element = document.createElement("div");
+    this.element.hidden = true;
     this.element.className = "molvis-panel molvis-status-panel";
 
     this.label = document.createElement("div");
     this.label.className = "molvis-status-panel__label";
     this.element.appendChild(this.label);
 
-    const track = document.createElement("div");
-    track.className = "molvis-status-panel__track";
-    this.bar = document.createElement("div");
-    this.bar.className = "molvis-status-panel__bar";
-    track.appendChild(this.bar);
-    this.element.appendChild(track);
+    this.element.setAttribute("role", "status");
+    this.bar = document.createElement("fluent-progress-bar");
+    this.bar.setAttribute("max", "100");
+    this.bar.setAttribute("aria-label", "Operation progress");
+    this.bar.hidden = true;
+    this.element.append(this.bar);
   }
 
   public mount(container: HTMLElement): void {
@@ -58,8 +51,8 @@ export class StatusPanel implements GUIComponent {
    * Show one status beat.
    *
    * A beat carrying `progress` is a run in flight: it stays until the next
-   * beat. A beat without one is terminal (loaded / failed) and auto-hides, so
-   * the canvas does not keep a stale line forever.
+   * beat. Successful terminal messages auto-hide. Failures stay available for
+   * inspection until dismissed or replaced.
    */
   public update(beat: StatusBeat): void {
     const { text, type, progress } = beat;
@@ -73,27 +66,37 @@ export class StatusPanel implements GUIComponent {
       this.hideTimer = null;
     }
 
-    this.label.textContent = line;
+    if (type === "error") {
+      this.label.replaceChildren(
+        createNativeErrorBar({
+          sentence: beat.detail ? line : "The stage operation failed.",
+          detail: beat.detail ?? line,
+          dismiss: () => this.hide(),
+        }),
+      );
+    } else {
+      this.label.textContent = line;
+    }
     this.element.dataset.type = type;
 
     const hasProgress = progress !== undefined && Number.isFinite(progress);
-    this.element.classList.toggle("has-progress", hasProgress);
+    this.bar.hidden = !hasProgress;
     if (hasProgress) {
       const clamped = Math.max(0, Math.min(100, progress as number));
-      this.bar.style.width = `${clamped}%`;
+      this.bar.setAttribute("value", String(clamped));
     }
     this.show();
 
-    if (!hasProgress) {
+    if (!hasProgress && type !== "error") {
       this.hideTimer = setTimeout(() => this.hide(), AUTO_HIDE_MS);
     }
   }
 
   public show(): void {
-    this.element.classList.add("visible");
+    this.element.hidden = false;
   }
 
   public hide(): void {
-    this.element.classList.remove("visible");
+    this.element.hidden = true;
   }
 }

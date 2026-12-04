@@ -1,5 +1,3 @@
-import type { DragEndEvent } from "@dnd-kit/core";
-import { arrayMove } from "@dnd-kit/sortable";
 import {
   CenterOfMassModifier,
   ClusterModifier,
@@ -18,17 +16,14 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
 import { usePointerDrag } from "@/hooks/usePointerDrag";
-import {
-  RESIZE_MAX_HEIGHT_RATIO,
-  RESIZE_MIN_HEIGHT_PX,
-} from "@/lib/viewer-layout";
+import { RESIZE_MAX_HEIGHT_RATIO, RESIZE_MIN_HEIGHT_PX } from "@/lib/layout";
 import { modifierUsesLeftConfig } from "@/plugins";
 import { useLeftShellOptional } from "@/ui/layout/LeftShellContext";
 import { getSelectedAtomIndices } from "../modifiers/selectionUtils";
 import { getDescendants } from "./tree_utils";
 
 /** Default share of the pipeline column for the properties pane. */
-const DEFAULT_PROPERTIES_RATIO = 0.38;
+const DEFAULT_PROPERTIES_RATIO = 0.5;
 /**
  * Properties pane always keeps this fraction of the right panel — selected or
  * empty — so the inspector region never collapses to a 40px stub.
@@ -67,7 +62,7 @@ interface PipelineState {
   handleAddModifier: (factory: () => Modifier) => void;
   handleRemoveModifier: (id: string) => void;
   handleToggleModifier: (entry: PipelineEntry) => void;
-  handleDragEnd: (event: DragEndEvent) => void;
+  handleReorder: (fromId: string, toId: string) => void;
   handleToggleExpand: (id: string) => void;
   handleConfirmDelete: () => void;
   handleCancelDelete: () => void;
@@ -429,18 +424,14 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
     [app, pipelineRunning, run],
   );
 
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      const { active, over } = event;
-
-      if (!app || pipelineRunning || !over || active.id === over.id) {
+  const handleReorder = useCallback(
+    (fromId: string, toId: string) => {
+      if (!app || pipelineRunning) {
         return;
       }
 
-      const oldIndex = entries.findIndex(
-        (modifier) => modifier.id === active.id,
-      );
-      const newIndex = entries.findIndex((modifier) => modifier.id === over.id);
+      const oldIndex = entries.findIndex((modifier) => modifier.id === fromId);
+      const newIndex = entries.findIndex((modifier) => modifier.id === toId);
 
       if (oldIndex < 0 || newIndex < 0) {
         return;
@@ -452,8 +443,11 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       const overIsSource = overModifier instanceof DataSource;
       if (activeIsSource !== overIsSource) return;
 
-      setEntries((current) => arrayMove(current, oldIndex, newIndex));
-      app.modifierPipeline.reorderEntry(active.id as string, newIndex);
+      // The pipeline may refuse the move (a periodic-cell step dragged past
+      // the step that ends the cell). An accepted move emits ENTRY_REORDERED,
+      // which reloads the list in the pipeline's order; moving it here too
+      // would move it twice, i.e. back.
+      if (!app.modifierPipeline.reorderEntry(fromId, newIndex)) return;
       void run(() => app.applyPipeline({ fullRebuild: true }), REORDER_COPY);
     },
     [app, entries, pipelineRunning, run],
@@ -499,7 +493,7 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
     handleAddModifier,
     handleRemoveModifier,
     handleToggleModifier,
-    handleDragEnd,
+    handleReorder,
     handleToggleExpand,
     handleConfirmDelete,
     handleCancelDelete,

@@ -1,5 +1,6 @@
 import { defineConfig } from "@rslib/core";
 import { rspack } from "@rspack/core";
+import { nativeIconAssets } from "../rslib.native-icons";
 
 /**
  * `@molcrafts/molvis-stage-viewer` — custom elements, not the 3D engine.
@@ -52,6 +53,7 @@ export default defineConfig({
     {
       format: "esm",
       bundle: true,
+      plugins: [nativeIconAssets],
       autoExternal: false,
       dts: false,
       source: {

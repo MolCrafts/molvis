@@ -13,14 +13,11 @@ export default defineConfig({
       bundle: false,
       dts: true,
       source: {
-        // Emit every module so subpath `./ui` resolves without a second bundle.
         entry: { index: "./src/**/*.{ts,tsx}" },
       },
       output: {
         target: "web",
         cleanDistPath: !watching,
-        // `./css` subpath export — the bundler emits it; no post-build script.
-        copy: [{ from: "./src/styles/shadcn.css", to: "styles/shadcn.css" }],
         externals: [
           "react",
           "react-dom",
@@ -30,9 +27,7 @@ export default defineConfig({
           // dist re-exports `@molcrafts/molvis-core/{command,events}` as bare
           // specifiers; keep them external explicitly, not by accident.
           "@molcrafts/molvis-core",
-          "@molcrafts/ui",
-          "clsx",
-          "tailwind-merge",
+          "@fluentui/react-components",
         ],
       },
     },

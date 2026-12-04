@@ -73,7 +73,7 @@ suite("panelRegistry", () => {
     assert.ok(types.includes("molvis.stage"));
   });
 
-  test("forEach visits all panels regardless of visibility", async () => {
+  test("visitPanels visits all panels regardless of visibility", async () => {
     const registry = new InMemoryPanelRegistry();
     const visible = makePanelHandle({ visible: true });
     const hidden = makePanelHandle({ visible: false });
@@ -82,7 +82,7 @@ suite("panelRegistry", () => {
     registry.register(hidden, { getHtml: () => "h" });
 
     const values: string[] = [];
-    await registry.forEach((_panel, meta) => {
+    await registry.visitPanels((_panel, meta) => {
       values.push(meta.getHtml());
     });
 

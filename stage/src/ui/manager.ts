@@ -1,3 +1,4 @@
+import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import type { MolvisApp } from "../app";
 import type { MolvisConfig } from "../config";
 import type { ModeId } from "../mode";
@@ -20,6 +21,7 @@ export class GUIManager {
   private app: MolvisApp;
   private config: MolvisConfig;
   private uiOverlay: HTMLElement | null = null;
+  private releaseTheme?: () => void;
   private layoutObserver: ResizeObserver | null = null;
 
   // Components
@@ -80,7 +82,8 @@ export class GUIManager {
     }
 
     this.injectStyles();
-    this.createOverlay();
+    this.uiOverlay = this.app.uiContainer;
+    this.releaseTheme = observeNativeTheme(this.uiOverlay);
     this.initComponents();
     this.setupEventListeners();
   }
@@ -89,6 +92,7 @@ export class GUIManager {
    * Unmount GUI from DOM
    */
   public unmount(): void {
+    this.releaseTheme?.();
     this.removeEventListeners();
     this.stopPlayback();
 
@@ -140,67 +144,16 @@ export class GUIManager {
     }
   }
 
-  /**
-   * Inject stage UI CSS where the overlay lives.
-   *
-   * Standalone mounts put panels in the light DOM → `document.head`.
-   * Jupyter / notebook embeds mount inside a ShadowRoot (page
-   * `useShadowDOM: true`); styles on `document.head` never pierce the
-   * shadow tree, so the info panel stays `display:none` (or unstyled)
-   * and hover atom text never becomes visible. Always inject into the
-   * container's root node as well.
-   */
+  /** Install the overlay layout once in the DOM tree containing this stage. */
   private injectStyles(): void {
-    const styleId = "molvis-ui-styles";
-    const targets: ParentNode[] = [];
-    if (typeof document !== "undefined" && document.head) {
-      targets.push(document.head);
-    }
-    const rootNode = this.container.getRootNode();
-    if (rootNode instanceof ShadowRoot) {
-      targets.push(rootNode);
-    }
-
-    for (const target of targets) {
-      if (
-        target instanceof Document
-          ? target.getElementById(styleId)
-          : target.querySelector(`#${styleId}`)
-      ) {
-        continue;
-      }
-      const style = document.createElement("style");
-      style.id = styleId;
-      style.textContent = MOLVIS_UI_CSS;
-      target.appendChild(style);
-    }
-  }
-
-  /**
-   * Attach UI panels to the app's overlay (child of ``.molvis-root``).
-   *
-   * Do **not** create a second overlay on the host container: that host is
-   * often still ``position: static``, so absolute panels fly to the page
-   * corner. ``createMolvisDOM`` already owns one overlay on the relative root.
-   */
-  private createOverlay(): void {
-    const owned = this.app.uiContainer;
-    if (owned?.isConnected) {
-      this.uiOverlay = owned;
-      this.uiOverlay.id = "molvis-ui-overlay";
-      this.uiOverlay.className = "molvis-ui-overlay";
-      this.uiOverlay.style.pointerEvents = "none";
-      return;
-    }
-    // Fallback for unusual hosts that never went through createMolvisDOM.
-    this.uiOverlay = document.createElement("div");
-    this.uiOverlay.id = "molvis-ui-overlay";
-    this.uiOverlay.className = "molvis-ui-overlay";
-    const host = this.container;
-    if (getComputedStyle(host).position === "static") {
-      host.style.position = "relative";
-    }
-    host.appendChild(this.uiOverlay);
+    const root = this.container.getRootNode();
+    const target =
+      root instanceof ShadowRoot ? root : this.container.ownerDocument.head;
+    if (target.querySelector("#molvis-ui-styles")) return;
+    const style = document.createElement("style");
+    style.id = "molvis-ui-styles";
+    style.textContent = MOLVIS_UI_CSS;
+    target.append(style);
   }
 
   /**
@@ -214,13 +167,13 @@ export class GUIManager {
 
     // InfoPanel (bottom-left)
     if (components.showInfoPanel) {
-      this.infoPanel = new InfoPanel(this.app);
+      this.infoPanel = new InfoPanel();
       this.infoPanel.mount(this.uiOverlay);
     }
 
     // ModePanel (top-right)
     if (components.showModePanel) {
-      this.modePanel = new ModePanel(this.app);
+      this.modePanel = new ModePanel();
       this.modePanel.mount(this.uiOverlay);
     }
 
@@ -231,16 +184,15 @@ export class GUIManager {
     }
 
     if (components.showPerfPanel) {
-      this.perfPanel = new PerfPanel(this.app);
+      this.perfPanel = new PerfPanel();
       this.perfPanel.mount(this.uiOverlay);
       this.handleShowFpsChange(this.app.settings.getShowFps());
     }
 
-    // Status is not optional chrome: without it the stage has no renderer for
-    // `status-message` at all, which is how a long load or an optimize run
-    // reports itself.
-    this.statusPanel = new StatusPanel();
-    this.statusPanel.mount(this.uiOverlay);
+    if (components.showStatusPanel) {
+      this.statusPanel = new StatusPanel();
+      this.statusPanel.mount(this.uiOverlay);
+    }
 
     // TrajectoryPanel (bottom-center, auto-show)
     if (components.showTrajPanel) {

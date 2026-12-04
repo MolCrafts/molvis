@@ -1,22 +1,114 @@
 import {
+  Input,
+  Label,
+  makeStyles,
+  Switch,
+  shorthands,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
   type DrawBoxModifier as CoreDrawBoxModifier,
   type DrawBoxSpec,
   lammpsCellFromBox,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Checkbox,
-  Input,
-  Label,
-  Switch,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { OPAQUE_WHITE } from "@/ui/layout/scene-backgrounds";
+import { ModifierColor } from "./ModifierColor";
+import { modifierFieldGrid } from "./modifier-field-grid";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+    paddingInline: tokens.spacingHorizontalXS,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  text2: {
+    cursor: "help",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  input: {
+    height: "24px",
+    width: "24px",
+    cursor: "pointer",
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("0px"),
+    padding: 0,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingTop: tokens.spacingVerticalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightMedium,
+    color: tokens.colorNeutralForeground2,
+  },
+  label2: {
+    marginLeft: tokens.spacingHorizontalXS,
+    fontWeight: tokens.fontWeightRegular,
+    color: tokens.colorNeutralForeground3,
+  },
+  grid: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  content2: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label3: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input2: {
+    height: "24px",
+  },
+  label4: {
+    justifyContent: "space-between",
+    display: "flex",
+    height: "24px",
+    cursor: "pointer",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalSNudge,
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    paddingInline: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    transitionTimingFunction: tokens.curveEasyEase,
+    transitionDuration: tokens.durationNormal,
+    ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+  },
+  text3: { color: tokens.colorNeutralForeground1 },
+});
 
 interface DrawBoxModifierProps {
   modifier: CoreDrawBoxModifier;
@@ -58,11 +150,13 @@ export const DrawBoxModifier: React.FC<DrawBoxModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const [showBox, setShowBox] = useState(
     () => app?.styleManager.getShowBox() ?? true,
   );
   const [boxColor, setBoxColor] = useState(
-    () => app?.styleManager.getTheme().boxColor ?? "#ffffff",
+    () => app?.styleManager.getTheme().boxColor ?? OPAQUE_WHITE,
   );
   const [manual, setManual] = useState<DrawBoxSpec>(() =>
     normalizeSpec(modifier.manualBox ?? defaultManualBox(app)),
@@ -91,7 +185,7 @@ export const DrawBoxModifier: React.FC<DrawBoxModifierProps> = ({
 
     const sync = () => {
       setShowBox(app.styleManager.getShowBox());
-      setBoxColor(app.styleManager.getTheme().boxColor ?? "#ffffff");
+      setBoxColor(app.styleManager.getTheme().boxColor ?? OPAQUE_WHITE);
       setWrapEnabled(app.wrapEnabled);
       const next = modifier.manualBox;
       if (next) setManual(normalizeSpec(next));
@@ -119,14 +213,7 @@ export const DrawBoxModifier: React.FC<DrawBoxModifierProps> = ({
     const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
     const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
     const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
-    const m = app.scene.getMeshByName("sim_box");
-    if (m) {
-      for (const child of m.getChildren()) {
-        // biome-ignore lint/suspicious/noExplicitAny: Babylon material color
-        const mat = (child as any).material;
-        if (mat?.diffuseColor) mat.diffuseColor.set(r, g, b);
-      }
-    }
+    app.styleManager.getBoxMaterial().diffuseColor.set(r, g, b);
     onUpdate();
   };
 
@@ -160,48 +247,46 @@ export const DrawBoxModifier: React.FC<DrawBoxModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-2 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="flex items-center justify-between gap-2 px-1">
-        <span className="text-micro text-muted-foreground">Show box</span>
+      <div className={styles.row}>
+        <span className={styles.text}>Show box</span>
         <Switch
           aria-label="Show periodic box"
           checked={showBox}
-          onCheckedChange={handleToggleShow}
+          onChange={(_, { checked }) => handleToggleShow(checked)}
         />
       </div>
 
-      <div className="flex items-center justify-between gap-2 px-1">
-        <Tooltip delayDuration={300}>
-          <TooltipTrigger asChild>
-            <span className="cursor-help text-micro text-muted-foreground">
-              Wrap PBC
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="left">
-            Fold atom coordinates into the simulation cell after sources
-            compose. Edge bonds stay continuous via minimum-image drawing.
-          </TooltipContent>
+      <div className={styles.row}>
+        <Tooltip
+          relationship="label"
+          content={
+            <>
+              Fold atom coordinates into the simulation cell after sources
+              compose. Edge bonds stay continuous via minimum-image drawing.
+            </>
+          }
+        >
+          <span className={styles.text2}>Wrap PBC</span>
         </Tooltip>
         <Switch
           aria-label="Wrap PBC"
           checked={wrapEnabled}
-          onCheckedChange={handleWrap}
           disabled={!app}
+          onChange={(_, { checked }) => handleWrap(checked)}
         />
       </div>
 
       {/* Appearance + lattice knobs only matter while the box is drawn. */}
       {showBox && (
         <>
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-micro text-muted-foreground">Color</span>
-            <input
-              type="color"
+          <div className={styles.row}>
+            <span className={styles.text}>Color</span>
+            <ModifierColor
               value={boxColor}
-              onChange={(e) => handleColorChange(e.target.value)}
-              className="h-control-compact w-6 cursor-pointer rounded-control border-0 p-0"
-              aria-label="Box color"
+              onChange={(hex) => handleColorChange(hex)}
+              label="Box color"
             />
           </div>
 
@@ -211,7 +296,7 @@ export const DrawBoxModifier: React.FC<DrawBoxModifierProps> = ({
             min={0.25}
             max={4.0}
             step={0.05}
-            format={(v) => `${v.toFixed(2)}×`}
+            unit="×"
             onPreview={(v) => {
               modifier.thicknessScale = v;
               onUpdate();
@@ -222,71 +307,72 @@ export const DrawBoxModifier: React.FC<DrawBoxModifierProps> = ({
             }}
           />
 
-          <div className="space-y-2 border-t border-border px-1 pt-2">
-            <div className="text-micro font-medium text-muted-foreground">
+          <div className={styles.content}>
+            <div className={styles.label}>
               Lattice
-              <span className="ml-1 font-normal text-subtle-foreground">
-                (LAMMPS lx ly lz xy xz yz)
-              </span>
+              <span className={styles.label2}>(LAMMPS lx ly lz xy xz yz)</span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className={styles.grid}>
               {(["lx", "ly", "lz"] as const).map((label, i) => (
-                <div key={label} className="space-y-1">
-                  <Label className="text-micro">{label} (Å)</Label>
-                  <Input
-                    type="number"
-                    step={0.1}
-                    min={0.1}
-                    className="h-control-compact text-label"
-                    value={manual.lengths[i]}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (!Number.isFinite(v) || v <= 0) return;
-                      const lengths: [number, number, number] = [
-                        ...manual.lengths,
-                      ];
-                      lengths[i] = v;
-                      patchLattice({ lengths });
-                    }}
-                  />
-                </div>
+                <Input
+                  appearance="underline"
+                  key={label}
+                  contentBefore={label}
+                  aria-label={label}
+                  contentAfter="Å"
+                  input={{ style: { textAlign: "end" } }}
+                  type="number"
+                  step={0.1}
+                  min={0.1}
+                  className={styles.input2}
+                  value={String(manual.lengths[i])}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (!Number.isFinite(v) || v <= 0) return;
+                    const lengths: [number, number, number] = [
+                      ...manual.lengths,
+                    ];
+                    lengths[i] = v;
+                    patchLattice({ lengths });
+                  }}
+                />
               ))}
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className={styles.grid}>
               {(["xy", "xz", "yz"] as const).map((label, i) => (
-                <div key={label} className="space-y-1">
-                  <Label className="text-micro">{label} (Å)</Label>
-                  <Input
-                    type="number"
-                    step={0.1}
-                    className="h-control-compact text-label"
-                    value={manual.tilts[i]}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (!Number.isFinite(v)) return;
-                      const tilts: [number, number, number] = [...manual.tilts];
-                      tilts[i] = v;
-                      patchLattice({ tilts });
-                    }}
-                  />
-                </div>
+                <Input
+                  appearance="underline"
+                  key={label}
+                  contentBefore={label}
+                  aria-label={label}
+                  contentAfter="Å"
+                  input={{ style: { textAlign: "end" } }}
+                  type="number"
+                  step={0.1}
+                  className={styles.input2}
+                  value={String(manual.tilts[i])}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (!Number.isFinite(v)) return;
+                    const tilts: [number, number, number] = [...manual.tilts];
+                    tilts[i] = v;
+                    patchLattice({ tilts });
+                  }}
+                />
               ))}
             </div>
-            <div className="space-y-1">
-              <Label className="text-micro">PBC</Label>
-              <div className="grid grid-cols-3 gap-1.5">
+            <div className={styles.content2}>
+              <Label className={styles.label3}>PBC</Label>
+              <div className={styles.grid}>
                 {(["X", "Y", "Z"] as const).map((axis, i) => {
                   const id = `draw-box-pbc-${axis.toLowerCase()}`;
                   return (
-                    <label
-                      key={axis}
-                      htmlFor={id}
-                      className="flex h-control-compact cursor-pointer items-center gap-1.5 rounded-control border border-border px-2 text-label transition-colors hover:bg-interactive"
-                    >
-                      <Checkbox
+                    <label key={axis} htmlFor={id} className={styles.label4}>
+                      <span className={styles.text3}>{axis}</span>
+                      <Switch
                         id={id}
                         checked={manual.pbc[i]}
-                        onCheckedChange={(checked) => {
+                        onChange={(_, { checked }) => {
                           const pbc: [boolean, boolean, boolean] = [
                             ...manual.pbc,
                           ];
@@ -294,7 +380,6 @@ export const DrawBoxModifier: React.FC<DrawBoxModifierProps> = ({
                           patchLattice({ pbc });
                         }}
                       />
-                      <span className="text-foreground">{axis}</span>
                     </label>
                   );
                 })}

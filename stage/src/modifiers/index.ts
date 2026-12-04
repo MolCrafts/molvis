@@ -6,6 +6,7 @@ export {
 } from "./AffineTransformationModifier";
 export { AssignColorModifier } from "./AssignColorModifier";
 export { AtomColorModifier } from "./AtomColorModifier";
+export { BoundaryModifier } from "./BoundaryModifier";
 export {
   type CameraTrackKey,
   CameraTrackModifier,

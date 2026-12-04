@@ -5,11 +5,8 @@ import {
 } from "@molcrafts/molvis-stage";
 import { useCallback, useEffect, useState } from "react";
 import { sceneHasLoadedData } from "@/components/file-load-confirm-dialog";
-import {
-  formatStatusLine,
-  reportStatus,
-  statusTypeFromPhase,
-} from "@/lib/status-report";
+import type { ViewerOperationFeedback } from "@/hooks/useViewerOperation";
+import { reportStatus } from "@/lib/status-report";
 
 /**
  * Track ``backend-state-sync`` events from a fresh WS handshake.
@@ -21,21 +18,10 @@ import {
  *
  * Tips go to the bottom status bar.
  */
-export interface PendingStateSync {
-  state: BackendStateSync;
-  summary: { nModifiers: number; nFrames: number };
-}
-
-export interface BackendStateSyncFeedback {
-  phase: "running" | "success" | "error";
-  message: string;
-  detail?: string;
-}
-
 export interface UseBackendStateSyncResult {
-  pending: PendingStateSync | null;
+  pending: BackendStateSync | null;
   /** Dialog-only apply progress/error while a conflict prompt is open. */
-  feedback: BackendStateSyncFeedback | null;
+  feedback: ViewerOperationFeedback | null;
   applyBackend(): Promise<void>;
   keepLocal(): void;
 }
@@ -52,21 +38,6 @@ function hasIncomingState(state: BackendStateSync): boolean {
   return state.frames.length > 0 || state.pipeline.length > 0;
 }
 
-function summarizeState(state: BackendStateSync): PendingStateSync["summary"] {
-  return {
-    nModifiers: state.pipeline.length,
-    nFrames: state.frames.length,
-  };
-}
-
-function pushBar(
-  phase: BackendStateSyncFeedback["phase"],
-  message: string,
-  detail?: string,
-): void {
-  reportStatus(formatStatusLine(message, detail), statusTypeFromPhase(phase));
-}
-
 export interface UseBackendStateSyncOptions {
   /** Read-only preview: never prompt; keep a non-empty canvas. */
   readonly?: boolean;
@@ -77,8 +48,8 @@ export function useBackendStateSync(
   options: UseBackendStateSyncOptions = {},
 ): UseBackendStateSyncResult {
   const readonly = options.readonly === true;
-  const [pending, setPending] = useState<PendingStateSync | null>(null);
-  const [feedback, setFeedback] = useState<BackendStateSyncFeedback | null>(
+  const [pending, setPending] = useState<BackendStateSync | null>(null);
+  const [feedback, setFeedback] = useState<ViewerOperationFeedback | null>(
     null,
   );
 
@@ -96,16 +67,16 @@ export function useBackendStateSync(
         return;
       }
       if (isLocalEffectivelyEmpty(app)) {
-        pushBar("running", "Loading scene…");
+        reportStatus("Loading scene…");
         try {
           await applyBackendState(app, state);
-          pushBar("success", "Scene loaded");
+          reportStatus("Scene loaded", "success");
           setFeedback(null);
         } catch (err) {
           console.error("[molvis] auto-apply backend state failed:", err);
-          setPending({ state, summary: summarizeState(state) });
+          setPending(state);
           const detail = err instanceof Error ? err.message : String(err);
-          pushBar("error", "Could not load the scene", detail);
+          reportStatus("");
           setFeedback({
             phase: "error",
             message: "Could not load the scene",
@@ -119,10 +90,7 @@ export function useBackendStateSync(
         setFeedback(null);
         return;
       }
-      setPending({
-        state,
-        summary: summarizeState(state),
-      });
+      setPending(state);
       setFeedback(null);
     };
 
@@ -134,27 +102,25 @@ export function useBackendStateSync(
 
   const applyBackend = useCallback(async () => {
     if (!app || !pending) return;
-    const running: BackendStateSyncFeedback = {
+    const running: ViewerOperationFeedback = {
       phase: "running",
       message: "Replacing scene…",
     };
     setFeedback(running);
-    pushBar(running.phase, running.message);
     try {
-      await applyBackendState(app, pending.state);
+      await applyBackendState(app, pending);
       setPending(null);
       setFeedback(null);
-      pushBar("success", "Scene replaced");
+      reportStatus("Scene replaced", "success");
     } catch (err) {
       console.error("[molvis] apply backend state failed:", err);
       const detail = err instanceof Error ? err.message : String(err);
-      const next: BackendStateSyncFeedback = {
+      const next: ViewerOperationFeedback = {
         phase: "error",
         message: "Could not load the scene",
         detail,
       };
       setFeedback(next);
-      pushBar(next.phase, next.message, detail);
     }
   }, [app, pending]);
 

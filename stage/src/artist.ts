@@ -10,6 +10,7 @@ import {
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Block, Box, Frame } from "@molcrafts/molvis-core/molrs";
 import { NDArray } from "@molcrafts/molvis-core/molrs";
+import { latticeVectors, readBondImages } from "./algo/periodic_images";
 import type { GridField } from "./algo/surface/grid_field";
 import type { SurfacePart } from "./algo/surface_mesh";
 import type { MolvisApp } from "./app";
@@ -115,7 +116,9 @@ let MI_OUT_SCRATCH = new Float64Array(0);
 
 /**
  * Compute per-bond minimum-image displacement vectors
- * `(atom_j - atom_i)` via WASM `Box.delta(..., minimum_image = true)`.
+ * `(atom_j - atom_i)` via WASM `Box.delta(..., minimum_image = true)` —
+ * or, for a bonds block with image columns (`BOND_IMAGE_COLUMNS`), to the
+ * lattice image each bond names.
  *
  * Returns a row-major `Float64Array` view of length `3 * nbonds`
  * (`[dx0, dy0, dz0, dx1, …]`) to feed into `buildBondBuffers` /
@@ -139,7 +142,7 @@ let MI_OUT_SCRATCH = new Float64Array(0);
  * is overwritten on the next call. Callers consume it synchronously
  * inside one render/refresh and must not retain it across frames.
  */
-function computeBondMIDisplacements(
+export function computeBondMIDisplacements(
   frame: Frame,
   atomsBlock: Block,
   bondsBlock: Block,
@@ -174,6 +177,25 @@ function computeBondMIDisplacements(
     bBuf[o] = x[j];
     bBuf[o + 1] = y[j];
     bBuf[o + 2] = z[j];
+  }
+
+  // Bonds perceived in a cell too thin for the minimum image name the image
+  // each reaches; draw that one, not the nearest.
+  const images = readBondImages(bondsBlock);
+  if (images) {
+    const lattice = latticeVectors(box);
+    for (let b = 0; b < nbonds; b++) {
+      for (let d = 0; d < 3; d++) {
+        const o = 3 * b + d;
+        MI_OUT_SCRATCH[o] =
+          bBuf[o] -
+          aBuf[o] +
+          images[0][b] * lattice[0][d] +
+          images[1][b] * lattice[1][d] +
+          images[2][b] * lattice[2][d];
+      }
+    }
+    return MI_OUT_SCRATCH.subarray(0, flatLen);
   }
 
   const shape = new Uint32Array([nbonds, 3]);
@@ -614,7 +636,7 @@ export class Artist {
    */
   public drawBox(
     box: Box | undefined,
-    options?: { thicknessScale?: number },
+    options?: { thicknessScale?: number; color?: string },
   ): void {
     const scene = this.app.world.scene;
     const thicknessScale = options?.thicknessScale ?? 1.0;
@@ -636,7 +658,7 @@ export class Artist {
     const root = new Mesh("sim_box", scene);
     root.isPickable = false;
 
-    const material = this.app.styleManager.getBoxMaterial();
+    const material = this.app.styleManager.getBoxMaterial(options?.color);
 
     const edges: ReadonlyArray<readonly [number, number]> = [
       [0, 1],

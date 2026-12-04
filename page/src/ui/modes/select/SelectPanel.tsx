@@ -1,27 +1,22 @@
+import { arrayMove } from "@dnd-kit/sortable";
 import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+  Button,
+  Caption1Strong,
+  Checkbox,
+  Input,
+  makeStyles,
+  mergeClasses,
+  shorthands,
+  ToggleButton,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
 import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import {
-  CheckmarkRegular as Check,
-  CodeRegular as Code2,
-  ReOrderDotsVerticalRegular as GripVertical,
-  LassoRegular as Lasso,
-  SubtractRegular as Minus,
-  AddRegular as Plus,
+  AddRegular,
+  CheckmarkRegular,
+  CodeRegular,
+  DeleteRegular,
+  LassoRegular,
 } from "@fluentui/react-icons";
 import {
   ExpressionSelectionModifier,
@@ -29,23 +24,110 @@ import {
   type Modifier,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Button,
-  Checkbox,
-  EmptyState,
-  IconAction,
-  Input,
-  InspectorSection,
-} from "@molcrafts/ui";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+import { PipelineSortContext } from "@/components/viewer/PipelineSortContext";
+import {
+  SortablePipelineRow,
+  usePipelineRowStyles,
+} from "@/components/viewer/SortablePipelineRow";
 
-import { ViewerToggleAction } from "@/components/viewer/ViewerToggleAction";
-import { cn } from "@/lib/utils";
 import { DataInspectorPanel } from "@/ui/layout/DataInspectorPanel";
 
 import { useSelectionSnapshot } from "./useSelectionSnapshot";
+
+const useStyles = makeStyles({
+  heading: {
+    height: "36px",
+    display: "flex",
+    alignItems: "center",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+  title: {
+    flex: 1,
+    paddingLeft: tokens.spacingHorizontalS,
+  },
+  row: {
+    position: "relative",
+    display: "flex",
+    minHeight: "24px",
+    minWidth: "0px",
+    WebkitUserSelect: "none",
+    userSelect: "none",
+    alignItems: "center",
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalSNudge,
+    transitionTimingFunction: tokens.curveEasyEase,
+    transitionDuration: tokens.durationFast,
+  },
+  surface2: {
+    backgroundColor: tokens.colorNeutralBackground1,
+    ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+  },
+  truncated: {
+    display: "block",
+    minWidth: "0px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  fieldset: {
+    display: "flex",
+    height: "100%",
+    minWidth: "0px",
+    flexDirection: "column",
+  },
+  column: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+  },
+  scrollArea: {
+    flex: "0 1 50%",
+    minHeight: "36px",
+    overflowY: "auto",
+    borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+  },
+
+  row5: {
+    marginTop: tokens.spacingVerticalSNudge,
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+  },
+  input: {
+    height: "24px",
+    minWidth: "0px",
+    flex: "1",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  button5: { flexShrink: "0" },
+  ul: {
+    overflow: "hidden",
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+  li: { margin: 0, padding: 0 },
+
+  column2: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+});
 
 interface SelectPanelProps {
   app: Molvis | null;
@@ -95,109 +177,71 @@ function producerLabel(
 
 /** Pipeline-style sortable row: hover grip · checkbox · title/subtitle. */
 function SortableSelectionRow({
+  busy,
   item,
   selected,
   onSelect,
+  onRemove,
   onToggle,
 }: {
   item: SelectionItem;
+  busy: boolean;
   selected: boolean;
   onSelect: () => void;
+  onRemove: () => void;
   onToggle: () => void;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({
-    id: item.id,
-    transition: {
-      duration: 150,
-      easing: "cubic-bezier(0.2, 0, 0, 1)",
-    },
-  });
+  const styles = useStyles();
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    zIndex: isDragging ? 10 : 0,
-  };
-
+  const row = usePipelineRowStyles();
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={cn(
-        "group relative flex min-h-control-compact min-w-0 select-none items-center px-2 py-1.5 transition-colors duration-(--motion-fast) ease-standard",
-        selected ? "bg-accent/14" : "bg-background hover:bg-interactive",
-        isDragging && "opacity-60",
-      )}
+    <SortablePipelineRow
+      id={item.id}
+      busy={busy}
+      title={item.title}
+      selected={selected}
+      className={mergeClasses(styles.row, !selected && styles.surface2)}
     >
-      {selected && (
-        <span className="pointer-events-none absolute inset-y-0 left-0 z-1 w-0.5 bg-accent" />
-      )}
-
-      <Button
-        variant="ghost"
-        size="content"
-        className={cn(
-          "absolute top-1/2 left-0 z-2 flex h-5 w-4 -translate-y-1/2 cursor-grab items-center justify-center p-0 text-subtle-foreground transition-opacity duration-(--motion-fast) ease-standard active:cursor-grabbing",
-          "opacity-0 hover:bg-transparent group-hover:opacity-100 focus-visible:opacity-100",
-          isDragging && "opacity-100",
-        )}
-        aria-label="Drag to reorder"
-        {...attributes}
-        {...listeners}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </Button>
-
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="h-5 w-4 shrink-0" aria-hidden />
+      <div className={row.body}>
+        <span className={row.indent} aria-hidden />
         <div
-          className="flex shrink-0 items-center justify-center"
+          className={row.check}
           onPointerDown={(event) => event.stopPropagation()}
         >
           <Checkbox
             aria-label={`${item.title} enabled`}
+            disabled={busy}
             checked={item.enabled}
-            onCheckedChange={() => onToggle()}
             onClick={(event) => event.stopPropagation()}
+            onChange={() => onToggle()}
           />
         </div>
 
         <Button
-          variant="ghost"
-          size="content"
-          className="h-auto min-w-0 flex-1 justify-start bg-transparent p-0 text-left font-normal hover:bg-transparent"
+          className={row.summary}
+          disabledFocusable={busy}
           onClick={(event) => {
             event.stopPropagation();
             onSelect();
           }}
           aria-current={selected ? "true" : undefined}
+          appearance="subtle"
+          size="small"
         >
           <span
-            className={cn(
-              "block min-w-0 truncate text-label",
-              selected && "font-medium",
-              item.enabled
-                ? "text-foreground"
-                : "text-subtle-foreground line-through decoration-1",
+            className={mergeClasses(
+              styles.truncated,
+              selected && row.selectedText,
+              item.enabled ? row.enabled : row.disabled,
             )}
             title={item.title}
           >
             {item.title}
           </span>
           <span
-            className={cn(
-              "mt-0.5 block truncate text-micro leading-none",
-              item.enabled
-                ? "text-muted-foreground"
-                : "text-subtle-foreground/70",
+            className={mergeClasses(
+              row.detail,
+              item.enabled ? row.detailEnabled : row.detailDisabled,
             )}
             title={item.subtitle}
           >
@@ -205,7 +249,18 @@ function SortableSelectionRow({
           </span>
         </Button>
       </div>
-    </div>
+      {selected && (
+        <Tooltip content="Remove selection" relationship="label">
+          <Button
+            icon={<DeleteRegular />}
+            disabled={busy}
+            onClick={onRemove}
+            appearance="subtle"
+            size="small"
+          />
+        </Tooltip>
+      )}
+    </SortablePipelineRow>
   );
 }
 
@@ -214,22 +269,19 @@ function SortableSelectionRow({
  * multi-region list (drag reorder, enable checkbox, active row = highlight).
  */
 export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
+  const styles = useStyles();
+
   const { run, running } = usePipelineOperation();
   const [expression, setExpression] = useState("");
+  const expressionTrigger = useRef<HTMLButtonElement>(null);
+  const focusExpression = useCallback((input: HTMLInputElement | null) => {
+    input?.focus();
+  }, []);
   const [expressionOpen, setExpressionOpen] = useState(false);
   const [fenceActive, setFenceActive] = useState(false);
   const [selectionItems, setSelectionItems] = useState<SelectionItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const snapshot = useSelectionSnapshot(app);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
 
   useEffect(() => {
     if (!app) return;
@@ -322,33 +374,35 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     [app],
   );
 
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      const { active, over } = event;
-      if (!app || running || !over || active.id === over.id) return;
+  const handleReorder = useCallback(
+    (fromId: string, toId: string) => {
+      if (!app || running) return;
 
-      const oldIndex = selectionItems.findIndex((i) => i.id === active.id);
-      const newIndex = selectionItems.findIndex((i) => i.id === over.id);
+      const oldIndex = selectionItems.findIndex((i) => i.id === fromId);
+      const newIndex = selectionItems.findIndex((i) => i.id === toId);
       if (oldIndex < 0 || newIndex < 0) return;
 
       // Map producer-list index → full pipeline entry index of the drop target.
       const entries = app.modifierPipeline.getEntries();
-      const overFullIndex = entries.findIndex((e) => e.id === over.id);
+      const overFullIndex = entries.findIndex((e) => e.id === toId);
       if (overFullIndex < 0) return;
 
       setSelectionItems((current) => arrayMove(current, oldIndex, newIndex));
-      app.modifierPipeline.reorderEntry(String(active.id), overFullIndex);
+      app.modifierPipeline.reorderEntry(String(fromId), overFullIndex);
       void run(() => app.applyPipeline({ fullRebuild: true }), REORDER_COPY);
     },
     [app, running, selectionItems, run],
   );
 
   const handleExpressionSelect = useCallback(() => {
-    if (!app || !expression.trim()) return;
+    if (!app || running || !expression.trim()) return;
     const modifier = new ExpressionSelectionModifier(
       `expr-${Date.now().toString(36)}`,
       expression.trim(),
     );
+    expressionTrigger.current?.focus();
+    setExpressionOpen(false);
+    setExpression("");
     void run(async () => {
       if (
         !app.modifierPipeline
@@ -359,10 +413,10 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
       }
       app.activateSelection(modifier.id);
       await app.applyPipeline({ fullRebuild: true });
-      setExpression("");
-      setExpressionOpen(false);
-    }, EXPRESSION_COPY);
-  }, [app, expression, run]);
+    }, EXPRESSION_COPY).then((result) => {
+      if (!result.ok) setExpression((draft) => draft || expression);
+    });
+  }, [app, expression, run, running]);
 
   const toggleFence = useCallback(() => {
     if (!app) return;
@@ -384,130 +438,130 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
 
   return (
     <fieldset
-      disabled={!app || running}
+      disabled={!app}
       aria-busy={running}
       aria-label="Select tools"
-      className="m-0 flex h-full min-w-0 flex-col border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0 overflow-y-auto">
-          <InspectorSection title="Tools" defaultOpen>
-            <div
-              className="flex flex-wrap items-center gap-1"
-              role="toolbar"
-              aria-label="Selection tools"
+      <div className={styles.column}>
+        <div className={styles.scrollArea}>
+          <div
+            className={styles.heading}
+            role="toolbar"
+            aria-label="Selection tools"
+          >
+            <Caption1Strong as="h3" className={styles.title}>
+              Selections
+            </Caption1Strong>
+            <Tooltip
+              content={fenceActive ? "Cancel fence" : "Fence select on canvas"}
+              positioning="below-end"
+              relationship="label"
             >
-              <ViewerToggleAction
-                selected={fenceActive}
-                className="min-w-0 justify-start gap-1.5"
+              <ToggleButton
+                size="small"
+                appearance="subtle"
+                disabled={running}
+                checked={fenceActive}
                 onClick={toggleFence}
-                title={fenceActive ? "Cancel fence" : "Fence select on canvas"}
-                aria-label={
-                  fenceActive ? "Cancel fence" : "Fence select on canvas"
-                }
-              >
-                <Lasso />
-                <span className="truncate">Fence</span>
-              </ViewerToggleAction>
-              <ViewerToggleAction
-                selected={expressionOpen}
-                className="min-w-0 justify-start gap-1.5"
+                icon={<LassoRegular />}
+              />
+            </Tooltip>
+            <Tooltip
+              content="Expression selection"
+              positioning="below-end"
+              relationship="label"
+            >
+              <ToggleButton
+                ref={expressionTrigger}
+                size="small"
+                appearance="subtle"
+                aria-expanded={expressionOpen}
+                checked={expressionOpen}
                 onClick={() => setExpressionOpen((v) => !v)}
-                title="Expression selection"
-                aria-label="Expression selection"
-              >
-                <Code2 />
-                <span className="truncate">Expression</span>
-              </ViewerToggleAction>
-            </div>
-            {expressionOpen && (
-              <div className="mt-1.5 flex items-center gap-1">
-                <Input
-                  id="select-expression"
-                  aria-label="Selection expression"
-                  className="h-control-compact min-w-0 flex-1 font-mono text-label"
-                  placeholder="element == 'C'"
-                  value={expression}
-                  onChange={(e) => setExpression(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleExpressionSelect();
-                  }}
-                />
-                <IconAction
-                  icon={<Check />}
-                  label="Apply expression"
-                  className="shrink-0"
-                  disabled={!canApplyExpression}
-                  onClick={handleExpressionSelect}
-                />
-              </div>
-            )}
-          </InspectorSection>
-
-          <InspectorSection title="Selections" defaultOpen>
-            {selectionItems.length === 0 ? (
-              <EmptyState density="compact" title="No selections" />
-            ) : (
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleDragEnd}
-              >
-                <SortableContext
-                  items={itemIds}
-                  strategy={verticalListSortingStrategy}
-                >
-                  <ul
-                    className="m-0 list-none overflow-hidden rounded-control border border-border p-0"
-                    aria-label="Selection regions"
-                  >
-                    {selectionItems.map((item) => (
-                      <li key={item.id} className="m-0 p-0">
-                        <SortableSelectionRow
-                          item={item}
-                          selected={item.id === activeId}
-                          onSelect={() => handleActivate(item.id)}
-                          onToggle={() => handleToggle(item.id)}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </SortableContext>
-              </DndContext>
-            )}
-            <div className="flex items-center justify-end gap-1.5 pt-2">
-              <IconAction
-                icon={<Plus />}
-                label="New selection"
+                icon={<CodeRegular />}
+              />
+            </Tooltip>
+            <Tooltip
+              content="New selection"
+              positioning="below-end"
+              relationship="label"
+            >
+              <Button
+                icon={<AddRegular />}
+                disabled={running}
                 onClick={() => {
                   app?.createManualSelection();
                 }}
+                appearance="subtle"
+                size="small"
               />
-              <IconAction
-                icon={<Minus />}
-                label="Remove selection"
-                disabled={!activeId}
-                onClick={() => {
-                  app?.removeActiveSelection();
-                }}
+            </Tooltip>
+          </div>
+          {expressionOpen && (
+            <form
+              className={styles.row5}
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleExpressionSelect();
+              }}
+            >
+              <Input
+                appearance="underline"
+                ref={focusExpression}
+                id="select-expression"
+                aria-label="Selection expression"
+                className={styles.input}
+                placeholder="element == 'C'"
+                value={expression}
+                onChange={(e) => setExpression(e.target.value)}
               />
-            </div>
-          </InspectorSection>
+              <Tooltip content="Apply expression" relationship="label">
+                <Button
+                  icon={<CheckmarkRegular />}
+                  className={styles.button5}
+                  disabled={running || !canApplyExpression}
+                  type="submit"
+                  appearance="subtle"
+                  size="small"
+                />
+              </Tooltip>
+            </form>
+          )}
+          {selectionItems.length === 0 ? (
+            <PanelEmpty>No selections</PanelEmpty>
+          ) : (
+            <PipelineSortContext onReorder={handleReorder} items={itemIds}>
+              <ul className={styles.ul} aria-label="Selection regions">
+                {selectionItems.map((item) => (
+                  <li key={item.id} className={styles.li}>
+                    <SortableSelectionRow
+                      busy={running}
+                      item={item}
+                      selected={item.id === activeId}
+                      onSelect={() => handleActivate(item.id)}
+                      onRemove={() => app?.removeActiveSelection()}
+                      onToggle={() => handleToggle(item.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </PipelineSortContext>
+          )}
         </div>
 
         {selectionItems.length > 0 ? (
           <section
             aria-label="Selected atoms and bonds"
-            className="flex min-h-0 flex-1 flex-col border-t border-border"
+            className={styles.column2}
           >
             {hasSelection ? (
               <DataInspectorPanel
                 app={app}
                 filterAtomIds={selectedAtomIdsSet}
-                filterRevision={snapshot.revision}
               />
             ) : (
-              <EmptyState density="compact" title="Empty region" />
+              <PanelEmpty>Empty region</PanelEmpty>
             )}
           </section>
         ) : null}

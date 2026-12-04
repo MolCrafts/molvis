@@ -1,3 +1,5 @@
+import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+
 /**
  * One persistent side-panel state owner that changes presentation without
  * remounting its contents. Wide layouts align it over a resizable shell slot;
@@ -8,7 +10,34 @@
  */
 
 import * as React from "react";
-import { cn } from "@/lib/utils";
+
+const useStyles = makeStyles({
+  column: {
+    position: "absolute",
+    insetBlock: "0px",
+    width: "var(--molvis-rail-width)",
+    zIndex: "10",
+    display: "flex",
+    minWidth: "0px",
+    flexDirection: "column",
+    overflow: "hidden",
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  content: {
+    outlineStyle: "none",
+    ":focus": { outlineStyle: "none" },
+    ":focus-visible": { outlineStyle: "none" },
+  },
+  content2: { left: "0px" },
+  content3: { right: "0px" },
+  content4: {
+    zIndex: "30",
+    width: "min(100%, 22.5rem)",
+    boxShadow: tokens.shadow16,
+    transform: "none",
+  },
+  content5: { visibility: "hidden", pointerEvents: "none" },
+});
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
@@ -24,7 +53,7 @@ export interface WorkbenchSidePanelProps {
   drawer: boolean;
   /**
    * Committed inline width (e.g. `"18%"`). Applied imperatively so live
-   * resize can update `style.width` via `panelRef` without React re-render
+   * resize can update the rail width via `panelRef` without React re-render
    * clobbering the drag position.
    */
   inlineWidth: string;
@@ -43,6 +72,8 @@ export function WorkbenchSidePanel({
   panelRef,
   side,
 }: WorkbenchSidePanelProps): React.JSX.Element {
+  const styles = useStyles();
+
   const restoreFocusRef = React.useRef<HTMLElement | null>(null);
   const wasModalOpenRef = React.useRef(false);
   const modalOpen = drawer && open;
@@ -51,9 +82,8 @@ export function WorkbenchSidePanel({
   // commit overwrites the live value written during drag by WorkbenchShell.
   React.useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel || drawer) return;
-    panel.style.width = inlineWidth;
-  }, [drawer, inlineWidth, panelRef]);
+    panel?.style.setProperty("--molvis-rail-width", inlineWidth);
+  }, [inlineWidth, panelRef]);
 
   React.useEffect(() => {
     const panel = panelRef.current;
@@ -120,15 +150,12 @@ export function WorkbenchSidePanel({
       tabIndex={modalOpen ? -1 : undefined}
       onKeyDown={handleKeyDown}
       data-slot={side === "left" ? "workbench-left" : "workbench-right"}
-      className={cn(
-        "absolute inset-y-0 z-10 flex min-w-0 flex-col overflow-hidden bg-background",
-        "outline-none focus:outline-none focus-visible:outline-none",
-        side === "left" ? "left-0" : "right-0",
-        drawer &&
-          "z-30 w-inspector-overlay shadow-overlay motion-reduce:transform-none",
-        drawer && open && side === "left" && "motion-enter-left",
-        drawer && open && side === "right" && "motion-enter-right",
-        !open && "invisible pointer-events-none",
+      className={mergeClasses(
+        styles.column,
+        styles.content,
+        side === "left" ? styles.content2 : styles.content3,
+        drawer && styles.content4,
+        !open && styles.content5,
       )}
     >
       <React.Activity mode={open ? "visible" : "hidden"}>

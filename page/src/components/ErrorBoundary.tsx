@@ -1,4 +1,5 @@
 import { createLogger } from "@molcrafts/molvis-stage";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 const log = createLogger("molvis-react");
@@ -10,18 +11,19 @@ interface Props {
 }
 
 interface State {
-  hasError: boolean;
-  error: Error | null;
+  diagnostic: string | null;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   public state: State = {
-    hasError: false,
-    error: null,
+    diagnostic: null,
   };
 
-  public static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error };
+  public static getDerivedStateFromError(error: unknown): State {
+    return {
+      diagnostic:
+        error instanceof Error ? error.message || error.name : String(error),
+    };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
@@ -32,18 +34,12 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public render() {
-    if (this.state.hasError) {
+    if (this.state.diagnostic !== null) {
       return (
-        <div className="flex h-full w-full items-center justify-center bg-status-failed-soft p-8 text-status-failed-foreground">
-          <div className="max-w-xl space-y-4">
-            <h1 className="text-display font-semibold">
-              Something went wrong.
-            </h1>
-            <pre className="overflow-auto rounded-control bg-background/50 p-4 text-body">
-              {this.state.error?.message}
-            </pre>
-          </div>
-        </div>
+        <ErrorBar
+          sentence={`Could not display ${this.props.name ?? "the workbench"}.`}
+          detail={this.state.diagnostic}
+        />
       );
     }
 

@@ -1,21 +1,58 @@
 import {
+  Divider,
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  Select,
+  tokens,
+} from "@fluentui/react-components";
+
+import {
   bondsIntegerColumns,
   type BondColumnRemapModifier as CoreModifier,
   type Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Separator,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useState } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  select: {
+    height: "24px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorStatusDangerForeground1,
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  input: {
+    height: "24px",
+    paddingInline: tokens.spacingHorizontalS,
+  },
+});
 
 interface Props {
   modifier: CoreModifier;
@@ -70,6 +107,8 @@ export const BondColumnRemapModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -110,76 +149,65 @@ export const BondColumnRemapModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-4 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
-      <div className="space-y-1">
-        <Label htmlFor="bond-remap-atomi" className="text-label font-semibold">
-          First atom
-        </Label>
+      <Field
+        className={styles.content}
+        label={{ children: "First atom", className: styles.label }}
+      >
         <Select
+          appearance="underline"
           value={mapping.atomiSource}
-          onValueChange={(v) => setEndpoint("atomiSource", v)}
+          onChange={(_, { value: v }) => setEndpoint("atomiSource", v)}
+          id="bond-remap-atomi"
+          aria-label="First bond endpoint column"
+          className={styles.select}
         >
-          <SelectTrigger
-            id="bond-remap-atomi"
-            aria-label="First bond endpoint column"
-            className="h-control-compact text-label"
-          >
-            <SelectValue placeholder="Pick a column" />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((column) => (
-              <SelectItem key={column} value={column}>
-                {column}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {options.map((column) => (
+            <option key={column} value={column}>
+              {column}
+            </option>
+          ))}
         </Select>
-      </div>
+      </Field>
 
-      <div className="space-y-1">
-        <Label htmlFor="bond-remap-atomj" className="text-label font-semibold">
+      <div className={styles.content}>
+        <Label htmlFor="bond-remap-atomj" className={styles.label}>
           Second atom
         </Label>
         <Select
+          appearance="underline"
           value={mapping.atomjSource}
-          onValueChange={(v) => setEndpoint("atomjSource", v)}
+          onChange={(_, { value: v }) => setEndpoint("atomjSource", v)}
+          id="bond-remap-atomj"
+          aria-label="Second bond endpoint column"
+          className={styles.select}
         >
-          <SelectTrigger
-            id="bond-remap-atomj"
-            aria-label="Second bond endpoint column"
-            className="h-control-compact text-label"
-          >
-            <SelectValue placeholder="Pick a column" />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((column) => (
-              <SelectItem key={column} value={column}>
-                {column}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {options.map((column) => (
+            <option key={column} value={column}>
+              {column}
+            </option>
+          ))}
         </Select>
         {sameColumn && (
-          <p className="text-micro text-status-failed-foreground">
+          <p className={styles.text}>
             Both endpoints read the same column — every bond joins an atom to
             itself.
           </p>
         )}
       </div>
 
-      <Separator />
+      <Divider />
 
-      <div className="space-y-1">
-        <Label
-          htmlFor="bond-remap-offset"
-          className="text-micro text-muted-foreground"
-        >
+      <div className={styles.content}>
+        <Label htmlFor="bond-remap-offset" className={styles.label2}>
           Row offset (no id column)
         </Label>
         <Input
+          appearance="underline"
           id="bond-remap-offset"
           aria-label="Bond endpoint row offset"
+          input={{ style: { textAlign: "end" } }}
           type="number"
           step="1"
           value={offsetDraft}
@@ -188,9 +216,9 @@ export const BondColumnRemapModifier: React.FC<Props> = ({
           onKeyDown={(e) => {
             if (e.key === "Enter") commitOffset(offsetDraft);
           }}
-          className="h-control-compact px-2 text-label"
+          className={styles.input}
         />
-        <p className="text-micro text-muted-foreground">
+        <p className={styles.label2}>
           Endpoints are looked up in the atoms block's <code>id</code> column.
           This offset is used only when the atoms have no <code>id</code>, where
           the values are row indices instead — <code>-1</code> for 1-based

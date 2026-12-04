@@ -3,27 +3,23 @@
  * Only one context menu owner can stay active at a time.
  */
 class ContextMenuRegistry {
-  private activeOwnerId: string | null = null;
+  private activeOwner: object | null = null;
   private activeHide: (() => void) | null = null;
 
-  public activate(ownerId: string, hide: () => void): void {
-    if (
-      this.activeOwnerId &&
-      this.activeOwnerId !== ownerId &&
-      this.activeHide
-    ) {
+  public activate(owner: object, hide: () => void): void {
+    if (this.activeOwner && this.activeOwner !== owner && this.activeHide) {
       this.activeHide();
     }
 
-    this.activeOwnerId = ownerId;
+    this.activeOwner = owner;
     this.activeHide = hide;
   }
 
-  public deactivate(ownerId: string): void {
-    if (this.activeOwnerId !== ownerId) {
+  public deactivate(owner: object): void {
+    if (this.activeOwner !== owner) {
       return;
     }
-    this.activeOwnerId = null;
+    this.activeOwner = null;
     this.activeHide = null;
   }
 }

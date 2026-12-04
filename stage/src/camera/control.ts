@@ -5,8 +5,7 @@
  * in-page Pyodide bridge. Return shapes match Python ``CameraPose.from_rpc``.
  */
 
-import type { ArcRotateCamera } from "@babylonjs/core";
-import { Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Vector3 } from "@babylonjs/core";
 import type { MolvisApp } from "../app";
 import type { FitView } from "./fit";
 
@@ -147,4 +146,51 @@ export function fitCameraView(
 export function resetCameraView(app: MolvisApp): CameraPosePayload {
   app.world.reset();
   return readCameraPose(app.world.camera);
+}
+
+/** How the interactive camera projects the scene. */
+export const CAMERA_PROJECTIONS = ["perspective", "orthographic"] as const;
+export type CameraProjection = (typeof CAMERA_PROJECTIONS)[number];
+
+export function isCameraProjection(value: unknown): value is CameraProjection {
+  return (
+    typeof value === "string" &&
+    (CAMERA_PROJECTIONS as readonly string[]).includes(value)
+  );
+}
+
+/** The interactive camera's projection. */
+export function getCameraProjection(app: MolvisApp): CameraProjection {
+  return app.world.camera.mode === ArcRotateCamera.ORTHOGRAPHIC_CAMERA
+    ? "orthographic"
+    : "perspective";
+}
+
+/**
+ * Switch the interactive camera between perspective and orthographic
+ * (VESTA's View ⇒ Parallel). The orthographic box frames what perspective
+ * shows at the target, so the view keeps its size; later zooms (and
+ * {@link fitCameraView}) rescale it with the camera radius.
+ */
+export function setCameraProjection(
+  app: MolvisApp,
+  projection: CameraProjection,
+): void {
+  const camera = app.world.camera;
+  app.world.viewportSettings.setPerspective(projection === "perspective");
+  if (projection === "perspective") {
+    camera.orthoTop = null;
+    camera.orthoBottom = null;
+    camera.orthoLeft = null;
+    camera.orthoRight = null;
+  } else {
+    const height = 2 * camera.radius * Math.tan(camera.fov / 2);
+    const width = height * app.world.scene.getEngine().getAspectRatio(camera);
+    camera.orthoTop = height / 2;
+    camera.orthoBottom = -height / 2;
+    camera.orthoLeft = -width / 2;
+    camera.orthoRight = width / 2;
+  }
+  app.events.emit("projection-change", projection);
+  app.world.renderOnce();
 }

@@ -1,11 +1,71 @@
+import {
+  createFocusOutlineStyle,
+  makeStyles,
+  shorthands,
+  tokens,
+} from "@fluentui/react-components";
+
 import type { Molvis, PipelineEntry } from "@molcrafts/molvis-stage";
-import { ScrollArea } from "@molcrafts/ui";
+
 import type React from "react";
-import { RESIZE_KEYBOARD_STEP_PX } from "@/lib/viewer-layout";
+import { RESIZE_KEYBOARD_STEP_PX } from "@/lib/layout";
 import { ModifierProperties } from "../ModifierProperties";
+
+const useStyles = makeStyles({
+  hr: {
+    position: "relative",
+    flexShrink: 0,
+    width: "100%",
+    height: tokens.strokeWidthThin,
+    overflow: "visible",
+    "::after": {
+      content: '""',
+      position: "absolute",
+      insetInline: 0,
+      top: "50%",
+      height: "24px",
+      transform: "translateY(-50%)",
+    },
+    cursor: "row-resize",
+    margin: 0,
+    backgroundColor: tokens.colorNeutralStroke2,
+    ...createFocusOutlineStyle(),
+    zIndex: "10",
+    touchAction: "none",
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("0px"),
+  },
+  column: {
+    display: "flex",
+    minHeight: "0px",
+    minWidth: "0px",
+    flexShrink: "0",
+    flexDirection: "column",
+    overflow: "hidden",
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  scrollArea: {
+    overflow: "auto",
+    minHeight: "0px",
+    minWidth: "0px",
+    flex: "1",
+  },
+  empty: {
+    paddingInline: tokens.spacingHorizontalL,
+    color: tokens.colorNeutralForeground2,
+  },
+  heading: {
+    height: "36px",
+    display: "flex",
+    alignItems: "center",
+    fontSize: tokens.fontSizeBase200,
+    fontWeight: tokens.fontWeightSemibold,
+  },
+});
 
 interface PipelinePropertiesPaneProps {
   app: Molvis | null;
+  busy: boolean;
   selectedModifier: PipelineEntry | undefined;
   allEntries: readonly PipelineEntry[];
   propertiesHeight: number;
@@ -20,6 +80,7 @@ interface PipelinePropertiesPaneProps {
 
 export function PipelinePropertiesPane({
   app,
+  busy,
   selectedModifier,
   allEntries,
   propertiesHeight,
@@ -30,6 +91,8 @@ export function PipelinePropertiesPane({
   onResizeBy,
   onUpdate,
 }: PipelinePropertiesPaneProps) {
+  const styles = useStyles();
+
   // Properties region always occupies space (≥25% of the column); empty is
   // blank chrome, not a collapsed stub.
   return (
@@ -42,7 +105,7 @@ export function PipelinePropertiesPane({
         aria-valuenow={Math.round(propertiesHeight)}
         tabIndex={0}
         data-resizing={isResizing ? "true" : undefined}
-        className="workbench-split workbench-split-h workbench-split-interactive z-10 touch-none border-0"
+        className={styles.hr}
         onPointerDown={onResizeStart}
         onKeyDown={(event) => {
           if (event.key === "ArrowUp") {
@@ -55,28 +118,28 @@ export function PipelinePropertiesPane({
         }}
       />
 
-      <div
+      <fieldset
+        disabled={busy}
         ref={onPropertiesEl}
         style={{ height: propertiesHeight }}
-        className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden bg-background"
+        className={styles.column}
       >
         {selectedModifier ? (
-          <ScrollArea className="min-h-0 min-w-0 flex-1">
+          <div className={styles.scrollArea}>
             <ModifierProperties
               modifier={selectedModifier}
               allEntries={allEntries}
               app={app}
               onUpdate={onUpdate}
             />
-          </ScrollArea>
+          </div>
         ) : (
-          <div className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center px-3">
-            <p className="max-w-full truncate text-center text-micro text-muted-foreground/80">
-              Select an item
-            </p>
+          <div className={styles.empty}>
+            <h3 className={styles.heading}>Step</h3>
+            <p>None selected</p>
           </div>
         )}
-      </div>
+      </fieldset>
     </>
   );
 }

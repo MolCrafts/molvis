@@ -22,6 +22,13 @@ import {
 
 Do **not** import `@molcrafts/molwasm` from sketch, stage, or page.
 
+### Image export
+
+The page exports Stage raster captures. The Sketch composer exports editable SVG
+artwork and raster images. Both use the crop and print-resolution primitives in
+`@molcrafts/molvis-core/image-crop` and the browser file sink in
+`@molcrafts/molvis-core/save-file`.
+
 ### Element picker
 
 The periodic-table picker is a native Web Component. Registration is explicit

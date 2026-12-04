@@ -282,7 +282,6 @@ export async function loadPluginModule(
   try {
     const mod = (await import(
       /* webpackIgnore: true */
-      /* @vite-ignore */
       blobUrl
     )) as {
       default?: MolvisPluginModule | (new () => MolvisPluginModule);

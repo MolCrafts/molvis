@@ -1,16 +1,17 @@
 import {
-  FullScreenMinimizeRegular as Minimize,
-  PanelLeftRegular as PanelsTopLeft,
+  Button,
+  createFocusOutlineStyle,
+  makeStyles,
+  mergeClasses,
+  Spinner,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  FullScreenMinimizeRegular,
+  PanelLeftRegular,
 } from "@fluentui/react-icons";
 import type { Molvis } from "@molcrafts/molvis-stage";
-import {
-  Button,
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-  type ResizablePanelHandle,
-  usePanelRef,
-} from "@molcrafts/ui";
 import type React from "react";
 import type { ReactNode } from "react";
 import {
@@ -18,51 +19,58 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
+import {
+  Group,
+  Panel,
+  type PanelSize,
+  Separator,
+  useDefaultLayout,
+} from "react-resizable-panels";
+import { WorkbenchSidePanel } from "@/components/blocks/workbench-side-panel";
 import { BondMappingPickerProvider } from "@/components/bond-column-mapping-dialog";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { FormatPickerProvider } from "@/components/format-picker-dialog";
-import { CanvasOverlayAction } from "@/components/viewer/CanvasOverlayAction";
 import {
   PreviewHeader,
   PreviewNotice,
 } from "@/components/viewer/PreviewHeader";
 import { ResetMolvisDialog } from "@/components/viewer/ResetMolvisDialog";
-import { StructureInspector } from "@/components/viewer/StructureInspector";
+import {
+  ModeRail,
+  StructureInspector,
+} from "@/components/viewer/StructureInspector";
 import { TrajectoryTimeline } from "@/components/viewer/TrajectoryTimeline";
-import { ViewerSidePanel } from "@/components/viewer/ViewerSidePanel";
 import { ViewerStatusOverlay } from "@/components/viewer/ViewerStatusOverlay";
 import { ViewerToolbar } from "@/components/viewer/ViewerToolbar";
 import { WeChatOpenBrowserBanner } from "@/components/viewer/WeChatOpenBrowserBanner";
-import { WorkbenchBottomPanel } from "@/components/viewer/WorkbenchBottomPanel";
+import {
+  useWorkbenchBottomPanel,
+  WorkbenchBottomPanel,
+} from "@/components/viewer/WorkbenchBottomPanel";
 import { useDevDemo } from "@/dev/useDevDemo";
 import { BackendConnectionProvider } from "@/hooks/useBackendConnection";
 import { useBackendStateSync } from "@/hooks/useBackendStateSync";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { useMolvisUiState } from "@/hooks/useMolvisUiState";
+import { useTheme } from "@/hooks/useTheme";
 import {
   isReadonlySurface,
   type MolvisSurface,
   resolveChrome,
   useMountOpts,
 } from "@/lib/mount-opts";
-import { cn } from "@/lib/utils";
+
+import { PluginDialogHost, useCommandPaletteHotkey } from "@/plugins";
 import {
-  CommandPalette,
-  PluginDialogHost,
-  useCommandPaletteHotkey,
-} from "@/plugins";
-import {
-  CANVAS_MIN_PCT,
-  isSidePanelOpen,
-  resolveViewerPanelLayout,
-  SIDE_PANEL,
-  sidePanelMaxPct,
-  sidePanelMinPct,
-} from "./lib/viewer-layout";
+  COARSE_POINTER_INLINE_PANEL_BREAKPOINT,
+  INLINE_PANEL_BREAKPOINT,
+  SIDE_PANEL_DEFAULT,
+  SIDE_PANEL_MAX,
+  SIDE_PANEL_MIN,
+} from "./lib/layout";
 import MolvisWrapper from "./MolvisWrapper";
 import { KeyboardShortcutsDialog } from "./ui/layout/KeyboardShortcutsDialog";
 import { LeftShellProvider } from "./ui/layout/LeftShellContext";
@@ -77,44 +85,113 @@ const LeftSidebar = lazy(() =>
   })),
 );
 
-const INLINE_PANEL_BREAKPOINT = 1280;
-const COARSE_POINTER_INLINE_PANEL_BREAKPOINT = 1580;
+const useStyles = makeStyles({
+  shell: {
+    position: "relative",
+    height: "100%",
+    width: "100%",
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+    paddingTop: "env(safe-area-inset-top)",
+    paddingLeft: "env(safe-area-inset-left)",
+    paddingRight: "env(safe-area-inset-right)",
+    backgroundColor: tokens.colorNeutralBackground1,
+    color: tokens.colorNeutralForeground1,
+  },
+  workspace: { display: "flex", flexGrow: 1, minHeight: 0 },
+  splits: { flex: 1, minWidth: 0 },
+  viewer: { position: "relative", height: "100%", minHeight: 0 },
+  group: { height: "100%" },
+  canvas: {
+    position: "relative",
+    height: "100%",
+    overflow: "hidden",
+    backgroundColor: tokens.colorNeutralBackground2,
+  },
+  separator: {
+    position: "relative",
+    zIndex: 20,
+    backgroundColor: tokens.colorNeutralStroke1,
+    ":hover": { backgroundColor: tokens.colorBrandStroke1 },
+    ...createFocusOutlineStyle(),
+  },
+  vertical: { width: tokens.strokeWidthThin },
+  horizontal: { height: tokens.strokeWidthThin },
+  overlay: {
+    position: "absolute",
+    right: tokens.spacingHorizontalM,
+    top: "3.25rem",
+    zIndex: 20,
+  },
+  hud: {
+    pointerEvents: "none",
+    position: "absolute",
+    insetInline: 0,
+    top: tokens.spacingVerticalS,
+    zIndex: 20,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: tokens.spacingVerticalS,
+    paddingInline: tokens.spacingHorizontalL,
+    paddingBottom: `max(env(safe-area-inset-bottom), ${tokens.spacingVerticalS})`,
+  },
+  canvasColumn: {
+    display: "flex",
+    height: "100%",
+    flexDirection: "column",
+    "& > :first-child": { flex: 1, minHeight: 0 },
+  },
+  timeline: {
+    pointerEvents: "auto",
+    containerType: "inline-size",
+    width: "100%",
+    backgroundColor: tokens.colorNeutralBackground1,
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`,
+  },
+  scrim: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    zIndex: 20,
+    borderRadius: 0,
+    backgroundColor: tokens.colorBackgroundOverlay,
+    ":hover": { backgroundColor: tokens.colorBackgroundOverlay },
+  },
+});
 
-/**
- * Collapsed state of a side-panel slot, or `null` while the panel has not
- * registered its constraints with the group yet.
- *
- * react-resizable-panels throws "Panel constraints not found" when the
- * imperative handle is asked before a conditionally-mounted panel finishes
- * registering (observed on the VS Code webview's first commit, where a
- * persisted layout restores before the tools panel mounts). Callers treat
- * `null` as "state unknown — skip this pass"; the next effect run converges.
- */
-function slotCollapsed(slot: ResizablePanelHandle | null): boolean | null {
-  if (!slot) return null;
-  try {
-    return slot.isCollapsed();
-  } catch {
+// A notebook can deny storage. Resizing still works for the current mount.
+const layoutStorage = {
+  getItem(key: string) {
+    try {
+      const text = localStorage.getItem(key);
+      if (text) {
+        const layout: unknown = JSON.parse(text);
+        if (
+          layout &&
+          typeof layout === "object" &&
+          !Array.isArray(layout) &&
+          Object.values(layout).every(
+            (size) => typeof size === "number" && Number.isFinite(size),
+          )
+        )
+          return text;
+      }
+    } catch {
+      /* Unavailable or damaged layout. */
+    }
     return null;
-  }
-}
-
-/**
- * Run an imperative panel mutation only when constraints are registered.
- * `expand` / `resize` / `collapse` throw the same "Panel constraints not
- * found" error as `isCollapsed` when called across the registration race.
- */
-function withPanelSlot(
-  slot: ResizablePanelHandle | null,
-  run: (slot: ResizablePanelHandle) => void,
-): void {
-  if (!slot || slotCollapsed(slot) === null) return;
-  try {
-    run(slot);
-  } catch {
-    /* registration raced between the probe and the mutation — next pass */
-  }
-}
+  },
+  setItem(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* Storage is optional. */
+    }
+  },
+};
 
 export interface AppProps {
   /**
@@ -151,16 +228,6 @@ export interface AppProps {
  * When mounted with `surface: "canvas"`, all chrome is hidden and only the
  * 3D canvas is rendered (useful for embeds that supply their own UI).
  */
-/** A CSS colour (tokens are oklch) as `#rrggbb`, which the engine takes. */
-function cssColorToHex(color: string): string | undefined {
-  if (color === "") return undefined;
-  const context = document.createElement("canvas").getContext("2d");
-  if (!context) return undefined;
-  context.fillStyle = color;
-  context.fillRect(0, 0, 1, 1);
-  const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
-  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-}
 
 const App: React.FC<AppProps> = ({
   onAppChange,
@@ -168,6 +235,9 @@ const App: React.FC<AppProps> = ({
   onDropUris,
   canvas,
 }) => {
+  const styles = useStyles();
+  const { theme, providerTheme } = useTheme();
+  const bottom = useWorkbenchBottomPanel();
   const opts = useMountOpts();
   const chrome = resolveChrome(opts);
   const canvasOnly =
@@ -194,18 +264,18 @@ const App: React.FC<AppProps> = ({
     // the muted surface token instead of the default navy.
     const background =
       opts.background ??
-      (isReadonlySurface(opts.surface) &&
-      !document.documentElement.classList.contains("dark")
-        ? cssColorToHex(
-            getComputedStyle(document.documentElement)
-              .getPropertyValue("--muted")
-              .trim(),
-          )
+      (isReadonlySurface(opts.surface) && theme === "light"
+        ? providerTheme.colorNeutralBackground3
         : undefined);
     if (background) app.setBackgroundColor(background);
-  }, [app, opts.background, opts.surface]);
-  const { currentMode, setCurrentMode, trajectoryLength, trajectoryExtent } =
-    useMolvisUiState(app);
+  }, [app, opts.background, opts.surface, theme, providerTheme]);
+  const {
+    currentMode,
+    setCurrentMode,
+    trajectoryLength,
+    trajectoryExtent,
+    hasStructure,
+  } = useMolvisUiState(app);
 
   // Bind plugin runtime once the engine is ready; restore Settings plugins
   // and host-injected sources (VSCode molvis.plugins / Python plugins=).
@@ -228,6 +298,8 @@ const App: React.FC<AppProps> = ({
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const openFile = useRef<() => void>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   /**
    * Bumped to restart the viewer. Remounting MolvisWrapper disposes the
@@ -253,33 +325,21 @@ const App: React.FC<AppProps> = ({
   // leaving only the 3D canvas. The canvas panel stays mounted so the engine
   // is never torn down; exit via the floating button or Esc.
   const [uiHidden, setUiHidden] = useState(false);
+  const bottomVisible = bottom.open && !uiHidden && !canvasOnly;
+  const { defaultLayout: bottomLayout, onLayoutChanged: saveBottomLayout } =
+    useDefaultLayout({
+      id: "molvis-workbench",
+      storage: layoutStorage,
+      panelIds: bottomVisible ? ["viewer", "bottom"] : ["viewer"],
+      onlySaveAfterUserInteractions: true,
+    });
   // Wide layouts restore the original three-region work surface: Compute on
   // the left, canvas in the center, and mode tools on the right. Narrow hosts
   // keep the same two panels as edge drawers so the WebGL surface stays useful.
-  const [rootRef, isNarrow, shellWidth] = useIsNarrow<HTMLDivElement>(
+  const [rootRef, isNarrow] = useIsNarrow<HTMLDivElement>(
     INLINE_PANEL_BREAKPOINT,
     COARSE_POINTER_INLINE_PANEL_BREAKPOINT,
   );
-  /**
-   * Rail floor for this shell width: the percentage floor, or the 168px compute
-   * form floor when a percentage would render the rail narrower than the forms
-   * are designed for. The same value gates snap-close, so a rail can never rest
-   * between "too narrow to use" and "closed".
-   */
-  const railMinPct = sidePanelMinPct(shellWidth);
-  // Never the raw 30% cap: on a narrow shell that equals `railMinPct` and the
-  // splitter cannot move at all.
-  const railMaxPct = sidePanelMaxPct(shellWidth);
-  /** Rendered rail width: closed stays closed, open honours the floor. */
-  const openRailWidth = (pct: number) =>
-    pct <= 0 ? 0 : Math.max(pct, railMinPct);
-  // Side-panel open flags are layout-mode agnostic: wide = resizable columns,
-  // narrow = edge drawers. Same flags, so resizing the host never "loses"
-  // an open tools panel. Bottom workbench stays separate (content-gated).
-  //
-  // Overlay width is driven by the live layout during drag via DOM only
-  // (see handlePanelLayout). React state holds the *committed* size so
-  // re-renders never snap the overlay back to a default mid-drag.
   const [computeInlineOpen, setComputeInlineOpen] = useState(false);
   // Once requested, keep the lazy panel mounted so analysis inputs/results
   // survive close/reopen without making the initial page pay its bundle cost.
@@ -291,102 +351,27 @@ const App: React.FC<AppProps> = ({
     if (typeof window === "undefined" || !window.matchMedia) return true;
     return !window.matchMedia("(pointer: coarse)").matches;
   });
-  const [computeWidthPct, setComputeWidthPct] = useState(0);
-  // Match SIDE_PANEL.openDefaultPct when open; 0 when coarse-pointer starts closed.
-  const [toolsWidthPct, setToolsWidthPct] = useState<number>(() => {
-    if (typeof window === "undefined" || !window.matchMedia)
-      return SIDE_PANEL.openDefaultPct;
-    return window.matchMedia("(pointer: coarse)").matches
-      ? 0
-      : SIDE_PANEL.openDefaultPct;
-  });
   const computePanelRef = useRef<HTMLElement>(null);
   const toolsPanelRef = useRef<HTMLElement>(null);
-  const computeSlotRef = usePanelRef();
-  const toolsSlotRef = usePanelRef();
-  /** Last open width restored by chrome open (not the snap-close default). */
-  const lastComputeWidthRef = useRef<number>(SIDE_PANEL.openDefaultPct);
-  const lastToolsWidthRef = useRef<number>(SIDE_PANEL.openDefaultPct);
-
-  useEffect(() => {
-    if (computeInlineOpen) {
-      setComputePanelLoaded(true);
+  const widths = useRef({
+    compute: SIDE_PANEL_DEFAULT,
+    tools: SIDE_PANEL_DEFAULT,
+  });
+  const updatePanelSize = (side: "compute" | "tools", size: PanelSize) => {
+    if (size.inPixels > 0) {
+      widths.current[side] = size.inPixels;
+      const panel = side === "compute" ? computePanelRef : toolsPanelRef;
+      panel.current?.style.setProperty(
+        "--molvis-rail-width",
+        `${size.inPixels}px`,
+      );
     }
-  }, [computeInlineOpen]);
-
-  const applyOverlayWidth = useCallback(
-    (side: "compute" | "tools", pct: number) => {
-      const el =
-        side === "compute" ? computePanelRef.current : toolsPanelRef.current;
-      if (el) el.style.width = `${pct}%`;
-    },
-    [],
-  );
-
-  // Coarse-pointer hosts start with tools closed. When the layout is wide
-  // enough for an inline tools slot, collapse that slot so we do not leave
-  // a blank column beside an invisible overlay.
-  useEffect(() => {
-    if (toolsInlineOpen || isNarrow || uiHidden || !chrome.rightSidebar) return;
-    withPanelSlot(toolsSlotRef.current, (slot) => {
-      if (!slot.isCollapsed()) slot.collapse();
-    });
-    applyOverlayWidth("tools", 0);
-  }, [
-    toolsInlineOpen,
-    isNarrow,
-    uiHidden,
-    chrome.rightSidebar,
-    toolsSlotRef,
-    applyOverlayWidth,
-  ]);
-
-  const setLeftOpen = useCallback(
-    (open: boolean) => {
-      if (open) setComputePanelLoaded(true);
-      setComputeInlineOpen(open);
-      const slot = computeSlotRef.current;
-      if (open) {
-        const width = Math.max(lastComputeWidthRef.current, railMinPct);
-        setComputeWidthPct(width);
-        applyOverlayWidth("compute", width);
-        withPanelSlot(slot, (handle) => {
-          if (handle.isCollapsed()) handle.expand();
-          handle.resize(`${width}%`);
-        });
-      } else {
-        setComputeWidthPct(0);
-        applyOverlayWidth("compute", 0);
-        withPanelSlot(slot, (handle) => {
-          if (!handle.isCollapsed()) handle.collapse();
-        });
-      }
-    },
-    [computeSlotRef, applyOverlayWidth, railMinPct],
-  );
-
-  const setRightOpen = useCallback(
-    (open: boolean) => {
-      setToolsInlineOpen(open);
-      const slot = toolsSlotRef.current;
-      if (open) {
-        const width = Math.max(lastToolsWidthRef.current, railMinPct);
-        setToolsWidthPct(width);
-        applyOverlayWidth("tools", width);
-        withPanelSlot(slot, (handle) => {
-          if (handle.isCollapsed()) handle.expand();
-          handle.resize(`${width}%`);
-        });
-      } else {
-        setToolsWidthPct(0);
-        applyOverlayWidth("tools", 0);
-        withPanelSlot(slot, (handle) => {
-          if (!handle.isCollapsed()) handle.collapse();
-        });
-      }
-    },
-    [toolsSlotRef, applyOverlayWidth, railMinPct],
-  );
+  };
+  const setLeftOpen = useCallback((open: boolean) => {
+    if (open) setComputePanelLoaded(true);
+    setComputeInlineOpen(open);
+  }, []);
+  const setRightOpen = setToolsInlineOpen;
 
   const openLeftAdvancedPanel = useCallback(() => {
     setLeftOpen(true);
@@ -395,36 +380,10 @@ const App: React.FC<AppProps> = ({
   const stateSync = useBackendStateSync(app, {
     readonly: isReadonlySurface(opts.surface),
   });
-  const showInlineCompute = !uiHidden && !isNarrow && chrome.leftSidebar;
-  const showInlineTools = !uiHidden && !isNarrow && chrome.rightSidebar;
-  const hasInlineSidePanel = showInlineCompute || showInlineTools;
-  const {
-    defaultLayout: defaultPanelLayout,
-    computeSize: defaultComputeSize,
-    canvasSize: defaultCanvasSize,
-    toolsSize: defaultToolsSize,
-  } = useMemo(
-    () =>
-      resolveViewerPanelLayout({
-        showCompute: showInlineCompute,
-        showTools: showInlineTools,
-      }),
-    [showInlineCompute, showInlineTools],
-  );
-  /**
-   * Canvas floor for this row. {@link CANVAS_MIN_PCT} assumes rails at
-   * {@link SIDE_PANEL.minPct}; when the 168px form floor pushes `railMinPct`
-   * above it, every minimum in the row must still sum to ≤ 100 or the group has
-   * no layout that satisfies them. Lowering the canvas is the right give: the
-   * rails have a designed width, the canvas only needs to stay dominant.
-   */
-  const canvasMinPct = Math.min(
-    CANVAS_MIN_PCT,
-    100 -
-      railMinPct * ((showInlineCompute ? 1 : 0) + (showInlineTools ? 1 : 0)),
-  );
-  // Trajectory is a canvas HUD (P0), not status-bar chrome. Hide only a
-  // finished 1-frame structure — scanning (unknown N) must stay visible.
+  const showInlineCompute =
+    !uiHidden && !isNarrow && chrome.leftSidebar && computeInlineOpen;
+  const showInlineTools =
+    !uiHidden && !isNarrow && chrome.rightSidebar && toolsInlineOpen;
   const showTimeline =
     chrome.timeline && app !== null && trajectoryExtent.filmstripVisible;
   // P1: status is a canvas overlay, not a layout strip.
@@ -464,72 +423,6 @@ const App: React.FC<AppProps> = ({
     }
   };
 
-  /**
-   * Live layout (every pointermove while dragging).
-   * Width is DOM-only. Open flags may soft-update for visibility, but never
-   * call collapse/expand/resize on the slot here — that fights the library
-   * and makes the hairline separator jump off the cursor.
-   */
-  const handlePanelLayout = useCallback(
-    (layout: Record<string, number>) => {
-      if (layout.compute !== undefined) {
-        applyOverlayWidth("compute", layout.compute);
-        const open = isSidePanelOpen(layout.compute);
-        setComputeInlineOpen((current) => (current === open ? current : open));
-      }
-      if (layout.tools !== undefined) {
-        applyOverlayWidth("tools", layout.tools);
-        const open = isSidePanelOpen(layout.tools);
-        setToolsInlineOpen((current) => (current === open ? current : open));
-      }
-    },
-    [applyOverlayWidth],
-  );
-
-  /**
-   * Committed layout (pointer up / keyboard resize end).
-   * Snap below min → closed; otherwise record open size for reopen.
-   */
-  const handlePanelLayoutChanged = useCallback(
-    (layout: Record<string, number>) => {
-      if (layout.compute !== undefined) {
-        const size = layout.compute;
-        applyOverlayWidth("compute", size);
-        if (size > 0 && size < railMinPct) {
-          setLeftOpen(false);
-        } else {
-          const open = isSidePanelOpen(size);
-          if (open) {
-            lastComputeWidthRef.current = size;
-            setComputeWidthPct(size);
-          } else {
-            setComputeWidthPct(0);
-          }
-          setComputeInlineOpen((current) =>
-            current === open ? current : open,
-          );
-        }
-      }
-      if (layout.tools !== undefined) {
-        const size = layout.tools;
-        applyOverlayWidth("tools", size);
-        if (size > 0 && size < railMinPct) {
-          setRightOpen(false);
-        } else {
-          const open = isSidePanelOpen(size);
-          if (open) {
-            lastToolsWidthRef.current = size;
-            setToolsWidthPct(size);
-          } else {
-            setToolsWidthPct(0);
-          }
-          setToolsInlineOpen((current) => (current === open ? current : open));
-        }
-      }
-    },
-    [applyOverlayWidth, railMinPct, setLeftOpen, setRightOpen],
-  );
-
   return (
     <ErrorBoundary>
       <BackendConnectionProvider
@@ -545,8 +438,9 @@ const App: React.FC<AppProps> = ({
             <LeftShellProvider onOpen={openLeftAdvancedPanel}>
               <section
                 ref={rootRef}
+                data-molvis-color-mode={theme}
                 aria-label="MolVis molecular viewer"
-                className="relative h-full w-full flex flex-col bg-background text-foreground overflow-hidden safe-area-shell"
+                className={styles.shell}
                 onContextMenu={(e) => e.preventDefault()}
               >
                 {!uiHidden && !canvasOnly && <WeChatOpenBrowserBanner />}
@@ -562,6 +456,32 @@ const App: React.FC<AppProps> = ({
                   !isReadonlySurface(opts.surface) && (
                     <ViewerToolbar
                       app={app}
+                      search={{
+                        open: commandPaletteOpen,
+                        onOpenChange: setCommandPaletteOpen,
+                        onModeChange: handleModeChange,
+                        onReload: reloadViewer,
+                        onReset: () => setResetOpen(true),
+                      }}
+                      hasStructure={hasStructure}
+                      onOpenFile={() => openFile.current?.()}
+                      onOpenLink={() => setLinkOpen(true)}
+                      bottomOpen={bottom.open}
+                      computeOpen={computeInlineOpen}
+                      toolsOpen={toolsInlineOpen}
+                      onToggleCompute={
+                        chrome.leftSidebar
+                          ? () => setLeftOpen(!computeInlineOpen)
+                          : undefined
+                      }
+                      onToggleTools={
+                        chrome.rightSidebar
+                          ? () => setRightOpen(!toolsInlineOpen)
+                          : undefined
+                      }
+                      onToggleBottom={
+                        bottom.panels.length ? bottom.toggle : undefined
+                      }
                       onToggleFullscreen={() => setUiHidden((v) => !v)}
                       // Preview embeds are under the 1280px sidebar breakpoint but
                       // have no side panels, so the header keeps export and reset.
@@ -571,211 +491,256 @@ const App: React.FC<AppProps> = ({
                     />
                   )}
 
-                <div className="relative min-h-0 flex-1">
-                  {isReadonlySurface(opts.surface) && (
-                    <PreviewNotice app={app} />
-                  )}
-                  <ResizablePanelGroup
-                    direction="horizontal"
-                    className="h-full"
-                    defaultLayout={defaultPanelLayout}
-                    onLayoutChange={handlePanelLayout}
-                    onLayoutChanged={handlePanelLayoutChanged}
-                    resizeTargetMinimumSize={{ fine: 28, coarse: 44 }}
-                  >
-                    {showInlineCompute && (
-                      <ResizablePanel
-                        key="compute"
-                        id="compute"
-                        panelRef={computeSlotRef}
-                        defaultSize={defaultComputeSize}
-                        collapsible
-                        collapsedSize="0%"
-                        minSize={`${railMinPct}%`}
-                        maxSize={`${railMaxPct}%`}
-                        aria-hidden="true"
-                      />
-                    )}
-
-                    {showInlineCompute && (
-                      <ResizableHandle
-                        key="handle-compute"
-                        aria-label="Resize compute panel"
-                        className="workbench-split workbench-split-v workbench-split-interactive workbench-split-grip z-20 outline-hidden"
-                      />
-                    )}
-
-                    <ResizablePanel
-                      key="canvas"
-                      id="canvas"
-                      defaultSize={defaultCanvasSize}
-                      minSize={hasInlineSidePanel ? `${canvasMinPct}%` : "100%"}
-                      className="flex min-w-0 flex-col"
+                <div className={styles.workspace}>
+                  <div className={styles.splits}>
+                    <Group
+                      orientation="vertical"
+                      defaultLayout={bottomLayout}
+                      onLayoutChanged={saveBottomLayout}
                     >
-                      <div className="relative flex-1 overflow-hidden bg-canvas">
-                        {canvas ?? (
-                          <MolvisWrapper
-                            key={viewerGeneration}
-                            onMount={setApp}
-                            onDropUris={onDropUris}
-                          />
-                        )}
-                        {uiHidden && <CameraTrajectoryOverlay app={app} />}
-                        {uiHidden && (
-                          <CanvasOverlayAction
-                            icon={<Minimize />}
-                            label="Exit fullscreen"
-                            onClick={() => setUiHidden(false)}
-                          />
-                        )}
-                        {/*
+                      <Panel id="viewer" minSize="45%">
+                        <div className={styles.viewer}>
+                          <Group
+                            orientation="horizontal"
+                            className={styles.group}
+                            onLayoutChanged={(layout) => {
+                              if (layout.compute === 0) setLeftOpen(false);
+                              if (layout.tools === 0) setRightOpen(false);
+                            }}
+                            resizeTargetMinimumSize={{ fine: 28, coarse: 44 }}
+                          >
+                            {showInlineCompute && (
+                              <Panel
+                                key="compute"
+                                id="compute"
+                                defaultSize={widths.current.compute}
+                                minSize={SIDE_PANEL_MIN}
+                                maxSize={SIDE_PANEL_MAX}
+                                collapsible
+                                collapsedSize={0}
+                                groupResizeBehavior="preserve-pixel-size"
+                                onResize={(size) =>
+                                  updatePanelSize("compute", size)
+                                }
+                                aria-hidden="true"
+                              />
+                            )}
+
+                            {showInlineCompute && (
+                              <Separator
+                                key="handle-compute"
+                                aria-label="Resize compute panel"
+                                className={mergeClasses(
+                                  styles.separator,
+                                  styles.vertical,
+                                )}
+                              />
+                            )}
+
+                            <Panel key="canvas" id="canvas" minSize={0}>
+                              <div className={styles.canvasColumn}>
+                                <div className={styles.canvas}>
+                                  {canvas ?? (
+                                    <MolvisWrapper
+                                      key={viewerGeneration}
+                                      openFile={openFile}
+                                      linkOpen={linkOpen}
+                                      onLinkOpenChange={setLinkOpen}
+                                      onMount={setApp}
+                                      onDropUris={onDropUris}
+                                    />
+                                  )}
+                                  {isReadonlySurface(opts.surface) && (
+                                    <PreviewNotice
+                                      app={app}
+                                      openWorkbench={() =>
+                                        onSurfaceChange?.("full")
+                                      }
+                                    />
+                                  )}
+                                  {uiHidden && (
+                                    <CameraTrajectoryOverlay app={app} />
+                                  )}
+                                  {uiHidden && (
+                                    <Tooltip
+                                      relationship="label"
+                                      content="Exit fullscreen"
+                                    >
+                                      <Button
+                                        className={styles.overlay}
+                                        aria-label="Exit fullscreen"
+                                        icon={<FullScreenMinimizeRegular />}
+                                        onClick={() => setUiHidden(false)}
+                                      />
+                                    </Tooltip>
+                                  )}
+                                  {/*
                           Canvas surface has no chrome to click, so this is the
                           only way back. Reporting-only: the host owns the bit
                           and writes it back through `setOpts`. Without a
                           handler there is nothing to ask, so nothing renders.
                         */}
-                        {canvasOnly && !uiHidden && onSurfaceChange && (
-                          <CanvasOverlayAction
-                            icon={<PanelsTopLeft />}
-                            label="Show controls"
-                            onClick={() => onSurfaceChange("full")}
-                          />
-                        )}
-                        {/*
-                          Bottom-center HUD stack — single column so status and
-                          trajectory never paint on top of each other. Status is
-                          embedded (no absolute) when this stack owns layout.
-                        */}
-                        {(showStatusOverlay || showTimeline) && (
-                          <div
-                            className={cn(
-                              "pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2",
-                              "px-4 pb-4 safe-area-bottom",
-                            )}
-                          >
-                            {showStatusOverlay && (
-                              <ViewerStatusOverlay app={app} embedded />
-                            )}
-                            {showTimeline && (
-                              <div
-                                className={cn(
-                                  "pointer-events-auto w-[min(72vw,56rem)]",
-                                  "rounded-panel border border-border",
-                                  "bg-background text-foreground",
-                                )}
-                              >
-                                <div className="h-10">
-                                  <TrajectoryTimeline
-                                    app={app}
-                                    totalFrames={trajectoryLength}
-                                    indexComplete={
-                                      trajectoryExtent.indexComplete
-                                    }
-                                    compact={isNarrow}
-                                  />
+                                  {canvasOnly &&
+                                    !uiHidden &&
+                                    onSurfaceChange && (
+                                      <Tooltip
+                                        relationship="label"
+                                        content="Show controls"
+                                      >
+                                        <Button
+                                          className={styles.overlay}
+                                          aria-label="Show controls"
+                                          icon={<PanelLeftRegular />}
+                                          onClick={() =>
+                                            onSurfaceChange("full")
+                                          }
+                                        />
+                                      </Tooltip>
+                                    )}
+                                  {showStatusOverlay && (
+                                    <div className={styles.hud}>
+                                      <ViewerStatusOverlay app={app} />
+                                    </div>
+                                  )}
                                 </div>
+                                {showTimeline && !uiHidden && (
+                                  <div className={styles.timeline}>
+                                    <TrajectoryTimeline
+                                      app={app}
+                                      totalFrames={trajectoryLength}
+                                      indexComplete={
+                                        trajectoryExtent.indexComplete
+                                      }
+                                      compact={isNarrow}
+                                    />
+                                  </div>
+                                )}
                               </div>
+                            </Panel>
+
+                            {showInlineTools && (
+                              <Separator
+                                key="handle-tools"
+                                aria-label="Resize tool panel"
+                                className={mergeClasses(
+                                  styles.separator,
+                                  styles.vertical,
+                                )}
+                              />
                             )}
-                          </div>
-                        )}
-                      </div>
-                    </ResizablePanel>
 
-                    {showInlineTools && (
-                      <ResizableHandle
-                        key="handle-tools"
-                        aria-label="Resize tool panel"
-                        className="workbench-split workbench-split-v workbench-split-interactive workbench-split-grip z-20 outline-hidden"
-                      />
-                    )}
+                            {showInlineTools && (
+                              <Panel
+                                key="tools"
+                                id="tools"
+                                defaultSize={widths.current.tools}
+                                minSize={SIDE_PANEL_MIN}
+                                maxSize={SIDE_PANEL_MAX}
+                                collapsible
+                                collapsedSize={0}
+                                groupResizeBehavior="preserve-pixel-size"
+                                onResize={(size) =>
+                                  updatePanelSize("tools", size)
+                                }
+                                aria-hidden="true"
+                              />
+                            )}
+                          </Group>
 
-                    {showInlineTools && (
-                      <ResizablePanel
-                        key="tools"
-                        id="tools"
-                        panelRef={toolsSlotRef}
-                        defaultSize={defaultToolsSize}
-                        collapsible
-                        collapsedSize="0%"
-                        minSize={`${railMinPct}%`}
-                        maxSize={`${railMaxPct}%`}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </ResizablePanelGroup>
+                          {isNarrow &&
+                            ((chrome.leftSidebar && computeInlineOpen) ||
+                              (chrome.rightSidebar && toolsInlineOpen)) && (
+                              <Button
+                                appearance="transparent"
+                                aria-label="Close side panel"
+                                onClick={() => {
+                                  setLeftOpen(false);
+                                  setRightOpen(false);
+                                }}
+                                className={styles.scrim}
+                              />
+                            )}
 
-                  {isNarrow &&
-                    ((chrome.leftSidebar && computeInlineOpen) ||
-                      (chrome.rightSidebar && toolsInlineOpen)) && (
-                      <Button
-                        variant="ghost"
-                        aria-label="Close side panel"
-                        onClick={() => {
-                          setLeftOpen(false);
-                          setRightOpen(false);
-                        }}
-                        className="motion-fade-in absolute inset-0 z-20 h-full w-full cursor-default rounded-none bg-scrim hover:bg-scrim"
-                      />
-                    )}
-
-                  {chrome.leftSidebar && (
-                    <ViewerSidePanel
-                      drawer={isNarrow}
-                      inlineWidth={`${openRailWidth(computeWidthPct)}%`}
-                      label="Left panel"
-                      open={!uiHidden && computeInlineOpen}
-                      panelRef={computePanelRef}
-                      side="left"
-                    >
-                      {computePanelLoaded && (
-                        <Suspense
-                          fallback={
-                            <div
-                              role="status"
-                              className="flex h-full items-center justify-center px-3 text-label text-muted-foreground"
+                          {chrome.leftSidebar && (
+                            <WorkbenchSidePanel
+                              drawer={isNarrow}
+                              inlineWidth={`${widths.current.compute}px`}
+                              label="Left panel"
+                              open={!uiHidden && computeInlineOpen}
+                              panelRef={computePanelRef}
+                              side="left"
                             >
-                              Loading compute tools…
-                            </div>
+                              {computePanelLoaded && (
+                                <Suspense
+                                  fallback={
+                                    <Spinner label="Loading compute tools…" />
+                                  }
+                                >
+                                  <LeftSidebar
+                                    app={app}
+                                    onClose={() => setLeftOpen(false)}
+                                  />
+                                </Suspense>
+                              )}
+                            </WorkbenchSidePanel>
+                          )}
+
+                          {chrome.rightSidebar && (
+                            <WorkbenchSidePanel
+                              drawer={isNarrow}
+                              inlineWidth={`${widths.current.tools}px`}
+                              label="Right panel"
+                              open={!uiHidden && toolsInlineOpen}
+                              panelRef={toolsPanelRef}
+                              side="right"
+                            >
+                              <StructureInspector
+                                app={app}
+                                currentMode={currentMode}
+                                onClose={() => setRightOpen(false)}
+                              />
+                            </WorkbenchSidePanel>
+                          )}
+                        </div>
+                      </Panel>
+                      {bottomVisible && (
+                        <Separator
+                          aria-label="Resize bottom panel"
+                          className={mergeClasses(
+                            styles.separator,
+                            styles.horizontal,
+                          )}
+                        />
+                      )}
+                      {bottomVisible && (
+                        <Panel
+                          id="bottom"
+                          minSize={100}
+                          maxSize="55%"
+                          defaultSize={
+                            bottomLayout?.bottom
+                              ? `${bottomLayout.bottom}%`
+                              : 220
                           }
                         >
-                          <LeftSidebar app={app} />
-                        </Suspense>
+                          <WorkbenchBottomPanel app={app} state={bottom} />
+                        </Panel>
                       )}
-                    </ViewerSidePanel>
-                  )}
-
-                  {chrome.rightSidebar && (
-                    <ViewerSidePanel
-                      drawer={isNarrow}
-                      inlineWidth={`${openRailWidth(toolsWidthPct)}%`}
-                      label="Right panel"
-                      open={!uiHidden && toolsInlineOpen}
-                      panelRef={toolsPanelRef}
-                      side="right"
-                    >
-                      <StructureInspector
-                        app={app}
-                        currentMode={currentMode}
-                        onModeChange={handleModeChange}
-                      />
-                    </ViewerSidePanel>
+                    </Group>
+                  </div>
+                  {!uiHidden && chrome.rightSidebar && (
+                    <ModeRail
+                      app={app}
+                      currentMode={currentMode}
+                      onModeChange={(mode) => {
+                        handleModeChange(mode);
+                        setRightOpen(true);
+                      }}
+                    />
                   )}
                 </div>
 
-                {!canvasOnly && (
-                  <WorkbenchBottomPanel app={app} hidden={uiHidden} />
-                )}
-
                 <PluginDialogHost app={app} />
-
-                <CommandPalette
-                  app={app}
-                  open={commandPaletteOpen}
-                  onOpenChange={setCommandPaletteOpen}
-                  onModeChange={handleModeChange}
-                  onReload={reloadViewer}
-                  onReset={() => setResetOpen(true)}
-                />
 
                 <ResetMolvisDialog
                   open={resetOpen}

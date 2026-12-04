@@ -1,5 +1,6 @@
 import path from "node:path";
 import { defineConfig } from "@rslib/core";
+import { nativeIconAssets } from "../rslib.native-icons";
 
 /**
  * VS Code webview — main-thread bundle
@@ -73,6 +74,7 @@ export default defineConfig({
       output: {
         target: "web",
         distPath: { root: "out" },
+        copy: [{ from: "../page/public/document.css", to: "document.css" }],
         filename: { js: "[name].js", css: "[name].css" },
         chunkFilename: {
           js: "chunks/[name].js",
@@ -87,7 +89,7 @@ export default defineConfig({
   ],
 
   // No React in webview entries (Stage/QV = stage; Sketch = sketch package).
-  plugins: [],
+  plugins: [nativeIconAssets],
 
   tools: {
     rspack(config) {

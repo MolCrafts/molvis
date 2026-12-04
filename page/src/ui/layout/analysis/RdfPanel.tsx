@@ -1,4 +1,14 @@
-import { LineChart, type SeriesPoint } from "@molcrafts/molplot";
+import {
+  Field,
+  Input,
+  MessageBar,
+  MessageBarBody,
+  makeStyles,
+  Select,
+  shorthands,
+  tokens,
+} from "@fluentui/react-components";
+import type { SeriesPoint } from "@molcrafts/molplot";
 import {
   estimateBoundingBoxVolume,
   estimateBoundingSphereVolume,
@@ -16,21 +26,11 @@ import {
   snapshotFramesForAnalysis,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
-import {
-  Callout,
-  EmptyState,
-  Field,
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DocsLink } from "@/components/viewer/DocsLink";
-import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
+import { WorkbenchLineChart } from "@/ui/layout/analysis/chart-typography";
 
 import { AnalysisChart, type AnalysisChartController } from "./AnalysisChart";
 import { AnalysisPanelShell } from "./AnalysisPanelShell";
@@ -44,6 +44,107 @@ import {
   type SelectionOptionMap,
   wireAtomSelection,
 } from "./selectionOptions";
+
+const useStyles = makeStyles({
+  column: { display: "flex", flexDirection: "column" },
+  row: {
+    display: "flex",
+    flexShrink: "0",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 30%, transparent)`,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorNeutralForeground2,
+  },
+  content: {
+    width: "32px",
+    flexShrink: "0",
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingBlock: tokens.spacingVerticalXS,
+    textAlign: "right",
+  },
+  truncated: {
+    minWidth: "0px",
+    flex: "1",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    paddingInline: tokens.spacingHorizontalXS,
+    paddingBlock: tokens.spacingVerticalXS,
+  },
+  scrollArea: { minHeight: "0px", flex: "1", overflowY: "auto" },
+  row2: {
+    display: "flex",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 40%, transparent)`,
+    },
+  },
+  row3: {
+    display: "flex",
+    width: "32px",
+    flexShrink: "0",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingInline: tokens.spacingHorizontalXS,
+    color: tokens.colorNeutralForeground2,
+  },
+  row4: {
+    display: "flex",
+    minWidth: "0px",
+    flex: "1",
+    alignItems: "center",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    paddingInline: tokens.spacingHorizontalXS,
+  },
+  groups: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2,minmax(0,1fr))",
+    gap: tokens.spacingHorizontalS,
+  },
+  column2: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    padding: tokens.spacingHorizontalS,
+  },
+  select: { width: "100%", minWidth: 0 },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    alignItems: "start",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  input: {
+    minWidth: "0px",
+    fontVariantNumeric: "tabular-nums",
+  },
+  text2: {
+    paddingInline: tokens.spacingHorizontalXXS,
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+
+  column3: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+});
 
 type VolumeSource = "manual" | "bbox" | "sphere";
 
@@ -60,7 +161,7 @@ function PairChart({ result }: { result: RdfResult }) {
     for (let i = 0; i < nBins; i++) points[i] = { x: r[i], y: y[i] };
     return {
       mount: (el) => {
-        const chart = new LineChart(el, {
+        const chart = new WorkbenchLineChart(el, {
           series: [
             {
               id: "y",
@@ -69,9 +170,10 @@ function PairChart({ result }: { result: RdfResult }) {
               mode: "lines",
             },
           ],
-          xAxis: { label: "r (Å)", rangemode: "tozero" },
+          xAxis: { label: "r (Å)", rangemode: "tozero", nticks: 6 },
+          theme: "light",
           yAxis: { label: yLabel, rangemode: "tozero" },
-          showLegend: true,
+          showLegend: false,
         });
         return {
           ready: async () => {
@@ -115,6 +217,8 @@ function downloadCsv(result: RdfResult) {
 }
 
 function PairTable({ result }: { result: RdfResult }) {
+  const styles = useStyles();
+
   const [scrollTop, setScrollTop] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -144,18 +248,18 @@ function PairTable({ result }: { result: RdfResult }) {
 
   return (
     <div
-      className="flex flex-col"
+      className={styles.column}
       style={{ height: Math.min(nBins * TABLE_ROW_HEIGHT + 24, 300) }}
     >
-      <div className="flex shrink-0 border-b border-border bg-muted/30 text-micro font-semibold text-muted-foreground">
-        <div className="w-8 shrink-0 px-1 py-1 text-right">#</div>
-        <div className="min-w-0 flex-1 truncate px-1 py-1">r</div>
-        <div className="min-w-0 flex-1 truncate px-1 py-1">{yLabel}</div>
-        <div className="min-w-0 flex-1 truncate px-1 py-1">counts</div>
+      <div className={styles.row}>
+        <div className={styles.content}>#</div>
+        <div className={styles.truncated}>r</div>
+        <div className={styles.truncated}>{yLabel}</div>
+        <div className={styles.truncated}>counts</div>
       </div>
       <div
         ref={containerRef}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className={styles.scrollArea}
         onScroll={handleScroll}
       >
         <div style={{ height: totalHeight, position: "relative" }}>
@@ -167,21 +271,13 @@ function PairTable({ result }: { result: RdfResult }) {
               return (
                 <div
                   key={i}
-                  className="flex border-b border-border font-mono text-micro tabular-nums hover:bg-muted/40"
+                  className={styles.row2}
                   style={{ height: TABLE_ROW_HEIGHT }}
                 >
-                  <div className="flex w-8 shrink-0 items-center justify-end px-1 text-muted-foreground">
-                    {i}
-                  </div>
-                  <div className="flex min-w-0 flex-1 items-center truncate px-1">
-                    {fmt(r[i])}
-                  </div>
-                  <div className="flex min-w-0 flex-1 items-center truncate px-1">
-                    {fmt(y[i])}
-                  </div>
-                  <div className="flex min-w-0 flex-1 items-center truncate px-1">
-                    {counts[i]}
-                  </div>
+                  <div className={styles.row3}>{i}</div>
+                  <div className={styles.row4}>{fmt(r[i])}</div>
+                  <div className={styles.row4}>{fmt(y[i])}</div>
+                  <div className={styles.row4}>{counts[i]}</div>
                 </div>
               );
             })}
@@ -197,15 +293,12 @@ function formatVolume(v: number): string {
   return v >= 100 ? v.toFixed(2) : v.toFixed(4);
 }
 
-function formatAutoCaption(
-  v: number | null | undefined,
-  unit?: string,
-): string | null {
+function formatAutoCaption(v: number | null | undefined): string | null {
   if (v === null || v === undefined || !Number.isFinite(v) || v <= 0) {
     return null;
   }
   const n = v >= 100 ? v.toFixed(1) : v.toFixed(2);
-  return unit ? `≈ ${n} ${unit}` : `≈ ${n}`;
+  return `≈ ${n}`;
 }
 
 function resolvedNeedsVolume(
@@ -229,6 +322,8 @@ export function RdfPanel({
   /** Shared frame-scope control; rendered in the pinned footer, above Run. */
   children?: React.ReactNode;
 }) {
+  const styles = useStyles();
+
   const [modifiers, setModifiers] = useState<ModifierOption[]>([]);
   const [groupA, setGroupA] = useState(ALL_ATOMS_OPTION_ID);
   const [groupB, setGroupB] = useState(ALL_ATOMS_OPTION_ID);
@@ -582,11 +677,11 @@ export function RdfPanel({
     }
     const rMinV = Number.parseFloat(rMin);
     const rMinParam = Number.isFinite(rMinV) && rMinV >= 0 ? rMinV : 0;
-    return formatAutoCaption(estimateNBins(r, rMinParam));
+    return String(estimateNBins(r, rMinParam));
   }, [nBins, rMax, rMin, autoRMax]);
 
   const autoRMaxCaption =
-    rMax.trim() === "" ? formatAutoCaption(autoRMax, "Å") : null;
+    rMax.trim() === "" ? formatAutoCaption(autoRMax) : null;
 
   /**
    * Volume behind a non-manual source. Derived values are meta lines, so the
@@ -604,146 +699,88 @@ export function RdfPanel({
   }, [volumeSource, bboxVolume, sphereVolume]);
 
   return (
-    <AnalysisPanelShell
-      footer={
-        <AnalysisRunBar
-          scope={children}
-          onRun={handleCompute}
-          onCancel={handleCancel}
-          running={computing}
-          progress={progress}
-          disabled={computeDisabled}
-          label={
-            isSelf
-              ? `Compute self-${resolvedRep === "gr" ? "RDF" : "histogram"}`
-              : `Compute cross-${resolvedRep === "gr" ? "RDF" : "histogram"}`
-          }
-          summary={
-            trajectoryLength === 0
-              ? "Load a trajectory first"
-              : trajectoryLength === 1
-                ? "1 frame"
-                : `${trajectoryLength} frames`
-          }
-          hint={
-            scopeBlocked
-              ? "Set an explicit end frame"
-              : volumeMissing
-                ? "Need reference volume"
-                : undefined
-          }
-        />
-      }
-    >
-      <div className="flex flex-col gap-2 p-2">
-        <DocsLink href={molpyDocsForAnalysis(RDF_ANALYSIS_ID)}>
-          RDF · molpy handbook
-        </DocsLink>
-        <Field label="Group A">
-          <Select value={groupA} onValueChange={handleGroupAChange}>
-            <SelectTrigger
+    <AnalysisPanelShell>
+      <div className={styles.column2}>
+        <div className={styles.groups}>
+          <Field label="Group A">
+            <Select
+              appearance="underline"
+              value={groupA}
+              onChange={(_, { value }) => handleGroupAChange(value)}
               aria-label="Pair distribution group A"
-              className="h-control-compact w-full min-w-0 px-2 text-label"
+              className={styles.select}
             >
-              <SelectValue placeholder="Choose group" />
-            </SelectTrigger>
-            <SelectContent>
               {modifiers.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  <span className="text-label">
-                    {m.label}
-                    <span className="ml-1 text-muted-foreground">
-                      ({m.count})
-                    </span>
-                  </span>
-                </SelectItem>
+                <option key={m.id} value={m.id}>
+                  {m.label} ({m.count})
+                </option>
               ))}
-            </SelectContent>
-          </Select>
-        </Field>
+            </Select>
+          </Field>
 
-        <Field label="Group B">
-          <Select value={groupB} onValueChange={setGroupB}>
-            <SelectTrigger
+          <Field label="Group B">
+            <Select
+              appearance="underline"
+              value={groupB}
+              onChange={(_, { value }) => setGroupB(value)}
               aria-label="Pair distribution group B"
-              className="h-control-compact w-full min-w-0 px-2 text-label"
+              className={styles.select}
             >
-              <SelectValue placeholder="Choose group" />
-            </SelectTrigger>
-            <SelectContent>
               {modifiers.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  <span className="text-label">
-                    {m.label}
-                    <span className="ml-1 text-muted-foreground">
-                      ({m.count})
-                    </span>
-                  </span>
-                </SelectItem>
+                <option key={m.id} value={m.id}>
+                  {m.label} ({m.count})
+                </option>
               ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
+            </Select>
+          </Field>
+        </div>
         <Field label="Representation">
           <Select
+            appearance="underline"
             value={representation}
-            onValueChange={(v) => setRepresentation(v as PairRepresentation)}
+            onChange={(_, { value: v }) =>
+              setRepresentation(v as PairRepresentation)
+            }
+            aria-label="Pair distribution representation"
+            className={styles.select}
           >
-            <SelectTrigger
-              aria-label="Pair distribution representation"
-              className="h-control-compact w-full min-w-0 px-2 text-label"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="auto">
-                <span className="text-label">
-                  Auto
-                  <span className="ml-1 text-muted-foreground">
-                    ({hasBox ? "g(r)" : "p(r)"})
-                  </span>
-                </span>
-              </SelectItem>
-              <SelectItem value="gr">
-                <span className="text-label">RDF g(r)</span>
-              </SelectItem>
-              <SelectItem value="pair">
-                <span className="text-label">Pair distribution p(r)</span>
-              </SelectItem>
-              <SelectItem value="density">
-                <span className="text-label">Radial density ρ(r)</span>
-              </SelectItem>
-            </SelectContent>
+            <option value="auto">Auto ({hasBox ? "g(r)" : "p(r)"})</option>
+            <option value="gr">RDF g(r)</option>
+            <option value="pair">Pair distribution p(r)</option>
+            <option value="density">Radial density ρ(r)</option>
           </Select>
         </Field>
 
-        {/* Histogram range: three equal mono fields — never 2-col with orphan. */}
-        <div className="grid grid-cols-3 gap-1.5">
-          <Field label="bins" caption={autoBinsCaption}>
+        <div className={styles.grid}>
+          <Field label="Bins">
             <Input
-              className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+              appearance="underline"
+              className={styles.input}
               value={nBins}
               onChange={(e) => setNBins(e.target.value)}
-              placeholder="Auto"
+              placeholder={autoBinsCaption ?? "Auto"}
               aria-label="Number of bins (empty = Auto)"
             />
           </Field>
-          <Field label="r_min" unit="Å">
+          <Field label="r min">
             <Input
-              className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+              appearance="underline"
+              className={styles.input}
               value={rMin}
               onChange={(e) => setRMin(e.target.value)}
+              contentAfter="Å"
               placeholder="0"
               aria-label="r_min"
             />
           </Field>
-          <Field label="r_max" unit="Å" caption={autoRMaxCaption}>
+          <Field label="r max">
             <Input
-              className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+              appearance="underline"
+              className={styles.input}
               value={rMax}
               onChange={(e) => setRMax(e.target.value)}
-              placeholder="Auto"
+              contentAfter="Å"
+              placeholder={autoRMaxCaption ?? "Auto"}
               aria-label="r_max (empty = Auto)"
             />
           </Field>
@@ -751,77 +788,96 @@ export function RdfPanel({
 
         {/* Periodic g(r): density is derived — caption only, not a fake field. */}
         {hasBox && resolvedRep === "gr" && boxVolume != null && (
-          <p className="px-0.5 font-mono text-micro tabular-nums text-muted-foreground">
+          <p className={styles.text2}>
             ρ from box · V = {formatVolume(boxVolume)} Å³
           </p>
         )}
 
-        {!hasBox && resolvedRep !== "gr" && representation === "auto" && (
-          <p className="px-0.5 text-micro text-muted-foreground">
-            No box — Auto uses p(r)
-          </p>
-        )}
-
         {needsManualVolume && (
-          <div className="flex flex-col gap-1.5">
-            <Field label="Reference volume" unit="Å³">
+          <div className={styles.column3}>
+            <Field label={"Reference volume" + " (" + "Å³" + ")"}>
               <Select
+                appearance="underline"
                 value={volumeSource}
-                onValueChange={(v) => setVolumeSource(v as VolumeSource)}
+                onChange={(_, { value: v }) =>
+                  setVolumeSource(v as VolumeSource)
+                }
+                aria-label="Reference volume source"
+                className={styles.select}
               >
-                <SelectTrigger
-                  aria-label="Reference volume source"
-                  className="h-control-compact w-full min-w-0 px-2 text-label"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {/* Item labels name the source; the value is the meta line. */}
-                  <SelectItem value="bbox">
-                    <span className="text-label">Bounding box</span>
-                  </SelectItem>
-                  <SelectItem value="sphere">
-                    <span className="text-label">Bounding sphere</span>
-                  </SelectItem>
-                  <SelectItem value="manual">
-                    <span className="text-label">Manual</span>
-                  </SelectItem>
-                </SelectContent>
+                {/* Item labels name the source; the value is the meta line. */}
+                <option value="bbox">Bounding box</option>
+                <option value="sphere">Bounding sphere</option>
+                <option value="manual">Manual</option>
               </Select>
             </Field>
             {/* Only Manual is a real field; an estimate is derived — one muted
                 line, never a readOnly input pretending to be editable. */}
             {volumeSource === "manual" ? (
               <Input
-                className="h-control-compact min-w-0 font-mono text-label tabular-nums"
+                appearance="underline"
+                className={styles.input}
                 value={volume}
                 onChange={(e) => setVolume(e.target.value)}
                 aria-label="Normalization volume in cubic angstrom"
               />
             ) : (
               derivedVolume && (
-                <p className="px-0.5 font-mono text-micro tabular-nums text-muted-foreground">
+                <p className={styles.text2}>
                   V = {formatVolume(derivedVolume.value)} Å³ ·{" "}
                   {derivedVolume.source}
                 </p>
               )
             )}
             {volumeMissing && (
-              <Callout tone="warning">
-                {volumeSource === "manual"
-                  ? "Enter a positive volume (Å³) for g(r)"
-                  : "No volume for this source — switch to Manual and enter one (Å³)"}
-              </Callout>
+              <MessageBar intent="warning">
+                <MessageBarBody>
+                  {volumeSource === "manual"
+                    ? "Enter a positive volume (Å³) for g(r)"
+                    : "No volume for this source — switch to Manual and enter one (Å³)"}
+                </MessageBarBody>
+              </MessageBar>
             )}
           </div>
         )}
 
-        {error && <Callout tone="error">{error}</Callout>}
+        {error && (
+          <ErrorBar
+            sentence="Could not compute the pair distribution."
+            detail={error}
+          />
+        )}
       </div>
 
-      {!result && !computing && (
-        <EmptyState density="compact" title="No RDF yet" />
-      )}
+      <AnalysisRunBar
+        scope={children}
+        onRun={handleCompute}
+        onCancel={handleCancel}
+        running={computing}
+        progress={progress}
+        disabled={computeDisabled}
+        label={
+          isSelf
+            ? `Compute self-${resolvedRep === "gr" ? "RDF" : "histogram"}`
+            : `Compute cross-${resolvedRep === "gr" ? "RDF" : "histogram"}`
+        }
+        summary={
+          trajectoryLength === 0
+            ? "Load a trajectory first"
+            : trajectoryLength === 1
+              ? "1 frame"
+              : `${trajectoryLength} frames`
+        }
+        hint={
+          scopeBlocked
+            ? "Set an explicit end frame"
+            : volumeMissing
+              ? "Need reference volume"
+              : undefined
+        }
+      />
+
+      {!result && !computing && <PanelEmpty>No RDF yet</PanelEmpty>}
 
       {result && (
         <ResultSection

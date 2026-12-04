@@ -1,3 +1,10 @@
+export type {
+  AnnotationCorner,
+  AnnotationLabel,
+  BracketVariant,
+  SketchAnnotation,
+  SketchDocument,
+} from "./annotations";
 export { SketchApp } from "./app";
 export {
   DEFAULT_BOND_SCREEN_PX,
@@ -50,7 +57,10 @@ export {
 export type { PlaceFragmentOptions } from "./commands/place_fragment_command";
 export { PlaceFragmentCommand } from "./commands/place_fragment_command";
 export { PlaceTerminalBondCommand } from "./commands/place_terminal_bond_command";
-export type { SketchExportOptions } from "./export/sketch_image_exporter";
+export type {
+  SketchExportOptions,
+  SketchExportView,
+} from "./export/sketch_image_exporter";
 export { buildChainPoints } from "./geometry/chain_builder";
 export { fragmentPreviewSvg } from "./geometry/fragment_preview";
 export {
@@ -94,15 +104,7 @@ export {
   colorForElement,
   SKETCH_ELEMENT_COLORS,
 } from "./style/element_colors";
-export {
-  CANVAS_THEME_FROM_CSS,
-  defaultCanvasTheme,
-  SKETCH_CSS_VARS,
-  SKETCH_THEME_VARS,
-  SKETCH_TOKEN_DEFAULTS,
-  type SketchCssVar,
-  type SketchTokenName,
-} from "./style/tokens";
+
 export type {
   Atom2D,
   Bond2D,
@@ -110,6 +112,7 @@ export type {
   SketchTopology,
   TopologyAtom,
 } from "./types";
+export { createSketchCommandMenu } from "./ui/command_menu";
 export {
   SketchComposer,
   type SketchComposerOptions,

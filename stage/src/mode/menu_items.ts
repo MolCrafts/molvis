@@ -23,9 +23,8 @@ export class CommonMenuItems {
           )
           .catch((err: unknown) =>
             app.events.emit("status-message", {
-              text: `Screenshot failed: ${
-                err instanceof Error ? err.message : String(err)
-              }`,
+              text: "Could not copy the screenshot.",
+              detail: err instanceof Error ? err.message : String(err),
               type: "error",
             }),
           );

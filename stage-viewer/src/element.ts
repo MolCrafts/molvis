@@ -1,5 +1,8 @@
 import type { Engine } from "@babylonjs/core";
+import { productHeader } from "@molcrafts/molvis-core/native-chrome";
+import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import type { Molvis } from "@molcrafts/molvis-stage";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 
 export const MOLVIS_VIEWER_CONTROLS = [
   "view",
@@ -296,16 +299,21 @@ export class MolvisViewerElement extends HTMLElement {
   private abortController: AbortController | null = null;
   private visibilityObserver: IntersectionObserver | null = null;
   private generation = 0;
+  private readonly header = productHeader();
+  private releaseTheme?: () => void;
 
   get app(): Molvis | null {
     return this.mounted?.app ?? null;
   }
 
   connectedCallback(): void {
+    this.prepend(this.header);
+    this.releaseTheme = observeNativeTheme(this);
     void this.reload();
   }
 
   disconnectedCallback(): void {
+    this.releaseTheme?.();
     this.teardown();
   }
 
@@ -358,7 +366,7 @@ export class MolvisViewerElement extends HTMLElement {
     const root = document.createElement("div");
     root.dataset.molvisViewerRoot = "";
     root.style.cssText =
-      "position:relative;width:100%;height:100%;overflow:hidden;";
+      "position:relative;width:100%;height:calc(100% - 40px);overflow:hidden;";
     this.appendChild(root);
     this.dataset.state = "loading";
 
@@ -416,12 +424,11 @@ export class MolvisViewerElement extends HTMLElement {
   private showError(value: unknown): void {
     this.teardownMounted();
     const error = value instanceof Error ? value : new Error(String(value));
-    const message = document.createElement("div");
+    const message = createNativeErrorBar({
+      sentence: "Could not display the structure.",
+      detail: error.message,
+    });
     message.dataset.molvisViewerError = "";
-    message.setAttribute("role", "alert");
-    message.style.cssText =
-      "box-sizing:border-box;padding:1rem;color:#b42318;background:#fef3f2;font:14px/1.5 system-ui,sans-serif;";
-    message.textContent = error.message;
     this.appendChild(message);
     this.dataset.state = "error";
     this.dispatchEvent(
@@ -463,6 +470,8 @@ export class MolvisStyleGalleryElement extends HTMLElement {
   private abortController: AbortController | null = null;
   private visibilityObserver: IntersectionObserver | null = null;
   private generation = 0;
+  private readonly header = productHeader();
+  private releaseTheme?: () => void;
 
   get engine(): Engine | null {
     return this.mounted?.engine ?? null;
@@ -473,10 +482,13 @@ export class MolvisStyleGalleryElement extends HTMLElement {
   }
 
   connectedCallback(): void {
+    this.prepend(this.header);
+    this.releaseTheme = observeNativeTheme(this);
     void this.reload();
   }
 
   disconnectedCallback(): void {
+    this.releaseTheme?.();
     this.teardown();
   }
 
@@ -550,11 +562,11 @@ export class MolvisStyleGalleryElement extends HTMLElement {
   private showError(value: unknown): void {
     this.teardownMounted();
     const error = value instanceof Error ? value : new Error(String(value));
-    const message = document.createElement("div");
+    const message = createNativeErrorBar({
+      sentence: "Could not display the style gallery.",
+      detail: error.message,
+    });
     message.dataset.molvisStyleGalleryError = "";
-    message.setAttribute("role", "alert");
-    message.className = "molvis-style-gallery__error";
-    message.textContent = error.message;
     this.appendChild(message);
     this.dataset.state = "error";
     this.dispatchEvent(

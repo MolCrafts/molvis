@@ -41,6 +41,15 @@ shorter than `frames` silently left the later frames unboxed.
 frames to a run that is still going, see
 [Streaming a live simulation](streaming.md).
 
+A frame's metadata travels with it: numbers, strings and JSON documents
+(lists and objects) reach the page as `frame.meta` holds them. Booleans and
+fixed-length vectors stay behind (a list of three booleans too: the page
+would take it for one), and a value the wire cannot carry, such as NaN, is
+left out with a warning. A crystal
+that states P1 — `meta["symops"] == ["x,y,z"]`, as `molpy.io.read_cif`
+leaves a crystal file and `molpy.builder.Lattice.crystal` builds one — is a
+crystal cell to the page, and its **Boundary** step attaches by itself.
+
 ## Set global visual state
 
 ```python
@@ -52,6 +61,36 @@ scene.set_theme("tab10")
 Available styles are `ball-and-stick`, `flat`, `ball-and-tube`, `tube`,
 `metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal`, and `graph`.
 Outline is configurable only for `flat`, `skeletal`, and `graph`.
+
+Element colours come from a palette (`mv.Molvis.ELEMENT_PALETTE`: `ovito`,
+the default, `cpk`, `vivid`, `vesta`), with per-element overrides on top of
+it; coordination polyhedra take their centre atom's colour. The camera
+projection is `perspective` or `orthographic`:
+
+```python
+scene.set_element_palette("vesta")
+scene.set_element_colors({"Zr": "#3d97bd", "La": "#e6b85c"})  # None removes one
+scene.camera.set_projection("orthographic")
+```
+
+### An ionic crystal as VESTA draws it
+
+Bonds searched per element pair (VESTA's "Search A2 bonded to A1"), with the
+coordination polyhedra of the pairs that ask for them; a crystal cell's
+Boundary step brings in the ligands across the cell faces, so no polyhedron
+is cut (VESTA's boundary mode 2). Add `Create bonds` after Boundary:
+
+```python
+scene.set_trajectory([mp.io.read_cif(Path("llzo.cif"))])  # states P1: Boundary attaches
+scene.add_modifier("Create bonds")       # also adds "Coordination polyhedra"
+scene.get_modifier("Create bonds").set_params(criterion="pairs", pairs=[
+    {"a1": "Zr", "a2": "O", "min": 0.0, "max": 2.4, "polyhedra": True},
+    {"a1": "La", "a2": "O", "min": 0.0, "max": 2.8, "polyhedra": True},
+    {"a1": "Li", "a2": "O", "min": 0.0, "max": 2.4, "polyhedra": False},
+])
+scene.get_modifier("Coordination polyhedra").set_params(
+    opacity=0.9, showEdges=True, edgeWidth=0.03, edgeColor="#333333")
+```
 
 ## Export molecular data
 

@@ -1,14 +1,19 @@
 {
-  "mode": "unpublished-fixed-package-artifacts",
   "repository": "https://github.com/MolCrafts/molcrafts-ui",
-  "commit": "2b58e32902abeba5490c4361f1bc9c04c5c6280b",
-  "note": "Packed from the molcrafts-ui working tree on top of this commit, with the preview header (.changeset/preview-header.md). Replace with the published release.",
+  "baseCommit": "b631552",
+  "state": "uncommitted-working-tree",
   "packages": [
     {
       "name": "@molcrafts/ui",
-      "version": "0.1.0-alpha.1",
-      "file": "molcrafts-ui-0.1.0-alpha.1.tgz",
-      "sha256": "c41d1d71b5c3207e1dc224a140e672ad2fe75b9354cd304223dd27e2902fb1b3"
+      "file": "molcrafts-ui-0.2.0-alpha.0.tgz",
+      "version": "0.2.0-alpha.0",
+      "sha256": "0e206762308441c9d2cd0ffb9a5f81de7519f791ab5545ca8d19a552dd13f816"
+    },
+    {
+      "name": "@molcrafts/ui-conformance",
+      "file": "molcrafts-ui-conformance-0.2.0-alpha.0.tgz",
+      "version": "0.2.0-alpha.0",
+      "sha256": "2565b65925041ad321a829ba3630d861f43fd41a86f5f7d4c7d47d7a7b1f8def"
     }
   ]
 }

@@ -5,6 +5,7 @@
  * Chrome is package-owned via `SketchComposer({ gui: true })`.
  */
 
+import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import { SketchComposer } from "@molcrafts/molvis-sketch";
 import type { WebviewToHostMessage } from "../protocol";
 import {
@@ -34,25 +35,14 @@ if (!root) {
   throw new Error("MolVis Sketch root is missing");
 }
 
-// Dark-ish token overrides for VS Code webview (sketch defaults are light).
-root.className = "molvis-sketch-vscode-host";
 root.style.cssText = [
   "position:absolute",
   "inset:0",
   "margin:0",
   "display:block",
-  "--msk-rail-bg:#252526",
-  "--msk-stage-bg:#1e1e1e",
-  "--msk-ink:#cccccc",
-  "--msk-muted:#858585",
-  "--msk-hover:rgba(255,255,255,0.06)",
-  "--msk-active:rgba(14,99,156,0.45)",
-  "--msk-active-ink:#4fc1ff",
-  "--msk-active-fg:#ffffff",
-  "--msk-sep:#3c3c3c",
-  "--msk-font:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif",
 ].join(";");
 
+const releaseDocumentTheme = observeNativeTheme(document.documentElement);
 const composer = new SketchComposer({
   gui: true,
   mode: "edit",
@@ -72,6 +62,7 @@ const bridge = attachSketchQuickViewHost(composer, { host });
 postSketchQuickViewReady(host);
 
 window.addEventListener("beforeunload", () => {
+  releaseDocumentTheme();
   bridge.dispose();
   composer.unmount();
 });

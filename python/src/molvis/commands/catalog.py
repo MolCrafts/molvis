@@ -55,7 +55,17 @@ class FrontendCommands:
     SET_MATERIAL = FrontendCommand(FrontendCommandGroup.VIEW, "set_material")
     COLOR_ATOMS = FrontendCommand(FrontendCommandGroup.VIEW, "color_atoms")
     SET_THEME = FrontendCommand(FrontendCommandGroup.VIEW, "set_theme")
+    SET_ELEMENT_PALETTE = FrontendCommand(
+        FrontendCommandGroup.VIEW, "set_element_palette"
+    )
+    SET_ELEMENT_COLORS = FrontendCommand(
+        FrontendCommandGroup.VIEW, "set_element_colors"
+    )
+    SET_BACKGROUND = FrontendCommand(FrontendCommandGroup.VIEW, "set_background")
     SET_VIEW_MODE = FrontendCommand(FrontendCommandGroup.VIEW, "set_mode")
+    CAMERA_SET_PROJECTION = FrontendCommand(
+        FrontendCommandGroup.CAMERA, "set_projection"
+    )
     CAMERA_TRACK = FrontendCommand(FrontendCommandGroup.CAMERA, "track")
     CAMERA_STOP_TRACK = FrontendCommand(FrontendCommandGroup.CAMERA, "stop_track")
     MARK_ATOM = FrontendCommand(FrontendCommandGroup.OVERLAY, "mark_atom")

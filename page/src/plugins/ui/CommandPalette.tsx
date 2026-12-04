@@ -1,18 +1,19 @@
-/**
- * VS Code–style command palette (Ctrl/Cmd+Shift+P).
- *
- * Plugin discovery surface: commands, dialogs, modes, and bottom panels.
- * Plugins must not inject chrome into the native toolbar / mode strip —
- * they register contributions; users run them from this palette.
- */
-
-import { SearchRegular as Search } from "@fluentui/react-icons";
+import {
+  Button,
+  Divider,
+  Input,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from "@fluentui/react-components";
+import { SearchRegular } from "@fluentui/react-icons";
+import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { Button, Input, Kbd } from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { builtinModes } from "@/components/viewer/mode-items";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { cacheGroups, clearGroups } from "@/lib/molvis-storage";
-import { cn } from "@/lib/utils";
 import { openBottomPanel } from "../contributions/bottom_panel_host";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
@@ -21,6 +22,103 @@ import {
   panelStore,
   toolbarActionStore,
 } from "../contributions/ui";
+import { usePluginRuntimeStates } from "../hooks";
+
+const useStyles = makeStyles({
+  control: {
+    position: "absolute",
+    left: "50%",
+    transform: "translateX(-50%)",
+    width: "min(300px, calc(100% - 48rem))",
+    zIndex: 25,
+    "@media(max-width: 860px)": {
+      position: "relative",
+      left: "auto",
+      transform: "none",
+      width: "auto",
+      minWidth: "28px",
+      flex: 1,
+    },
+  },
+  input: { width: "100%" },
+  popup: {
+    position: "absolute",
+    top: "100%",
+    left: "50%",
+    transform: "translateX(-50%)",
+    width: "min(600px, 85vw)",
+    backgroundColor: tokens.colorNeutralBackground1,
+    boxShadow: tokens.shadow16,
+    borderRadius: tokens.borderRadiusMedium,
+    "@media(max-width: 860px)": {
+      width: "min(100vw - 24px, 24rem)",
+      left: "auto",
+      transform: "none",
+      position: "fixed",
+      insetInline: "12px",
+      top: "40px",
+    },
+  },
+  scrollArea: {
+    maxHeight: "min(50vh, 360px)",
+    overflowY: "auto",
+    paddingBlock: tokens.spacingVerticalXS,
+  },
+
+  button: {
+    height: "32px",
+    width: "100%",
+    justifyContent: "flex-start",
+    gap: tokens.spacingHorizontalM,
+    borderRadius: "0",
+    paddingInline: tokens.spacingHorizontalM,
+    paddingBlock: 0,
+    textAlign: "left",
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontWeight: tokens.fontWeightRegular,
+  },
+  button2: {
+    backgroundColor: tokens.colorNeutralBackground1Hover,
+    color: tokens.colorNeutralForeground1,
+  },
+  button3: {
+    color: `color-mix(in oklab, ${tokens.colorNeutralForeground1} 90%, transparent)`,
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground1Hover} 60%, transparent)`,
+    },
+  },
+  label: {
+    minWidth: "0px",
+    flex: "1",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontWeight: tokens.fontWeightMedium,
+  },
+  recent: {
+    display: "block",
+    padding: tokens.spacingHorizontalS,
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase200,
+  },
+  keys: {
+    display: "inline-flex",
+    gap: tokens.spacingHorizontalXXS,
+    "& kbd": {
+      border: `1px solid ${tokens.colorNeutralStroke2}`,
+      borderRadius: tokens.borderRadiusSmall,
+      paddingInline: tokens.spacingHorizontalXS,
+      fontFamily: tokens.fontFamilyBase,
+    },
+  },
+  text2: {
+    flexShrink: "0",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 /**
  * The palette must paint above plugin-supplied chrome, and plugins pick
@@ -28,7 +126,6 @@ import {
  * one, this sits just below the int32 ceiling so nothing can outbid it by
  * accident.
  */
-const PALETTE_Z_CLASS = "z-[2147483000]";
 
 /**
  * Drop the host's cached files plus every cache the active plugins
@@ -50,7 +147,8 @@ async function clearCache(app: Molvis | null): Promise<void> {
     });
   } catch (err) {
     app?.events.emit("status-message", {
-      text: `Could not clear the cache: ${err instanceof Error ? err.message : String(err)}`,
+      text: "Could not clear the cache.",
+      detail: err instanceof Error ? err.message : String(err),
       type: "error",
     });
   }
@@ -58,6 +156,9 @@ async function clearCache(app: Molvis | null): Promise<void> {
 
 export interface CommandPaletteProps {
   app: Molvis | null;
+  canSave: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Switch viewer mode (built-in or plugin). */
@@ -66,12 +167,15 @@ export interface CommandPaletteProps {
   onReload?: () => void;
   /** Open the reset dialog (it owns the destructive choice). */
   onReset?: () => void;
+  onOpenFile: () => void;
 }
 
-export interface PaletteItem {
+interface PaletteItem {
+  disabled?: boolean;
   id: string;
   label: string;
   detail?: string;
+  shortcut?: string;
   category: string;
   run: () => void;
 }
@@ -98,14 +202,17 @@ function useStoreTick(subscribe: (l: () => void) => () => void): number {
   return tick;
 }
 
-export function buildPaletteItems(
+function buildPaletteItems(
   app: Molvis | null,
+  canSave: boolean,
+  canUndo: boolean,
+  canRedo: boolean,
   onModeChange?: (mode: string) => void,
   onReload?: () => void,
   onReset?: () => void,
 ): PaletteItem[] {
   const items: PaletteItem[] = [];
-
+  const mod = getModifierName();
   // Primary plugin discovery: commands with toolbar metadata.
   // A command that opens a dialog (opensDialog) or switches a mode (label
   // shares the mode tab name) is the single palette row — do not also list
@@ -178,55 +285,50 @@ export function buildPaletteItems(
     items.push(
       {
         id: "builtin:save",
+        disabled: !canSave,
         label: "Save scene",
         detail: "Ctrl/⌘+S",
-        category: "Built-in",
+        category: "File",
+        shortcut: `${mod}+S`,
         run: () => app.commitScene(),
       },
       {
         id: "builtin:undo",
+        disabled: !canUndo,
         label: "Undo",
         detail: "Ctrl/⌘+Z",
-        category: "Built-in",
+        category: "Edit",
+        shortcut: `${mod}+Z`,
         run: () => app.commandManager.undo(),
       },
       {
         id: "builtin:redo",
+        disabled: !canRedo,
         label: "Redo",
         detail: "Ctrl/⌘+Shift+Z",
-        category: "Built-in",
+        category: "Edit",
+        shortcut: `${mod}+Shift+Z`,
         run: () => app.commandManager.redo(),
       },
-      {
-        id: "builtin:mode-view",
-        label: "Mode: View",
-        category: "Built-in",
-        run: () => onModeChange?.("view"),
-      },
-      {
-        id: "builtin:mode-select",
-        label: "Mode: Select",
-        category: "Built-in",
-        run: () => onModeChange?.("select"),
-      },
-      {
-        id: "builtin:mode-edit",
-        label: "Mode: Edit",
-        category: "Built-in",
-        run: () => onModeChange?.("edit"),
-      },
+      ...builtinModes.map((mode) => ({
+        id: `builtin:mode-${mode.value}`,
+        label: `Mode: ${mode.label}`,
+        category: "Mode",
+        shortcut: mode.shortcut,
+        run: () => onModeChange?.(mode.value),
+      })),
       {
         id: "builtin:reload",
         label: "Reload MolVis",
         detail: "Restart the viewer without touching stored data",
-        category: "Built-in",
+        category: "Session",
         run: () => onReload?.(),
       },
       {
         id: "builtin:clear-cache",
         label: "Clear cache",
         detail: "Cached files plus plugin caches (Python cells, scripts)",
-        category: "Built-in",
+        category: "Session",
         run: () => {
           void clearCache(app);
         },
@@ -235,7 +337,7 @@ export function buildPaletteItems(
         id: "builtin:reset",
         label: "Reset MolVis…",
         detail: "Choose what stored data to erase, then restart",
-        category: "Built-in",
+        category: "Session",
         run: () => onReset?.(),
       },
     );
@@ -246,12 +348,20 @@ export function buildPaletteItems(
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   app,
+  canSave,
+  canUndo,
+  canRedo,
   open,
   onOpenChange,
   onModeChange,
   onReload,
   onReset,
+  onOpenFile,
 }) => {
+  const styles = useStyles();
+
+  const [recent, setRecent] = useState<string[]>([]);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -264,10 +374,44 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const tickPanel = useStoreTick((l) => panelStore.subscribe(l));
   const storeTick = tickToolbar + tickDialog + tickMode + tickPanel;
 
+  const plugins = usePluginRuntimeStates();
   const allItems = useMemo(() => {
     void storeTick; // recompute when contribution stores emit
-    return buildPaletteItems(app, onModeChange, onReload, onReset);
-  }, [app, onModeChange, onReload, onReset, storeTick]);
+    const items = buildPaletteItems(
+      app,
+      canSave,
+      canUndo,
+      canRedo,
+      onModeChange,
+      onReload,
+      onReset,
+    );
+    items.push({
+      id: "builtin:open",
+      label: "Open structure…",
+      category: "File",
+      run: onOpenFile,
+    });
+    if (app)
+      items.push({
+        id: "builtin:export",
+        disabled: !canSave,
+        label: "Export scene…",
+        category: "File",
+        run: () => app.events.emit("export-requested", {}),
+      });
+    return items;
+  }, [
+    app,
+    onModeChange,
+    onReload,
+    onReset,
+    onOpenFile,
+    canSave,
+    canUndo,
+    canRedo,
+    storeTick,
+  ]);
 
   const filtered = useMemo(() => {
     const scored = allItems
@@ -277,18 +421,36 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }))
       .filter((x) => x.score > 0)
       .sort(
-        (a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label),
+        (a, b) =>
+          b.score - a.score ||
+          a.item.category.localeCompare(b.item.category) ||
+          a.item.label.localeCompare(b.item.label),
       );
-    return scored.map((x) => x.item);
-  }, [allItems, query]);
+    const sorted = scored.map((x) => x.item);
+    if (query.trim()) return sorted;
+    return [
+      ...recent.flatMap((id) => sorted.filter((item) => item.id === id)),
+      ...sorted.filter((item) => !recent.includes(item.id)),
+    ];
+  }, [allItems, query, recent]);
 
   useEffect(() => {
-    if (!open) return;
-    setQuery("");
+    if (!open) {
+      setQuery("");
+      return;
+    }
     setActive(0);
-    const t = window.setTimeout(() => inputRef.current?.focus(), 0);
-    return () => window.clearTimeout(t);
-  }, [open]);
+    inputRef.current?.focus();
+    const outside = (event: PointerEvent) => {
+      if (
+        containerRef.current &&
+        !event.composedPath().includes(containerRef.current)
+      )
+        onOpenChange(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open, onOpenChange]);
 
   useEffect(() => {
     const el = listRef.current?.querySelector<HTMLElement>(
@@ -299,7 +461,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const runItem = useCallback(
     (item: PaletteItem) => {
+      if (item.disabled) return;
       onOpenChange(false);
+      setRecent((ids) =>
+        [item.id, ...ids.filter((id) => id !== item.id)].slice(0, 5),
+      );
       try {
         item.run();
       } catch (err) {
@@ -318,6 +484,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         onOpenChange(false);
         return;
       }
+      if (e.composedPath()[0] !== inputRef.current) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setActive((i) => Math.min(i + 1, Math.max(filtered.length - 1, 0)));
@@ -338,87 +505,105 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, filtered, active, onOpenChange, runItem]);
 
-  if (!open) return null;
-
   return (
-    // Backdrop is a click target only — it carries no role and is not
-    // focusable. Escape is handled by the window listener above, so exposing
-    // the scrim as a tabbable "button" only added a phantom stop for
-    // keyboard and screen-reader users.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: click-outside scrim; the window Escape listener is the keyboard path.
-    // biome-ignore lint/a11y/noStaticElementInteractions: giving the scrim a role would put a phantom stop in the tab order.
-    <div
-      className={`fixed inset-0 ${PALETTE_Z_CLASS} flex items-start justify-center bg-black/40 pt-[12vh] px-4`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onOpenChange(false);
-      }}
-    >
-      <div
-        role="dialog"
-        aria-label="Command palette"
-        aria-modal="true"
-        className="flex w-full max-w-xl flex-col overflow-hidden rounded-overlay border border-border bg-background shadow-overlay"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-          <Search
-            className="size-4 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            placeholder="Type a command…"
-            className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 text-body shadow-none outline-none focus-visible:ring-0"
-            aria-autocomplete="list"
-            aria-controls="molvis-command-palette-list"
-          />
-          <Kbd className="hidden sm:inline-flex">Esc</Kbd>
-        </div>
-        <div
-          id="molvis-command-palette-list"
-          ref={listRef}
-          role="listbox"
-          className="max-h-[min(50vh,360px)] overflow-y-auto py-1"
-        >
-          {filtered.length === 0 ? (
-            <div className="px-3 py-6 text-center text-label text-muted-foreground">
-              No matching commands
-            </div>
-          ) : (
-            filtered.map((item, index) => (
-              <Button
-                key={item.id}
-                role="option"
-                aria-selected={index === active}
-                data-palette-index={index}
-                variant="ghost"
-                size="content"
-                className={cn(
-                  "h-auto w-full justify-start gap-3 rounded-none px-3 py-2 text-left text-body font-normal",
-                  index === active
-                    ? "bg-interactive text-foreground"
-                    : "text-foreground/90 hover:bg-interactive/60",
-                )}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => runItem(item)}
+    <div ref={containerRef} className={styles.control}>
+      <Input
+        appearance="underline"
+        size="small"
+        ref={inputRef}
+        contentBefore={<SearchRegular />}
+        onClick={() => onOpenChange(true)}
+        value={open ? query : ""}
+        onChange={(e) => {
+          onOpenChange(true);
+          setQuery(e.target.value);
+          setActive(0);
+        }}
+        placeholder="Search"
+        className={styles.input}
+        role="combobox"
+        aria-label="Search commands"
+        aria-expanded={open}
+        aria-activedescendant={
+          open && filtered[active] ? `palette-option-${active}` : undefined
+        }
+        aria-autocomplete="list"
+        aria-controls={open ? "molvis-command-palette-list" : undefined}
+      />
+      {open && (
+        <div className={styles.popup}>
+          {!query &&
+            recent.some((id) => allItems.some((item) => item.id === id)) && (
+              <span className={styles.recent}>Recent</span>
+            )}
+          <div
+            id="molvis-command-palette-list"
+            ref={listRef}
+            role="listbox"
+            aria-label="Commands"
+            className={styles.scrollArea}
+          >
+            {filtered.length === 0 ? (
+              <PanelEmpty
+                onClear={() => {
+                  setQuery("");
+                  setActive(0);
+                  inputRef.current?.focus();
+                }}
               >
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {item.label}
-                </span>
-                <span className="shrink-0 text-micro text-muted-foreground">
-                  {item.category}
-                </span>
-              </Button>
-            ))
-          )}
+                No commands match “{query}”.
+              </PanelEmpty>
+            ) : (
+              filtered.map((item, index) => (
+                <div key={item.id}>
+                  {!query &&
+                    recent.length > 0 &&
+                    index ===
+                      recent.filter((id) =>
+                        filtered.some((item) => item.id === id),
+                      ).length && <Divider />}
+                  <Button
+                    key={item.id}
+                    disabled={item.disabled}
+                    role="option"
+                    id={`palette-option-${index}`}
+                    aria-selected={index === active}
+                    data-palette-index={index}
+                    className={mergeClasses(
+                      styles.button,
+                      index === active ? styles.button2 : styles.button3,
+                    )}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => runItem(item)}
+                    appearance="subtle"
+                    size="small"
+                  >
+                    <span className={styles.label}>
+                      {item.label.includes(": ")
+                        ? item.label
+                        : `${item.category}: ${item.label}`}
+                    </span>
+                    <span className={styles.text2}>
+                      {item.shortcut ? (
+                        <span className={styles.keys}>
+                          {item.shortcut.split("+").map((key) => (
+                            <kbd key={key}>{key}</kbd>
+                          ))}
+                        </span>
+                      ) : (
+                        plugins.find(
+                          (plugin) =>
+                            plugin.id && item.detail?.startsWith(plugin.id),
+                        )?.name
+                      )}
+                    </span>
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
@@ -432,7 +617,7 @@ export function useCommandPaletteHotkey(
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const mod = e.ctrlKey || e.metaKey;
+      const mod = isCtrlOrMeta(e);
       if (!mod || !e.shiftKey) return;
       if (e.key.toLowerCase() !== "p") return;
       // Avoid clashing with browser print when only Ctrl+P (no shift).

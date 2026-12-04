@@ -1,38 +1,54 @@
+import {
+  Button,
+  makeStyles,
+  shorthands,
+  ToggleButton,
+  tokens,
+} from "@fluentui/react-components";
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { Label, NumberField } from "@molcrafts/ui";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
-import {
-  type ViewerOperationPhase,
-  ViewerOperationState,
-} from "@/components/viewer/ViewerOperationState";
-import { ViewerToggleAction } from "@/components/viewer/ViewerToggleAction";
+import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
+import type { ViewerOperationFeedback } from "@/hooks/useViewerOperation";
+import { NumericSetting } from "@/ui/layout/NumericSetting";
+
 import { canEncodeVideo, recordTurntableVideo } from "./gif-encode";
+
+const useStyles = makeStyles({
+  column: {
+    position: "absolute",
+    top: "3.25rem",
+    left: "8px",
+    zIndex: "20",
+    display: "flex",
+    width: "min(14rem, calc(100% - 2rem))",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalS,
+    borderRadius: tokens.borderRadiusLarge,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+    backgroundColor: tokens.colorNeutralBackground1,
+    padding: tokens.spacingHorizontalS,
+  },
+  label2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorNeutralForeground1,
+  },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+    paddingTop: tokens.spacingVerticalXS,
+  },
+  toggleButton: { flex: "1" },
+});
 
 interface CameraTrajectoryOverlayProps {
   app: Molvis | null;
 }
-
-interface ExportFeedback {
-  phase: Extract<ViewerOperationPhase, "running" | "success" | "error">;
-  message: string;
-  detail?: string;
-}
-
-/** Compact labeled control row, matching the sidebar's dense layout. */
-const Row = ({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) => (
-  <div className="flex items-center justify-between gap-2">
-    <Label className="text-micro text-muted-foreground">{label}</Label>
-    <div className="shrink-0">{children}</div>
-  </div>
-);
 
 /**
  * Camera-trajectory editor + preview, shown as a floating panel in the
@@ -46,12 +62,16 @@ const Row = ({
 export const CameraTrajectoryOverlay: React.FC<
   CameraTrajectoryOverlayProps
 > = ({ app }) => {
+  const styles = useStyles();
+
   const [duration, setDuration] = useState(8);
   const [revolutions, setRevolutions] = useState(1);
   const [fps, setFps] = useState(30);
   const [previewing, setPreviewing] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [feedback, setFeedback] = useState<ExportFeedback | null>(null);
+  const [feedback, setFeedback] = useState<ViewerOperationFeedback | null>(
+    null,
+  );
 
   // Stop any running preview when the panel unmounts (i.e. on leaving
   // fullscreen), so the animation camera never lingers as the active view.
@@ -108,7 +128,7 @@ export const CameraTrajectoryOverlay: React.FC<
 
   if (!app) {
     return (
-      <div className="motion-enter-left absolute top-2 left-2 z-20 w-44 rounded-panel border border-border bg-background p-2">
+      <div className={styles.column}>
         <ViewerOperationState
           phase="loading"
           message="Loading camera controls…"
@@ -120,65 +140,57 @@ export const CameraTrajectoryOverlay: React.FC<
   const videoAvailable = canEncodeVideo();
 
   return (
-    <div
-      aria-busy={exporting}
-      className="motion-enter-left absolute top-2 left-2 z-20 flex w-44 flex-col gap-2 rounded-panel border border-border bg-background p-2"
-    >
-      <div className="text-micro font-semibold text-foreground">
-        Camera Trajectory
-      </div>
-      <Row label="Duration (s)">
-        <NumberField
-          aria-label="Camera trajectory duration in seconds"
-          value={duration}
-          min={1}
-          max={60}
-          step={1}
-          onChange={setDuration}
-        />
-      </Row>
-      <Row label="Revolutions">
-        <NumberField
-          aria-label="Camera trajectory revolutions"
-          value={revolutions}
-          min={1}
-          max={10}
-          step={1}
-          onChange={setRevolutions}
-        />
-      </Row>
-      <Row label="Export FPS">
-        <NumberField
-          aria-label="Camera trajectory export frames per second"
-          value={fps}
-          min={5}
-          max={60}
-          step={1}
-          onChange={setFps}
-        />
-      </Row>
-      <div className="flex items-center gap-2 pt-1">
-        <ViewerToggleAction
-          selected={previewing}
-          className="flex-1"
+    <div aria-busy={exporting} className={styles.column}>
+      <div className={styles.label2}>Camera Trajectory</div>
+      <NumericSetting
+        label="Camera trajectory duration in seconds"
+        value={duration}
+        min={1}
+        max={60}
+        step={1}
+        onCommit={setDuration}
+      />
+      <NumericSetting
+        label="Camera trajectory revolutions"
+        value={revolutions}
+        min={1}
+        max={10}
+        step={1}
+        onCommit={setRevolutions}
+      />
+      <NumericSetting
+        label="Camera trajectory export frames per second"
+        value={fps}
+        min={5}
+        max={60}
+        step={1}
+        onCommit={setFps}
+      />
+      <div className={styles.row2}>
+        <ToggleButton
+          checked={previewing}
+          className={styles.toggleButton}
           onClick={onPreviewToggle}
           disabled={exporting}
+          appearance="subtle"
+          size="small"
         >
           {previewing ? "Stop" : "Preview"}
-        </ViewerToggleAction>
-        <ViewerAction
-          purpose="dismiss"
-          className="flex-1"
+        </ToggleButton>
+        <Button
+          className={styles.toggleButton}
           onClick={onExport}
           disabled={exporting || !videoAvailable}
           aria-busy={exporting}
+          appearance="secondary"
+          size="small"
         >
           {exporting
             ? "Exporting…"
             : feedback?.phase === "error"
               ? "Retry"
               : "Export"}
-        </ViewerAction>
+        </Button>
       </div>
       {feedback ? (
         <ViewerOperationState {...feedback} />

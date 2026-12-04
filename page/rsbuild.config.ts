@@ -1,7 +1,6 @@
 import path from "node:path";
 import { defineConfig } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
-import { molcraftsUiAlias } from "./molcrafts-ui-alias";
 
 const root = import.meta.dirname;
 
@@ -9,8 +8,11 @@ const root = import.meta.dirname;
  * Product host (React). Engines resolve as normal workspace/npm packages
  * (`@molcrafts/molvis-stage`, `@molcrafts/molvis-sketch`, … → package exports
  * → dist). Root `npm run dev:page` starts engine watches first (ordered
- * core → stage+sketch → page). Viewer CDN packages
- * (`molvis-stage-viewer`, `molvis-sketch-viewer`) are not on this graph.
+ * core → stage+sketch → the sketch editor → page). The sketch editor
+ * (`@molcrafts/molvis-sketch-viewer/editor`) is watched as a service on the
+ * engine watches — never a one-shot build, which would rebuild sketch beside
+ * its own watch. The stage CDN viewer (`molvis-stage-viewer`) is not on
+ * this graph.
  * One-shot `build:page` runs `build:engines` (plugin + sketch; plugin
  * pulls the stage library, not a viewer package).
  *
@@ -87,7 +89,6 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(root, "./src"),
-      ...molcraftsUiAlias(root),
     },
   },
   performance: {

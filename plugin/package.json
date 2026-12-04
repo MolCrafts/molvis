@@ -2,7 +2,7 @@
   "name": "@molcrafts/molvis-plugin",
   "version": "0.4.0",
   "type": "module",
-  "description": "MolVis plugin authoring SDK: MolvisPlugin base, contract, design tokens, shadcn primitives, build externals",
+  "description": "MolVis plugin authoring SDK, contribution contracts and build externals",
   "author": "Roy Kid",
   "license": "BSD-3-Clause",
   "repository": {
@@ -20,11 +20,6 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./ui": {
-      "types": "./dist/ui/index.d.ts",
-      "import": "./dist/ui/index.js",
-      "default": "./dist/ui/index.js"
-    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js",
@@ -35,35 +30,27 @@
       "import": "./dist/externals.js",
       "default": "./dist/externals.js"
     },
-    "./css": "./dist/styles/shadcn.css",
-    "./components.json": "./components.json",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "components.json",
     "README.md",
     "LICENSE"
   ],
-  "sideEffects": [
-    "./dist/styles/shadcn.css"
-  ],
+  "sideEffects": false,
   "scripts": {
     "dev": "wireit",
     "build": "wireit",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "rstest run"
   },
-  "dependencies": {
-    "@molcrafts/ui": "0.1.0-alpha.1"
-  },
   "peerDependencies": {
+    "@fluentui/react-components": "9.75.3",
+    "@fluentui/react-icons": "2.0.347",
     "@molcrafts/molvis-core": "^0.4.0",
     "@molcrafts/molvis-stage": "^0.4.0",
-    "clsx": "^2.1.1",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "tailwind-merge": "^3.6.0"
+    "react-dom": "^19.2.8"
   },
   "devDependencies": {
     "@molcrafts/molvis-core": "0.4.0",
@@ -72,10 +59,8 @@
     "@rstest/core": "^0.11.6",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
-    "clsx": "^2.1.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "tailwind-merge": "^3.6.0",
     "typescript": "^7.0.2"
   },
   "wireit": {

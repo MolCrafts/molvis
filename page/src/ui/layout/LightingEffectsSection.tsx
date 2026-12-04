@@ -1,16 +1,13 @@
+import { Field, Switch } from "@fluentui/react-components";
+
 import type {
   EffectsSettings,
   LightingSettings,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  NumberField,
-  SettingsRow,
-  SettingsSection,
-  Switch,
-} from "@molcrafts/ui";
 import { useEffect, useState } from "react";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+import { NumericSetting } from "./NumericSetting";
 
 export function LightingEffectsSection({
   app,
@@ -50,123 +47,94 @@ export function LightingEffectsSection({
     });
   };
   return (
-    <SettingsSection id={sectionId} title="Lighting & effects">
+    <section id={sectionId}>
       {!app || !state ? (
-        <p className="text-micro text-muted-foreground">Viewer not ready.</p>
+        <p>Viewer not ready.</p>
       ) : (
-        <fieldset
-          disabled={running}
-          className="m-0 min-w-0 space-y-3 border-0 p-0"
-        >
-          <legend className="sr-only">Scene lighting and effects</legend>
+        <fieldset disabled={running}>
+          <legend>Scene lighting and effects</legend>
           {(["ambient", "diffuse"] as const).map((key) => (
-            <SettingsRow
-              className="flex-col items-stretch sm:flex-row sm:items-center"
+            <NumericSetting
               key={key}
               label={key === "ambient" ? "Ambient light" : "Direct light"}
-            >
-              <NumberField
-                aria-label={
-                  key === "ambient" ? "Ambient light" : "Direct light"
-                }
-                value={state.lighting[key]}
-                min={0}
-                step={0.05}
-                onChange={(value) =>
-                  update(() => app.settings.setLighting({ [key]: value }))
-                }
-              />
-            </SettingsRow>
+              value={state.lighting[key]}
+              min={0}
+              step={0.05}
+              onCommit={(value) =>
+                update(() => app.settings.setLighting({ [key]: value }))
+              }
+            />
           ))}
           {(["X", "Y", "Z"] as const).map((axis, i) => (
-            <SettingsRow
-              className="flex-col items-stretch sm:flex-row sm:items-center"
+            <NumericSetting
               key={axis}
               label={`Light direction ${axis}`}
-            >
-              <NumberField
-                aria-label={`Light direction ${axis}`}
-                value={state.lighting.lightDir[i]}
-                step={0.1}
-                onChange={(value) => {
-                  const lightDir = [...state.lighting.lightDir] as [
-                    number,
-                    number,
-                    number,
-                  ];
-                  lightDir[i] = value;
-                  update(() => app.settings.setLighting({ lightDir }));
-                }}
-              />
-            </SettingsRow>
+              value={state.lighting.lightDir[i]}
+              step={0.1}
+              onCommit={(value) => {
+                const lightDir = [...state.lighting.lightDir] as [
+                  number,
+                  number,
+                  number,
+                ];
+                lightDir[i] = value;
+                update(() => app.settings.setLighting({ lightDir }));
+              }}
+            />
           ))}
-          <SettingsRow
-            className="flex-col items-stretch sm:flex-row sm:items-center"
-            label="Outlines"
-          >
+          <Field label="Outlines">
             <Switch
               aria-label="Outlines"
               checked={state.effects.outlineEnabled}
-              onCheckedChange={(outlineEnabled) =>
+              onChange={(_, { checked: outlineEnabled }) =>
                 update(() => app.settings.setEffects({ outlineEnabled }))
               }
             />
-          </SettingsRow>
+          </Field>
           {state.effects.outlineEnabled &&
             (["atomOutline", "bondOutline"] as const).map((key) => (
-              <SettingsRow
-                className="flex-col items-stretch sm:flex-row sm:items-center"
+              <NumericSetting
                 key={key}
                 label={
                   key === "atomOutline"
                     ? "Atom outline width"
                     : "Bond outline width"
                 }
-                tooltip="Width as a fraction of the sphere or cylinder radius."
-              >
-                <NumberField
-                  aria-label={
-                    key === "atomOutline"
-                      ? "Atom outline width"
-                      : "Bond outline width"
-                  }
-                  value={state.effects[key]}
-                  min={0}
-                  step={0.01}
-                  onChange={(value) =>
-                    update(() => app.settings.setEffects({ [key]: value }))
-                  }
-                />
-              </SettingsRow>
+                hint="Width as a fraction of the sphere or cylinder radius."
+                value={state.effects[key]}
+                min={0}
+                step={0.01}
+                onCommit={(value) =>
+                  update(() => app.settings.setEffects({ [key]: value }))
+                }
+              />
             ))}
-          <SettingsRow
-            className="flex-col items-stretch sm:flex-row sm:items-center"
+          <Field
             label="Ambient occlusion"
-            tooltip="Screen-space ambient occlusion strengthens contact shading."
+            hint="Screen-space ambient occlusion strengthens contact shading."
           >
             <Switch
               aria-label="Ambient occlusion"
               checked={state.effects.ssao}
-              onCheckedChange={(ssao) =>
+              onChange={(_, { checked: ssao }) =>
                 update(() => app.settings.setEffects({ ssao }))
               }
             />
-          </SettingsRow>
-          <SettingsRow
-            className="flex-col items-stretch sm:flex-row sm:items-center"
+          </Field>
+          <Field
             label="Depth of field"
-            tooltip="Blur content away from the orbit target."
+            hint="Blur content away from the orbit target."
           >
             <Switch
               aria-label="Depth of field"
               checked={state.effects.dof}
-              onCheckedChange={(dof) =>
+              onChange={(_, { checked: dof }) =>
                 update(() => app.settings.setEffects({ dof }))
               }
             />
-          </SettingsRow>
+          </Field>
         </fieldset>
       )}
-    </SettingsSection>
+    </section>
   );
 }

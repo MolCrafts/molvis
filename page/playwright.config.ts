@@ -1,0 +1,24 @@
+import { defineConfig } from "@playwright/test";
+
+const port = Number(process.env.MOLVIS_BROWSER_PORT ?? 4173);
+if (!Number.isInteger(port) || port < 1 || port > 65535)
+  throw new Error("Invalid MOLVIS_BROWSER_PORT");
+const baseURL = `http://127.0.0.1:${port}`;
+export default defineConfig({
+  testDir: "./browser",
+  workers: 1,
+  timeout: 90000,
+  use: {
+    actionTimeout: 12000,
+    baseURL,
+    viewport: { width: 1440, height: 900 },
+    serviceWorkers: "block",
+    launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+  },
+  webServer: {
+    command: `npm run build && npm exec -- rsbuild preview --strict-port --host 127.0.0.1 --port ${port}`,
+    url: baseURL,
+    timeout: 180000,
+    reuseExistingServer: false,
+  },
+});

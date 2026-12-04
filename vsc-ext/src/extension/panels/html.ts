@@ -52,8 +52,7 @@ const LOADING_CSS = `
       #molvis-loading {
         position: absolute; inset: 0; z-index: 10;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 14px; background: #000; color: #b8b8b8;
-        font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        gap: var(--spacingVerticalM); background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground2);
         transition: opacity .35s ease;
       }
       #molvis-loading.molvis-loading--hidden { opacity: 0; pointer-events: none; }
@@ -82,8 +81,10 @@ export function getPreviewHtml(
     <meta http-equiv="Content-Security-Policy" content="${csp}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MolVis</title>
+    <link rel="stylesheet" href="${scriptUri(webview, extensionUri, "document.css")}">
     <style>
-      html, body, #molvis-container { position: absolute; inset: 0; margin: 0; padding: 0; overflow: hidden; background: #000; }
+      html, body { height:100%; margin:0; overflow:hidden; }
+      #molvis-container { position:absolute; inset:40px 0 0; }
       ${LOADING_CSS}
     </style>
   </head>
@@ -113,8 +114,9 @@ export function getSketchHtml(
     <meta http-equiv="Content-Security-Policy" content="${csp}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MolVis Sketch</title>
+    <link rel="stylesheet" href="${scriptUri(webview, extensionUri, "document.css")}">
     <style>
-      html, body, #root { position: absolute; inset: 0; margin: 0; padding: 0; overflow: hidden; background: #1e1e1e; }
+      html, body, #root { position: absolute; inset: 0; margin: 0; padding: 0; overflow: hidden; }
     </style>
   </head>
   <body>
@@ -132,7 +134,6 @@ export function getPageHtml(
 ): string {
   const nonce = getNonce();
   const src = scriptUri(webview, extensionUri, "page", "index.js");
-  const css = scriptUri(webview, extensionUri, "chunks", "page-styles.css");
   const csp = buildCsp(webview, nonce);
   const inject = renderMountInject(nonce, mount);
 
@@ -143,7 +144,7 @@ export function getPageHtml(
     <meta http-equiv="Content-Security-Policy" content="${csp}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MolVis</title>
-    <link rel="stylesheet" href="${css}">
+    <link rel="stylesheet" href="${scriptUri(webview, extensionUri, "document.css")}">
     <style>
       html, body, #root { position: absolute; inset: 0; margin: 0; padding: 0; overflow: hidden; }
       ${LOADING_CSS}
@@ -151,7 +152,7 @@ export function getPageHtml(
   </head>
   <body>
     ${inject}
-    <div id="root"></div>
+    <div id="root" data-molvis-document></div>
     <div id="molvis-loading">
       <div class="molvis-spinner"></div>
       <div class="molvis-loading__label">Loading MolVis…</div>

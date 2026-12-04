@@ -6,7 +6,7 @@
  * rather than pixels.
  */
 
-import { NullEngine, Scene } from "@babylonjs/core";
+import { Effect, NullEngine, Scene } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
 import type { SurfaceMesh } from "../../../src/algo/surface_mesh";
 import {
@@ -122,6 +122,33 @@ describe("SurfaceMeshRenderer", () => {
 
     expect(solid?.material?.needDepthPrePass).toBe(false);
     expect(glass?.material?.needDepthPrePass).toBe(true);
+    scene.dispose();
+  });
+
+  it("writes a picked surface colour as given and encodes only linear layers", () => {
+    // Every surface panel sends #RRGGBB / 255 (sRGB): encoding it again would
+    // lighten #3366cc to ~#7aa8e7. Only a layer fed linear RGB (polyhedra,
+    // matching their atoms) is encoded on output.
+    const scene = makeScene();
+    const renderer = new SurfaceMeshRenderer(scene);
+    const picked = renderer.add("picked", quad(), [0.2, 0.4, 0.8], STYLE);
+    const linear = renderer.add("linear", quad(), [0.2, 0.4, 0.8], {
+      ...STYLE,
+      linearRgb: true,
+    });
+    const floatOf = (mesh: typeof picked) =>
+      (mesh?.material as unknown as { _floats: Record<string, number> })._floats
+        .linearRgb;
+    expect(floatOf(picked)).toBe(0);
+    expect(floatOf(linear)).toBe(1);
+
+    const fragment = Effect.ShadersStore.molvisSurfaceFragmentShader as string;
+    const outputs = fragment
+      .split("\n")
+      .filter((line) => line.includes("gl_FragColor"));
+    expect(outputs.length).toBeGreaterThan(0);
+    for (const line of outputs) expect(line).toContain("toCanvas(");
+    expect(fragment).toMatch(/linearRgb > 0\.5 \? linearToSrgb\(c\) : c/);
     scene.dispose();
   });
 });

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 import molpy as mp
@@ -14,6 +14,7 @@ from ..structure import frame_arg, frame_payload
 from .catalog import FrontendCommands
 
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_HEX_BACKGROUND = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
 
 if TYPE_CHECKING:
     from ..scene import Molvis
@@ -52,10 +53,14 @@ STYLE: tuple[str, ...] = (
 #: Catalog of **color-palette** theme ids accepted by ``view.set_theme``
 #: (atom/bond colours only — not viewport background).
 THEME: tuple[str, ...] = ("tab10", "ovito")
+#: Catalog of **element** colour tables accepted by ``view.set_element_palette``
+#: (``ovito`` is the default; ``vesta`` is VESTA's crystal palette).
+ELEMENT_PALETTE: tuple[str, ...] = ("ovito", "cpk", "vivid", "vesta")
 REPRESENTATION: tuple[str, ...] = tuple(value for value in STYLE if value != "flat")
 MATERIAL: tuple[str, ...] = ("matte", "glossy", "illustrative", "unlit")
 
 __all__ = [
+    "ELEMENT_PALETTE",
     "MATERIAL",
     "REPRESENTATION",
     "STYLE",
@@ -100,6 +105,8 @@ class DrawingCommandsMixin:
     STYLE: tuple[str, ...] = STYLE
     #: Iterable of color theme ids (see :data:`THEME`).
     THEME: tuple[str, ...] = THEME
+    #: Iterable of element palette ids (see :data:`ELEMENT_PALETTE`).
+    ELEMENT_PALETTE: tuple[str, ...] = ELEMENT_PALETTE
     REPRESENTATION: tuple[str, ...] = REPRESENTATION
     MATERIAL: tuple[str, ...] = MATERIAL
 
@@ -145,7 +152,9 @@ class DrawingCommandsMixin:
         frame
             First argument: ``Frame``, Atomistic/molgraph (``to_frame``), or a
             frame mapping with ``blocks``. Its box, when it has one, travels
-            with it — there is no separate box argument.
+            with it — there is no separate box argument: it becomes the
+            scene's simulation cell (shown at once, undone with the
+            placement, kept by :meth:`commit`).
         wait
             Block on the frontend ACK (default ``False``).
         """
@@ -179,10 +188,11 @@ class DrawingCommandsMixin:
         return self.draw_frame(atomistic, wait=wait)
 
     def draw_box(self: Molvis, box: mp.Box) -> Molvis:
-        """Draw a simulation box on its own.
+        """Make *box* the scene's simulation cell on its own.
 
-        Prefer setting ``frame.box`` and calling :meth:`draw_frame`; a box
-        attached to the frame stays in step with the coordinates it belongs to.
+        The cell is kept by :meth:`commit`. Prefer setting ``frame.box`` and
+        calling :meth:`draw_frame`; a box attached to the frame stays in step
+        with the coordinates it belongs to.
         """
         from ..wire import encode_box
 
@@ -490,6 +500,97 @@ class DrawingCommandsMixin:
         self.send_cmd(
             FrontendCommands.SET_THEME.method,
             {"theme": name},
+            wait_for_response=True,
+        )
+        return self
+
+    def set_element_palette(self: Molvis, palette: str) -> Molvis:
+        """Set the **element** colour table atoms are drawn in.
+
+        Accepted values are listed on :attr:`ELEMENT_PALETTE`: ``ovito``
+        (default), ``cpk``, ``vivid`` and ``vesta`` (VESTA's colours, e.g. Li
+        green, O red, Zr bright green). Coordination polyhedra take the colour
+        of their central atom, so they follow the palette. Independent of
+        :meth:`set_theme`, which picks the categorical palette for types and
+        clusters.
+
+        Examples
+        --------
+        ::
+
+            stage.set_element_palette("vesta")
+        """
+        name = str(palette).strip().lower()
+        if name not in ELEMENT_PALETTE:
+            raise ValueError(
+                f"unknown element palette {palette!r}; "
+                f"expected one of {list(ELEMENT_PALETTE)}"
+            )
+        self.send_cmd(
+            FrontendCommands.SET_ELEMENT_PALETTE.method,
+            {"palette": name},
+            wait_for_response=True,
+        )
+        return self
+
+    def set_element_colors(
+        self: Molvis,
+        colors: Mapping[str, str | None],
+        *,
+        replace: bool = False,
+    ) -> Molvis:
+        """Override single **element** colours on top of the element palette.
+
+        VESTA's per-element colour edit: ``colors`` maps element symbols to
+        ``#rrggbb`` colours (``None`` drops an override, back to the
+        palette's colour). Overrides merge with the ones already set and
+        outlive :meth:`set_element_palette` switches; ``replace=True`` drops
+        every override not in ``colors`` (``set_element_colors({},
+        replace=True)`` clears them all). Atoms and the coordination
+        polyhedra centred on them follow the override. Element symbols are
+        checked by the page (an unknown one is refused with nothing changed).
+
+        Examples
+        --------
+        ::
+
+            stage.set_element_palette("vesta")
+            stage.set_element_colors({"Zr": "#3b8fc4", "La": "#e0b04a"})
+        """
+        if not isinstance(colors, Mapping):
+            raise TypeError(
+                "colors must be a mapping like {'Zr': '#3b8fc4'}, "
+                f"got {type(colors).__name__}"
+            )
+        patch: dict[str, str | None] = {}
+        for element, color in colors.items():
+            if not isinstance(element, str) or not element.strip():
+                raise ValueError(f"element must be a symbol like 'Zr', got {element!r}")
+            if color is None:
+                patch[element.strip()] = None
+                continue
+            if not isinstance(color, str) or not _HEX_COLOR.fullmatch(color.strip()):
+                raise ValueError(
+                    f"color for {element!r} must be '#rrggbb' or None, got {color!r}"
+                )
+            patch[element.strip()] = color.strip().lower()
+        self.send_cmd(
+            FrontendCommands.SET_ELEMENT_COLORS.method,
+            {"colors": patch, "replace": bool(replace)},
+            wait_for_response=True,
+        )
+        return self
+
+    def set_background(self: Molvis, color: str) -> Molvis:
+        """Set the canvas colour, ``#rrggbb`` or ``#rrggbbaa``.
+
+        VESTA draws crystals on white: ``stage.set_background("#ffffff")``.
+        """
+        if not isinstance(color, str) or not _HEX_BACKGROUND.fullmatch(color.strip()):
+            raise ValueError(f"background must be '#rrggbb' or '#rrggbbaa', got {color!r}")
+        self.send_cmd(
+            FrontendCommands.SET_BACKGROUND.method,
+            {"color": color.strip()},
             wait_for_response=True,
         )
         return self

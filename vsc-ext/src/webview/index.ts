@@ -1,10 +1,16 @@
-export {};
+import { productHeader } from "@molcrafts/molvis-core/native-chrome";
+import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
+
+const releaseDocumentTheme = observeNativeTheme(document.documentElement);
+window.addEventListener("beforeunload", releaseDocumentTheme);
 
 const container = document.getElementById("molvis-container");
 if (!container) {
   throw new Error("Missing container");
 }
 
+container.before(productHeader());
 const loading = document.getElementById("molvis-loading");
 const label = loading?.querySelector<HTMLElement>(".molvis-loading__label");
 
@@ -19,19 +25,6 @@ function showLoading(text: string): void {
 function hideLoading(): void {
   if (!loading) return;
   loading.classList.add("molvis-loading--hidden");
-}
-
-function showLoadingError(message: string): void {
-  if (!loading) return;
-  loading.classList.remove("molvis-loading--hidden");
-  loading.replaceChildren();
-  const text = document.createElement("div");
-  text.className = "molvis-loading__label";
-  text.style.color = "#ff6b6b";
-  text.style.maxWidth = "80%";
-  text.style.textAlign = "center";
-  text.textContent = message;
-  loading.appendChild(text);
 }
 
 // Defer the heavy `@molcrafts/molvis-stage` chunk (WebGL engine + WASM, tens of MB) so the
@@ -52,11 +45,14 @@ requestAnimationFrame(() => {
         });
       })
       .catch((error: unknown) => {
-        showLoadingError(
-          "Failed to load MolVis. See developer tools for details.",
+        loading?.classList.remove("molvis-loading--hidden");
+        loading?.replaceChildren(
+          createNativeErrorBar({
+            sentence: "Could not open MolVis.",
+            detail: error instanceof Error ? error.message : String(error),
+          }),
         );
-        // Re-throw so the global error handler / console still records it.
-        throw error;
+        console.error(error);
       });
   });
 });

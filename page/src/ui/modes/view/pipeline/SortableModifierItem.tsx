@@ -1,9 +1,15 @@
-import { useSortable } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import {
-  ChevronDownRegular as ChevronDown,
-  ChevronRightRegular as ChevronRight,
-  ReOrderDotsVerticalRegular as GripVertical,
+  Button,
+  Checkbox,
+  makeStyles,
+  mergeClasses,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  ChevronDownRegular,
+  ChevronRightRegular,
+  DeleteRegular,
 } from "@fluentui/react-icons";
 import {
   DataSource,
@@ -17,11 +23,107 @@ import {
   Session,
   StreamDataSource,
 } from "@molcrafts/molvis-stage";
-import { Button, Checkbox, IconAction } from "@molcrafts/ui";
-import { cn } from "@/lib/utils";
+import {
+  SortablePipelineRow,
+  usePipelineRowStyles,
+} from "@/components/viewer/SortablePipelineRow";
+
 import { modifierMenuLabel } from "./pipeline_menu";
 
+const useStyles = makeStyles({
+  row: {
+    position: "relative",
+    display: "flex",
+    minWidth: "0px",
+    WebkitUserSelect: "none",
+    userSelect: "none",
+    transitionTimingFunction: tokens.curveEasyEase,
+    transitionDuration: tokens.durationFast,
+  },
+  content: {
+    minHeight: "32px",
+    alignItems: "center",
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXXS,
+  },
+  content2: {
+    minHeight: "24px",
+    alignItems: "center",
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXXS,
+  },
+  surface: {
+    backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 35%, transparent)`,
+  },
+  surface2: { backgroundColor: tokens.colorNeutralBackground1 },
+  content3: {
+    ":hover": {
+      backgroundColor: `color-mix(in oklab, ${tokens.colorNeutralBackground3} 50%, transparent)`,
+    },
+  },
+  content4: {
+    ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+  },
+  overlay2: {
+    pointerEvents: "none",
+    position: "absolute",
+    insetBlock: "0px",
+    left: "0px",
+    zIndex: "1",
+    width: "2px",
+    backgroundColor: tokens.colorBrandStroke2,
+  },
+  overlay3: {
+    pointerEvents: "none",
+    position: "absolute",
+    width: "1px",
+    backgroundColor: tokens.colorNeutralStroke2,
+  },
+  content6: { top: "0px", height: "50%" },
+  content7: { insetBlock: "0px" },
+  content8: { top: "0px", bottom: "0px" },
+  overlay4: {
+    pointerEvents: "none",
+    position: "absolute",
+    top: "50%",
+    height: "1px",
+    width: "10px",
+    backgroundColor: tokens.colorNeutralStroke2,
+  },
+  row3: {
+    display: "flex",
+    flexShrink: "0",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXXS,
+  },
+  button4: { width: "24px", height: "24px" },
+  button6: { paddingBlock: tokens.spacingVerticalXXS },
+  row5: {
+    display: "flex",
+    minWidth: "0px",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalSNudge,
+    lineHeight: "1.4",
+  },
+  truncated: {
+    minWidth: "0px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  label: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontWeight: tokens.fontWeightSemibold,
+  },
+  content10: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+});
+
 interface SortableModifierItemProps {
+  busy: boolean;
   modifier: PipelineEntry;
   selected: boolean;
   depth: number;
@@ -31,6 +133,7 @@ interface SortableModifierItemProps {
   isFirstSibling?: boolean;
   /** Last among siblings under the same parent (branch rail). */
   isLastSibling?: boolean;
+  onRemove: () => void;
   onSelect: () => void;
   onToggle: () => void;
   onToggleExpand: () => void;
@@ -98,9 +201,10 @@ function hasSelectionScope(entry: PipelineEntry): boolean {
 /**
  * Pipeline row: expand + enable checkbox + label.
  * Type glyphs are omitted — hierarchy comes from source band vs step band.
- * Drag grip appears on hover without reserving a permanent column.
+ * The grip and expand action have separate hit areas.
  */
 export function SortableModifierItem({
+  busy,
   modifier,
   selected,
   depth,
@@ -109,157 +213,115 @@ export function SortableModifierItem({
   isFirstSibling = false,
   isLastSibling = false,
   onSelect,
+  onRemove,
   onToggle,
   onToggleExpand,
 }: SortableModifierItemProps) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({
-    id: modifier.id,
-    transition: {
-      duration: 150,
-      easing: "cubic-bezier(0.2, 0, 0, 1)",
-    },
-  });
+  const styles = useStyles();
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    zIndex: isDragging ? 10 : 0,
-  };
-
+  const row = usePipelineRowStyles();
   const isSource =
     modifier instanceof DataSource || modifier instanceof Session;
   const dimmed = !modifier.enabled;
   const showScopeRail = hasSelectionScope(modifier);
   const { title, subtitle } = getDisplayInfo(modifier);
   const nested = depth > 0;
-  const branchLeft = 18 + (depth - 1) * 12;
+  const branchLeft = `calc(1.5rem + ${18 + (depth - 1) * 12}px)`;
 
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={cn(
-        "group relative flex min-w-0 select-none transition-colors duration-(--motion-fast) ease-standard",
-        isSource
-          ? "min-h-control items-center px-2 py-2"
-          : "min-h-control-compact items-center px-2 py-1.5",
-        isSource && !selected && "bg-muted/35",
-        !isSource && !selected && "bg-background",
-        selected && "bg-accent/14",
-        !selected && isSource && "hover:bg-muted/50",
-        !selected && !isSource && "hover:bg-interactive",
-        isDragging && "opacity-60",
+    <SortablePipelineRow
+      id={modifier.id}
+      busy={busy}
+      title={title}
+      selected={selected}
+      className={mergeClasses(
+        styles.row,
+        isSource ? styles.content : styles.content2,
+        !selected && (isSource ? styles.surface : styles.surface2),
+        !selected && (isSource ? styles.content3 : styles.content4),
       )}
     >
-      {selected && (
-        <span className="pointer-events-none absolute inset-y-0 left-0 z-1 w-0.5 bg-accent" />
-      )}
-      {!selected && showScopeRail && (
-        <span className="pointer-events-none absolute inset-y-0 left-0 z-1 w-0.5 bg-scope-rail" />
-      )}
+      {!selected && showScopeRail && <span className={styles.overlay2} />}
 
       {nested && (
         <>
           <span
             aria-hidden
-            className={cn(
-              "pointer-events-none absolute w-px bg-border",
-              isLastSibling ? "top-0 h-1/2" : "inset-y-0",
-              isFirstSibling && !isLastSibling && "top-0 bottom-0",
+            className={mergeClasses(
+              styles.overlay3,
+              isLastSibling ? styles.content6 : styles.content7,
+              isFirstSibling && !isLastSibling && styles.content8,
             )}
             style={{ left: branchLeft }}
           />
           <span
             aria-hidden
-            className="pointer-events-none absolute top-1/2 h-px w-2.5 bg-border"
+            className={styles.overlay4}
             style={{ left: branchLeft }}
           />
         </>
       )}
 
-      {/* Hover grip — absolute so it does not sit between chevron and checkbox. */}
-      <Button
-        variant="ghost"
-        size="content"
-        className={cn(
-          "absolute top-1/2 left-0 z-2 flex h-5 w-4 -translate-y-1/2 cursor-grab items-center justify-center p-0 text-subtle-foreground transition-opacity duration-(--motion-fast) ease-standard active:cursor-grabbing",
-          "opacity-0 hover:bg-transparent group-hover:opacity-100 focus-visible:opacity-100",
-          isDragging && "opacity-100",
-        )}
-        aria-label="Drag to reorder"
-        {...attributes}
-        {...listeners}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </Button>
-
       <div
-        className="flex min-w-0 flex-1 items-center gap-1.5"
+        className={row.body}
         style={nested ? { paddingLeft: 12 + depth * 12 } : undefined}
       >
         {/* Chevron + checkbox as one tight control cluster. */}
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className={styles.row3}>
           {hasChildren ? (
-            <IconAction
-              className="size-4"
-              icon={isExpanded ? <ChevronDown /> : <ChevronRight />}
-              label={isExpanded ? "Collapse" : "Expand"}
-              tooltipSide="bottom"
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleExpand();
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
-              aria-expanded={isExpanded}
-            />
+            <Tooltip
+              content={isExpanded ? "Collapse" : "Expand"}
+              relationship="label"
+            >
+              <Button
+                className={styles.button4}
+                icon={
+                  isExpanded ? <ChevronDownRegular /> : <ChevronRightRegular />
+                }
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleExpand();
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                aria-expanded={isExpanded}
+                appearance="subtle"
+                size="small"
+              />
+            </Tooltip>
           ) : (
-            <span className="h-5 w-4 shrink-0" aria-hidden />
+            <span className={row.indent} aria-hidden />
           )}
 
           <div
-            className="flex shrink-0 items-center justify-center"
+            className={row.check}
             onPointerDown={(event) => event.stopPropagation()}
           >
             <Checkbox
               aria-label={`${title} enabled`}
+              disabled={busy}
               checked={modifier.enabled}
-              onCheckedChange={() => onToggle()}
               onClick={(event) => event.stopPropagation()}
+              onChange={() => onToggle()}
             />
           </div>
         </div>
 
         <Button
-          variant="ghost"
-          size="content"
-          className={cn(
-            "h-auto min-w-0 flex-1 justify-start bg-transparent p-0 text-left font-normal hover:bg-transparent",
-            isSource && "py-0.5",
-          )}
+          className={mergeClasses(row.summary, isSource && styles.button6)}
           onClick={(event) => {
             event.stopPropagation();
             onSelect();
           }}
+          appearance="subtle"
+          size="small"
         >
-          <span className="flex min-w-0 items-center gap-1.5 leading-snug">
+          <span className={styles.row5}>
             <span
-              className={cn(
-                "min-w-0 truncate",
-                isSource
-                  ? "text-label font-semibold tracking-tight"
-                  : "text-label",
-                selected && !isSource && "font-medium",
-                dimmed
-                  ? "text-subtle-foreground line-through decoration-1"
-                  : "text-foreground",
+              className={mergeClasses(
+                styles.truncated,
+                isSource ? styles.label : styles.content10,
+                selected && !isSource && row.selectedText,
+                dimmed ? row.disabled : row.enabled,
               )}
             >
               {title}
@@ -267,9 +329,9 @@ export function SortableModifierItem({
           </span>
           {subtitle ? (
             <span
-              className={cn(
-                "mt-0.5 block truncate text-micro leading-none",
-                dimmed ? "text-subtle-foreground/70" : "text-muted-foreground",
+              className={mergeClasses(
+                row.detail,
+                dimmed ? row.detailDisabled : row.detailEnabled,
               )}
             >
               {subtitle}
@@ -277,6 +339,17 @@ export function SortableModifierItem({
           ) : null}
         </Button>
       </div>
-    </div>
+      {selected && (
+        <Tooltip content="Remove selected modifier" relationship="label">
+          <Button
+            icon={<DeleteRegular />}
+            disabled={busy}
+            onClick={onRemove}
+            appearance="subtle"
+            size="small"
+          />
+        </Tooltip>
+      )}
+    </SortablePipelineRow>
   );
 }

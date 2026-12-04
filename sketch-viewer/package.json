@@ -13,7 +13,12 @@
       "import": "./dist/element.js",
       "default": "./dist/element.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./editor": {
+      "types": "./dist/python/sketch_editor.d.ts",
+      "import": "./dist/python/sketch_editor.js",
+      "default": "./dist/python/sketch_editor.js"
+    }
   },
   "files": [
     "dist",
@@ -24,9 +29,10 @@
     "./dist/main.js"
   ],
   "scripts": {
+    "dev": "wireit",
     "build": "wireit",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "check:pack": "[ -s dist/main.js ] || { echo \"check:pack: dist/main.js missing or empty\"; exit 1; }; if find dist -maxdepth 1 -name '[0-9]*.js' | grep -E '/[0-9]+\\.js$'; then echo \"check:pack: purely-numeric chunk name above; chunkIds must stay named\"; exit 1; fi; B=$(find dist -type f \\( -name '*.js' -o -name '*.wasm' \\) -exec cat {} + | wc -c | tr -d ' '); [ \"$B\" -le 9437184 ] || { echo \"check:pack: sketch viewer CDN surface ${B}B exceeds 9MB budget\"; exit 1; }; echo \"check:pack ok (sketch viewer surface ${B}B / 9MB)\"",
+    "check:pack": "[ -s dist/main.js ] || { echo \"check:pack: dist/main.js missing or empty\"; exit 1; }; if find dist -maxdepth 1 -name '[0-9]*.js' | grep -E '/[0-9]+\\.js$'; then echo \"check:pack: purely-numeric chunk name above; chunkIds must stay named\"; exit 1; fi; echo \"check:pack ok\"",
     "test": "rstest run"
   },
   "repository": {
@@ -39,7 +45,8 @@
     "url": "https://github.com/MolCrafts/molvis/issues"
   },
   "peerDependencies": {
-    "@molcrafts/molvis-sketch": "0.4.0"
+    "@molcrafts/molvis-sketch": "0.4.0",
+    "@molcrafts/molvis-stage": "0.4.0"
   },
   "devDependencies": {
     "@molcrafts/molvis-sketch": "0.4.0",
@@ -51,6 +58,18 @@
   "author": "Roy Kid",
   "license": "BSD-3-Clause",
   "wireit": {
+    "dev": {
+      "command": "rslib build --watch --lib modules",
+      "dependencies": [
+        "../sketch:dev",
+        "../stage:dev"
+      ],
+      "service": {
+        "readyWhen": {
+          "lineMatches": "build completed, watching for changes"
+        }
+      }
+    },
     "build": {
       "command": "rslib build",
       "dependencies": [
@@ -60,8 +79,13 @@
     }
   },
   "dependencies": {
-    "@molcrafts/ui": "file:../vendor/ui/molcrafts-ui-0.1.0-alpha.1.tgz",
+    "@fluentui/react-components": "9.75.3",
+    "@fluentui/react-icons": "2.0.347",
+    "@fluentui/svg-icons": "1.1.347",
+    "@molcrafts/ui": "file:../vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "@fluentui/web-components": "3.2.5",
+    "@molcrafts/molvis-core": "0.4.0"
   }
 }

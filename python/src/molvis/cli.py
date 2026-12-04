@@ -6,6 +6,7 @@ Open a molecular structure file straight in the browser::
     molvis stage protein.pdb --style spacefill
     molvis open protein.pdb               # alias of ``molvis stage``; still works
     molvis stage run.lammpstrj            # trajectory → playable in the viewer
+    molvis stage run.lammpstrj --follow   # a running simulation: draw frames as written
     molvis stage growth.mrec --every 10   # keep every 10th frame
     molvis stage protein.pdb --output shot.png   # headless, no display needed
     molvis sketch trimer.pdb                      # 2D formula board
@@ -49,6 +50,12 @@ import molpy as mp
 
 import molvis as mv
 from molvis.commands.drawing import STYLE as _STYLES
+from molvis.follow import (
+    DEFAULT_INTERVAL_S,
+    FOLLOWED_SUFFIXES,
+    TrajectoryFollower,
+    TrajectoryRewritten,
+)
 from molvis.sketch import resolve_sketch_dist
 
 if TYPE_CHECKING:
@@ -211,11 +218,59 @@ def _write_png(path: str, data: bytes) -> None:
     Path(path).expanduser().write_bytes(data)
 
 
+def _cmd_follow(args: argparse.Namespace, path: Path) -> int:
+    """``molvis stage <dump> --follow``: draw a running simulation's frames as
+    they are written, until the page closes or ``Ctrl+C``."""
+    if args.output is not None or getattr(args, "preview", False):
+        print("molvis: --follow keeps a live page; it does not go with --output or --preview")
+        return 1
+    if args.interval <= 0:
+        print(f"molvis: --interval must be positive, got {args.interval:g}")
+        return 1
+    if path.suffix.lower() not in FOLLOWED_SUFFIXES:
+        print(f"molvis: --follow reads LAMMPS dumps ({' '.join(FOLLOWED_SUFFIXES)}), not {path.name}")
+        return 1
+    follower = TrajectoryFollower(path)
+    transport = mv.WebSocketTransport(
+        open_browser=False,
+        viewport=(args.width, args.height),
+        surface="full",
+        appearance=getattr(args, "theme", None),
+    )
+    scene = mv.Molvis(name=args.name, transport=transport, gui=True)
+    _attend(scene, no_browser=args.no_browser)
+    print(f"molvis: following {path} — frames are drawn as they are written; Ctrl+C to stop", flush=True)
+    status = 0
+    try:
+        while True:
+            for frame in follower.poll():
+                if follower.frames_read == 1:
+                    # The first frame builds the scene (and its box); the rest stream.
+                    scene.set_trajectory([frame], wait=True)
+                    scene.set_style(style=args.style)
+                    scene.fit()
+                else:
+                    scene.append_frame(frame)
+            if transport.wait_for_disconnection(args.interval):
+                break  # the page was closed
+    except KeyboardInterrupt:
+        pass
+    except (ValueError, TrajectoryRewritten) as exc:
+        print(f"molvis: {exc}")
+        status = 1
+    finally:
+        scene.close()
+    print(f"molvis: drew {follower.frames_read} frame(s) of {path.name}")
+    return status
+
+
 def _cmd_open(args: argparse.Namespace) -> int:
     """Handle ``molvis stage <file>`` and the ``open`` alias."""
     output: str | None = getattr(args, "output", None)
     log = sys.stderr if output == "-" else sys.stdout
     path: Path = args.file.expanduser()
+    if args.follow:
+        return _cmd_follow(args, path)
     is_stl = path.suffix.lower() == ".stl"
     is_mrec = _is_mrec_store(path)
     if is_mrec:
@@ -594,6 +649,22 @@ def _add_stage_arguments(parser: argparse.ArgumentParser) -> None:
             "for .mrec stores: keep every Nth frame; 0 (default) auto-strides "
             f"large stores down to ≤{_MREC_TARGET_FRAMES} frames"
         ),
+    )
+    parser.add_argument(
+        "--follow",
+        action="store_true",
+        help=(
+            "for a LAMMPS dump a simulation is still writing: draw every whole "
+            "frame now, then each new one as it is written, until the page "
+            "closes or Ctrl+C. The file need not exist yet"
+        ),
+    )
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=DEFAULT_INTERVAL_S,
+        metavar="SECONDS",
+        help=f"--follow: seconds between looks at the file (default: {DEFAULT_INTERVAL_S:g})",
     )
     parser.add_argument(
         "--name",

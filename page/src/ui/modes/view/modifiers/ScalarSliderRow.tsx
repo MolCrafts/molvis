@@ -1,12 +1,25 @@
-import { Input, Label } from "@molcrafts/ui";
+import { Field, makeStyles, Slider, tokens } from "@fluentui/react-components";
 import type React from "react";
+import { NumericSetting } from "@/ui/layout/NumericSetting";
+import { modifierFieldGrid } from "./modifier-field-grid";
+
+const useStyles = makeStyles({
+  row: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "minmax(0,1fr) 6rem",
+    alignItems: "end",
+    gap: tokens.spacingHorizontalS,
+  },
+});
 
 interface ScalarSliderRowProps {
   label: string;
+  unit?: string;
   value: number;
   min: number;
   max: number;
   step: number;
+  showStepMarks?: boolean;
   /** Optional formatter for the readout shown next to the label. */
   format?: (value: number) => string;
   /** Called for both range and number-input changes; only the final
@@ -19,80 +32,49 @@ interface ScalarSliderRowProps {
   accessory?: React.ReactNode;
 }
 
-/**
- * Sidebar slider+number-input pair shared by `Draw{Atom,Bond,Box}Modifier`
- * panels. Drag preview is local-only; the pipeline runs once when the
- * user releases the slider or commits the number input.
- */
 export const ScalarSliderRow: React.FC<ScalarSliderRowProps> = ({
   label,
+  unit,
   value,
   min,
   max,
   step,
+  showStepMarks,
   format,
   onPreview,
   onCommit,
   accessory,
 }) => {
-  const handleParse = (raw: string): number | null => {
-    const numeric = Number(raw);
-    if (!Number.isFinite(numeric)) return null;
-    if (numeric < min || numeric > max) return null;
-    return numeric;
-  };
-
-  const handlePreview = (raw: string) => {
-    const numeric = handleParse(raw);
-    if (numeric === null || numeric === value) return;
-    onPreview(numeric);
-  };
-
-  const handleCommit = (raw: string) => {
-    const numeric = handleParse(raw);
-    if (numeric === null) return;
-    onCommit(numeric);
-  };
-
-  const display = format ? format(value) : value.toFixed(2);
+  const styles = useStyles();
 
   return (
-    <div className="space-y-1">
-      <div className="flex justify-between items-center">
-        <Label className="text-label font-semibold">{label}</Label>
-        <div className="flex items-center gap-2">
-          <span className="text-micro text-muted-foreground font-mono">
-            {display}
-          </span>
-          {accessory}
-        </div>
-      </div>
-      <div className="flex gap-2 items-center">
-        <Input
+    <div className={styles.row}>
+      <Field label={label} hint={format?.(value)}>
+        <Slider
           aria-label={`${label} slider`}
-          type="range"
+          value={value}
           min={min}
           max={max}
-          step={step}
-          value={value}
-          onChange={(e) => handlePreview(e.target.value)}
-          onPointerUp={(e) =>
-            handleCommit((e.target as HTMLInputElement).value)
-          }
-          onKeyUp={(e) => handleCommit((e.target as HTMLInputElement).value)}
-          className="h-control-compact"
+          {...(showStepMarks ? { step } : { input: { step } })}
+          onChange={(_, data) => onPreview(data.value)}
+          onPointerUp={(event) => onCommit(event.currentTarget.valueAsNumber)}
+          onKeyUp={(event) => onCommit(event.currentTarget.valueAsNumber)}
         />
-        <Input
-          aria-label={`${label} value`}
-          type="number"
-          min={min}
-          step={step}
-          value={value}
-          onChange={(e) => handlePreview(e.target.value)}
-          onBlur={(e) => handleCommit(e.target.value)}
-          className="w-16 h-control-compact px-2 text-label"
-        />
-      </div>
+      </Field>
+      <NumericSetting
+        inline
+        unit={unit}
+        label={`${label} value`}
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        onCommit={(next) => {
+          onPreview(next);
+          onCommit(next);
+        }}
+      />
+      {accessory}
     </div>
   );
 };

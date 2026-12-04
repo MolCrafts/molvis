@@ -4,7 +4,6 @@ import {
   type BondCriterion,
   ComputeBondsModifier,
 } from "../modifiers/ComputeBondsModifier";
-import { DrawBondModifier } from "../pipeline/draw_bond";
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
@@ -175,12 +174,9 @@ class ViewMode extends BaseMode {
         )
           ? "covalent"
           : "distance";
-        // addModifier auto-positions a TransformsData-only modifier before the
-        // first Draw modifier, so the perceived bonds reach DrawBond.
+        // addModifier puts it before the first Draw modifier and adds the
+        // Bonds layer when the scene has none, so the perceived bonds draw.
         pipeline.addModifier(mod);
-        if (!pipeline.modifiers().some((m) => m instanceof DrawBondModifier)) {
-          pipeline.addModifier(new DrawBondModifier());
-        }
       } else {
         for (const modifier of modifiers) modifier.enabled = true;
       }

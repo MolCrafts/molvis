@@ -6,7 +6,9 @@
 import { Vector3 } from "@babylonjs/core";
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
-import { setCameraPose } from "../camera/control";
+import { setCameraPose, setCameraProjection } from "../camera/control";
+import { ComputeBondsModifier } from "../modifiers/ComputeBondsModifier";
+import { CoordinationPolyhedraModifier } from "../modifiers/CoordinationPolyhedraModifier";
 import {
   type DataSource,
   FileDataSource,
@@ -14,8 +16,10 @@ import {
 } from "../pipeline/data_source";
 import { DrawSurfaceModifier } from "../pipeline/draw_surface";
 import { bootstrapEmptyPipeline } from "../pipeline/empty_scene";
+import type { Modifier } from "../pipeline/modifier";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { Trajectory } from "../system/trajectory";
+import { logger } from "../utils/logger";
 import { carriesProjectParams } from "./params";
 import { portableToFrame } from "./portable_frame";
 import { isMolvisProject } from "./serialize";
@@ -57,12 +61,18 @@ export async function hydrateProject(
   app.styleManager.setMaterial("bond", view.materials.bond);
   app.styleManager.setCategoricalTheme(view.coloring.categoricalTheme);
   app.styleManager.setBondColorMode(view.coloring.bondColorMode);
+  // Projects saved before these were kept get the defaults, not whatever
+  // the previous scene left behind.
+  app.styleManager.setElementPalette(view.coloring.elementPalette ?? "ovito");
+  app.styleManager.setElementColors(view.coloring.elementColors ?? {}, true);
   app.styleManager.setShowBox(view.showBox);
   app.settings.setLighting(view.lighting);
   app.settings.setEffects(view.effects);
   app.setBackgroundColor(view.background);
   app.world.camera.upVector = new Vector3(...view.camera.up);
   setCameraPose(app.world.camera, view.camera);
+  // After the pose: the orthographic box is sized from the restored radius.
+  setCameraProjection(app, view.projection ?? "perspective");
 
   const idMap = new Map<string, string>();
   const dsEntries = project.pipeline.filter((e) => e.type === "DataSource");
@@ -84,6 +94,7 @@ export async function hydrateProject(
     }
   }
 
+  const loaded: Modifier[] = [];
   for (const entry of otherEntries) {
     const factory = factoryByRegistryName(entry.type);
     if (!factory) {
@@ -118,7 +129,9 @@ export async function hydrateProject(
     }
     app.modifierPipeline.addModifier(mod, { attachDraw: false });
     idMap.set(entry.id, mod.id);
+    loaded.push(mod);
   }
+  warnOrphanPolyhedra(loaded);
 
   await app.applyPipeline({ fullRebuild: true });
 
@@ -126,6 +139,23 @@ export async function hydrateProject(
   app.events.emit("material-change", view.materials);
   app.events.emit("coloring-change", undefined);
   app.world.renderOnce();
+}
+
+/**
+ * `Coordination polyhedra` paints what its `Create bonds` producer finds.
+ * Projects saved before it became that companion hold a standalone entry
+ * (its own cutoff, never saved, so there is nothing to migrate from): it
+ * loads without a producer and would draw nothing without a word.
+ */
+function warnOrphanPolyhedra(loaded: readonly Modifier[]): void {
+  for (const mod of loaded) {
+    if (mod.name !== CoordinationPolyhedraModifier.NAME) continue;
+    const owner = loaded.find((m) => m.id === mod.sourceOwnerId);
+    if (owner instanceof ComputeBondsModifier) continue;
+    logger.warn(
+      `[molvis.project] "${CoordinationPolyhedraModifier.NAME}" (${mod.id}) has no "Create bonds" step and draws nothing: it was saved by an older MolVis. Add "Create bonds" with "Element pairs" and tick polyhedra on a pair (A1 = centre, A2 = ligand), then remove this entry.`,
+    );
+  }
 }
 
 function materializeDataSource(entry: ProjectPipelineEntry): DataSource {

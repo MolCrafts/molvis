@@ -1,11 +1,37 @@
 import {
-  ErrorCircleRegular as AlertCircle,
-  WandRegular as Wand2,
-} from "@fluentui/react-icons";
+  Button,
+  Input,
+  makeStyles,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { WandRegular } from "@fluentui/react-icons";
 import { SmilesIr } from "@molcrafts/molvis-stage";
-import { IconAction, Input } from "@molcrafts/ui";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useState } from "react";
+
+const useStyles = makeStyles({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalXS,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+  },
+  input: {
+    height: "24px",
+    flex: "1",
+    minWidth: "0px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontFamily: tokens.fontFamilyMonospace,
+  },
+  button: { flexShrink: "0" },
+});
 
 interface SmilesInputProps {
   onParsed: (smiles: string) => void;
@@ -16,6 +42,8 @@ export const SmilesInput: React.FC<SmilesInputProps> = ({
   onParsed,
   disabled,
 }) => {
+  const styles = useStyles();
+
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -41,9 +69,10 @@ export const SmilesInput: React.FC<SmilesInputProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-1">
+    <div className={styles.column}>
+      <div className={styles.row}>
         <Input
+          appearance="underline"
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
@@ -51,28 +80,27 @@ export const SmilesInput: React.FC<SmilesInputProps> = ({
           }}
           onKeyDown={handleKeyDown}
           placeholder="CCO"
-          className="h-control-compact flex-1 min-w-0 text-label font-mono"
+          className={styles.input}
           aria-label="SMILES string"
           disabled={disabled}
         />
-        <IconAction
-          icon={<Wand2 />}
-          label="Parse SMILES and place"
-          className="shrink-0"
-          onClick={handleParse}
-          disabled={disabled || !value.trim()}
-        />
+        <Tooltip content="Parse SMILES and place" relationship="label">
+          <Button
+            icon={<WandRegular />}
+            className={styles.button}
+            onClick={handleParse}
+            disabled={disabled || !value.trim()}
+            appearance="subtle"
+            size="small"
+          />
+        </Tooltip>
       </div>
 
       {error && (
-        <p
-          role="alert"
-          aria-live="assertive"
-          className="flex items-start gap-1 text-micro text-status-failed-foreground leading-tight"
-        >
-          <AlertCircle className="h-3 w-3 shrink-0 mt-px" />
-          <span className="truncate">{error}</span>
-        </p>
+        <ErrorBar
+          sentence="Could not parse the SMILES string."
+          detail={error}
+        />
       )}
     </div>
   );

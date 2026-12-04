@@ -1,3 +1,5 @@
+import { makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   DrawAtomModifier as CoreDrawAtomModifier,
   Molvis,
@@ -6,6 +8,15 @@ import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { RepresentationSelectRow } from "./RepresentationSelectRow";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalS },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface DrawAtomModifierProps {
   modifier: CoreDrawAtomModifier;
@@ -24,6 +35,8 @@ export const DrawAtomModifier: React.FC<DrawAtomModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -34,7 +47,7 @@ export const DrawAtomModifier: React.FC<DrawAtomModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-2 border-0 p-0 text-label"
+      className={styles.fieldset}
     >
       <RepresentationSelectRow app={app} />
 
@@ -44,7 +57,7 @@ export const DrawAtomModifier: React.FC<DrawAtomModifierProps> = ({
         min={0.1}
         max={3.0}
         step={0.05}
-        format={(v) => `${v.toFixed(2)}×`}
+        unit="×"
         onPreview={(v) => {
           modifier.radiusScale = v;
           onUpdate();

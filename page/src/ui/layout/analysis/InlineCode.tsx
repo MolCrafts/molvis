@@ -1,5 +1,10 @@
-import { Code } from "@molcrafts/ui";
+import { makeStyles } from "@fluentui/react-components";
+
 import type React from "react";
+
+const useStyles = makeStyles({
+  code: { wordBreak: "break-all" },
+});
 
 /**
  * Render backtick-marked identifiers in a code face.
@@ -9,22 +14,27 @@ import type React from "react";
  * string can serve a rich renderer and a plain-text `title` tooltip. This
  * splits on those markers; an unpaired backtick is left as literal text.
  *
- * `wrap="anywhere"`: these land in ~240px alerts, where a long identifier would
+ * These appear in narrow alerts, where a long identifier would
  * otherwise push the alert into horizontal overflow.
  */
-export const InlineCode: React.FC<{ text: string }> = ({ text }) => (
-  <>
-    {text.split("`").map((part, index) =>
-      // Odd segments sit between a pair of backticks.
-      index % 2 === 1 ? (
-        // biome-ignore lint/suspicious/noArrayIndexKey: segment position is its identity
-        <Code key={index} wrap="anywhere">
-          {part}
-        </Code>
-      ) : (
-        // biome-ignore lint/suspicious/noArrayIndexKey: segment position is its identity
-        <span key={index}>{part}</span>
-      ),
-    )}
-  </>
-);
+export const InlineCode: React.FC<{ text: string }> = ({ text }) => {
+  const styles = useStyles();
+  const parts = [];
+  const identifiers = /`([^`]+)`/g;
+  let offset = 0;
+  for (const match of text.matchAll(identifiers)) {
+    parts.push(text.slice(offset, match.index));
+    parts.push(
+      <code key={match.index} className={styles.code}>
+        {match[1]}
+      </code>,
+    );
+    offset = match.index + match[0].length;
+  }
+  return (
+    <>
+      {parts}
+      {text.slice(offset)}
+    </>
+  );
+};

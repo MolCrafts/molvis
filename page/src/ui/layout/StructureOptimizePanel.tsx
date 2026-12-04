@@ -1,4 +1,29 @@
-import { BeakerRegular as FlaskConical } from "@fluentui/react-icons";
+import {
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Field,
+  Link,
+  MessageBar,
+  MessageBarBody,
+  makeStyles,
+  Select,
+  Switch,
+  shorthands,
+  Text,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  BeakerRegular,
+  DismissRegular,
+  OpenRegular,
+} from "@fluentui/react-icons";
 import {
   assessFrameForOptimize,
   assessOptimizeSize,
@@ -15,31 +40,14 @@ import {
   UnsavedSceneError,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
-import {
-  Callout,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  EmptyState,
-  Field,
-  NumberField,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Switch,
-} from "@molcrafts/ui";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   sceneHasUnsavedEdits,
   UnsavedSceneDialog,
 } from "@/components/unsaved-scene-dialog";
-import { DocsLink } from "@/components/viewer/DocsLink";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { useSelectedAtoms } from "@/hooks/useSelectedAtoms";
 import { MOLPY_OPTIMIZE_DOCS } from "@/lib/molpy-docs";
 import {
@@ -47,11 +55,103 @@ import {
   optimizeStagedLine,
 } from "@/lib/optimize-staging-copy";
 import { logStatusToConsole, reportStatus } from "@/lib/status-report";
+import { NumericSetting } from "@/ui/layout/NumericSetting";
 
 import { AnalysisPanelShell } from "./analysis/AnalysisPanelShell";
 import { AnalysisRunBar } from "./analysis/AnalysisRunBar";
 
 import { ResultSection } from "./analysis/ResultSection";
+
+const useStyles = makeStyles({
+  content: { minHeight: "0px", flex: "1", justifyContent: "center" },
+  flaskConical: { width: "20px", height: "20px" },
+  content2: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  messageBar: { marginTop: 0 },
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingHorizontalXS,
+  },
+  label: { fontWeight: tokens.fontWeightMedium },
+  content3: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+    padding: tokens.spacingHorizontalS,
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalS,
+  },
+  row: {
+    display: "flex",
+    minWidth: "0px",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+  },
+  truncated: {
+    minWidth: "0px",
+    flex: "1",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+  button: {
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("0px"),
+    backgroundColor: "transparent",
+    boxShadow: "none",
+    ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+  },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  grid2: {
+    display: "grid",
+    gridTemplateColumns: "1fr auto",
+    columnGap: tokens.spacingHorizontalM,
+    rowGap: tokens.spacingVerticalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+  },
+  text2: { color: tokens.colorNeutralForeground2 },
+  content4: { textAlign: "right" },
+  content5: { textAlign: "right", fontFamily: tokens.fontFamilyMonospace },
+  text3: { textAlign: "right", color: tokens.colorStatusSuccessForeground1 },
+  text4: { textAlign: "right", color: tokens.colorNeutralForeground2 },
+  dialogSurface: {
+    maxWidth: "28rem",
+    gap: tokens.spacingHorizontalM,
+    padding: tokens.spacingHorizontalL,
+  },
+  text5: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: "1.4",
+    color: tokens.colorNeutralForeground2,
+  },
+  grid3: {
+    display: "grid",
+    width: "100%",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalSNudge,
+  },
+  button2: { width: "100%" },
+});
 
 interface StructureOptimizePanelProps {
   app: Molvis | null;
@@ -69,14 +169,13 @@ const OPTIMIZERS: Array<{ id: OptimizerKind; label: string }> = [
   { id: "damped", label: "Damped SD" },
 ];
 
-const MENU_TRIGGER =
-  "w-full min-w-0 border-0 bg-transparent px-2 shadow-none hover:bg-interactive focus-visible:border-0 focus-visible:ring-0";
-
 type GuardKind = "size-warn" | "stall";
 
 export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
   app,
 }) => {
+  const styles = useStyles();
+
   const selectedAtoms = useSelectedAtoms(app);
   const [potential, setPotential] = useState<PotentialKind>("uff");
   const [optimizer, setOptimizer] = useState<OptimizerKind>(() =>
@@ -102,14 +201,6 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
     kind: GuardKind;
     message: string;
   } | null>(null);
-  const [_sceneDirty, setSceneDirty] = useState(() =>
-    sceneHasUnsavedEdits(app),
-  );
-  /**
-   * Bumps on load / trajectory / optimize so atomCount + typeRisk re-read HEAD.
-   * Dirty alone is not enough: a successful file open leaves the scene clean.
-   */
-  const [frameEpoch, setFrameEpoch] = useState(0);
   const cancelRef = useRef(false);
   /** Last status/progress beat — stall watchdog resets on every beat. */
   const lastBeatRef = useRef(0);
@@ -140,30 +231,30 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
   const selectionCount = selectedAtoms.length;
   const fixedCount = fixedIndices.length;
 
-  // frameEpoch / dirty / result force a re-read of HEAD after load/save/optimize.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional invalidation keys
-  const atomCount = useMemo(() => {
-    if (!app) return 0;
-    try {
-      return app.system.frame?.has("atoms")
-        ? app.system.frame.get("atoms").nRows
-        : 0;
-    } catch {
-      return 0;
-    }
-  }, [app, frameEpoch, _sceneDirty, result]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional invalidation keys
-  const bondCount = useMemo(() => {
-    if (!app) return undefined;
-    try {
-      return app.system.frame?.has("bonds")
-        ? app.system.frame.get("bonds").nRows
-        : undefined;
-    } catch {
-      return undefined;
-    }
-  }, [app, frameEpoch, _sceneDirty, result]);
+  const [frameSnapshot, setFrameSnapshot] = useState(() => ({
+    frame: app?.system.frame,
+  }));
+  useEffect(() => {
+    const refresh = () => setFrameSnapshot({ frame: app?.system.frame });
+    refresh();
+    if (!app) return;
+    const off = [
+      app.events.on("dirty-change", refresh),
+      app.events.on("frame-change", refresh),
+      app.events.on("frame-load-end", refresh),
+    ];
+    return () => {
+      for (const unsubscribe of off) unsubscribe();
+    };
+  }, [app]);
+  const { atomCount, bondCount, typeRisk } = useMemo(() => {
+    const { frame } = frameSnapshot;
+    return {
+      atomCount: frame?.has("atoms") ? frame.get("atoms").nRows : 0,
+      bondCount: frame?.has("bonds") ? frame.get("bonds").nRows : undefined,
+      typeRisk: assessFrameForOptimize(frame ?? null, potential),
+    };
+  }, [frameSnapshot, potential]);
 
   // Memory budget from this browser session (deviceMemory / JS heap), not a
   // fixed atom ceiling — a 32 GiB machine can take larger jobs than 4 GiB.
@@ -175,46 +266,6 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
       }),
     [atomCount, bondCount, potential],
   );
-
-  /**
-   * Element / force-field type preflight for the compute panel.
-   * Status bar truncates — all typing issues render here as Callout.
-   */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check after frame/dirty/result
-  const typeRisk = useMemo(() => {
-    if (!app) {
-      return assessFrameForOptimize(null, potential);
-    }
-    try {
-      return assessFrameForOptimize(app.system.frame, potential);
-    } catch {
-      return assessFrameForOptimize(null, potential);
-    }
-  }, [app, potential, frameEpoch, _sceneDirty, result, atomCount]);
-
-  useEffect(() => {
-    if (!app) {
-      setSceneDirty(false);
-      return;
-    }
-    setSceneDirty(app.world.sceneIndex.hasUnsavedChanges);
-    return app.events.on("dirty-change", (isDirty) => {
-      setSceneDirty(isDirty);
-    });
-  }, [app]);
-
-  // File open / trajectory seek / pipeline publish — not dirty-change.
-  useEffect(() => {
-    if (!app) return;
-    const bump = () => setFrameEpoch((n) => n + 1);
-    bump();
-    const offChange = app.events.on("frame-change", bump);
-    const offLoad = app.events.on("frame-load-end", bump);
-    return () => {
-      offChange();
-      offLoad();
-    };
-  }, [app]);
 
   // Lazy-start the shared compute worker when this panel is shown — not at
   // app boot, and not as a fat per-feature bundle. Domain code + molrs WASM
@@ -288,7 +339,6 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
     setGuard(null);
     // Panel owns the live line (summary). Status bar only gets terminal lines
     // so we do not double-print "Starting optimization…" in two places.
-    emitStatus("Optimization running…", "info");
 
     try {
       const outcome = await executeOptimize(app, {
@@ -344,10 +394,7 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
       } else {
         const message = formatOptimizeError(err);
         setRunError(message);
-        // Always hit native console with the Error object (stack). Status bar
-        // truncates; DevTools is the full record.
         logStatusToConsole(message, "error", undefined, err);
-        emitStatus(message, "error");
       }
     } finally {
       setRunning(false);
@@ -453,12 +500,10 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
 
   if (!hasApp) {
     return (
-      <EmptyState
-        density="compact"
-        className="min-h-0 flex-1 justify-center"
-        icon={<FlaskConical className="size-5" />}
-        title="Viewer not ready"
-      />
+      <div className={styles.content}>
+        {<BeakerRegular className={styles.flaskConical} />}
+        <Text weight="semibold">Viewer not ready</Text>
+      </div>
     );
   }
 
@@ -485,39 +530,41 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
   const showSizeRisk = !running && sizeRisk.level !== "ok" && !showTypeBlock;
   const preRunAlerts =
     showTypeBlock || showTypeWarn || showRunError || showSizeRisk ? (
-      <div className="space-y-1">
+      <div className={styles.content2}>
         {showTypeBlock && (
-          <Callout tone="error" className="mt-0">
-            <span className="flex flex-col gap-1">
-              <span className="font-medium">Cannot run {potentialLabel}</span>
-              {typeRisk.issues.map((issue: string) => (
-                <span key={issue}>{issue}</span>
-              ))}
-            </span>
-          </Callout>
+          <ErrorBar
+            sentence={`Cannot run ${potentialLabel}.`}
+            explanation={typeRisk.issues.join(" ")}
+          />
         )}
         {showTypeWarn && (
-          <Callout tone="warning" className="mt-0">
-            <span className="flex flex-col gap-1">
-              {typeRisk.issues.map((issue: string) => (
-                <span key={issue}>{issue}</span>
-              ))}
-            </span>
-          </Callout>
+          <MessageBar intent="warning" className={styles.messageBar}>
+            <MessageBarBody>
+              <span className={styles.column}>
+                {typeRisk.issues.map((issue: string) => (
+                  <span key={issue}>{issue}</span>
+                ))}
+              </span>
+            </MessageBarBody>
+          </MessageBar>
         )}
         {showRunError && (
-          <Callout tone="error" className="mt-0">
-            {runError}
-          </Callout>
+          <ErrorBar
+            sentence="Could not optimize the structure."
+            detail={runError}
+          />
         )}
-        {showSizeRisk && (
-          <Callout
-            tone={sizeRisk.level === "warn" ? "warning" : "error"}
-            className="mt-0"
-          >
-            {sizeRisk.message}
-          </Callout>
-        )}
+        {showSizeRisk &&
+          (sizeRisk.level !== "warn" ? (
+            <ErrorBar
+              sentence="Cannot optimize this structure."
+              explanation={sizeRisk.message}
+            />
+          ) : (
+            <MessageBar intent="warning" className={styles.messageBar}>
+              <MessageBarBody>{sizeRisk.message}</MessageBarBody>
+            </MessageBar>
+          ))}
       </div>
     ) : null;
 
@@ -537,178 +584,157 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
           />
         }
       >
-        <div className="space-y-3 p-2">
-          <DocsLink href={MOLPY_OPTIMIZE_DOCS}>
+        <div className={styles.content3}>
+          <Link target="_blank" rel="noreferrer" href={MOLPY_OPTIMIZE_DOCS}>
             Geometry optimization · molpy handbook
-          </DocsLink>
+            <OpenRegular aria-hidden />
+          </Link>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className={styles.grid}>
             <Field label="Potential">
               <Select
+                appearance="underline"
                 value={potential}
-                onValueChange={(v) => handlePotentialChange(v as PotentialKind)}
                 disabled={running}
+                onChange={(_, { value: v }) =>
+                  handlePotentialChange(v as PotentialKind)
+                }
+                aria-label="Potential"
               >
-                <SelectTrigger
-                  size="sm"
-                  className={MENU_TRIGGER}
-                  aria-label="Potential"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="border-0 shadow-overlay">
-                  {POTENTIALS.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
+                {POTENTIALS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
               </Select>
             </Field>
 
             <Field label="Optimizer">
               <Select
+                appearance="underline"
                 value={optimizer}
-                onValueChange={(v) => handleOptimizerChange(v as OptimizerKind)}
                 disabled={running}
+                onChange={(_, { value: v }) =>
+                  handleOptimizerChange(v as OptimizerKind)
+                }
+                aria-label="Optimizer"
               >
-                <SelectTrigger
-                  size="sm"
-                  className={MENU_TRIGGER}
-                  aria-label="Optimizer"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="border-0 shadow-overlay">
-                  {OPTIMIZERS.map((m) => {
-                    const allowed = allowedOptimizers.includes(m.id);
-                    return (
-                      <SelectItem
-                        key={m.id}
-                        value={m.id}
-                        disabled={!allowed}
-                        title={
-                          allowed
-                            ? undefined
-                            : `${m.label} unavailable for this potential`
-                        }
-                      >
-                        {m.label}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
+                {OPTIMIZERS.map((m) => {
+                  const allowed = allowedOptimizers.includes(m.id);
+                  return (
+                    <option
+                      key={m.id}
+                      value={m.id}
+                      disabled={!allowed}
+                      title={
+                        allowed
+                          ? undefined
+                          : `${m.label} unavailable for this potential`
+                      }
+                    >
+                      {m.label}
+                    </option>
+                  );
+                })}
               </Select>
             </Field>
           </div>
 
           {/* Fixed atoms come from the canvas selection — a derived meta line
               plus its actions, not a field the user types into. */}
-          <div className="flex min-w-0 items-center gap-1">
-            <span className="min-w-0 flex-1 truncate font-mono text-micro tabular-nums text-muted-foreground">
+          <div className={styles.row}>
+            <span className={styles.truncated}>
               {fixedCount === 0 ? "No fixed atoms" : `${fixedCount} fixed`}
             </span>
-            <ViewerAction
-              purpose="dismiss"
+            <Button
               disabled={running || selectionCount === 0}
               onClick={handleUseSelectionAsFixed}
-              className="border-0 bg-transparent shadow-none hover:bg-interactive"
+              className={styles.button}
               title={
                 selectionCount === 0
                   ? "Select atoms on the canvas first"
                   : `Fix ${selectionCount} selected atom${selectionCount === 1 ? "" : "s"}`
               }
+              appearance="secondary"
+              size="small"
             >
               Use selection
-            </ViewerAction>
+            </Button>
             {fixedCount > 0 && (
-              <ViewerAction
-                purpose="dismiss"
+              <Button
                 disabled={running}
                 onClick={handleClearFixed}
-                className="border-0 bg-transparent shadow-none hover:bg-interactive"
+                className={styles.button}
+                appearance="secondary"
+                size="small"
               >
                 Clear
-              </ViewerAction>
+              </Button>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Max steps">
-              <NumberField
-                aria-label="Max steps"
-                value={maxSteps}
-                min={10}
-                max={5000}
-                step={10}
-                onChange={setMaxSteps}
-                disabled={running}
-                className="w-full"
-              />
-            </Field>
-            <Field label="Force tol">
-              <NumberField
-                aria-label="Force tolerance"
-                value={forceTol}
-                min={0.0001}
-                max={1}
-                step={0.001}
-                onChange={setForceTol}
-                disabled={running}
-                className="w-full"
-              />
-            </Field>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-micro text-muted-foreground">
-              Add hydrogens
-            </span>
-            <Switch
-              aria-label="Add hydrogens"
-              checked={addHydrogens}
-              onCheckedChange={setAddHydrogens}
+          <div className={styles.grid}>
+            <NumericSetting
+              label="Max steps"
+              value={maxSteps}
+              min={10}
+              max={5000}
+              step={10}
+              onCommit={setMaxSteps}
+              disabled={running}
+            />
+            <NumericSetting
+              label="Force tolerance"
+              value={forceTol}
+              min={0.0001}
+              max={1}
+              step={0.001}
+              onCommit={setForceTol}
               disabled={running}
             />
           </div>
 
-          {!result && !running && (
-            <EmptyState density="compact" title="No optimization yet" />
-          )}
+          <div className={styles.row2}>
+            <span className={styles.text}>Add hydrogens</span>
+            <Switch
+              aria-label="Add hydrogens"
+              checked={addHydrogens}
+              disabled={running}
+              onChange={(_, { checked }) => setAddHydrogens(checked)}
+            />
+          </div>
+
+          {!result && !running && <PanelEmpty>No optimization yet</PanelEmpty>}
 
           {result && (
-            <ResultSection defaultOpen>
-              <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-micro tabular-nums">
-                <span className="text-muted-foreground">Potential</span>
-                <span className="text-right">
+            <ResultSection>
+              <div className={styles.grid2}>
+                <span className={styles.text2}>Potential</span>
+                <span className={styles.content4}>
                   {POTENTIALS.find((m) => m.id === result.potential)?.label}
                 </span>
-                <span className="text-muted-foreground">Optimizer</span>
-                <span className="text-right">
+                <span className={styles.text2}>Optimizer</span>
+                <span className={styles.content4}>
                   {OPTIMIZERS.find((m) => m.id === result.optimizer)?.label ??
                     result.optimizer}
                 </span>
-                <span className="text-muted-foreground">Atoms</span>
-                <span className="text-right font-mono">{result.atomCount}</span>
-                <span className="text-muted-foreground">Steps</span>
-                <span className="text-right font-mono">{result.steps}</span>
-                <span className="text-muted-foreground">Energy</span>
-                <span className="text-right font-mono">
+                <span className={styles.text2}>Atoms</span>
+                <span className={styles.content5}>{result.atomCount}</span>
+                <span className={styles.text2}>Steps</span>
+                <span className={styles.content5}>{result.steps}</span>
+                <span className={styles.text2}>Energy</span>
+                <span className={styles.content5}>
                   {result.energy.toFixed(3)}
                 </span>
-                <span className="text-muted-foreground">Max |F|</span>
-                <span className="text-right font-mono">
+                <span className={styles.text2}>Max |F|</span>
+                <span className={styles.content5}>
                   {result.maxForce.toFixed(4)}
                 </span>
-                <span className="text-muted-foreground">Status</span>
+                <span className={styles.text2}>Status</span>
                 {/* Success tone only when it converged; hitting the step cap is
                     a stop, not a success. */}
                 <span
-                  className={
-                    result.converged
-                      ? "text-right text-success-foreground"
-                      : "text-right text-muted-foreground"
-                  }
+                  className={result.converged ? styles.text3 : styles.text4}
                 >
                   {result.converged ? "Converged" : "Max steps"}
                 </span>
@@ -729,36 +755,50 @@ export const StructureOptimizePanel: React.FC<StructureOptimizePanelProps> = ({
 
       <Dialog
         open={guard !== null}
-        onOpenChange={(next) => {
+        onOpenChange={(_, { open: next }) => {
           if (!next) handleGuardCancel();
         }}
       >
-        <DialogContent className="max-w-dialog-sm gap-3 p-4" showCloseButton>
-          <DialogHeader>
-            <DialogTitle className="text-body">
+        <DialogSurface className={styles.dialogSurface}>
+          <DialogBody>
+            <DialogTitle
+              action={
+                <Tooltip content="Close dialog" relationship="label">
+                  <DialogTrigger action="close" disableButtonEnhancement>
+                    <Button appearance="subtle" icon={<DismissRegular />} />
+                  </DialogTrigger>
+                </Tooltip>
+              }
+            >
               {guard?.kind === "stall"
                 ? "Optimization stalled"
                 : "Large structure"}
             </DialogTitle>
-          </DialogHeader>
-          <p className="text-micro leading-snug text-muted-foreground">
-            {guard?.message}
-          </p>
-          <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
-            <div className="grid w-full grid-cols-2 gap-1.5">
-              <ViewerAction className="w-full" onClick={handleGuardContinue}>
-                {guard?.kind === "stall" ? "Keep waiting" : "Continue"}
-              </ViewerAction>
-              <ViewerAction
-                purpose="dismiss"
-                className="w-full"
-                onClick={handleGuardCancel}
-              >
-                {guard?.kind === "stall" ? "Cancel run" : "Cancel"}
-              </ViewerAction>
-            </div>
-          </DialogFooter>
-        </DialogContent>
+            <DialogContent>
+              <p className={styles.text5}>{guard?.message}</p>
+            </DialogContent>
+            <DialogActions>
+              <div className={styles.grid3}>
+                <Button
+                  className={styles.button2}
+                  onClick={handleGuardContinue}
+                  appearance="primary"
+                  size="small"
+                >
+                  {guard?.kind === "stall" ? "Keep waiting" : "Continue"}
+                </Button>
+                <Button
+                  className={styles.button2}
+                  onClick={handleGuardCancel}
+                  appearance="secondary"
+                  size="small"
+                >
+                  {guard?.kind === "stall" ? "Cancel run" : "Cancel"}
+                </Button>
+              </div>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
       </Dialog>
     </>
   );

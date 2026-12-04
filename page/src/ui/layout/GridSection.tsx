@@ -1,12 +1,9 @@
+import { Field, Switch } from "@fluentui/react-components";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
-import {
-  NumberField,
-  SettingsRow,
-  SettingsSection,
-  Switch,
-} from "@molcrafts/ui";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { NumericSetting } from "./NumericSetting";
 
 interface GridSectionProps {
   app: Molvis | null;
@@ -54,47 +51,42 @@ export const GridSection: React.FC<GridSectionProps> = ({ app, sectionId }) => {
   };
 
   return (
-    <SettingsSection id={sectionId} title="Grid">
+    <section id={sectionId}>
       {!app || !state ? (
-        <p className="text-micro text-muted-foreground">Viewer not ready.</p>
+        <p>Viewer not ready.</p>
       ) : (
         <>
-          <SettingsRow label="Show" tooltip="Show or hide the scene grid.">
+          <Field label="Show" hint="Show or hide the scene grid.">
             <Switch
               aria-label="Show grid"
               checked={state.enabled}
-              onCheckedChange={onEnabled}
+              onChange={(_, { checked }) => onEnabled(checked)}
             />
-          </SettingsRow>
+          </Field>
           {state.enabled ? (
             <>
-              <SettingsRow label="Opacity" tooltip="Set grid transparency.">
-                <NumberField
-                  aria-label="Grid opacity"
-                  value={state.opacity}
-                  min={0}
-                  max={1}
-                  step={0.1}
-                  onChange={onOpacity}
-                />
-              </SettingsRow>
-              <SettingsRow
-                label="Size"
-                tooltip="Set the grid's world-space size."
-              >
-                <NumberField
-                  aria-label="Grid size"
-                  value={state.size}
-                  min={10}
-                  max={500}
-                  step={10}
-                  onChange={onSize}
-                />
-              </SettingsRow>
+              <NumericSetting
+                label="Grid opacity"
+                hint="Set grid transparency."
+                value={state.opacity}
+                min={0}
+                max={1}
+                step={0.1}
+                onCommit={onOpacity}
+              />
+              <NumericSetting
+                label="Grid size"
+                hint="Set the grid's world-space size."
+                value={state.size}
+                min={10}
+                max={500}
+                step={10}
+                onCommit={onSize}
+              />
             </>
           ) : null}
         </>
       )}
-    </SettingsSection>
+    </section>
   );
 };

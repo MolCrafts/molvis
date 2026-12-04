@@ -1,19 +1,47 @@
 import {
-  BroomRegular as BrushCleaning,
-  ArrowDownloadRegular as Download,
-  TargetRegular as Focus,
-  FullScreenMaximizeRegular as Maximize,
-  ArrowRedoRegular as Redo2,
-  SaveRegular as Save,
-  ArrowUndoRegular as Undo2,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Menu,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  makeStyles,
+  Toolbar,
+  ToolbarButton,
+  ToolbarDivider,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  ArrowDownloadRegular,
+  ArrowRedoRegular,
+  ArrowUndoRegular,
+  CameraRegular,
+  FolderOpenRegular,
+  FullScreenMaximizeRegular,
+  MoreHorizontalRegular,
+  PanelLeftRegular,
+  PanelRightRegular,
+  SaveRegular,
+  TargetRegular,
 } from "@fluentui/react-icons";
-import { MOLVIS_VERSION, type Molvis } from "@molcrafts/molvis-stage";
-import { IconAction, Separator } from "@molcrafts/ui";
+import { productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
+import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
+import type { Molvis } from "@molcrafts/molvis-stage";
 import React from "react";
-// Same brand mark as vsc-ext marketplace icon (vsc-ext/image/molvis-icon.png).
-import molvisLogoUrl from "@/assets/molvis-logo-48.png";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { reportStatus } from "@/lib/status-report";
+import {
+  CommandPalette,
+  type CommandPaletteProps,
+} from "@/plugins/ui/CommandPalette";
 import { ExportDialog } from "@/ui/layout/ExportDialog";
 import { ExportProjectDialog } from "@/ui/layout/ExportProjectDialog";
 import { ScreenshotDialog } from "@/ui/layout/ScreenshotDialog";
@@ -21,44 +49,69 @@ import { SettingsDialog } from "@/ui/layout/SettingsDialog";
 import { ThemeToggle } from "@/ui/layout/ThemeToggle";
 import { IosInstallTipDialog } from "./IosInstallTipDialog";
 
+const useStyles = makeStyles({
+  bar: {
+    display: "flex",
+    flexShrink: 0,
+    boxSizing: "border-box",
+    position: "relative",
+    backgroundColor: tokens.colorNeutralBackground1,
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingInline: tokens.spacingHorizontalS,
+    borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+  },
+  identity: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  commands: { minWidth: 0 },
+});
+
 interface ViewerToolbarProps {
+  search: Omit<
+    CommandPaletteProps,
+    "app" | "onOpenFile" | "canSave" | "canUndo" | "canRedo"
+  >;
+  onOpenFile: () => void;
+  onOpenLink: () => void;
+  hasStructure: boolean;
+  computeOpen: boolean;
+  toolsOpen: boolean;
+  onToggleCompute?: () => void;
+  onToggleTools?: () => void;
+  bottomOpen: boolean;
+  onToggleBottom?: () => void;
   app: Molvis | null;
   /** Enter "fullscreen" = hide all UI chrome, leaving only the 3D canvas. */
   onToggleFullscreen: () => void;
-  /**
-   * Narrow layout: drop the version and the secondary actions
-   * (screenshot, export, clear) so the essential controls — including
-   * Settings — never overflow and clip off-screen. Those actions remain
-   * available in the wider editor-tab layout.
-   */
+  /** Move secondary commands into More on narrow surfaces. */
   narrow?: boolean;
 }
 
-/**
- * Viewer toolbar with identity, context, and global scene actions.
- * Mode is shown by core's canvas ModePanel, not here.
- * Side panels open via the canvas edge drag rails (not toolbar toggles).
- */
 export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
   app,
+  search,
+  onOpenFile,
+  onOpenLink,
+  hasStructure,
   onToggleFullscreen,
+  computeOpen,
+  toolsOpen,
+  onToggleCompute,
+  onToggleTools,
+  bottomOpen,
+  onToggleBottom,
   narrow = false,
 }) => {
+  const styles = useStyles();
+  const [clearOpen, setClearOpen] = React.useState(false);
+  const [screenshotOpen, setScreenshotOpen] = React.useState(false);
+  const [projectOpen, setProjectOpen] = React.useState(false);
   const [canUndo, setCanUndo] = React.useState(false);
   const [canRedo, setCanRedo] = React.useState(false);
-  const [sceneDirty, setSceneDirty] = React.useState(false);
   const { offer, install, showIosTip, dismissIosTip } = usePwaInstall();
-
-  React.useEffect(() => {
-    if (!app) {
-      setSceneDirty(false);
-      return;
-    }
-    setSceneDirty(app.world.sceneIndex.hasUnsavedChanges);
-    return app.events.on("dirty-change", (isDirty) => {
-      setSceneDirty(isDirty);
-    });
-  }, [app]);
 
   React.useEffect(() => {
     if (!app) return;
@@ -82,13 +135,13 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
           target.closest('[contenteditable="true"]') !== null);
       if (e.defaultPrevented || isEditingText) return;
 
-      const mod = e.ctrlKey || e.metaKey;
+      const mod = isCtrlOrMeta(e);
       if (!mod) return;
 
       const key = e.key.toLowerCase();
       // Global save — any mode, even when focus is outside the canvas
       // (sidebar, dialog chrome). Mirrors Office: Save is not mode-gated.
-      if (key === "s" && !e.shiftKey) {
+      if (hasStructure && key === "s" && !e.shiftKey) {
         app.commitScene();
         e.preventDefault();
         e.stopPropagation();
@@ -111,7 +164,7 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
       app.events.off("history-change", updateHistory);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [app]);
+  }, [app, hasStructure]);
 
   const handleSave = () => {
     if (!app) return;
@@ -141,120 +194,230 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
     if (result === "accepted") reportStatus("MolVis installed", "success");
   };
 
+  const mod = getModifierName();
+  const saveLabel = `Save scene (${mod}+S)`;
+  const installLabel =
+    offer.kind === "ios-tip"
+      ? "Add to Home Screen (iOS)"
+      : "Install MolVis app";
   return (
-    <div className="flex h-toolbar shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-2">
-      <div className="flex items-center gap-2 min-w-0">
-        <img
-          src={molvisLogoUrl}
-          alt=""
-          width={24}
-          height={24}
-          className="size-6 shrink-0 rounded-control"
-          draggable={false}
-        />
-        <span
-          className="rounded-control px-1 text-title font-semibold tracking-tight"
-          title={
-            sceneDirty
-              ? "Unsaved canvas edits — Save or Ctrl+S / ⌘S"
-              : undefined
-          }
+    <header className={styles.bar}>
+      <div className={styles.identity}>
+        <Tooltip relationship="description" content="MolVis">
+          <img
+            src={productMarkUrl}
+            alt="MolVis"
+            width={20}
+            height={20}
+            draggable={false}
+          />
+        </Tooltip>
+        <Toolbar
+          aria-label="File commands"
+          className={styles.commands}
+          size="small"
         >
-          MolVis{sceneDirty ? "*" : ""}
-        </span>
-        {!narrow && (
-          <span
-            title="Package version (history is git tags / log)"
-            className="rounded-control px-1 font-mono text-micro leading-none text-muted-foreground"
-          >
-            v{MOLVIS_VERSION}
-          </span>
-        )}
+          <Tooltip content="Open structure" relationship="label">
+            <ToolbarButton icon={<FolderOpenRegular />} onClick={onOpenFile} />
+          </Tooltip>
+          <Tooltip content={saveLabel} relationship="label">
+            <ToolbarButton
+              aria-label={saveLabel}
+              icon={<SaveRegular />}
+              onClick={handleSave}
+              disabled={!hasStructure}
+            />
+          </Tooltip>
+          <ExportDialog app={app} disabled={!hasStructure} />
+        </Toolbar>
       </div>
-
-      <div className="flex items-center gap-1">
-        {/* File actions (Office-style: Save first, then secondary tools) */}
-        <IconAction
-          icon={<Save className={sceneDirty ? "text-accent" : undefined} />}
-          label={
-            sceneDirty
-              ? "Save scene (Ctrl+S / ⌘S)"
-              : "Save scene — no unsaved changes"
-          }
-          onClick={handleSave}
-          disabled={!app || !sceneDirty}
-          className={
-            sceneDirty
-              ? "text-foreground data-[disabled]:opacity-100"
-              : undefined
-          }
-        />
-
+      <CommandPalette
+        {...search}
+        app={app}
+        onOpenFile={onOpenFile}
+        canSave={hasStructure}
+        canUndo={canUndo}
+        canRedo={canRedo}
+      />
+      <Toolbar
+        aria-label="Viewer commands"
+        size="small"
+        className={styles.commands}
+      >
         {!narrow && (
           <>
-            <ScreenshotDialog app={app} />
-            <IconAction
-              icon={<BrushCleaning />}
-              label="Clear"
-              onClick={handleReset}
-            />
-            <ExportDialog app={app} />
-            <ExportProjectDialog app={app} />
+            <Tooltip content={`Undo (${mod}+Z)`} relationship="label">
+              <ToolbarButton
+                aria-label={`Undo (${mod}+Z)`}
+                icon={<ArrowUndoRegular />}
+                onClick={handleUndo}
+                disabled={!canUndo}
+              />
+            </Tooltip>
+            <Tooltip content={`Redo (${mod}+Shift+Z)`} relationship="label">
+              <ToolbarButton
+                aria-label={`Redo (${mod}+Shift+Z)`}
+                icon={<ArrowRedoRegular />}
+                onClick={handleRedo}
+                disabled={!canRedo}
+              />
+            </Tooltip>
+            <ToolbarDivider />
+            <Tooltip content="Screenshot" relationship="label">
+              <ToolbarButton
+                icon={<CameraRegular />}
+                disabled={!hasStructure}
+                onClick={() => setScreenshotOpen(true)}
+              />
+            </Tooltip>
+            <Tooltip content="Reset view" relationship="label">
+              <ToolbarButton
+                aria-label="Reset view"
+                icon={<TargetRegular />}
+                onClick={handleResetCamera}
+                disabled={!hasStructure}
+              />
+            </Tooltip>
+            <Tooltip content="Fullscreen (hide UI)" relationship="label">
+              <ToolbarButton
+                aria-label="Fullscreen (hide UI)"
+                icon={<FullScreenMaximizeRegular />}
+                onClick={onToggleFullscreen}
+              />
+            </Tooltip>
           </>
         )}
-
-        <Separator orientation="vertical" className="h-4 mx-1" />
-
-        <IconAction
-          icon={<Undo2 />}
-          label="Undo"
-          onClick={handleUndo}
-          disabled={!canUndo}
-        />
-        <IconAction
-          icon={<Redo2 />}
-          label="Redo"
-          onClick={handleRedo}
-          disabled={!canRedo}
-        />
-
-        <Separator orientation="vertical" className="h-4 mx-1" />
-
-        <IconAction
-          icon={<Focus />}
-          label="Reset view"
-          onClick={handleResetCamera}
-        />
-
-        <IconAction
-          icon={<Maximize />}
-          label="Fullscreen (hide UI)"
-          onClick={onToggleFullscreen}
-        />
-
-        <Separator orientation="vertical" className="h-4 mx-1" />
-
-        {offer.kind !== "none" && (
-          <IconAction
-            icon={<Download />}
-            label={
-              offer.kind === "ios-tip"
-                ? "Add to Home Screen (iOS)"
-                : "Install MolVis app"
-            }
-            onClick={() => void handleInstall()}
-          />
+        {onToggleCompute && (
+          <Tooltip
+            relationship="label"
+            content={computeOpen ? "Close compute panel" : "Open compute panel"}
+          >
+            <ToolbarButton
+              aria-label={
+                computeOpen ? "Close compute panel" : "Open compute panel"
+              }
+              aria-expanded={computeOpen}
+              icon={<PanelLeftRegular />}
+              onClick={onToggleCompute}
+            />
+          </Tooltip>
         )}
-
+        {onToggleTools && (
+          <Tooltip
+            relationship="label"
+            content={toolsOpen ? "Close tools panel" : "Open tools panel"}
+          >
+            <ToolbarButton
+              aria-label={toolsOpen ? "Close tools panel" : "Open tools panel"}
+              aria-expanded={toolsOpen}
+              icon={<PanelRightRegular />}
+              onClick={onToggleTools}
+            />
+          </Tooltip>
+        )}
         <ThemeToggle />
         <SettingsDialog app={app} />
-        <IosInstallTipDialog
-          open={showIosTip}
-          onOpenChange={(open) => {
-            if (!open) dismissIosTip();
-          }}
-        />
-      </div>
-    </div>
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <Tooltip content="More commands" relationship="label">
+              <ToolbarButton icon={<MoreHorizontalRegular />} />
+            </Tooltip>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem onClick={onOpenLink}>Open URL…</MenuItem>
+              <MenuItem
+                disabled={!hasStructure}
+                onClick={() => setProjectOpen(true)}
+              >
+                Export project
+              </MenuItem>
+              {narrow && (
+                <>
+                  <MenuItem
+                    disabled={!hasStructure}
+                    onClick={() => setScreenshotOpen(true)}
+                  >
+                    Screenshot
+                  </MenuItem>
+                  <MenuItem disabled={!canUndo} onClick={handleUndo}>
+                    Undo
+                  </MenuItem>
+                  <MenuItem disabled={!canRedo} onClick={handleRedo}>
+                    Redo
+                  </MenuItem>
+                  <MenuItem
+                    disabled={!hasStructure}
+                    onClick={handleResetCamera}
+                  >
+                    Reset view
+                  </MenuItem>
+                  <MenuItem onClick={onToggleFullscreen}>Fullscreen</MenuItem>
+                </>
+              )}
+              {onToggleBottom && (
+                <MenuItem onClick={onToggleBottom}>
+                  {bottomOpen ? "Close bottom panel" : "Open bottom panel"}
+                </MenuItem>
+              )}
+              {offer.kind !== "none" && (
+                <MenuItem
+                  icon={<ArrowDownloadRegular />}
+                  onClick={() => void handleInstall()}
+                >
+                  {installLabel}
+                </MenuItem>
+              )}
+              <MenuItem
+                disabled={!hasStructure}
+                onClick={() => setClearOpen(true)}
+              >
+                Clear scene
+              </MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      </Toolbar>
+      <ScreenshotDialog
+        app={app}
+        open={screenshotOpen}
+        onOpenChange={setScreenshotOpen}
+      />
+      <ExportProjectDialog
+        app={app}
+        open={projectOpen}
+        onOpenChange={setProjectOpen}
+      />
+      <Dialog
+        modalType="alert"
+        open={clearOpen}
+        onOpenChange={(_, data) => setClearOpen(data.open)}
+      >
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Clear scene?</DialogTitle>
+            <DialogContent>
+              Remove the current scene and its unsaved edits.
+            </DialogContent>
+            <DialogActions>
+              <DialogTrigger disableButtonEnhancement>
+                <Button>Cancel</Button>
+              </DialogTrigger>
+              <DialogTrigger disableButtonEnhancement>
+                <Button appearance="primary" onClick={handleReset}>
+                  Clear scene
+                </Button>
+              </DialogTrigger>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <IosInstallTipDialog
+        open={showIosTip}
+        onOpenChange={(open) => {
+          if (!open) dismissIosTip();
+        }}
+      />
+    </header>
   );
 };

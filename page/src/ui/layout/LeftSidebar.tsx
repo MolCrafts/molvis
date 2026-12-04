@@ -1,9 +1,22 @@
 import {
-  ArrowLeftRegular as ArrowLeft,
-  DataTrendingRegular as ChartSpline,
-  DatabaseRegular as Database,
-  BeakerRegular as FlaskConical,
-  SaveRegular as Save,
+  Button,
+  makeStyles,
+  shorthands,
+  Tab,
+  TabList,
+  Text,
+  Tooltip,
+  tokens,
+  useId,
+} from "@fluentui/react-components";
+import {
+  ArrowClockwiseRegular,
+  ArrowLeftRegular,
+  BeakerRegular,
+  DataTrendingRegular,
+  DismissRegular,
+  QuestionCircleRegular,
+  SaveRegular,
 } from "@fluentui/react-icons";
 import {
   type AnalysisAtomSelection,
@@ -14,24 +27,14 @@ import {
   type PipelineEntry,
   RDF_ANALYSIS_ID,
 } from "@molcrafts/molvis-stage";
-import {
-  EmptyState,
-  IconAction,
-  ScrollArea,
-  Tabs,
-  TabsContent,
-} from "@molcrafts/ui";
+import { ErrorBar } from "@molcrafts/ui/react-error";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  type PanelTabItem,
-  PanelTabStrip,
-} from "@/components/viewer/PanelTabStrip";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
-
+import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
 import { useSelectedAtoms } from "@/hooks/useSelectedAtoms";
-import { cn } from "@/lib/utils";
+import { molpyDocsForAnalysis } from "@/lib/molpy-docs";
+
 import { resolveModifierPanel } from "@/plugins";
 import {
   getPluginAnalysisSpec,
@@ -58,7 +61,113 @@ import { useLeftShellOptional } from "./LeftShellContext";
 import { PCATool } from "./PCATool";
 import { StructureOptimizePanel } from "./StructureOptimizePanel";
 
+const useStyles = makeStyles({
+  row: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    alignItems: "flex-start",
+    justifyContent: "center",
+    padding: tokens.spacingHorizontalS,
+  },
+  column: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+  },
+  content: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignContent: "flex-start",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  save: { width: "20px", height: "20px" },
+
+  visuallyHidden: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+  },
+  column2: {
+    display: "flex",
+    height: "100%",
+    width: "100%",
+    flexDirection: "column",
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  column3: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+    gap: 0,
+  },
+  row3: {
+    zIndex: "20",
+    display: "flex",
+    height: "36px",
+    width: "100%",
+    minWidth: "0px",
+    flexShrink: "0",
+    justifyContent: "space-between",
+    alignItems: "stretch",
+    gap: tokens.spacingHorizontalXS,
+    overflow: "hidden",
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+  button: { flexShrink: "0" },
+  label: {
+    minWidth: "0px",
+    flex: "1",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    paddingInline: tokens.spacingHorizontalXS,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightRegular,
+    alignSelf: "center",
+  },
+  scrollArea: { overflow: "auto", minHeight: "0px", flex: "1" },
+  content2: { padding: tokens.spacingHorizontalS },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+    textAlign: "center",
+    padding: tokens.spacingHorizontalM,
+  },
+  column4: {
+    "&[hidden]": { display: "none" },
+    paddingInline: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalS,
+    marginTop: 0,
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+  },
+  pick: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  row4: {
+    display: "grid",
+    gap: tokens.spacingVerticalXS,
+    padding: tokens.spacingHorizontalS,
+  },
+});
+
 interface LeftSidebarProps {
+  onClose: () => void;
   app: Molvis | null;
 }
 
@@ -91,9 +200,13 @@ const OWNS_ATOM_SCOPE = new Set<string>([
 ]);
 
 /** Left-panel advanced tools — extend this list as new features land. */
-const FEATURES: Array<PanelTabItem & { value: AdvancedFeature }> = [
-  { value: "compute", label: "Compute", icon: <ChartSpline /> },
-  { value: "optimize", label: "Optimization", icon: <FlaskConical /> },
+const FEATURES: Array<{
+  value: AdvancedFeature;
+  label: string;
+  icon: React.ReactElement;
+}> = [
+  { value: "compute", label: "Compute", icon: <DataTrendingRegular /> },
+  { value: "optimize", label: "Optimization", icon: <BeakerRegular /> },
 ];
 
 /** Prevent pointer events from leaking to the BabylonJS canvas. */
@@ -101,7 +214,10 @@ const stopPointerPropagation = (e: React.PointerEvent) => {
   e.stopPropagation();
 };
 
-export const LeftSidebar: React.FC<LeftSidebarProps> = ({ app }) => {
+export const LeftSidebar: React.FC<LeftSidebarProps> = ({ app, onClose }) => {
+  const styles = useStyles();
+  const id = useId();
+
   const leftShell = useLeftShellOptional();
   const [feature, setFeature] = useState<AdvancedFeature>("compute");
   const [optimizeVisited, setOptimizeVisited] = useState(false);
@@ -230,21 +346,23 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ app }) => {
       />
     ) : null;
 
+  const selectFeature = (next: AdvancedFeature) => {
+    setFeature(next);
+    if (next === "compute") leftShell?.setComputeMode();
+    else {
+      setOptimizeVisited(true);
+      leftShell?.setOptimizeMode();
+    }
+  };
   const analysisBody = catalog.error ? (
-    <div className="flex min-h-0 flex-1 items-start justify-center p-2">
-      <ViewerOperationState
-        phase="error"
-        message="Could not check compute requirements"
+    <div className={styles.row}>
+      <ErrorBar
+        sentence="Could not check compute requirements."
         detail={catalog.error}
-        action={
-          <ViewerAction purpose="dismiss" onClick={catalog.retry}>
-            Retry
-          </ViewerAction>
-        }
       />
     </div>
-  ) : catalog.probing ? (
-    <div className="flex min-h-0 flex-1 items-start justify-center p-2">
+  ) : catalog.probing && !hasData ? (
+    <div className={styles.row}>
       <ViewerOperationState
         phase="loading"
         message="Checking loaded data…"
@@ -256,45 +374,29 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ app }) => {
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      className="flex min-h-0 flex-1 flex-col"
+      className={styles.column}
     >
-      <EmptyState
-        density="compact"
-        className="min-h-0 flex-1 justify-center"
-        icon={<Save className="size-5" />}
-        title="Unsaved edits"
-        action={
-          app ? (
-            <ViewerAction
-              purpose="commit"
-              onClick={() => {
-                app.commitScene();
-              }}
-            >
-              Save scene
-            </ViewerAction>
-          ) : undefined
-        }
-      />
+      <div className={styles.content}>
+        {<SaveRegular className={styles.save} />}
+        <Text weight="semibold">Unsaved edits</Text>
+        {app ? (
+          <Button
+            onClick={() => {
+              app.commitScene();
+            }}
+            appearance="primary"
+            size="small"
+          >
+            Save scene
+          </Button>
+        ) : undefined}
+      </div>
     </div>
   ) : !hasData ? (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      className="flex min-h-0 flex-1"
-    >
-      <EmptyState
-        density="compact"
-        className="min-h-0 flex-1 justify-center"
-        icon={<Database className="size-5" />}
-        title="No structure loaded"
-        description="Open a file, or draw in Edit."
-      />
-    </div>
+    <PanelEmpty>No structure</PanelEmpty>
   ) : (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <span role="status" aria-live="polite" className="sr-only">
+    <div className={styles.column}>
+      <span role="status" aria-live="polite" className={styles.visuallyHidden}>
         Compute requirements ready
       </span>
       {analysisType === RDF_ANALYSIS_ID && (
@@ -358,44 +460,74 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ app }) => {
   return (
     <section
       aria-label="Advanced tools"
-      className="flex h-full w-full flex-col bg-background"
+      className={styles.column2}
       onPointerDown={stopPointerPropagation}
     >
-      <Tabs
-        value={feature}
-        onValueChange={(v) => {
-          const next = v as AdvancedFeature;
-          setFeature(next);
-          if (next === "compute") leftShell?.setComputeMode();
-          if (next === "optimize") {
-            setOptimizeVisited(true);
-            leftShell?.setOptimizeMode();
-          }
-        }}
-        className="flex min-h-0 flex-1 flex-col gap-0"
-      >
-        <div className="z-20 flex h-control w-full min-w-0 shrink-0 items-stretch gap-1 overflow-hidden border-b border-border">
+      <div className={styles.column3}>
+        <div className={styles.row3}>
           {showModifierConfig ? (
             <>
-              <IconAction
-                icon={<ArrowLeft />}
-                label="Back to compute"
-                tooltipSide="bottom"
-                onClick={() => leftShell?.closeLeftToCompute()}
-                className="shrink-0"
-              />
-              <span className="min-w-0 flex-1 truncate px-1 text-label font-normal self-center">
-                {configModifier.name}
-              </span>
+              <Tooltip content="Back to compute" relationship="label">
+                <Button
+                  icon={<ArrowLeftRegular />}
+                  onClick={() => leftShell?.closeLeftToCompute()}
+                  className={styles.button}
+                  appearance="subtle"
+                  size="small"
+                />
+              </Tooltip>
+              <span className={styles.label}>{configModifier.name}</span>
             </>
           ) : (
-            <PanelTabStrip items={FEATURES} label="Advanced tool" />
+            <TabList
+              aria-label="Advanced tool"
+              selectedValue={feature}
+              onTabSelect={(_, { value }) =>
+                selectFeature(value as AdvancedFeature)
+              }
+            >
+              {FEATURES.map((item) => (
+                <Tooltip
+                  key={item.value}
+                  content={item.label}
+                  relationship="label"
+                >
+                  <Tab
+                    aria-label={item.label}
+                    id={id + item.value}
+                    aria-controls={`${id + item.value}-panel`}
+                    value={item.value}
+                    icon={item.icon}
+                  />
+                </Tooltip>
+              ))}
+            </TabList>
           )}
+          {catalog.error && feature === "compute" && (
+            <Tooltip
+              relationship="label"
+              content="Refresh compute requirements"
+            >
+              <Button
+                size="small"
+                appearance="subtle"
+                icon={<ArrowClockwiseRegular />}
+                onClick={catalog.retry}
+              />
+            </Tooltip>
+          )}
+          <Tooltip relationship="label" content="Close panel">
+            <Button
+              size="small"
+              appearance="subtle"
+              icon={<DismissRegular />}
+              onClick={onClose}
+            />
+          </Tooltip>
         </div>
-
         {showModifierConfig && (
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="p-2">
+          <div className={styles.scrollArea}>
+            <div className={styles.content2}>
               {ConfigPanel ? (
                 <ConfigPanel
                   modifier={configModifier}
@@ -404,49 +536,59 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ app }) => {
                   surface="compute"
                 />
               ) : (
-                <p className="text-micro text-muted-foreground text-center p-3">
+                <p className={styles.text}>
                   No configuration panel for {configModifier.name}.
                 </p>
               )}
             </div>
-          </ScrollArea>
+          </div>
         )}
-
-        {/* forceMount keeps both bodies alive so params and results survive a
-            feature switch; visibility is the tab state's job alone. */}
-        <TabsContent
-          value="compute"
-          forceMount
-          className={cn(
-            "mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden",
-            showModifierConfig && "hidden",
-          )}
+        {/* Keep the panels mounted to preserve parameters and results across tab changes. */}
+        <div
+          id={`${id}compute-panel`}
+          aria-labelledby={`${id}compute`}
+          role="tabpanel"
+          className={styles.column4}
+          hidden={feature !== "compute" || showModifierConfig}
         >
-          <div className="z-10 flex h-control-compact shrink-0 items-center gap-1 px-1">
-            <AnalysisPicker
-              groups={catalog.groups}
-              selected={hasData ? selectedAnalysis : undefined}
-              onSelect={setAnalysisType}
-              showBlockedReasons={hasData}
-              enabled={hasData && !catalog.probing && !catalog.error}
-              probing={catalog.probing}
-              borderless
-            />
+          <div className={styles.row4}>
+            <div>Analysis</div>
+            <div className={styles.pick}>
+              <AnalysisPicker
+                groups={catalog.groups}
+                selected={hasData ? selectedAnalysis : undefined}
+                onSelect={setAnalysisType}
+                showBlockedReasons={hasData}
+                enabled={hasData && !catalog.probing && !catalog.error}
+                probing={catalog.probing}
+              />
+              {selectedAnalysis && !isPluginAnalysis && (
+                <Tooltip content="Analysis handbook" relationship="label">
+                  <Button
+                    as="a"
+                    appearance="subtle"
+                    size="small"
+                    href={molpyDocsForAnalysis(analysisType)}
+                    target="_blank"
+                    rel="noreferrer"
+                    icon={<QuestionCircleRegular />}
+                  />
+                </Tooltip>
+              )}
+            </div>
           </div>
           {analysisBody}
-        </TabsContent>
-
-        <TabsContent
-          value="optimize"
-          forceMount={optimizeVisited || undefined}
-          className={cn(
-            "mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden",
-            showModifierConfig && "hidden",
-          )}
+        </div>
+        <div
+          id={`${id}optimize-panel`}
+          aria-labelledby={`${id}optimize`}
+          role="tabpanel"
+          className={styles.column4}
+          hidden={feature !== "optimize" || showModifierConfig}
         >
           {optimizeVisited ? <StructureOptimizePanel app={app} /> : null}
-        </TabsContent>
-      </Tabs>
+        </div>
+      </div>
     </section>
   );
 };

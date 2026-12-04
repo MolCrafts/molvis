@@ -1,14 +1,32 @@
-import type { PipelineEntry } from "@molcrafts/molvis-stage";
 import {
+  Button,
   Dialog,
+  DialogActions,
+  DialogBody,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
+  DialogSurface,
   DialogTitle,
-} from "@molcrafts/ui";
+  DialogTrigger,
+  makeStyles,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+
+import type { PipelineEntry } from "@molcrafts/molvis-stage";
+
 import type React from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+
+const useStyles = makeStyles({
+  ul: {
+    listStyleType: "disc",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+    paddingLeft: tokens.spacingHorizontalXXL,
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+  },
+  li: { color: tokens.colorNeutralForeground2 },
+});
 
 interface DeleteConfirmDialogProps {
   open: boolean;
@@ -27,33 +45,57 @@ export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const styles = useStyles();
+
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onCancel()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Delete {modifier.name}?</DialogTitle>
-          <DialogDescription>
-            This will also delete the following dependent modifiers:
-          </DialogDescription>
-        </DialogHeader>
-
-        <ul className="list-disc space-y-1 pl-6 text-body">
-          {descendants.map((desc) => (
-            <li key={desc.id} className="text-muted-foreground">
-              {desc.name}
-            </li>
-          ))}
-        </ul>
-
-        <DialogFooter>
-          <ViewerAction purpose="dismiss" disabled={busy} onClick={onCancel}>
-            Cancel
-          </ViewerAction>
-          <ViewerAction purpose="remove" disabled={busy} onClick={onConfirm}>
-            {busy ? "Deleting…" : "Delete All"}
-          </ViewerAction>
-        </DialogFooter>
-      </DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={(_, { open: isOpen }) => !isOpen && onCancel()}
+      modalType="alert"
+    >
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
+          >
+            Delete {modifier.name}?
+          </DialogTitle>
+          <DialogContent>
+            <p>This will also delete the following dependent modifiers:</p>
+            <ul className={styles.ul}>
+              {descendants.map((desc) => (
+                <li key={desc.id} className={styles.li}>
+                  {desc.name}
+                </li>
+              ))}
+            </ul>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              disabled={busy}
+              onClick={onCancel}
+              appearance="secondary"
+              size="small"
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={onConfirm}
+              appearance="secondary"
+              size="small"
+            >
+              {busy ? "Deleting…" : "Delete All"}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

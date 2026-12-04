@@ -1,14 +1,76 @@
-import { ModeType, type Molvis } from "@molcrafts/molvis-stage";
 import {
-  EmptyState,
-  InspectorSection,
-  NumberField,
-  ToggleAction,
-} from "@molcrafts/ui";
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  makeStyles,
+  mergeClasses,
+  Text,
+  ToggleButton,
+  tokens,
+} from "@fluentui/react-components";
+import { ModeType, type Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
+import { NumericSetting } from "@/ui/layout/NumericSetting";
 
 import { useSelectionSnapshot } from "@/ui/modes/select/useSelectionSnapshot";
+
+const useStyles = makeStyles({
+  row: {
+    display: "flex",
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingInline: tokens.spacingHorizontalM,
+  },
+  column: {
+    display: "flex",
+    minHeight: "0px",
+    flex: "1",
+    flexDirection: "column",
+  },
+  ul: {
+    "& > :not(:last-child)": { marginBottom: 0 },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  li: {
+    display: "flex",
+    height: "24px",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  text: {
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground3,
+  },
+  row2: { display: "flex", gap: tokens.spacingHorizontalXS },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "auto 1fr",
+    alignItems: "center",
+    columnGap: tokens.spacingHorizontalS,
+    rowGap: tokens.spacingVerticalXS,
+  },
+  text2: { color: tokens.colorPaletteRedForeground1 },
+  text3: { color: tokens.colorPaletteGreenForeground1 },
+  text4: { color: tokens.colorPaletteBlueForeground2 },
+  toggleButton: { minWidth: "0px", flex: "1", gap: tokens.spacingHorizontalXS },
+  kbd: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground3,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightMedium,
+    fontVariantNumeric: "tabular-nums",
+  },
+});
 
 interface ManipulatePanelProps {
   app: Molvis | null;
@@ -41,6 +103,8 @@ function isManipulateMode(mode: unknown): mode is ManipulateModeApi {
  * Manipulate mode inspector: tool + Euler XYZ. No tutorial copy.
  */
 export const ManipulatePanel: React.FC<ManipulatePanelProps> = ({ app }) => {
+  const styles = useStyles();
+
   const snap = useSelectionSnapshot(app);
   const [isManipulate, setIsManipulate] = useState(false);
   const [tool, setTool] = useState<ManipulateTool>("rotate");
@@ -69,20 +133,19 @@ export const ManipulatePanel: React.FC<ManipulatePanelProps> = ({ app }) => {
     }
     refreshFromMode();
     const onMode = () => refreshFromMode();
+    const unsubscribe = app.world.selectionManager.on(
+      "selection-change",
+      onMode,
+    );
     app.events.on("mode-change", onMode);
     // info-text-change is emitted on tool/drag/selection updates from mode.
     app.events.on("info-text-change", onMode);
     return () => {
+      unsubscribe();
       app.events.off("mode-change", onMode);
       app.events.off("info-text-change", onMode);
     };
   }, [app, refreshFromMode]);
-
-  // Selection changes also update centroid (gizmo rest).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revision is the intentional trigger
-  useEffect(() => {
-    refreshFromMode();
-  }, [snap.revision, refreshFromMode]);
 
   const applyTool = (next: ManipulateTool) => {
     if (!app || !isManipulateMode(app.mode)) return;
@@ -99,8 +162,10 @@ export const ManipulatePanel: React.FC<ManipulatePanelProps> = ({ app }) => {
 
   if (!app || !isManipulate) {
     return (
-      <div className="flex h-full items-center justify-center px-3">
-        <EmptyState density="compact" title="Inactive" />
+      <div className={styles.row}>
+        <div>
+          <Text weight="semibold">Inactive</Text>
+        </div>
       </div>
     );
   }
@@ -116,113 +181,103 @@ export const ManipulatePanel: React.FC<ManipulatePanelProps> = ({ app }) => {
     .join(" · ");
 
   return (
-    <section
-      className="flex min-h-0 flex-1 flex-col"
-      aria-label="Manipulate tools"
-    >
-      <InspectorSection title="Selection" defaultOpen>
-        <ul className="m-0 list-none space-y-0 p-0 text-micro text-muted-foreground">
-          <li className="flex h-control-compact items-center justify-between gap-2">
-            <span>Atoms</span>
-            <span className="tabular-nums text-subtle-foreground">
-              {selectionLabel}
-            </span>
-          </li>
-          {centroid ? (
-            <li className="flex h-control-compact items-center justify-between gap-2">
-              <span>Pivot</span>
-              <span className="tabular-nums text-subtle-foreground">
-                {centroid.x.toFixed(2)}, {centroid.y.toFixed(2)},{" "}
-                {centroid.z.toFixed(2)}
-              </span>
-            </li>
-          ) : null}
-        </ul>
-      </InspectorSection>
+    <section className={styles.column} aria-label="Manipulate tools">
+      <Accordion collapsible defaultOpenItems={["section"]}>
+        <AccordionItem value="section">
+          <AccordionHeader size="small">Selection</AccordionHeader>
+          <AccordionPanel>
+            <ul className={styles.ul}>
+              <li className={styles.li}>
+                <span>Atoms</span>
+                <span className={styles.text}>{selectionLabel}</span>
+              </li>
+              {centroid ? (
+                <li className={styles.li}>
+                  <span>Pivot</span>
+                  <span className={styles.text}>
+                    {centroid.x.toFixed(2)}, {centroid.y.toFixed(2)},{" "}
+                    {centroid.z.toFixed(2)}
+                  </span>
+                </li>
+              ) : null}
+            </ul>
+          </AccordionPanel>
+        </AccordionItem>
+      </Accordion>
 
-      <InspectorSection title="Tool" defaultOpen>
-        <div className="flex gap-1">
-          <ToolButton
-            active={tool === "move"}
-            label="Move"
-            shortcut="G"
-            onClick={() => applyTool("move")}
-          />
-          <ToolButton
-            active={tool === "rotate"}
-            label="Rotate"
-            shortcut="R"
-            onClick={() => applyTool("rotate")}
-          />
-        </div>
-      </InspectorSection>
+      <Accordion collapsible defaultOpenItems={["section"]}>
+        <AccordionItem value="section">
+          <AccordionHeader size="small">Tool</AccordionHeader>
+          <AccordionPanel>
+            <div className={styles.row2}>
+              <ToggleButton
+                className={styles.toggleButton}
+                checked={tool === "move"}
+                aria-keyshortcuts="G"
+                onClick={() => applyTool("move")}
+                size="small"
+              >
+                Move <kbd className={styles.kbd}>G</kbd>
+              </ToggleButton>
+              <ToggleButton
+                className={styles.toggleButton}
+                checked={tool === "rotate"}
+                aria-keyshortcuts="R"
+                onClick={() => applyTool("rotate")}
+                size="small"
+              >
+                Rotate <kbd className={styles.kbd}>R</kbd>
+              </ToggleButton>
+            </div>
+          </AccordionPanel>
+        </AccordionItem>
+      </Accordion>
 
-      <InspectorSection title="Rotation" defaultOpen>
-        {!hasSelection ? (
-          <EmptyState density="compact" title="No selection" />
-        ) : (
-          <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1">
-            <AxisLabel axis="X" color="text-red-500" />
-            <NumberField
-              value={Number(euler.x.toFixed(2))}
-              step={1}
-              disabled={!hasSelection}
-              aria-label="Euler X degrees"
-              onChange={(v) => applyEuler("x", v)}
-              className="w-full max-w-[5.5rem]"
-            />
-            <AxisLabel axis="Y" color="text-emerald-500" />
-            <NumberField
-              value={Number(euler.y.toFixed(2))}
-              step={1}
-              disabled={!hasSelection}
-              aria-label="Euler Y degrees"
-              onChange={(v) => applyEuler("y", v)}
-              className="w-full max-w-[5.5rem]"
-            />
-            <AxisLabel axis="Z" color="text-sky-500" />
-            <NumberField
-              value={Number(euler.z.toFixed(2))}
-              step={1}
-              disabled={!hasSelection}
-              aria-label="Euler Z degrees"
-              onChange={(v) => applyEuler("z", v)}
-              className="w-full max-w-[5.5rem]"
-            />
-          </div>
-        )}
-      </InspectorSection>
+      <Accordion collapsible defaultOpenItems={["section"]}>
+        <AccordionItem value="section">
+          <AccordionHeader size="small">Rotation</AccordionHeader>
+          <AccordionPanel>
+            {!hasSelection ? (
+              <div>
+                <Text weight="semibold">No selection</Text>
+              </div>
+            ) : (
+              <div className={styles.grid}>
+                <AxisLabel axis="X" color={styles.text2} />
+                <NumericSetting
+                  value={Number(euler.x.toFixed(2))}
+                  step={1}
+                  disabled={!hasSelection}
+                  label="Euler X degrees"
+                  onCommit={(v) => applyEuler("x", v)}
+                />
+                <AxisLabel axis="Y" color={styles.text3} />
+                <NumericSetting
+                  value={Number(euler.y.toFixed(2))}
+                  step={1}
+                  disabled={!hasSelection}
+                  label="Euler Y degrees"
+                  onCommit={(v) => applyEuler("y", v)}
+                />
+                <AxisLabel axis="Z" color={styles.text4} />
+                <NumericSetting
+                  value={Number(euler.z.toFixed(2))}
+                  step={1}
+                  disabled={!hasSelection}
+                  label="Euler Z degrees"
+                  onCommit={(v) => applyEuler("z", v)}
+                />
+              </div>
+            )}
+          </AccordionPanel>
+        </AccordionItem>
+      </Accordion>
     </section>
   );
 };
 
-function ToolButton({
-  active,
-  label,
-  shortcut,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  shortcut: string;
-  onClick: () => void;
-}) {
-  return (
-    <ToggleAction
-      selected={active}
-      onClick={onClick}
-      className="min-w-0 flex-1 gap-1"
-    >
-      <span>{label}</span>
-      <kbd className="text-micro text-subtle-foreground">{shortcut}</kbd>
-    </ToggleAction>
-  );
-}
-
 function AxisLabel({ axis, color }: { axis: string; color: string }) {
-  return (
-    <span className={`text-label font-medium tabular-nums ${color}`}>
-      {axis}
-    </span>
-  );
+  const styles = useStyles();
+
+  return <span className={mergeClasses(styles.label, color)}>{axis}</span>;
 }

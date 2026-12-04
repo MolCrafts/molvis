@@ -7,12 +7,19 @@ import {
   mountMolvis,
 } from "@molcrafts/molvis-stage";
 import {
+  getAllAcceptExtensions,
   isStlPath,
   type LoadMode,
   sceneDropLoadMode,
 } from "@molcrafts/molvis-stage/io";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { useBondMappingPicker } from "@/components/bond-column-mapping-dialog";
 import {
   loadFileSmart,
@@ -22,13 +29,13 @@ import {
   sceneHasUnsavedEdits,
   UnsavedSceneDialog,
 } from "@/components/unsaved-scene-dialog";
-import { MobileOpenHint } from "@/components/viewer/MobileOpenHint";
 import {
   OpenStructureDialog,
   type OpenStructureRequest,
 } from "@/components/viewer/OpenStructureDialog";
 import { useReportOperationStatus } from "@/hooks/useReportOperationStatus";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
+import { chooseFile } from "@/lib/choose-file";
 import { readDropUris } from "@/lib/drop-uris";
 import { isReadonlySurface, useMountOpts } from "@/lib/mount-opts";
 import { type OpenTarget, resolveDropTarget } from "@/lib/mrec-open";
@@ -44,11 +51,9 @@ import { isViewportHidden } from "@/lib/viewport-visibility";
 
 interface MolvisWrapperProps {
   onMount?: (app: Molvis) => void;
-  /**
-   * Show the mobile open-file chip when no structure has been opened this
-   * session. Defaults to coarse-pointer hosts only.
-   */
-  showMobileOpenHint?: boolean;
+  openFile: React.RefObject<(() => void) | null>;
+  linkOpen: boolean;
+  onLinkOpenChange: (open: boolean) => void;
   /**
    * Offered a drag's workspace URIs before this component reads
    * `dataTransfer`. Return `true` to claim the drop. See
@@ -110,7 +115,9 @@ function mergeUiConfig(
  */
 const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   onMount,
-  showMobileOpenHint,
+  openFile,
+  linkOpen,
+  onLinkOpenChange,
   onDropUris,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -133,13 +140,6 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   const [viewerReady, setViewerReady] = useState(false);
   const [viewerVisible, setViewerVisible] = useState(true);
   const [resumeState, setResumeState] = useState<ResumeState>("idle");
-  const [structureOpened, setStructureOpened] = useState(false);
-  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
-  const [coarsePointer, setCoarsePointer] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(pointer: coarse)").matches === true,
-  );
   const { feedback, running, run: runOperation } = useViewerOperation();
   const surface = useMountOpts().surface ?? "full";
   useReportOperationStatus(feedback);
@@ -155,13 +155,14 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   /** Deep-link / share-target / launch-queue processed once per mount. */
   const openIngressDoneRef = useRef(false);
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const query = window.matchMedia("(pointer: coarse)");
-    const update = () => setCoarsePointer(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+  const reportOpenFailure = useCallback((filename: string, cause: unknown) => {
+    reportStatus(
+      `Could not open ${filename}.`,
+      "error",
+      undefined,
+      cause instanceof Error ? cause.message : String(cause),
+      "The file could not be retrieved.",
+    );
   }, []);
 
   const loadDroppedFile = async (
@@ -171,7 +172,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   ) => {
     const app = molvisRef.current;
     if (!app) return;
-    const result = await runOperation(
+    await runOperation(
       async () => {
         // Throws with molrs parse detail on failure — keep that message.
         const outcome = await loadFileSmart(
@@ -186,12 +187,13 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
         }
         return outcome;
       },
-      copy,
-      { successDurationMs: 2400 },
+      {
+        ...copy,
+        error: `Could not open ${file.name}.`,
+        errorHint: "Check that the contents match the file format.",
+      },
+      { feedbackMode: "errors" },
     );
-    if (result.ok) {
-      setStructureOpened(true);
-    }
   };
 
   // The mount effect below must not depend on loadDroppedFile: it is recreated
@@ -332,9 +334,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
           }
         }
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Could not open structure";
-        reportStatus(message, "error");
+        reportOpenFailure(source.filename, err);
       } finally {
         stripStructureParamsFromLocation();
       }
@@ -343,7 +343,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     return () => {
       unbindLaunch();
     };
-  }, [viewerReady, enqueueOrLoadFile]);
+  }, [viewerReady, enqueueOrLoadFile, reportOpenFailure]);
 
   const handleOpenFromLink = useCallback(
     (request: OpenStructureRequest) => {
@@ -362,13 +362,11 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
             enqueueOrLoadFile(file, "replace");
           }
         } catch (err) {
-          const message =
-            err instanceof Error ? err.message : "Could not open structure";
-          reportStatus(message, "error");
+          reportOpenFailure(request.filename, err);
         }
       })();
     },
-    [enqueueOrLoadFile],
+    [enqueueOrLoadFile, reportOpenFailure],
   );
 
   useEffect(() => {
@@ -379,7 +377,8 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     // and no drop-to-load.
     const readonly = isReadonlySurface(surface);
     const baseUiConfig: NonNullable<MolvisConfig["ui"]> = {
-      showModePanel: !readonly,
+      showStatusPanel: false,
+      showModePanel: false,
       showViewPanel: !readonly,
       showInfoPanel: !readonly,
       showPerfPanel: !readonly,
@@ -567,8 +566,10 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
           }
         } catch (error: unknown) {
           reportStatus(
-            error instanceof Error ? error.message : String(error),
+            "Could not open the dropped files.",
             "error",
+            undefined,
+            error instanceof Error ? error.message : String(error),
           );
         }
       })();
@@ -593,16 +594,14 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     };
   }, [onMount, runOperation, surface]);
 
-  const mobileHintEnabled = showMobileOpenHint ?? coarsePointer;
-  // The open-a-file hint covers the canvas and loads content: not in a preview.
-  const showOpenHint =
-    !isReadonlySurface(surface) &&
-    mobileHintEnabled &&
-    viewerReady &&
-    !structureOpened &&
-    !running &&
-    pendingDirtyDrop === null;
-
+  useImperativeHandle(
+    openFile,
+    () => () =>
+      chooseFile(getAllAcceptExtensions(), (file) =>
+        enqueueOrLoadFile(file, "replace"),
+      ),
+    [enqueueOrLoadFile],
+  );
   return (
     <>
       <div
@@ -610,15 +609,9 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
         aria-busy={running}
         style={{ position: "absolute", inset: 0, overflow: "hidden" }}
       />
-      {showOpenHint && (
-        <MobileOpenHint
-          onPickFile={(file) => enqueueOrLoadFile(file, "replace")}
-          onOpenLink={() => setLinkDialogOpen(true)}
-        />
-      )}
       <OpenStructureDialog
-        open={linkDialogOpen}
-        onOpenChange={setLinkDialogOpen}
+        open={linkOpen}
+        onOpenChange={onLinkOpenChange}
         onSubmit={handleOpenFromLink}
       />
       <UnsavedSceneDialog

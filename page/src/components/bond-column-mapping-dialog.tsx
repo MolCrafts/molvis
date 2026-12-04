@@ -1,23 +1,27 @@
+import {
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Label,
+  makeStyles,
+  Select,
+  ToggleButton,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import { DismissRegular } from "@fluentui/react-icons";
+
 import type {
   BondColumnMapping,
   BondMappingDecision,
   PickBondMapping,
 } from "@molcrafts/molvis-stage/io";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  ToggleAction,
-} from "@molcrafts/ui";
+
 import {
   createContext,
   type ReactNode,
@@ -26,7 +30,66 @@ import {
   useRef,
   useState,
 } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
+
+const useStyles = makeStyles({
+  dialogSurface: {
+    maxWidth: "28rem",
+    gap: tokens.spacingHorizontalM,
+    padding: tokens.spacingHorizontalL,
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  truncated: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  grid: {
+    gridTemplateColumns: "7.5rem minmax(0, 1fr)",
+    display: "grid",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  select: {
+    height: "24px",
+    width: "100%",
+    minWidth: "0px",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  fieldset: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXS,
+  },
+  legend: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+  },
+  text: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: "1.4",
+    color: tokens.colorNeutralForeground2,
+  },
+  text2: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorStatusDangerForeground1,
+  },
+});
 
 interface PickerState {
   filename: string;
@@ -105,6 +168,8 @@ const BondColumnMappingDialog: React.FC<BondColumnMappingDialogProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const styles = useStyles();
+
   // Default to the first two candidate columns. For LAMMPS dump local
   // bonds (`c_X[1] c_X[2] c_X[3]` etc.) the bond ID is usually first
   // and the two atom indices are next, so guessing the second and third
@@ -129,107 +194,114 @@ const BondColumnMappingDialog: React.FC<BondColumnMappingDialogProps> = ({
   }, [atomiSource, atomjSource, offset, canConfirm, onConfirm]);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent className="max-w-dialog-sm gap-3 p-4">
-        <DialogHeader>
-          <DialogTitle>Map bond columns</DialogTitle>
-          <DialogDescription>
-            Bonds block lacks canonical <code>atomi</code>/<code>atomj</code> —
-            map which columns are the two endpoint atom IDs.
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open onOpenChange={(_, { open }) => !open && onCancel()}>
+      <DialogSurface className={styles.dialogSurface}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
+          >
+            Map bond columns
+          </DialogTitle>
+          <DialogContent>
+            <p>
+              Bonds block lacks canonical <code>atomi</code>/<code>atomj</code>—
+              map which columns are the two endpoint atom IDs.
+            </p>
+            <div className={styles.content}>
+              <div className={styles.truncated} title={filename}>
+                {filename}
+              </div>
 
-        <div className="space-y-3">
-          <div className="truncate font-mono text-label" title={filename}>
-            {filename}
-          </div>
+              <div className={styles.grid}>
+                <Label htmlFor="atomi-select" className={styles.label}>
+                  First atom
+                </Label>
+                <Select
+                  appearance="underline"
+                  value={atomiSource}
+                  onChange={(_, { value }) => setAtomiSource(value)}
+                  id="atomi-select"
+                  className={styles.select}
+                >
+                  {candidates.map((col) => (
+                    <option key={col} value={col}>
+                      {col}
+                    </option>
+                  ))}
+                </Select>
 
-          <div className="form-grid-columns grid items-center gap-2">
-            <Label
-              htmlFor="atomi-select"
-              className="text-label text-muted-foreground"
-            >
-              First atom
-            </Label>
-            <Select value={atomiSource} onValueChange={setAtomiSource}>
-              <SelectTrigger
-                id="atomi-select"
-                className="h-control-compact w-full min-w-0 text-label"
-              >
-                <SelectValue placeholder="Pick a column" />
-              </SelectTrigger>
-              <SelectContent>
-                {candidates.map((col) => (
-                  <SelectItem key={col} value={col} className="text-label">
-                    {col}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <Label htmlFor="atomj-select" className={styles.label}>
+                  Second atom
+                </Label>
+                <Select
+                  appearance="underline"
+                  value={atomjSource}
+                  onChange={(_, { value }) => setAtomjSource(value)}
+                  id="atomj-select"
+                  className={styles.select}
+                >
+                  {candidates.map((col) => (
+                    <option key={col} value={col}>
+                      {col}
+                    </option>
+                  ))}
+                </Select>
 
-            <Label
-              htmlFor="atomj-select"
-              className="text-label text-muted-foreground"
-            >
-              Second atom
-            </Label>
-            <Select value={atomjSource} onValueChange={setAtomjSource}>
-              <SelectTrigger
-                id="atomj-select"
-                className="h-control-compact w-full min-w-0 text-label"
-              >
-                <SelectValue placeholder="Pick a column" />
-              </SelectTrigger>
-              <SelectContent>
-                {candidates.map((col) => (
-                  <SelectItem key={col} value={col} className="text-label">
-                    {col}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <Label className={styles.label}>Index base</Label>
+                <fieldset className={styles.fieldset}>
+                  <legend className={styles.legend}>Index base</legend>
+                  <ToggleButton
+                    checked={offset === -1}
+                    onClick={() => setOffset(-1)}
+                    appearance="subtle"
+                    size="small"
+                  >
+                    1-indexed
+                  </ToggleButton>
+                  <ToggleButton
+                    checked={offset === 0}
+                    onClick={() => setOffset(0)}
+                    appearance="subtle"
+                    size="small"
+                  >
+                    0-indexed
+                  </ToggleButton>
+                </fieldset>
+              </div>
 
-            <Label className="text-label text-muted-foreground">
-              Index base
-            </Label>
-            <fieldset className="m-0 flex items-center gap-1 border-0 p-0">
-              <legend className="sr-only">Index base</legend>
-              <ToggleAction
-                selected={offset === -1}
-                onClick={() => setOffset(-1)}
-              >
-                1-indexed
-              </ToggleAction>
-              <ToggleAction
-                selected={offset === 0}
-                onClick={() => setOffset(0)}
-              >
-                0-indexed
-              </ToggleAction>
-            </fieldset>
-          </div>
+              <p className={styles.text}>
+                Values resolve against <code>atoms.id</code> when present. Index
+                base applies only as a fallback for positional indices.
+              </p>
 
-          <p className="text-micro text-muted-foreground leading-snug">
-            Values resolve against <code>atoms.id</code> when present. Index
-            base applies only as a fallback for positional indices.
-          </p>
-
-          {conflict && (
-            <div className="text-micro text-status-failed-foreground">
-              First and second atom columns must differ.
+              {conflict && (
+                <div className={styles.text2}>
+                  First and second atom columns must differ.
+                </div>
+              )}
             </div>
-          )}
-        </div>
-
-        <DialogFooter>
-          <ViewerAction purpose="dismiss" onClick={onCancel}>
-            Cancel
-          </ViewerAction>
-          <ViewerAction disabled={!canConfirm} onClick={handleConfirm}>
-            Apply mapping
-          </ViewerAction>
-        </DialogFooter>
-      </DialogContent>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onCancel} appearance="secondary" size="small">
+              Cancel
+            </Button>
+            <Button
+              disabled={!canConfirm}
+              onClick={handleConfirm}
+              appearance="primary"
+              size="small"
+            >
+              Apply mapping
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

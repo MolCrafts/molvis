@@ -1,0 +1,7 @@
+{
+  "host": "react",
+  "roots": ["src"],
+  "plainCss": {
+    "src/python/sketch_editor.css": "Layout of the notebook sketch custom element and its attached 3D preview."
+  }
+}

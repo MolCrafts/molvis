@@ -272,6 +272,26 @@ class Camera:
         self._viewer.send_cmd("camera.fit", {"view": view}, wait_for_response=True)
         return self
 
+    #: Projections accepted by :meth:`set_projection`.
+    PROJECTION: tuple[str, ...] = ("perspective", "orthographic")
+
+    def set_projection(self, projection: str) -> Camera:
+        """Switch between ``"perspective"`` and ``"orthographic"`` projection.
+
+        Orthographic is VESTA's View ⇒ Parallel: lattice planes stay parallel
+        on screen. The view keeps its size; :meth:`fit` frames it afterwards.
+        Returns ``self``.
+        """
+        name = str(projection).strip().lower()
+        if name not in self.PROJECTION:
+            raise ValueError(
+                f"unknown projection {projection!r}; expected one of {list(self.PROJECTION)}"
+            )
+        self._viewer.send_cmd(
+            "camera.set_projection", {"projection": name}, wait_for_response=True
+        )
+        return self
+
     def project(self, indices: Sequence[int]) -> list[tuple[float, float, float]]:
         """Where atoms appear on the canvas (a read; does not return ``self``).
 

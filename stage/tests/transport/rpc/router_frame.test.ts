@@ -1,9 +1,16 @@
 import type { Reversible } from "@molcrafts/molvis-core/command";
 import { describe, expect, it } from "@rstest/core";
 import "../../setup_wasm";
+import type { Vector3 } from "@babylonjs/core";
+import type { Box } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../../../src/app";
 import { DrawAtomCommand, DrawBondCommand } from "../../../src/commands/draw";
+import { CommandManager } from "../../../src/commands/manager";
 import { PlaceMoleculeCommand } from "../../../src/commands/place_molecule";
+import { AtomSource, BondSource } from "../../../src/entity_source";
+import type { SceneIndex } from "../../../src/scene_index";
+import { materializeFrameFromScene } from "../../../src/scene_sync";
+import { System } from "../../../src/system";
 import type { Trajectory } from "../../../src/system/trajectory";
 import { RPCRouter } from "../../../src/transport/rpc/router";
 import { decodeFrame } from "../../../src/transport/rpc/serialization";
@@ -550,5 +557,157 @@ describe("scene.append_frame", () => {
       }),
     );
     expect(response.content.error?.message).toMatch(/scene\.append_frame/);
+  });
+});
+
+/**
+ * App whose scene HEAD is a real {@link System} and whose undo history is the
+ * real {@link CommandManager}, so `draw_frame` runs PlaceMoleculeCommand end
+ * to end. `commitScene` stands in for MolvisApp's: it materializes the edit
+ * pool with HEAD as `sourceFrame` and installs the result as HEAD, which is
+ * the part of the real commit that decides the saved frame's cell.
+ */
+function sceneApp() {
+  const system = new System();
+  const atoms = new AtomSource();
+  const bonds = new BondSource();
+  const sceneIndex = {
+    metaRegistry: { atoms, bonds },
+    markAllSaved() {},
+    getNextAtomId: () => atoms.edits.size,
+    getNextBondId: () => 0,
+  } as unknown as SceneIndex;
+  const drawnBoxes: Array<number[] | null> = [];
+  const app = {
+    events: { emit() {} },
+    system,
+    get frame() {
+      return system.frame;
+    },
+    modifierPipeline: { modifiers: () => [], session: () => null },
+    styleManager: { getShowBox: () => true },
+    world: { sceneIndex, renderOnce() {} },
+    artist: {
+      async drawAtom(
+        position: Vector3,
+        options: { element: string; atomId: number },
+      ) {
+        atoms.setEdit(options.atomId, {
+          type: "atom",
+          atomId: options.atomId,
+          element: options.element,
+          position: { x: position.x, y: position.y, z: position.z },
+        });
+        return { atomId: options.atomId, meshId: 0 };
+      },
+      async drawBond() {
+        return { bondId: 0, meshId: 0 };
+      },
+      drawBox(box: Box | undefined) {
+        if (!box) {
+          drawnBoxes.push(null);
+          return;
+        }
+        const lengths = box.lengths();
+        drawnBoxes.push(Array.from(lengths.toCopy()));
+        lengths.free();
+      },
+    },
+    async commitScene() {
+      const built = materializeFrameFromScene(sceneIndex, {
+        sourceFrame: system.frame,
+      });
+      system.updateCurrentFrame(built.frame);
+    },
+  } as unknown as MolvisApp;
+  (app as { commandManager: CommandManager }).commandManager =
+    new CommandManager(app);
+  return { app, system, drawnBoxes, router: new RPCRouter(app) };
+}
+
+function cubicBox(edge: number) {
+  return {
+    h: Float64Array.from([edge, 0, 0, 0, edge, 0, 0, 0, edge]),
+    origin: Float64Array.from([0, 0, 0]),
+    pbc: [true, true, true] as [boolean, boolean, boolean],
+  };
+}
+
+/** Edge lengths of HEAD's cell, or null when HEAD has none. */
+function headLengths(system: System): number[] | null {
+  const box = system.frame.box;
+  if (!box) return null;
+  const lengths = box.lengths();
+  try {
+    return Array.from(lengths.toCopy());
+  } finally {
+    lengths.free();
+    box.free();
+  }
+}
+
+describe("the box travels with the frame", () => {
+  it("draw_frame makes the frame's box the scene cell and shows it", async () => {
+    const { system, drawnBoxes, router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    const response = await router.execute(
+      request("scene.draw_frame", {
+        frame: { ...payload, box: cubicBox(12) },
+      }),
+      buffers,
+    );
+
+    expect(response.content.error).toBeUndefined();
+    expect(headLengths(system)).toEqual([12, 12, 12]);
+    expect(drawnBoxes).toEqual([[12, 12, 12]]);
+  });
+
+  it("undo restores the previous cell; redo brings the frame's back", async () => {
+    const { app, system, router } = sceneApp();
+    await router.execute(request("scene.draw_box", { box: cubicBox(5) }));
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", {
+        frame: { ...payload, box: cubicBox(12) },
+      }),
+      buffers,
+    );
+
+    await app.commandManager.undo();
+    expect(headLengths(system)).toEqual([5, 5, 5]);
+    await app.commandManager.redo();
+    expect(headLengths(system)).toEqual([12, 12, 12]);
+  });
+
+  it("commit keeps the drawn frame's box", async () => {
+    const { system, router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", {
+        frame: { ...payload, box: cubicBox(12) },
+      }),
+      buffers,
+    );
+    await router.execute(request("scene.commit", {}));
+
+    expect(system.frame.get("atoms").nRows).toBe(3);
+    expect(headLengths(system)).toEqual([12, 12, 12]);
+  });
+
+  it("commit keeps a box set with draw_box", async () => {
+    const { system, drawnBoxes, router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", { frame: payload }),
+      buffers,
+    );
+    const response = await router.execute(
+      request("scene.draw_box", { box: cubicBox(7) }),
+    );
+    expect(response.content.error).toBeUndefined();
+    expect(drawnBoxes).toEqual([[7, 7, 7]]);
+
+    await router.execute(request("scene.commit", {}));
+    expect(headLengths(system)).toEqual([7, 7, 7]);
   });
 });

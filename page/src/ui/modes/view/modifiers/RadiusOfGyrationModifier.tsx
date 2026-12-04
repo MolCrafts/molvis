@@ -1,13 +1,31 @@
+import { Field, makeStyles, Switch, tokens } from "@fluentui/react-components";
+
 import type {
   RadiusOfGyrationModifier as Core,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Label, Switch } from "@molcrafts/ui";
+
 import type React from "react";
 import { ClusterMaskSelect } from "@/components/viewer/ClusterMaskSelect";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -22,6 +40,8 @@ export const RadiusOfGyrationModifier: React.FC<Props> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -35,10 +55,7 @@ export const RadiusOfGyrationModifier: React.FC<Props> = ({
   const showDraw = surface === "full" || surface === "draw";
 
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
-    >
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
       {showCompute && (
         <>
           <ClusterMaskSelect
@@ -49,33 +66,41 @@ export const RadiusOfGyrationModifier: React.FC<Props> = ({
               void applyPipeline();
             }}
           />
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Use mass column when present</Label>
+          <Field
+            className={styles.row}
+            label={{
+              children: "Use mass column when present",
+              className: styles.label,
+            }}
+          >
             <Switch
               checked={modifier.useMassColumn}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setUseMassColumn(on);
                 void applyPipeline();
               }}
             />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-micro">Show center markers</Label>
+          </Field>
+          <Field
+            className={styles.row}
+            label={{ children: "Show center markers", className: styles.label }}
+          >
             <Switch
               checked={modifier.showCenters}
-              onCheckedChange={(on) => {
+              onChange={(_, { checked: on }) => {
                 modifier.setShowCenters(on);
                 void applyPipeline();
               }}
             />
-          </div>
+          </Field>
         </>
       )}
       {showDraw && (
         <>
           {modifier.showCenters && (
             <ScalarSliderRow
-              label="Center marker radius (Å)"
+              label="Center marker radius"
+              unit="Å"
               value={modifier.markerRadius}
               min={0.1}
               max={2}

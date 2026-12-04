@@ -1,10 +1,55 @@
+import {
+  Field,
+  Input,
+  Label,
+  makeStyles,
+  Switch,
+  ToggleButton,
+  tokens,
+} from "@fluentui/react-components";
 import type { ClusterModifier as Core, Molvis } from "@molcrafts/molvis-stage";
-import { Input, Label, Switch, ToggleAction } from "@molcrafts/ui";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
+import { modifierFieldGrid } from "./modifier-field-grid";
 import { ScalarSliderRow } from "./ScalarSliderRow";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  input: {
+    height: "24px",
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+  grid: {
+    ...modifierFieldGrid,
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: tokens.spacingHorizontalXS,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+  },
+});
 
 interface Props {
   modifier: Core;
@@ -19,6 +64,8 @@ export const ClusterModifier: React.FC<Props> = ({
   onUpdate,
   surface = "full",
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -50,22 +97,20 @@ export const ClusterModifier: React.FC<Props> = ({
   };
 
   return (
-    <fieldset
-      disabled={!app || pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
-    >
+    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
       {showCompute && (
         <>
-          <div className="space-y-1.5">
-            <Label className="text-micro" htmlFor="cluster-mask-id">
+          <div className={styles.content}>
+            <Label className={styles.label} htmlFor="cluster-mask-id">
               Mask id
             </Label>
             <Input
+              appearance="underline"
               id="cluster-mask-id"
               type="text"
               inputMode="numeric"
               pattern="[0-9]*"
-              className="h-control-compact font-mono text-label"
+              className={styles.input}
               value={maskIdText}
               onChange={(e) => setMaskIdText(e.target.value)}
               onBlur={commitMaskId}
@@ -76,38 +121,41 @@ export const ClusterModifier: React.FC<Props> = ({
               }}
               aria-label="Mask id"
             />
-            <p className="font-mono text-micro text-muted-foreground">
-              {modifier.columnName}
-            </p>
+            <p className={styles.text}>{modifier.columnName}</p>
           </div>
 
-          <div className="space-y-1.5">
-            <Label className="text-micro">Connectivity</Label>
-            <div className="grid grid-cols-2 gap-1">
-              <ToggleAction
-                selected={modifier.mode === "cutoff"}
+          <div className={styles.content}>
+            <Label className={styles.label}>Connectivity</Label>
+            <div className={styles.grid}>
+              <ToggleButton
+                checked={modifier.mode === "cutoff"}
                 onClick={() => {
                   modifier.setMode("cutoff");
                   void applyPipeline();
                 }}
+                appearance="subtle"
+                size="small"
               >
                 Cutoff
-              </ToggleAction>
-              <ToggleAction
-                selected={modifier.mode === "bonds"}
+              </ToggleButton>
+              <ToggleButton
+                checked={modifier.mode === "bonds"}
                 onClick={() => {
                   modifier.setMode("bonds");
                   void applyPipeline();
                 }}
+                appearance="subtle"
+                size="small"
               >
                 Bonds
-              </ToggleAction>
+              </ToggleButton>
             </div>
           </div>
 
           {modifier.mode === "cutoff" && (
             <ScalarSliderRow
-              label="Cutoff (Å)"
+              label="Cutoff"
+              unit="Å"
               value={modifier.rMax}
               min={0.4}
               max={12}
@@ -122,16 +170,18 @@ export const ClusterModifier: React.FC<Props> = ({
         </>
       )}
       {showDraw && (
-        <div className="flex items-center justify-between gap-2">
-          <Label className="text-micro">Color by cluster</Label>
+        <Field
+          className={styles.row}
+          label={{ children: "Color by cluster", className: styles.label }}
+        >
           <Switch
             checked={modifier.colorScene}
-            onCheckedChange={(on) => {
+            onChange={(_, { checked: on }) => {
               modifier.setColorScene(on);
               void applyPipeline({ fullRebuild: true });
             }}
           />
-        </div>
+        </Field>
       )}
     </fieldset>
   );

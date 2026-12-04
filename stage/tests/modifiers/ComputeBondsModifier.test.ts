@@ -1,9 +1,15 @@
-import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
 import type { MolvisApp } from "../../src/app";
+import { computeBondMIDisplacements } from "../../src/artist";
+import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
 import { ComputeBondsModifier } from "../../src/modifiers/ComputeBondsModifier";
+import { CoordinationPolyhedraModifier } from "../../src/modifiers/CoordinationPolyhedraModifier";
+import { MemoryDataSource } from "../../src/pipeline/data_source";
+import { DrawBondModifier } from "../../src/pipeline/draw_bond";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
 
 /**
@@ -193,5 +199,314 @@ describe("ComputeBondsModifier", () => {
     const key1 = mod.getCacheKey();
     mod.tolerance = 1.3;
     expect(mod.getCacheKey()).not.toBe(key1);
+  });
+});
+
+/** A cubic periodic cell of `edge` Å on `frame`. */
+function withCell(frame: Frame, edge: number): Frame {
+  frame.box = new Box(
+    Cell.lengths(new Float64Array([edge, edge, edge])),
+    new Float64Array([0, 0, 0]),
+    [true, true, true],
+  );
+  return frame;
+}
+
+const ZR_O = { a1: "Zr", a2: "O", min: 0, max: 2.4, polyhedra: true };
+const LA_O = { a1: "La", a2: "O", min: 0, max: 2.8, polyhedra: true };
+
+describe("ComputeBondsModifier element pairs (VESTA)", () => {
+  const mockApp = {} as MolvisApp;
+
+  function pairsModifier(pairs: object[]): ComputeBondsModifier {
+    const mod = new ComputeBondsModifier();
+    mod.fromProjectParams({ criterion: "pairs", pairs });
+    return mod;
+  }
+
+  it("bonds only the listed element pairs within their windows", () => {
+    // Zr–O 2.1 Å (bonds), La–O 2.6 Å (bonds), O–O 1.5 Å (no spec),
+    // La–O 3.0 Å (beyond its 2.8 Å window).
+    const frame = makeFrame(
+      ["Zr", "O", "La", "O", "O"],
+      [0, 0, 0, 2.1, 0, 0, 20, 0, 0, 22.6, 0, 0, 22.6, 1.5, 0],
+    );
+    const mod = pairsModifier([ZR_O, LA_O]);
+    const out = mod.apply(frame, createDefaultContext(frame, mockApp));
+    expect(bondSet(out)).toEqual(new Set(["0-1", "2-3"]));
+  });
+
+  it("is symmetric in A1/A2 and reads lower-case symbols", () => {
+    const frame = makeFrame(["O", "Zr"], [0, 0, 0, 2.0, 0, 0]);
+    const mod = pairsModifier([{ a1: "zr", a2: "o", max: 2.4 }]);
+    const out = mod.apply(frame, createDefaultContext(frame, mockApp));
+    expect(bondSet(out)).toEqual(new Set(["0-1"]));
+  });
+
+  it("respects a spec's minimum length", () => {
+    const frame = makeFrame(["Zr", "O"], [0, 0, 0, 1.0, 0, 0]);
+    const mod = pairsModifier([{ ...ZR_O, min: 1.5 }]);
+    const out = mod.apply(frame, createDefaultContext(frame, mockApp));
+    expect(bondSet(out).size).toBe(0);
+  });
+
+  it("finds bonds across the periodic boundary", () => {
+    // 0.5 Å and 9.5 Å in a 10 Å cell: 1 Å apart by minimum image.
+    const frame = withCell(makeFrame(["Zr", "O"], [0.5, 5, 5, 9.5, 5, 5]), 10);
+    const mod = pairsModifier([ZR_O]);
+    const out = mod.apply(frame, createDefaultContext(frame, mockApp));
+    expect(bondSet(out)).toEqual(new Set(["0-1"]));
+  });
+
+  it("keeps the frame's other blocks, metadata and cell", () => {
+    const frame = withCell(makeFrame(["Zr", "O"], [1, 1, 1, 3, 1, 1]), 10);
+    const extra = new Block();
+    extra.set("value", new Float64Array([1, 2, 3]));
+    frame.set("residues", extra);
+    frame.setMeta("energy", -1.5);
+    const mod = pairsModifier([ZR_O]);
+    const out = mod.apply(frame, createDefaultContext(frame, mockApp));
+    expect(out.has("residues")).toBe(true);
+    expect(out.getMeta("energy")).toBe(-1.5);
+    expect(out.box).toBeDefined();
+  });
+
+  it("publishes coordination polyhedra for polyhedra specs only", () => {
+    const frame = withCell(
+      makeFrame(
+        ["Zr", "O", "O", "O", "O", "O", "O"],
+        [0, 0, 0, 2, 0, 0, 8, 0, 0, 0, 2, 0, 0, 8, 0, 0, 0, 2, 0, 0, 8],
+      ),
+      10,
+    );
+    const mod = pairsModifier([ZR_O]);
+    const context = createDefaultContext(frame, mockApp);
+    mod.apply(frame, context);
+    const [octahedron] = context.polyhedra.get(mod.id) ?? [];
+    expect(octahedron.triangles.length / 3).toBe(8);
+
+    const plain = pairsModifier([{ ...ZR_O, polyhedra: false }]);
+    const plainContext = createDefaultContext(frame, mockApp);
+    plain.apply(frame, plainContext);
+    expect(plainContext.polyhedra.size).toBe(0);
+  });
+
+  it("round-trips its parameters through the project record", () => {
+    const mod = pairsModifier([ZR_O, LA_O]);
+    mod.minDistance = 0.3;
+    const restored = new ComputeBondsModifier();
+    restored.fromProjectParams(
+      JSON.parse(JSON.stringify(mod.toProjectParams())),
+    );
+    expect(restored.toProjectParams()).toEqual(mod.toProjectParams());
+    expect(restored.criterion).toBe("pairs");
+    expect(restored.pairs).toEqual([ZR_O, LA_O]);
+  });
+
+  it("drops invalid pair specs and keeps the valid ones", () => {
+    const mod = pairsModifier([
+      ZR_O,
+      { a1: "Xx", a2: "O", max: 2 },
+      { a1: "La", a2: "O", min: 3, max: 2 },
+      { a1: "La", a2: "O" },
+    ]);
+    expect(mod.pairs).toEqual([ZR_O]);
+  });
+
+  it("keeps unrelated fields when patched", () => {
+    const mod = pairsModifier([ZR_O]);
+    mod.fromProjectParams({ ...mod.toProjectParams(), tolerance: 1.4 });
+    expect(mod.pairs).toEqual([ZR_O]);
+    expect(mod.tolerance).toBe(1.4);
+    mod.fromProjectParams({ criterion: "bogus", cutoff: -1 });
+    expect(mod.criterion).toBe("pairs");
+    expect(mod.cutoff).toBe(1.8);
+  });
+
+  it("brings a Coordination polyhedra companion owned by it", () => {
+    const pipeline = new ModifierPipeline();
+    const bonds = new ComputeBondsModifier();
+    pipeline.addModifier(bonds);
+    const companions = pipeline
+      .modifiers()
+      .filter((m) => m instanceof CoordinationPolyhedraModifier);
+    expect(companions).toHaveLength(1);
+    expect(companions[0].sourceOwnerId).toBe(bonds.id);
+  });
+
+  // Regression: a CIF read without bonds has no Bonds layer, so the bonds
+  // `pairs` perceived (Li–O with polyhedra off) never reached the renderer.
+  it("brings a Bonds layer that draws pair bonds without polyhedra", async () => {
+    const frame = withCell(
+      makeFrame(["Li", "O", "Zr", "O"], [1, 1, 1, 3, 1, 1, 6, 6, 6, 8.1, 6, 6]),
+      12,
+    );
+    const pipeline = new ModifierPipeline();
+    const source = new MemoryDataSource(frame);
+    pipeline.addSource(source);
+    pipeline.addModifier(
+      pairsModifier([{ a1: "Li", a2: "O", max: 2.4, polyhedra: false }, ZR_O]),
+    );
+
+    const layers = pipeline
+      .modifiers()
+      .filter((m) => m instanceof DrawBondModifier);
+    expect(layers).toHaveLength(1);
+    expect(layers[0].sourceOwnerId).toBe(source.id);
+
+    const drawn: Frame[] = [];
+    const app = {
+      artist: {
+        drawBonds: async (input: Frame) => {
+          drawn.push(input);
+        },
+        surfaceLayer: () => ({
+          dispose: () => {},
+          add: () => {},
+          setVisible: () => {},
+        }),
+      },
+      styleManager: { getAtomStyle: () => ({ color: "#808080" }) },
+    } as unknown as MolvisApp;
+    await pipeline.compute(0, app);
+
+    expect(drawn).toHaveLength(1);
+    expect(bondSet(drawn[0])).toEqual(new Set(["0-1", "2-3"]));
+  });
+
+  it("reuses the scene's Bonds layer instead of adding a second", () => {
+    const pipeline = new ModifierPipeline();
+    pipeline.addSource(new MemoryDataSource(makeFrame(["Li"], [0, 0, 0])));
+    const existing = new DrawBondModifier();
+    existing.enabled = false;
+    pipeline.addModifier(existing);
+    pipeline.addModifier(pairsModifier([ZR_O]));
+    pipeline.addModifier(new ComputeBondsModifier());
+    const layers = pipeline
+      .modifiers()
+      .filter((m) => m instanceof DrawBondModifier);
+    expect(layers).toEqual([existing]);
+  });
+});
+
+describe("ComputeBondsModifier pairs in a thin cell", () => {
+  const mockApp = {} as MolvisApp;
+  const TI_O = { a1: "Ti", a2: "O", min: 0, max: 2.3, polyhedra: true };
+
+  /** Cubic SrTiO3, one formula unit (a = 3.9 Å). */
+  function perovskite(): Frame {
+    const h = 3.9 / 2;
+    return withCell(
+      makeFrame(
+        ["Sr", "Ti", "O", "O", "O"],
+        [0, 0, 0, h, h, h, h, h, 0, h, 0, h, 0, h, h],
+      ),
+      3.9,
+    );
+  }
+
+  function pairsModifier(pairs: object[]): ComputeBondsModifier {
+    const mod = new ComputeBondsModifier();
+    mod.fromProjectParams({ criterion: "pairs", pairs });
+    return mod;
+  }
+
+  it("bonds the Ti to both images of each O: six bonds", () => {
+    const frame = perovskite();
+    const out = pairsModifier([TI_O]).apply(
+      frame,
+      createDefaultContext(frame, mockApp),
+    );
+    const bonds = out.get("bonds");
+    expect(bonds.nRows).toBe(6);
+    // Each Ti–O pair twice, through opposite images.
+    const images = ["image_a", "image_b", "image_c"].map(
+      (name) => bonds.copy(name) as Int32Array,
+    );
+    const reached = new Set<string>();
+    for (let b = 0; b < 6; b++) {
+      reached.add([0, 1, 2].map((d) => images[d][b]).join(","));
+    }
+    expect(reached.size).toBeGreaterThan(1);
+  });
+
+  it("draws each Ti–O bond to its own image, 1.95 Å long", () => {
+    const frame = perovskite();
+    const out = pairsModifier([TI_O]).apply(
+      frame,
+      createDefaultContext(frame, mockApp),
+    );
+    const disp = computeBondMIDisplacements(
+      out,
+      out.get("atoms"),
+      out.get("bonds"),
+    );
+    if (!disp) throw new Error("no displacements");
+    const ends = new Set<string>();
+    for (let b = 0; b < 6; b++) {
+      const v = [disp[3 * b], disp[3 * b + 1], disp[3 * b + 2]];
+      expect(Math.hypot(v[0], v[1], v[2])).toBeCloseTo(1.95);
+      ends.add(v.map((c) => Math.round(c * 100)).join(","));
+    }
+    // ±x, ±y, ±z: the octahedron's six directions.
+    expect(ends.size).toBe(6);
+  });
+
+  it("publishes the Ti octahedron", () => {
+    const frame = perovskite();
+    const mod = pairsModifier([TI_O]);
+    const context = createDefaultContext(frame, mockApp);
+    mod.apply(frame, context);
+    const [octahedron] = context.polyhedra.get(mod.id) ?? [];
+    expect(octahedron.vertices.length / 3).toBe(6);
+  });
+
+  it("keeps one row per pair in a cell wide enough for the minimum image", () => {
+    const frame = withCell(makeFrame(["Zr", "O"], [0.5, 5, 5, 9.5, 5, 5]), 10);
+    const out = pairsModifier([ZR_O]).apply(
+      frame,
+      createDefaultContext(frame, mockApp),
+    );
+    expect(out.get("bonds").nRows).toBe(1);
+    expect(out.get("bonds").has("image_a")).toBe(false);
+  });
+});
+
+describe("ComputeBondsModifier pair patches", () => {
+  it("keeps its pair specs on a patch whose pairs is not a list", () => {
+    const mod = new ComputeBondsModifier();
+    mod.fromProjectParams({ criterion: "pairs", pairs: [ZR_O] });
+    mod.fromProjectParams({ pairs: { a1: "Zr" } });
+    expect(mod.pairs).toEqual([ZR_O]);
+    mod.fromProjectParams({ pairs: "Zr-O" });
+    expect(mod.pairs).toEqual([ZR_O]);
+    // A list replaces them, an empty one included.
+    mod.fromProjectParams({ pairs: [] });
+    expect(mod.pairs).toEqual([]);
+  });
+});
+
+describe("ComputeBondsModifier on a Boundary cluster", () => {
+  it("centres polyhedra on the cluster's atoms, not on added ligands", () => {
+    // Si–Si in a 4 Å cube: the boundary cluster is the cell's 8 corners;
+    // ligands added across its faces are Si too, and must not be centres.
+    const frame = withCell(makeFrame(["Si"], [0, 0, 0]), 4);
+    frame.setMeta("symops", ["x,y,z"]);
+    const shown = new BoundaryModifier().apply(
+      frame,
+      createDefaultContext(frame, {} as MolvisApp),
+    );
+    const clusterRows = shown.get("atoms").nRows;
+    const mod = new ComputeBondsModifier();
+    mod.fromProjectParams({
+      criterion: "pairs",
+      pairs: [{ a1: "Si", a2: "Si", min: 0, max: 4.1, polyhedra: true }],
+    });
+    const context = createDefaultContext(shown, {} as MolvisApp);
+    const out = mod.apply(shown, context);
+    expect(out.get("atoms").nRows).toBeGreaterThan(clusterRows);
+    const polyhedra = context.polyhedra.get(mod.id) ?? [];
+    expect(polyhedra.length).toBe(clusterRows);
+    expect(polyhedra.every((p) => p.center < clusterRows)).toBe(true);
   });
 });

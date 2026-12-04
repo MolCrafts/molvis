@@ -35,6 +35,7 @@ describe("categorical palettes", () => {
     expect(listPaletteDefinitions()).toEqual([
       { name: "cpk", kind: "element", size: 118 },
       { name: "ovito", kind: "categorical", size: 9 },
+      { name: "vesta", kind: "element", size: 108 },
       { name: "vivid", kind: "element", size: 118 },
     ]);
 
@@ -118,5 +119,22 @@ describe("hexToLinearRgb", () => {
     expect(r1).toBeCloseTo(r2, 5);
     expect(g1).toBeCloseTo(g2, 5);
     expect(b1).toBeCloseTo(b2, 5);
+  });
+});
+
+describe("vesta element palette", () => {
+  it("looks up VESTA's own colours", () => {
+    const vesta = getColorMap("vesta");
+    // sRGB 0–255 triples from VESTA's table.
+    expect(vesta.colorForKey("Li")).toEqual(hexToLinearRgb("#86DF73"));
+    expect(vesta.colorForKey("O")).toEqual(hexToLinearRgb("#FE0300"));
+    expect(vesta.colorForKey("La")).toEqual(hexToLinearRgb("#5AC449"));
+    expect(vesta.colorForKey("Zr")).toEqual(hexToLinearRgb("#00FF00"));
+  });
+
+  it("lists entries in periodic order with no element missing a colour", () => {
+    const { entries } = getPaletteDefinition("vesta");
+    expect(entries[0].label).toBe("H");
+    expect(entries.every((e) => /^#[0-9A-F]{6}$/.test(e.color))).toBe(true);
   });
 });

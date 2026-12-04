@@ -81,6 +81,7 @@ export {
   sectionUpdatesAt,
 } from "./mrec_store";
 export { mrecSourceHandleFor, openMrecTrajectory } from "./mrec_stream";
+export { fetchPubChem3DFrame } from "./pubchem";
 export {
   canStream,
   decideIngest,
@@ -645,6 +646,18 @@ class LoadReport {
     );
   }
 
+  failed(error: unknown): void {
+    if (error instanceof BondMappingCancelledError) {
+      this.say(error.message);
+    } else {
+      this.app.events.emit("status-message", {
+        type: "error",
+        text: `Could not open ${this.filename}.`,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   private say(text: string, type: "info" | "success" = "info"): void {
     this.app.events.emit("status-message", { text, type });
   }
@@ -681,20 +694,25 @@ export async function loadFileContent(
   if (typeof content === "string" || content instanceof Uint8Array) {
     const report = new LoadReport(app, filename, content.length);
     report.parsing(format);
-    const bundle =
-      typeof content === "string"
-        ? loadTextTrajectory(content, filename, format)
-        : loadBinaryTrajectory(content, filename, format);
-    report.parsed();
-    await commitLoadedTrajectory(
-      app,
-      bundle.trajectory,
-      bundle.dispose,
-      filename,
-      mode,
-      pickBondMapping,
-    );
-    report.done();
+    try {
+      const bundle =
+        typeof content === "string"
+          ? loadTextTrajectory(content, filename, format)
+          : loadBinaryTrajectory(content, filename, format);
+      report.parsed();
+      await commitLoadedTrajectory(
+        app,
+        bundle.trajectory,
+        bundle.dispose,
+        filename,
+        mode,
+        pickBondMapping,
+      );
+      report.done();
+    } catch (error) {
+      report.failed(error);
+      throw error;
+    }
     return;
   }
   // mrec store record: the same ingress as every other store shape — the

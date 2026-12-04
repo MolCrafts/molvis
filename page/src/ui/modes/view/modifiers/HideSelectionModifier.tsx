@@ -1,9 +1,29 @@
+import { Label, makeStyles, tokens } from "@fluentui/react-components";
+
 import type {
   HideSelectionModifier as CoreHideModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Label } from "@molcrafts/ui";
+
 import type React from "react";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  text: {
+    fontFamily: tokens.fontFamilyMonospace,
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 interface ModifierProps {
   modifier: CoreHideModifier;
@@ -20,18 +40,15 @@ export const HideSelectionModifier: React.FC<ModifierProps> = ({
   modifier,
   app,
 }) => {
+  const styles = useStyles();
+
   const count = app ? modifier.hiddenCount : 0;
 
   return (
-    <fieldset
-      disabled={!app}
-      className="m-0 min-w-0 space-y-4 border-0 p-0 text-label"
-    >
-      <div className="flex items-center justify-between">
+    <fieldset disabled={!app} className={styles.fieldset}>
+      <div className={styles.row}>
         <Label>Hidden atoms</Label>
-        <span className="font-mono text-muted-foreground">
-          {count.toLocaleString()}
-        </span>
+        <span className={styles.text}>{count.toLocaleString()}</span>
       </div>
     </fieldset>
   );

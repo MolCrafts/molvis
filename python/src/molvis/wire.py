@@ -24,6 +24,7 @@ dtypes with checked, lossless conversions; native Blocks retain storage dtypes.
 
 from __future__ import annotations
 
+import json
 import re
 import warnings
 from collections.abc import Mapping, Sequence
@@ -359,7 +360,7 @@ def encode_frame(
     if box is not None:
         payload["box"] = encode_box(box, carrier=carrier)
 
-    meta = _scalar_meta(
+    meta = _wire_meta(
         raw.get("meta") if raw.get("meta") is not None else raw.get("metadata")
     )
     if meta:
@@ -377,25 +378,49 @@ def _block_columns(block_name: str, raw_columns: Any) -> Mapping[str, Any]:
     raise WireError(f"block {block_name!r} must be a mapping of column → array")
 
 
-def _scalar_meta(metadata: Any) -> dict[str, Any]:
-    """Keep the numeric metadata molrs can store per frame (``setMeta``).
+def _wire_meta(metadata: Any) -> dict[str, Any]:
+    """The frame metadata the browser's molrs frame stores (``setMeta``),
+    each value in its wire form:
+
+    - a finite float: a JSON number (``f64``);
+    - an integer: ``{"dtype": "i64" | "u64", "data": "<decimal>"}``, so JSON
+      never rounds it;
+    - a string: ``{"dtype": "string", "data": "..."}``;
+    - a JSON document — a list or an object, such as the ``symops`` a CIF
+      crystal states: ``{"dtype": "json", "data": ...}``.
 
     Accepts both the wire/dict key ``metadata`` and a molrs ``Frame.meta`` map
-    (values may be bare numbers or ``molpy.core.MetaValue``).
+    (values may be bare or ``molpy.core.MetaValue``). Booleans and the
+    fixed-length vectors (``f64x3`` …) are outside this contract and left out.
 
-    Integers use a dtype tag and decimal text so JSON never rounds i64/u64.
-    Non-numeric metadata is outside this scalar RPC contract.
+    The page stores each value by its JS type, so only what keeps its type
+    there is sent as JSON: a ``json`` value that is a scalar travels as that
+    scalar (a string, a number), and a list of exactly three booleans — which
+    the page would store as ``bool3`` — is left out. A value the wire cannot
+    carry (a non-finite number, alone or inside a document; what JSON cannot
+    hold) is left out with a :class:`UserWarning`, never failing the frame.
     """
     if not isinstance(metadata, Mapping):
         return {}
+    dtype_of = getattr(metadata, "dtype", None)
     out: dict[str, Any] = {}
     for key, value in metadata.items():
+        dtype = dtype_of(key) if callable(dtype_of) else None
         # molpy.core.MetaValue carries .value / .dtype
         if hasattr(value, "value") and hasattr(value, "dtype"):
+            dtype = value.dtype
             value = getattr(value, "value", value)
             # Nested F64(...) wrappers expose .value again in some builds.
             if hasattr(value, "value"):
                 value = value.value
+        if isinstance(value, (list, tuple, Mapping)) and dtype in (None, "json"):
+            document = _json_document(key, value)
+            if document is not None:
+                out[str(key)] = {"dtype": "json", "data": document}
+            continue
+        if isinstance(value, str):
+            out[str(key)] = {"dtype": "string", "data": value}
+            continue
         if isinstance(value, bool):
             continue
         if isinstance(value, (int, np.integer)):
@@ -410,7 +435,41 @@ def _scalar_meta(metadata: Any) -> dict[str, Any]:
             number = float(value)
             if np.isfinite(number):
                 out[str(key)] = number
+            else:
+                _left_out(key, f"{number} is not a finite number")
     return out
+
+
+def _left_out(key: Any, why: str) -> None:
+    warnings.warn(f"frame meta {key!r} is not sent to the page: {why}", UserWarning, stacklevel=4)
+
+
+def _json_document(key: Any, value: Any) -> Any:
+    """``value`` as plain JSON: ``frame.meta`` hands a JSON array out as a
+    tuple and an object as a read-only mapping. ``None`` (with a warning) for
+    what JSON cannot hold (NaN, an arbitrary object) and for a list of three
+    booleans, which the page would store as ``bool3``.
+    """
+
+    def plain(item: Any) -> Any:
+        if isinstance(item, (list, tuple)):
+            return [plain(v) for v in item]
+        if isinstance(item, Mapping) or hasattr(item, "items"):
+            return {str(k): plain(v) for k, v in item.items()}
+        if isinstance(item, np.generic):
+            return item.item()
+        return item
+
+    document = plain(value)
+    if isinstance(document, list) and len(document) == 3 and all(isinstance(v, bool) for v in document):
+        _left_out(key, "three booleans would reach the page as bool3, not JSON")
+        return None
+    try:
+        json.dumps(document, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        _left_out(key, f"not a JSON document ({exc})")
+        return None
+    return document
 
 
 def encode_box(box: Any, *, carrier: Any = None) -> dict[str, Any]:
@@ -583,7 +642,15 @@ def decode_frame(payload: Any, buffers: Sequence[Any] = ()) -> mp.Frame:
     if isinstance(meta, Mapping) and meta:
         decoded_meta = {}
         for key, value in meta.items():
-            if isinstance(value, Mapping):
+            if isinstance(value, Mapping) and value.get("dtype") == "string":
+                if not isinstance(value.get("data"), str):
+                    raise WireError(f"meta.{key}: expected string data")
+                decoded_meta[str(key)] = MetaValue("string", value["data"])
+            elif isinstance(value, Mapping) and value.get("dtype") == "json":
+                if "data" not in value:
+                    raise WireError(f"meta.{key}: json metadata has no data")
+                decoded_meta[str(key)] = MetaValue("json", value["data"])
+            elif isinstance(value, Mapping):
                 dtype, data = value.get("dtype"), value.get("data")
                 if (
                     dtype not in ("i64", "u64")

@@ -26,6 +26,22 @@ export enum ModifierCapability {
   ProducesGeometry = "produces-geometry",
   /** Performs render side-effects via ctx.app.artist. */
   Draws = "draws",
+  /**
+   * Reads the frame as one periodic cell (tiles it, follows atoms across
+   * it). Placed before any {@link EndsPeriodicCell} step.
+   */
+  NeedsPeriodicCell = "needs-periodic-cell",
+  /**
+   * Turns the periodic cell into a finite set of atoms (a crystal viewer's
+   * boundary copies): steps after it see no periodicity.
+   */
+  EndsPeriodicCell = "ends-periodic-cell",
+  /**
+   * Writes the frame's `bonds` block from geometry (`Create bonds`). Placed
+   * after every {@link EndsPeriodicCell} step: Boundary copies atoms alone
+   * and cannot carry a bonds block, and the bonds belong to its copies.
+   */
+  PerceivesBonds = "perceives-bonds",
 }
 
 /**
@@ -51,6 +67,30 @@ export function producesGeometry(
   return (
     modifier.capabilities.has(ModifierCapability.ProducesGeometry) &&
     typeof (modifier as Partial<GeometryProducer>).createDraw === "function"
+  );
+}
+
+/**
+ * A modifier whose output only a shared draw layer paints: `Create bonds`
+ * writes the frame's `bonds` block, and only a `Bonds` layer draws bonds. A
+ * file read without bonds never auto-attached that layer, so the perceived
+ * topology would go unseen.
+ *
+ * Unlike a {@link GeometryProducer}'s companion, the layer is shared, not
+ * owned: one `Bonds` layer paints every bond in the frame, whoever made it.
+ * {@link ModifierPipeline.addModifier} adds it only when no layer of that
+ * name is present.
+ */
+export interface SharedDrawUser {
+  /** Build the shared draw layer; only called when the pipeline lacks one. */
+  createSharedDraw(): Modifier;
+}
+
+export function usesSharedDraw(
+  modifier: Modifier,
+): modifier is Modifier & SharedDrawUser {
+  return (
+    typeof (modifier as Partial<SharedDrawUser>).createSharedDraw === "function"
   );
 }
 

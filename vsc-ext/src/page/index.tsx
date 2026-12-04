@@ -1,3 +1,6 @@
+import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
+
 /**
  * Full product shell for VS Code (`MolVis: Open Page`).
  *
@@ -22,19 +25,6 @@ function hideLoading(): void {
   loading?.classList.add("molvis-loading--hidden");
 }
 
-function showLoadingError(message: string): void {
-  if (!loading) return;
-  loading.classList.remove("molvis-loading--hidden");
-  loading.replaceChildren();
-  const text = document.createElement("div");
-  text.className = "molvis-loading__label";
-  text.style.color = "#ff6b6b";
-  text.style.maxWidth = "80%";
-  text.style.textAlign = "center";
-  text.textContent = message;
-  loading.appendChild(text);
-}
-
 if (!container) {
   console.error("[MolVis] #root missing — Open Page webview cannot mount");
 } else {
@@ -51,10 +41,20 @@ if (!container) {
           });
         })
         .catch((error: unknown) => {
-          showLoadingError(
-            "Failed to load MolVis. See developer tools for details.",
+          loading?.classList.remove("molvis-loading--hidden");
+          if (loading) {
+            const releaseTheme = observeNativeTheme(loading);
+            window.addEventListener("beforeunload", releaseTheme, {
+              once: true,
+            });
+          }
+          loading?.replaceChildren(
+            createNativeErrorBar({
+              sentence: "Could not open MolVis.",
+              detail: error instanceof Error ? error.message : String(error),
+            }),
           );
-          throw error;
+          console.error(error);
         });
     });
   });

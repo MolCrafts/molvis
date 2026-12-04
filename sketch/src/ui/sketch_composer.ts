@@ -1,8 +1,30 @@
+import type { Dialog } from "@fluentui/web-components/dialog/class.js";
+import type { TextInput } from "@fluentui/web-components/text-input/class.js";
+import type { TextArea } from "@fluentui/web-components/textarea/class.js";
+import type { ToggleButton } from "@fluentui/web-components/toggle-button/class.js";
 import {
   defineMolvisElementPicker,
   type MolvisElementPickerElement,
 } from "@molcrafts/molvis-core/element-picker";
+import { productMark } from "@molcrafts/molvis-core/native-chrome";
+import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
+import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import { saveBlob } from "@molcrafts/molvis-core/save-file";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
+import {
+  type AnnotationCorner,
+  annotationLabel,
+  annotationText,
+  type BracketVariant,
+  DEFAULT_ANNOTATION_FILL,
+  DEFAULT_ANNOTATION_STROKE,
+  DEFAULT_BRACKET_LABEL,
+  DEFAULT_TEXT_ANNOTATION,
+  type SketchAnnotation,
+  type SketchDocument,
+  withAnnotationLabel,
+} from "../annotations";
+import { DEFAULT_BOND_SCREEN_PX } from "../board/coords";
 import {
   SketchBoard,
   type SketchBoardOptions,
@@ -15,22 +37,25 @@ import {
 import { fragmentPreviewSvg } from "../geometry/fragment_preview";
 import {
   DEFAULT_FRAGMENT_ID,
-  type FragmentTemplate,
   listFragmentCategories,
 } from "../geometry/fragment_templates";
+import { depictionInk } from "../style/depiction-tokens";
+import { canvasTheme } from "../style/tokens";
 import {
-  bondOrderIcon,
-  chargeDeltaIcon,
-  ICONS,
-  parseSvgMarkup,
-  ringSizeIcon,
-  stereoModeIcon,
-} from "./icons";
-import { ensureComposerStyles } from "./styles";
+  anchorSketchPopup,
+  createSketchCommandMenu,
+  sketchCommandHint,
+} from "./command_menu";
+import { BRACKET_CHOICES, renderFigureProperties } from "./figure_properties";
+import { showSketchExport } from "./image_export_dialog";
+import { sketchDialog } from "./sketch_dialog";
+import { composerStyles } from "./styles";
+import { toolIcon } from "./tool_icons";
 import {
-  readCanvasThemeFromHost,
-  readCustomDefaultFromHost,
-} from "./theme_bridge";
+  activateSketchTextArea,
+  sketchColorChoice,
+  sketchValue,
+} from "./value_field";
 
 /** `edit` is the editor; `readonly` is a preview that cannot change the molecule. */
 export type SketchMode = "readonly" | "edit";
@@ -55,20 +80,6 @@ export interface SketchComposerOptions {
   onExportFile?: (blob: Blob, filename: string) => void | Promise<void>;
 }
 
-const TOOL_HELP: Record<SketchTool, string> = {
-  select: "Click or drag content; drag empty paper to box-select.",
-  erase: "Click an atom or bond to remove it.",
-  bond: "Drag from an atom or empty paper; click a bond to change order.",
-  atom: "Choose an element, then click paper or an existing atom.",
-  ring: "Click paper, an atom, or a bond to place or fuse a ring.",
-  chain:
-    "Press and drag from an atom or empty paper; farther makes more bonds.",
-  charge: "Choose + or −, then click an atom.",
-  stereo: "Choose a wedge style, then click a single bond.",
-  fragment:
-    "Pick a fragment template, then click paper or an atom to place it.",
-};
-
 /** Quick picks in the atom-tool assoc rail (full table stays on the picker). */
 const COMMON_ELEMENTS = [
   "C",
@@ -81,29 +92,88 @@ const COMMON_ELEMENTS = [
   "Cl",
   "Br",
   "I",
+  "*",
 ] as const;
 
 const CHEM_TOOLS: Array<{
-  id: SketchTool;
+  id: Exclude<SketchTool, "annotation">;
   label: string;
-  icon: string;
-  group: "edit" | "draw" | "decorate";
 }> = [
-  { id: "select", label: "Select", icon: "select", group: "edit" },
-  { id: "erase", label: "Erase", icon: "erase", group: "edit" },
-  { id: "bond", label: "Bond", icon: "bond", group: "draw" },
-  { id: "atom", label: "Atom", icon: "atom", group: "draw" },
-  { id: "ring", label: "Ring", icon: "ring", group: "draw" },
-  {
-    id: "fragment",
-    label: "Fragment templates",
-    icon: "fragment",
-    group: "draw",
-  },
-  { id: "chain", label: "Chain", icon: "chain", group: "draw" },
-  { id: "charge", label: "Charge", icon: "charge", group: "decorate" },
-  { id: "stereo", label: "Stereo", icon: "stereo", group: "decorate" },
+  { id: "select", label: "Select" },
+  { id: "pan", label: "Pan" },
+  { id: "bond", label: "Bond" },
+  { id: "chain", label: "Chain" },
+  { id: "ring", label: "Ring" },
+  { id: "atom", label: "Atom" },
+  { id: "charge", label: "Charge" },
+  { id: "stereo", label: "Stereo" },
+  { id: "erase", label: "Erase" },
 ];
+
+const FIGURE_TOOLS = [
+  {
+    kind: "text",
+    name: "Text",
+    preset: DEFAULT_TEXT_ANNOTATION,
+  },
+  {
+    kind: "rectangle",
+    name: "Rectangle",
+    preset: { kind: "rectangle", x: 0, y: 0, width: 4, height: 2.5 },
+  },
+  {
+    kind: "ellipse",
+    name: "Circle or ellipse",
+    preset: {
+      kind: "ellipse",
+      x: 0,
+      y: 0,
+      width: 1.4,
+      height: 1.4,
+    },
+  },
+  {
+    kind: "bracket",
+    name: "Repeat brackets",
+    preset: {
+      kind: "bracket",
+      x: 0,
+      y: 0,
+      width: 2.5,
+      height: 1.6,
+      variant: "square",
+    },
+  },
+] as const satisfies ReadonlyArray<{
+  kind: SketchAnnotation["kind"];
+  name: string;
+  preset: SketchAnnotation;
+}>;
+
+const FIGURE_SHORTCUTS: Partial<Record<SketchAnnotation["kind"], string>> = {
+  rectangle: "r",
+  ellipse: "o",
+  text: "t",
+};
+
+const FIGURE_VARIANTS = {
+  rectangle: [
+    { id: "sharp", name: "Rectangle" },
+    { id: "rounded", name: "Rounded rectangle" },
+  ],
+  ellipse: [
+    { id: "ellipse", name: "Ellipse" },
+    { id: "circle", name: "Circle" },
+  ],
+  bracket: BRACKET_CHOICES,
+} as const;
+
+const CORNER_NAMES: Record<AnnotationCorner, string> = {
+  topLeft: "top-left",
+  topRight: "top-right",
+  bottomRight: "bottom-right",
+  bottomLeft: "bottom-left",
+};
 
 /**
  * Host shell for {@link SketchBoard}: optional icon-only tool rails (top common,
@@ -124,6 +194,26 @@ export class SketchComposer {
   readonly extraSlot: HTMLElement;
 
   private readonly gui: boolean;
+  private readonly figureButtons = new Map<
+    SketchAnnotation["kind"],
+    ToggleButton
+  >();
+  private readonly properties = document.createElement("aside");
+  private propertiesOpen = false;
+  private editingProperties = false;
+  private propertiesToggle?: ToggleButton;
+  private zoomLevel?: HTMLElement;
+  private figureLockHint?: HTMLElement;
+  private figureLock?: ToggleButton;
+  private bracketCorner: AnnotationCorner = "bottomRight";
+  private inlineTextEditor: TextInput | TextArea | null = null;
+  private figureKind: SketchAnnotation["kind"] = "text";
+  private readonly figurePresets = new Map<
+    SketchAnnotation["kind"],
+    SketchAnnotation
+  >(FIGURE_TOOLS.map(({ kind, preset }) => [kind, preset]));
+  private circleTool = false;
+  private renderedFigure?: string;
   private readonly readonlyMode: boolean;
   /**
    * Read-only only: the empty row above the board where a host mounts the
@@ -131,73 +221,21 @@ export class SketchComposer {
    */
   readonly previewSlot: HTMLElement | null = null;
   private readonly onExportFile?: SketchComposerOptions["onExportFile"];
-  /** Explicit theme from options — CSS host bridge must not clobber these. */
+  /** The caller may override individual canvas paints. */
   private readonly explicitTheme: Partial<SketchRenderTheme>;
   private canvas: HTMLCanvasElement;
   private stage: HTMLElement;
-  private commonBar: HTMLElement | null = null;
+  readonly commonBar: HTMLElement | null = null;
   private chemBar: HTMLElement | null = null;
   private assocBar: HTMLElement | null = null;
   private container: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private unsubscribe: (() => void) | null = null;
-  private toolButtons = new Map<SketchTool, HTMLButtonElement>();
-  private orderButtons = new Map<1 | 2 | 3, HTMLButtonElement>();
-  private elementPicker: MolvisElementPickerElement | null = null;
-  private renderedAssocTool: SketchTool | null = null;
-  private exportMenu: HTMLElement | null = null;
-  private exportButton: HTMLButtonElement | null = null;
-  private fragmentMenu: HTMLElement | null = null;
-  private fragmentButton: HTMLButtonElement | null = null;
-  private openSubmenuId: string | null = null;
-  /** Wide-mode icon cluster in the common rail. */
-  private commonInline: HTMLElement | null = null;
-  private commonOverflowBtn: HTMLButtonElement | null = null;
-  private commonOverflowMenu: HTMLElement | null = null;
-  private commonRailObserver: ResizeObserver | null = null;
-  private extraSlotObserver: MutationObserver | null = null;
-  /** Cancels in-flight multi-frame compact remeasures. */
-  private compactRemeasureToken = 0;
-  private readonly onHostThemeChange = (): void => {
-    this.syncCanvasThemeFromHost(false);
-  };
-  private readonly onDocPointerDown = (event: PointerEvent) => {
-    const target = event.target as Node | null;
-    if (
-      this.exportMenu &&
-      this.exportButton &&
-      target &&
-      !this.exportMenu.contains(target) &&
-      !this.exportButton.contains(target)
-    ) {
-      this.setExportMenuOpen(false);
-    }
-    if (
-      this.commonOverflowMenu &&
-      this.commonOverflowBtn &&
-      target &&
-      !this.commonOverflowMenu.contains(target) &&
-      !this.commonOverflowBtn.contains(target)
-    ) {
-      this.setCommonOverflowOpen(false);
-    }
-    if (
-      this.fragmentMenu &&
-      this.fragmentButton &&
-      target &&
-      !this.fragmentMenu.contains(target) &&
-      !this.fragmentButton.contains(target)
-    ) {
-      this.setFragmentMenuOpen(false);
-    }
-  };
-  private readonly onDocKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      this.setExportMenuOpen(false);
-      this.setCommonOverflowOpen(false);
-      this.setFragmentMenuOpen(false);
-    }
-  };
+  private releaseTheme?: () => void;
+  private readonly toolButtons = new Map<SketchTool, ToggleButton>();
+  private readonly commands: [string, HTMLElement][] = [];
+  private readonly optionUpdates: Array<() => void> = [];
+  private renderedTool?: SketchTool;
 
   constructor(options: SketchComposerOptions) {
     this.gui = options.gui !== false;
@@ -209,28 +247,48 @@ export class SketchComposer {
     this.readonlyMode = options.mode === "readonly";
     this.onExportFile = options.onExportFile;
     this.explicitTheme = options.theme ?? {};
-    this.board = new SketchBoard(options.board);
+    this.board = new SketchBoard({
+      ...options.board,
+      onPlaceText:
+        this.gui && !this.readonlyMode
+          ? (item) =>
+              this.editAnnotationText({
+                ...item,
+                label: { ...item.label, text: "" },
+              })
+          : options.board?.onPlaceText,
+      onPaint: () => {
+        if (this.zoomLevel)
+          this.zoomLevel.textContent = `${Math.round(
+            (this.board.viewport.getScale() / DEFAULT_BOND_SCREEN_PX) * 100,
+          )}%`;
+        options.board?.onPaint?.();
+      },
+    });
+
     this.board.setTheme({
       ...DEFAULT_THEME,
       ...this.explicitTheme,
     });
     this.board.setRingTemplate(6, "benzene");
     this.board.setFragmentTemplate(DEFAULT_FRAGMENT_ID);
-    this.board.setTool("bond");
+    this.board.setTool("select");
 
-    ensureComposerStyles();
     if (this.gui) {
       defineMolvisElementPicker();
     }
 
     this.root = document.createElement("section");
+    const style = document.createElement("style");
+    style.textContent = composerStyles;
+    this.root.append(style);
     this.root.className = "molvis-sketch-composer";
     this.root.setAttribute("aria-label", "Molecule sketch composer");
     this.root.dataset.gui = this.gui ? "true" : "false";
     this.root.dataset.readonly = this.readonlyMode ? "true" : "false";
 
     this.extraSlot = document.createElement("div");
-    this.extraSlot.className = "msk-extra-slot";
+    this.extraSlot.className = "molvis-sketch-composer__host-commands";
 
     this.stage = document.createElement("div");
     this.stage.className = "molvis-sketch-composer__stage";
@@ -250,7 +308,7 @@ export class SketchComposer {
       this.chemBar = document.createElement("div");
       this.chemBar.className = "molvis-sketch-composer__chem";
       this.chemBar.setAttribute("role", "toolbar");
-      this.chemBar.setAttribute("aria-label", "Chem tools");
+      this.chemBar.setAttribute("aria-label", "Drawing tools");
       this.chemBar.setAttribute("aria-orientation", "vertical");
 
       this.assocBar = document.createElement("div");
@@ -259,13 +317,51 @@ export class SketchComposer {
       this.assocBar.setAttribute("aria-label", "Tool options");
     }
     if (showEditor && this.commonBar && this.chemBar && this.assocBar) {
-      this.root.append(this.commonBar, this.chemBar, this.stage, this.assocBar);
-      this.buildCommonRail();
-      this.buildChemRail();
+      this.properties.className = "molvis-sketch-properties";
+      this.properties.hidden = true;
+      this.commonBar.append(this.extraSlot);
+      this.root.append(
+        this.commonBar,
+        this.assocBar,
+        this.chemBar,
+        this.stage,
+        this.properties,
+      );
+      this.canvas.addEventListener("dblclick", (event) => {
+        if (event.button !== 0 || this.board.getTool() !== "select") return;
+        const rect = this.canvas.getBoundingClientRect();
+        const point = this.board.viewport.screenToDoc(
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+        );
+        const hit = this.board.hitAt(point);
+        const selection = this.board.getSelectedAnnotation();
+        if (hit.kind === "atom") {
+          this.editAtomText(hit.index);
+        } else if (
+          hit.kind === "annotation" &&
+          selection?.index === hit.index
+        ) {
+          this.editAnnotationText(selection.item, selection.index);
+        } else if (hit.kind === "none") {
+          const preset = this.figurePresets.get("text");
+          if (preset?.kind === "text")
+            this.editAnnotationText({
+              ...preset,
+              ...point,
+              label: { ...preset.label, text: "" },
+            });
+        }
+      });
+      this.canvas.addEventListener("wheel", () =>
+        this.inlineTextEditor?.blur(),
+      );
+      this.canvas.addEventListener("keydown", (event) =>
+        this.handleFigureShortcut(event),
+      );
     } else if (this.gui) {
       // Read-only: a slot for the shared preview header, not a hand-built rail.
       const header = document.createElement("div");
-      header.className = "molvis-sketch-composer__preview";
       this.root.append(header, this.stage);
       this.previewSlot = header;
     } else {
@@ -279,79 +375,41 @@ export class SketchComposer {
    * instance — including portal targets — without a full teardown.
    */
   mount(container: HTMLElement): void {
-    if (this.container === container && this.root.parentElement === container) {
-      return;
-    }
-
-    if (this.container) {
-      // Reparent only: board + listeners stay live.
-      this.resizeObserver?.disconnect();
-      this.resizeObserver = null;
-      this.commonRailObserver?.disconnect();
-      this.commonRailObserver = null;
-      container.appendChild(this.root);
-      this.container = container;
-      this.observeStageSize();
-      this.observeCommonRailWidth();
-      // Host CSS tokens may differ after pop-out / reparent.
-      this.syncCanvasThemeFromHost(false);
-      return;
-    }
-
+    if (this.container === container) return;
+    this.releaseTheme?.();
+    this.resizeObserver?.disconnect();
+    const mounted = this.container !== null;
     this.container = container;
     container.appendChild(this.root);
-    this.board.mount(this.canvas);
-    if (this.readonlyMode) this.board.setReadonly(true);
+    if (!mounted) {
+      this.board.mount(this.canvas);
+      if (this.readonlyMode) this.board.setReadonly(true);
+      if (this.chemBar) {
+        void import("./elements").then(() => {
+          if (!this.container || this.toolButtons.size) return;
+          this.buildTools();
+          this.syncUi();
+        });
+        this.unsubscribe = this.board.subscribe(() => this.syncUi());
+      }
+    }
     this.observeStageSize();
-    this.observeCommonRailWidth();
-    this.syncCanvasThemeFromHost(true);
-    if (typeof window !== "undefined") {
-      window.addEventListener("molvis:theme-change", this.onHostThemeChange);
-    }
-
-    if (this.gui) {
-      this.unsubscribe = this.board.subscribe(() => this.syncUi());
-      document.addEventListener("pointerdown", this.onDocPointerDown);
-      document.addEventListener("keydown", this.onDocKeyDown);
-      this.syncUi();
-    }
+    let first = !mounted;
+    this.releaseTheme = observeNativeTheme(this.root, (theme) => {
+      this.board.setTheme({ ...canvasTheme(theme), ...this.explicitTheme });
+      if (first) this.board.setCustomColor(theme.colorBrandForeground1);
+      first = false;
+    });
   }
 
   unmount(): void {
+    this.closeInlineTextEditor();
     this.unsubscribe?.();
-    this.unsubscribe = null;
-    this.compactRemeasureToken += 1;
+    this.releaseTheme?.();
     this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-    this.commonRailObserver?.disconnect();
-    this.commonRailObserver = null;
-    this.extraSlotObserver?.disconnect();
-    this.extraSlotObserver = null;
-    if (typeof window !== "undefined") {
-      window.removeEventListener("molvis:theme-change", this.onHostThemeChange);
-    }
-    document.removeEventListener("pointerdown", this.onDocPointerDown);
-    document.removeEventListener("keydown", this.onDocKeyDown);
     this.board.unmount();
     this.root.remove();
     this.container = null;
-  }
-
-  /**
-   * Resolve full canvas theme from `--msk-*` tokens after mount.
-   * Explicit `options.theme` fields always win over the host bridge.
-   *
-   * @param syncCustomDefault - set once on first mount so the color picker
-   *   tracks `--msk-custom-default`; later theme changes leave the user's swatch.
-   */
-  private syncCanvasThemeFromHost(syncCustomDefault = false): void {
-    this.board.setTheme({
-      ...readCanvasThemeFromHost(this.root, DEFAULT_THEME),
-      ...this.explicitTheme,
-    });
-    if (syncCustomDefault) {
-      this.board.setCustomColor(readCustomDefaultFromHost(this.root));
-    }
   }
 
   private observeStageSize(): void {
@@ -369,823 +427,983 @@ export class SketchComposer {
 
   setDisabled(disabled: boolean): void {
     this.board.setDisabled(disabled);
-    this.root.dataset.disabled = disabled ? "true" : "false";
+    if (disabled) {
+      this.closeInlineTextEditor();
+      this.root.querySelector<Dialog>("fluent-dialog")?.hide();
+    }
+    if (this.chemBar) this.chemBar.inert = disabled;
     this.syncUi();
   }
 
-  setGui(gui: boolean): void {
-    if (gui === this.gui) return;
-    // Dynamic toggle would rebuild rails; keep mount-time only for v1.
-    throw new Error(
-      "SketchComposer gui is fixed at construction; remount with { gui } to change",
-    );
-  }
-
-  getGui(): boolean {
-    return this.gui;
-  }
-
-  private iconBtn(
-    label: string,
-    iconKey: string | null,
-    onClick: () => void,
-    opts?: { icon?: SVGSVGElement | HTMLElement; className?: string },
-  ): HTMLButtonElement {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = opts?.className ? `msk-btn ${opts.className}` : "msk-btn";
-    btn.title = label;
-    btn.setAttribute("aria-label", label);
-    if (opts?.icon) {
-      btn.appendChild(opts.icon);
-    } else if (iconKey && ICONS[iconKey]) {
-      btn.appendChild(ICONS[iconKey]());
-    }
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onClick();
-    });
-    btn.addEventListener("pointerdown", (e) => e.stopPropagation());
-    return btn;
-  }
-
-  private sep(parent: HTMLElement): void {
-    const el = document.createElement("div");
-    el.className = "msk-sep";
-    el.setAttribute("role", "separator");
-    parent.appendChild(el);
-  }
-
-  private buildCommonRail(): void {
-    const bar = this.commonBar;
-    if (!bar) return;
-
-    // Wide: icon cluster. Narrow: hidden; actions live in the ⋯ menu.
-    const inline = document.createElement("div");
-    inline.className = "msk-common-inline";
-    this.commonInline = inline;
-
-    inline.appendChild(
-      this.iconBtn("Undo", "undo", () => {
-        this.board.undo();
-      }),
-    );
-    inline.appendChild(
-      this.iconBtn("Redo", "redo", () => {
-        this.board.redo();
-      }),
-    );
-    this.sep(inline);
-    inline.appendChild(
-      this.iconBtn("Clear", "clear", () => {
-        this.board.clear();
-      }),
-    );
-    inline.appendChild(
-      this.iconBtn("Fit", "fit", () => {
-        this.board.fitToView();
-      }),
-    );
-    this.sep(inline);
-
-    const exportControl = document.createElement("div");
-    exportControl.className = "msk-export";
-    this.exportMenu = document.createElement("div");
-    this.exportMenu.className = "msk-menu";
-    this.exportMenu.hidden = true;
-    this.exportMenu.setAttribute("role", "menu");
-    this.exportMenu.setAttribute("aria-label", "Export format");
-
-    this.exportButton = this.iconBtn("Export", "export", () => {
-      this.setCommonOverflowOpen(false);
-      this.setExportMenuOpen(!!this.exportMenu?.hidden);
-    });
-    this.exportButton.setAttribute("aria-haspopup", "menu");
-    this.exportButton.setAttribute("aria-expanded", "false");
-
-    this.exportMenu.appendChild(
-      this.menuOption(
-        "SVG",
-        () => void this.exportSketch("svg"),
-        "Export as SVG",
-      ),
-    );
-    this.exportMenu.appendChild(
-      this.menuOption(
-        "PNG",
-        () => void this.exportSketch("png"),
-        "Export as PNG",
-      ),
-    );
-    exportControl.append(this.exportButton, this.exportMenu);
-    inline.appendChild(exportControl);
-
-    // Narrow: single ⋯ menu with the same actions (icon + label).
-    const overflow = document.createElement("div");
-    overflow.className = "msk-common-overflow";
-
-    this.commonOverflowMenu = document.createElement("div");
-    this.commonOverflowMenu.className = "msk-menu msk-common-overflow-menu";
-    this.commonOverflowMenu.hidden = true;
-    this.commonOverflowMenu.setAttribute("role", "menu");
-    this.commonOverflowMenu.setAttribute("aria-label", "Edit actions");
-
-    const addOverflowItem = (
+  private buildTools(): void {
+    const wide = document.createElement("div");
+    wide.className = "molvis-sketch-composer__actions";
+    type Icon = Parameters<typeof toolIcon>[0];
+    const more = createSketchCommandMenu("More sketch commands", "more");
+    more.menu.className = "molvis-sketch-more";
+    const addCommand = (
+      parent: HTMLElement,
       label: string,
-      iconKey: string,
       action: () => void,
-      dataKey: string,
+      icon?: Icon,
+      shortcut?: string,
     ) => {
-      const item = this.menuOptionIcon(label, iconKey, () => {
-        this.setCommonOverflowOpen(false);
-        action();
-      });
-      item.dataset.commonAction = dataKey;
-      this.commonOverflowMenu?.appendChild(item);
-    };
-    addOverflowItem("Undo", "undo", () => this.board.undo(), "undo");
-    addOverflowItem("Redo", "redo", () => this.board.redo(), "redo");
-    addOverflowItem("Clear", "clear", () => this.board.clear(), "clear");
-    addOverflowItem("Fit", "fit", () => this.board.fitToView(), "fit");
-    addOverflowItem(
-      "Export SVG",
-      "export",
-      () => void this.exportSketch("svg"),
-      "export-svg",
-    );
-    addOverflowItem(
-      "Export PNG",
-      "export",
-      () => void this.exportSketch("png"),
-      "export-png",
-    );
-
-    this.commonOverflowBtn = this.iconBtn("Edit actions", "more", () => {
-      this.setExportMenuOpen(false);
-      this.setCommonOverflowOpen(!!this.commonOverflowMenu?.hidden);
-    });
-    this.commonOverflowBtn.setAttribute("aria-haspopup", "menu");
-    this.commonOverflowBtn.setAttribute("aria-expanded", "false");
-
-    overflow.append(this.commonOverflowBtn, this.commonOverflowMenu);
-
-    bar.append(inline, overflow, this.extraSlot);
-  }
-
-  private setCommonOverflowOpen(open: boolean): void {
-    if (!this.commonOverflowMenu || !this.commonOverflowBtn) return;
-    this.commonOverflowMenu.hidden = !open;
-    this.commonOverflowBtn.setAttribute(
-      "aria-expanded",
-      open ? "true" : "false",
-    );
-    if (open) {
-      this.syncCommonOverflowDisabled();
-      // Pin menu under the ⋯ button in viewport coords (survives overflow:hidden).
-      const r = this.commonOverflowBtn.getBoundingClientRect();
-      const menu = this.commonOverflowMenu;
-      menu.style.position = "fixed";
-      menu.style.top = `${r.bottom + 3}px`;
-      menu.style.left = `${Math.max(8, r.left)}px`;
-      menu.style.right = "auto";
-      menu.style.zIndex = "50";
-    }
-  }
-
-  private syncCommonOverflowDisabled(): void {
-    if (!this.commonOverflowMenu) return;
-    const state = this.board.getState();
-    for (const item of this.commonOverflowMenu.querySelectorAll<HTMLButtonElement>(
-      "[data-common-action]",
-    )) {
-      const key = item.dataset.commonAction ?? "";
-      if (key === "undo") item.disabled = state.disabled || !state.canUndo;
-      else if (key === "redo") item.disabled = state.disabled || !state.canRedo;
-      else if (
-        key === "clear" ||
-        key === "fit" ||
-        key === "export-svg" ||
-        key === "export-png"
-      ) {
-        item.disabled = state.disabled || state.atomCount === 0;
+      const inline = icon !== undefined;
+      const control = document.createElement(
+        inline ? "fluent-button" : "fluent-menu-item",
+      );
+      parent.append(control);
+      if (icon) {
+        control.append(toolIcon(icon));
+        control.setAttribute("icon-only", "");
+        parent.append(sketchCommandHint(control, label, shortcut));
+        control.setAttribute("size", "small");
+        if (label === "Clear") control.setAttribute("appearance", "subtle");
       } else {
-        item.disabled = state.disabled;
+        control.textContent = label;
       }
-    }
-  }
-
-  /**
-   * When the common rail is too narrow for the icon cluster, switch to a
-   * single ⋯ dropdown. Host {@link extraSlot} always stays visible.
-   *
-   * Measurement rules that previously failed on first open in a narrow drawer:
-   * - `avail > 0` was required → a 0-width pre-layout pass locked expanded.
-   * - Only `commonBar` was observed → host portals into `extraSlot` after mount
-   *   (pop-out / generate-3D) never remeasured, so icons stayed expanded and
-   *   clipped instead of collapsing to ⋯.
-   */
-  private updateCommonCompact(): void {
-    const bar = this.commonBar;
-    const inline = this.commonInline;
-    if (!bar || !inline) return;
-
-    // Measure icon cluster while forced expanded so content width is honest.
-    bar.dataset.compact = "false";
-    // Force a layout read so offsetWidth reflects the expanded state.
-    void bar.offsetWidth;
-
-    // Prefer sum of children — more reliable than scrollWidth under
-    // overflow:hidden ancestors that have not finished flex assignment.
-    let need = 0;
-    const kids = inline.children;
-    for (let i = 0; i < kids.length; i++) {
-      const el = kids[i] as HTMLElement;
-      need += el.offsetWidth || el.getBoundingClientRect().width;
-    }
-    if (kids.length > 1) {
-      // Matches `.msk-common-inline { gap: 1px }`
-      need += kids.length - 1;
-    }
-    if (need < 1) need = inline.scrollWidth;
-
-    const barW = bar.clientWidth || bar.getBoundingClientRect().width;
-    if (barW < 1) {
-      // Host not laid out yet (accordion just opened / drawer animating).
-      // Stay expanded for this frame and retry — do not lock a false "wide".
-      this.scheduleCommonCompactRemeasure(6);
-      return;
-    }
-
-    const extra = this.extraSlot.offsetWidth || 0;
-    // Leave a small gutter so ⋯ does not fight the host extra cluster.
-    const avail = barW - extra - 8;
-    const compact = need > avail;
-    bar.dataset.compact = compact ? "true" : "false";
-    if (!compact) {
-      this.setCommonOverflowOpen(false);
-    }
-  }
-
-  /** Multi-rAF remeasure after mount / portal inject / reparent. */
-  private scheduleCommonCompactRemeasure(frames = 4): void {
-    const token = ++this.compactRemeasureToken;
-    let left = frames;
-    const tick = () => {
-      if (token !== this.compactRemeasureToken) return;
-      this.updateCommonCompact();
-      if (--left > 0) requestAnimationFrame(tick);
+      control.addEventListener(inline ? "click" : "change", action);
+      this.commands.push([label, control]);
     };
-    requestAnimationFrame(tick);
-  }
-
-  private observeCommonRailWidth(): void {
-    if (!this.commonBar) return;
-
-    this.commonRailObserver?.disconnect();
-    this.extraSlotObserver?.disconnect();
-
-    if (typeof ResizeObserver !== "undefined") {
-      this.commonRailObserver = new ResizeObserver(() => {
-        this.updateCommonCompact();
-      });
-      // Bar, root, and host slot — any of these can change usable width.
-      this.commonRailObserver.observe(this.commonBar);
-      this.commonRailObserver.observe(this.root);
-      this.commonRailObserver.observe(this.extraSlot);
-      if (this.container) {
-        this.commonRailObserver.observe(this.container);
-      }
+    for (const [label, icon, shortcut, run] of [
+      ["Undo", "undo", `${getModifierName()}+Z`, () => this.board.undo()],
+      ["Redo", "redo", `${getModifierName()}+Shift+Z`, () => this.board.redo()],
+      [
+        "Clear",
+        "clear",
+        undefined,
+        () => {
+          const { dialog, action } = sketchDialog(
+            this.root,
+            "Clear the drawing?",
+          );
+          dialog.setAttribute("type", "alert");
+          action(
+            "Clear drawing",
+            () => {
+              this.board.clear();
+              dialog.hide();
+            },
+            true,
+          );
+          dialog.show();
+        },
+      ],
+    ] as const) {
+      if (label === "Clear") addCommand(more.list, label, run);
+      else addCommand(wide, label, run, icon, shortcut);
     }
-
-    // React portals into extraSlot after mount (pop-out, generate-3D) change
-    // `extra` width without always resizing the bar — remeasure on DOM mutations.
-    if (typeof MutationObserver !== "undefined") {
-      this.extraSlotObserver = new MutationObserver(() => {
-        this.scheduleCommonCompactRemeasure(3);
-      });
-      this.extraSlotObserver.observe(this.extraSlot, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-      });
-    }
-
-    this.scheduleCommonCompactRemeasure(6);
-  }
-
-  private menuOption(
-    label: string,
-    onSelect: () => void | Promise<void>,
-    ariaLabel?: string,
-  ): HTMLButtonElement {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.className = "msk-menu-option";
-    option.setAttribute("role", "menuitem");
-    option.setAttribute("aria-label", ariaLabel ?? label);
-    option.textContent = label;
-    option.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.setExportMenuOpen(false);
-      void onSelect();
+    const files = document.createElement("div");
+    files.className = "molvis-sketch-composer__actions";
+    for (const [label, icon, run] of [
+      ["Open Sketch document…", "files", () => this.openSketchDocument()],
+      ["Save Sketch document", "save", () => this.saveSketchDocument()],
+      ["Export image…", "export", () => this.openImageExport()],
+    ] as const)
+      addCommand(files, label, run, icon);
+    const divider = document.createElement("fluent-divider");
+    divider.setAttribute("orientation", "vertical");
+    this.commonBar?.prepend(productMark("MolVis Sketch"), files, divider, wide);
+    const properties = document.createElement(
+      "fluent-toggle-button",
+    ) as ToggleButton;
+    properties.append(toolIcon("properties"));
+    properties.setAttribute("icon-only", "");
+    properties.setAttribute("size", "small");
+    properties.addEventListener("click", () => {
+      this.propertiesOpen = !this.propertiesOpen;
+      this.rebuildOptions(this.board.getTool());
     });
-    return option;
-  }
+    this.propertiesToggle = properties;
+    this.commonBar?.append(
+      properties,
+      sketchCommandHint(properties, "Figure properties"),
+      more.menu,
+      more.hint,
+    );
+    const toolGroup = (name: string) => {
+      const row = document.createElement("div");
+      row.className = "molvis-sketch-tool-group";
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", name);
+      this.chemBar?.append(row);
+      return row;
+    };
+    const view = toolGroup("View");
+    const molecule = toolGroup("Molecule");
+    const group = toolGroup("Figure");
+    for (const { id, label } of CHEM_TOOLS) {
+      const button = document.createElement(
+        "fluent-toggle-button",
+      ) as ToggleButton;
+      button.toggleAttribute("icon-only", true);
+      button.append(toolIcon(id));
 
-  /** Menu row with toolbar icon + label (overflow / compact chrome). */
-  private menuOptionIcon(
-    label: string,
-    iconKey: string,
-    onSelect: () => void | Promise<void>,
-  ): HTMLButtonElement {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.className = "msk-menu-option msk-menu-option--icon";
-    option.setAttribute("role", "menuitem");
-    option.setAttribute("aria-label", label);
-    option.title = label;
-    if (ICONS[iconKey]) {
-      const icon = ICONS[iconKey]();
-      icon.classList.add("msk-menu-option-icon");
-      option.appendChild(icon);
-    }
-    const text = document.createElement("span");
-    text.className = "msk-menu-option-label";
-    text.textContent = label;
-    option.appendChild(text);
-    option.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.setExportMenuOpen(false);
-      void onSelect();
-    });
-    option.addEventListener("pointerdown", (e) => e.stopPropagation());
-    return option;
-  }
-
-  private setExportMenuOpen(open: boolean): void {
-    if (!this.exportMenu || !this.exportButton) return;
-    this.exportMenu.hidden = !open;
-    this.exportButton.setAttribute("aria-expanded", open ? "true" : "false");
-  }
-
-  private setFragmentMenuOpen(open: boolean): void {
-    if (!this.fragmentMenu || !this.fragmentButton) return;
-    this.fragmentMenu.hidden = !open;
-    this.fragmentButton.setAttribute("aria-expanded", open ? "true" : "false");
-    if (!open) {
-      this.openSubmenuId = null;
-      for (const fly of this.fragmentMenu.querySelectorAll<HTMLElement>(
-        ".msk-menu--flyout",
-      )) {
-        fly.hidden = true;
-      }
-      for (const row of this.fragmentMenu.querySelectorAll<HTMLElement>(
-        ".msk-category-row",
-      )) {
-        row.setAttribute("aria-expanded", "false");
-      }
-    }
-  }
-
-  private buildChemRail(): void {
-    const bar = this.chemBar;
-    if (!bar) return;
-    this.toolButtons.clear();
-
-    for (let i = 0; i < CHEM_TOOLS.length; i++) {
-      const t = CHEM_TOOLS[i];
-      if (i > 0 && CHEM_TOOLS[i - 1].group !== t.group) {
-        this.sep(bar);
-      }
-
-      if (t.id === "fragment") {
-        this.buildFragmentControl(bar);
-        continue;
-      }
-
-      const btn = this.iconBtn(t.label, t.icon, () => {
-        this.board.setTool(t.id);
-        if (t.id === "ring") this.board.setRingTemplate(6, "benzene");
-        if (t.id === "charge") this.board.setChargeDelta(1);
-        if (t.id === "stereo") this.board.setStereoMode("up");
-      });
-      btn.title = `${t.label}: ${TOOL_HELP[t.id]}`;
-      bar.appendChild(btn);
-      this.toolButtons.set(t.id, btn);
-    }
-  }
-
-  private buildFragmentControl(bar: HTMLElement): void {
-    const control = document.createElement("div");
-    control.className = "msk-fragment-control";
-
-    this.fragmentButton = this.iconBtn("Fragment templates", "fragment", () => {
-      this.setFragmentMenuOpen(!!this.fragmentMenu?.hidden);
-    });
-    this.fragmentButton.title = `Fragments: ${TOOL_HELP.fragment}`;
-    this.fragmentButton.setAttribute("aria-haspopup", "menu");
-    this.fragmentButton.setAttribute("aria-expanded", "false");
-    this.toolButtons.set("fragment", this.fragmentButton);
-
-    this.fragmentMenu = document.createElement("div");
-    this.fragmentMenu.className = "msk-menu";
-    this.fragmentMenu.hidden = true;
-    this.fragmentMenu.setAttribute("role", "menu");
-    this.fragmentMenu.setAttribute("aria-label", "Fragment templates");
-
-    for (const category of listFragmentCategories()) {
-      const rowWrap = document.createElement("div");
-      rowWrap.className = "msk-submenu";
-
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "msk-category-row";
-      row.setAttribute("aria-label", category.label);
-      row.setAttribute("aria-haspopup", "menu");
-      row.setAttribute("aria-expanded", "false");
-      row.title = category.label;
-
-      // Structure-only category cue — name lives in aria-label / title, not chrome text.
-      const lead = category.templates[0];
-      if (lead) {
-        const preview = document.createElement("span");
-        preview.className = "msk-category-preview";
-        preview.setAttribute("aria-hidden", "true");
-        preview.appendChild(
-          parseSvgMarkup(
-            fragmentPreviewSvg(lead, { width: 32, height: 32, padding: 2 }),
-          ),
+      const shortcut =
+        id === "atom"
+          ? "A"
+          : id === "select"
+            ? "V"
+            : id === "pan"
+              ? "H"
+              : id === "erase"
+                ? "E"
+                : undefined;
+      const tooltip = sketchCommandHint(button, label, shortcut);
+      this.toolButtons.set(id, button);
+      const section = id === "select" || id === "pan" ? view : molecule;
+      section.append(button, tooltip);
+      const activate = () => {
+        this.board.setTool(id);
+        if (id === "ring") this.board.setRingTemplate(6, "benzene");
+        if (id === "charge") this.board.setChargeDelta(1);
+        if (id === "stereo") this.board.setStereoMode("up");
+        this.syncUi();
+      };
+      button.addEventListener("click", activate);
+      if (id === "ring" || id === "bond") {
+        const list = this.variantList(
+          button,
+          tooltip,
+          id === "ring" ? "Ring variants" : "Bond variants",
         );
-        row.appendChild(preview);
-      }
-      const chevron = ICONS.chevron();
-      chevron.classList.add("msk-chevron");
-      chevron.setAttribute("aria-hidden", "true");
-      row.appendChild(chevron);
-
-      const flyout = document.createElement("div");
-      flyout.className = "msk-menu msk-menu--flyout";
-      flyout.hidden = true;
-      flyout.setAttribute("role", "menu");
-      flyout.setAttribute("aria-label", category.label);
-
-      for (const template of category.templates) {
-        flyout.appendChild(this.fragmentPreviewButton(template));
-      }
-
-      row.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const open = this.openSubmenuId !== category.id;
-        this.openSubmenuId = open ? category.id : null;
-        const menu = this.fragmentMenu;
-        if (!menu) return;
-        for (const other of menu.querySelectorAll<HTMLElement>(
-          ".msk-menu--flyout",
-        )) {
-          other.hidden = true;
-        }
-        for (const otherRow of menu.querySelectorAll<HTMLElement>(
-          ".msk-category-row",
-        )) {
-          otherRow.setAttribute("aria-expanded", "false");
-        }
-        flyout.hidden = !open;
-        row.setAttribute("aria-expanded", open ? "true" : "false");
-        if (open) {
-          // Fixed-position flyout next to the row (survives chem rail scroll).
-          const r = row.getBoundingClientRect();
-          const gap = 4;
-          const maxW = Math.min(window.innerWidth * 0.9, 320);
-          let left = r.right + gap;
-          if (left + maxW > window.innerWidth - 8) {
-            left = Math.max(8, r.left - maxW - gap);
+        if (id === "bond") {
+          for (const order of [1, 2, 3] as const) {
+            addCommand(list, `Bond order ${order}`, () => {
+              this.board.setTool("bond");
+              this.board.setBondOrder(order);
+            });
           }
-          const maxH = Math.min(window.innerHeight * 0.7, 420);
-          let top = r.top;
-          if (top + maxH > window.innerHeight - 8) {
-            top = Math.max(8, window.innerHeight - maxH - 8);
+        } else
+          for (const category of listFragmentCategories()) {
+            const group = document.createElement("fluent-menu-item");
+            group.textContent = category.label;
+            const submenu = document.createElement("fluent-menu-list");
+            submenu.slot = "submenu";
+            submenu.setAttribute("role", "menu");
+            submenu.setAttribute("aria-label", category.label);
+            for (const template of category.templates) {
+              const item = document.createElement("fluent-menu-item");
+              const diagram = document.createElement("span");
+              diagram.slot = "start";
+              diagram.setAttribute("aria-hidden", "true");
+              diagram.innerHTML = fragmentPreviewSvg(template, {
+                width: 40,
+                height: 40,
+                padding: 4,
+              });
+              item.append(diagram, template.label);
+              item.addEventListener("change", () => {
+                this.board.setTool("fragment");
+                this.board.setFragmentTemplate(template.id);
+              });
+              submenu.append(item);
+            }
+            group.append(submenu);
+            list.append(group);
           }
-          flyout.style.top = `${top}px`;
-          flyout.style.left = `${left}px`;
-        }
-      });
-      row.addEventListener("pointerdown", (e) => e.stopPropagation());
-
-      rowWrap.append(row, flyout);
-      this.fragmentMenu.appendChild(rowWrap);
+      }
     }
 
-    control.append(this.fragmentButton, this.fragmentMenu);
-    bar.appendChild(control);
+    {
+      const zoom = document.createElement("div");
+      zoom.className = "molvis-sketch-zoom";
+      zoom.setAttribute("role", "group");
+      zoom.setAttribute("aria-label", "Drawing zoom");
+      this.stage.append(zoom);
+      for (const [label, icon, run] of [
+        ["Zoom out", "zoomOut", () => this.board.zoomBy(0.8)],
+        ["Zoom in", "zoomIn", () => this.board.zoomBy(1.25)],
+        ["Fit", "fit", () => this.board.fitToView()],
+      ] as const) {
+        addCommand(
+          zoom,
+          label,
+          run,
+          icon,
+          icon === "fit" ? "Shift+1" : undefined,
+        );
+        if (icon === "zoomOut") {
+          this.zoomLevel = document.createElement("output");
+          this.zoomLevel.setAttribute("aria-label", "Zoom level");
+          this.zoomLevel.textContent = `${Math.round(
+            (this.board.viewport.getScale() / DEFAULT_BOND_SCREEN_PX) * 100,
+          )}%`;
+          zoom.append(this.zoomLevel);
+        }
+      }
+    }
+    for (const { kind, name } of FIGURE_TOOLS) {
+      const button = document.createElement(
+        "fluent-toggle-button",
+      ) as ToggleButton;
+      button.setAttribute("icon-only", "");
+      button.append(toolIcon(kind));
+      const tooltip = sketchCommandHint(
+        button,
+        name,
+        FIGURE_SHORTCUTS[kind]?.toUpperCase(),
+      );
+      group.append(button, tooltip);
+      this.figureButtons.set(kind, button);
+      button.addEventListener("click", () => this.selectFigureTool(kind));
+      if (kind !== "text") {
+        const list = this.variantList(button, tooltip, `${name} variants`);
+        for (const { id, name: variant } of FIGURE_VARIANTS[kind]) {
+          addCommand(list, variant, () => this.selectVariant(kind, id));
+        }
+      }
+    }
+    const lock = document.createElement("fluent-toggle-button") as ToggleButton;
+    lock.append(toolIcon("lock"));
+    lock.setAttribute("icon-only", "");
+    lock.setAttribute("size", "small");
+    const toggleLock = () =>
+      this.board.setFigureToolLocked(!this.board.getState().figureToolLocked);
+    lock.addEventListener("click", toggleLock);
+    this.figureLockHint = sketchCommandHint(lock, "Lock figure tool", "Q");
+    this.figureLock = lock;
   }
 
-  private fragmentPreviewButton(template: FragmentTemplate): HTMLButtonElement {
-    const svg = parseSvgMarkup(
-      fragmentPreviewSvg(template, { width: 48, height: 48, padding: 4 }),
-    );
-    const btn = this.iconBtn(
-      template.label,
-      null,
-      () => {
-        this.board.setFragmentTemplate(template.id);
-        this.board.setTool("fragment");
-        this.setFragmentMenuOpen(false);
+  private variantList(button: HTMLElement, hint: HTMLElement, name: string) {
+    const list = document.createElement("fluent-menu-list");
+    const menu = document.createElement("fluent-menu");
+    menu.setAttribute("open-on-context", "");
+    button.before(menu);
+    button.slot = "trigger";
+    menu.append(button, list);
+    list.id = `${button.id}-variants`;
+    list.setAttribute("role", "menu");
+    list.setAttribute("aria-label", name);
+    list.className = "molvis-tool-variants";
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-controls", list.id);
+    anchorSketchPopup(button, list, hint);
+    button.classList.add("molvis-variant-tool");
+    list.addEventListener("change", () => button.focus());
+    let held = false;
+    button.addEventListener(
+      "click",
+      (event) => {
+        if (held) {
+          event.stopImmediatePropagation();
+          held = false;
+        }
       },
-      { icon: svg, className: "msk-btn--preview" },
+      true,
     );
-    btn.setAttribute("role", "menuitem");
-    // Structure diagram only — label is aria/title, not visible text.
-    btn.title = template.label;
-    return btn;
+    const open = () => list.showPopover();
+    let timer: ReturnType<typeof setTimeout>;
+    let origin: { x: number; y: number };
+    button.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      held = false;
+      origin = { x: event.clientX, y: event.clientY };
+      timer = setTimeout(() => {
+        held = true;
+        open();
+      }, 450);
+    });
+    button.addEventListener("pointermove", (event) => {
+      if (
+        origin &&
+        Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 8
+      )
+        clearTimeout(timer);
+    });
+    for (const event of ["pointerup", "pointercancel", "pointerleave"])
+      button.addEventListener(event, () => clearTimeout(timer));
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        button.click();
+      } else if (
+        (event.altKey && event.key === "ArrowDown") ||
+        event.key === "ContextMenu" ||
+        (event.shiftKey && event.key === "F10")
+      ) {
+        event.preventDefault();
+        open();
+      }
+    });
+    return list;
   }
 
-  private rebuildAssoc(): void {
+  private rebuildOptions(tool: SketchTool): void {
     const bar = this.assocBar;
     if (!bar) return;
+    this.optionUpdates.length = 0;
     bar.replaceChildren();
-    this.elementPicker = null;
-    this.orderButtons.clear();
-
-    const tool = this.board.getTool();
-    const state = this.board.getState();
-    const disabled = state.disabled;
-
-    if (tool === "atom") {
-      const current = this.board.getElement();
-      for (const symbol of COMMON_ELEMENTS) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "msk-btn msk-element-chip";
-        btn.textContent = symbol;
-        btn.title = symbol;
-        btn.setAttribute("aria-label", `Element ${symbol}`);
-        btn.dataset.element = symbol;
-        btn.disabled = disabled;
-        const selected = current === symbol;
-        btn.classList.toggle("active", selected);
-        btn.setAttribute("aria-pressed", selected ? "true" : "false");
-        btn.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.board.setElement(symbol);
-          this.board.setTool("atom");
-          this.syncUi();
-        });
-        btn.addEventListener("pointerdown", (e) => e.stopPropagation());
-        bar.appendChild(btn);
+    const board = this.board;
+    const choice = (
+      label: string,
+      selected: () => boolean,
+      choose: () => void,
+      symbol = false,
+    ) => {
+      const button = document.createElement(
+        "fluent-toggle-button",
+      ) as ToggleButton;
+      button.textContent = label;
+      if (symbol) {
+        button.setAttribute("icon-only", "");
+        button.setAttribute("appearance", "subtle");
       }
-      this.sep(bar);
-      // Full periodic table for less-common elements.
+      button.setAttribute("aria-label", label);
+      button.setAttribute("size", "small");
+
+      this.optionUpdates.push(() => {
+        button.pressed = selected();
+      });
+      bar.append(button);
+      button.addEventListener("click", () => {
+        choose();
+        this.syncUi();
+      });
+    };
+
+    const selection =
+      tool === "select" ? board.getSelectedAnnotation() : undefined;
+    const item =
+      selection?.item ??
+      (tool === "annotation"
+        ? this.figurePresets.get(this.figureKind)
+        : undefined);
+    const heading = document.createElement("strong");
+    const name = item?.kind ?? tool;
+    heading.textContent = name[0].toUpperCase() + name.slice(1);
+    bar.append(heading);
+    if (this.propertiesToggle) {
+      this.propertiesToggle.disabled = !item;
+      this.propertiesToggle.pressed = !!item && this.propertiesOpen;
+    }
+    if (!item) this.properties.hidden = true;
+    if (tool === "pan") return;
+    if (item) {
+      const apply = (value: SketchAnnotation) => {
+        if (selection) board.updateAnnotation(selection.index, value);
+        else {
+          this.figurePresets.set(value.kind, value);
+          this.selectFigureTool(value.kind);
+        }
+      };
+      if (tool === "annotation" && item.kind !== "text") {
+        for (const { id, name } of FIGURE_VARIANTS[item.kind]) {
+          choice(
+            name,
+            () =>
+              item.kind === "ellipse"
+                ? this.circleTool === (id === "circle")
+                : item.kind === "rectangle"
+                  ? (item.radius === 0) === (id === "sharp")
+                  : item.variant === id,
+            () => {
+              this.selectVariant(item.kind, id);
+            },
+          );
+        }
+      }
+      if (!selection && this.figureLock && this.figureLockHint)
+        bar.append(this.figureLock, this.figureLockHint);
+      this.buildFigureStyleControls(bar, item, apply, selection?.index);
+      return;
+    }
+    if (tool === "bond") {
+      for (const order of [1, 2, 3] as const)
+        choice(
+          `Bond order ${order}`,
+          () => board.getBondOrder() === order,
+          () => board.setBondOrder(order),
+        );
+    }
+    if (tool === "atom") {
+      for (const symbol of COMMON_ELEMENTS)
+        choice(
+          symbol,
+          () => board.getElement() === symbol,
+          () => board.setElement(symbol),
+          true,
+        );
       const picker = document.createElement(
         "molvis-element-picker",
       ) as MolvisElementPickerElement;
       picker.setAttribute("compact", "");
-      picker.value = current;
-      picker.disabled = disabled;
-      picker.title = "More elements";
       picker.setAttribute("aria-label", "More elements");
-      picker.addEventListener("input", () => {
-        this.board.setElement(picker.value);
-        this.board.setTool("atom");
-        this.syncUi();
+      picker.addEventListener("input", () => board.setElement(picker.value));
+      this.optionUpdates.push(() => {
+        picker.value = board.getElement();
       });
-      bar.appendChild(picker);
-      this.elementPicker = picker;
+      bar.append(picker);
     }
-
-    if (tool === "bond") {
-      for (const o of [1, 2, 3] as const) {
-        const btn = this.iconBtn(
-          `Bond order ${o}`,
-          null,
-          () => {
-            this.board.setBondOrder(o);
-          },
-          { icon: bondOrderIcon(o) },
-        );
-        btn.disabled = disabled;
-        bar.appendChild(btn);
-        this.orderButtons.set(o, btn);
-      }
-    }
-
-    if (tool === "ring") {
-      for (const size of [3, 4, 5, 6, 7, 8] as const) {
-        const btn = this.iconBtn(
+    if (tool === "ring" || tool === "fragment") {
+      for (const size of [3, 4, 5, 6, 7, 8] as const)
+        choice(
           `${size}-membered ring`,
-          null,
+          () =>
+            board.getState().ringKind === "aliphatic" &&
+            board.getState().ringSize === size,
           () => {
-            this.board.setRingTemplate(size, "aliphatic");
-            this.board.setTool("ring");
+            board.setTool("ring");
+            board.setRingTemplate(size, "aliphatic");
           },
-          { icon: ringSizeIcon(size) },
         );
-        btn.disabled = disabled;
-        const selected =
-          state.ringKind === "aliphatic" && state.ringSize === size;
-        btn.classList.toggle("active", selected);
-        btn.setAttribute("aria-pressed", selected ? "true" : "false");
-        bar.appendChild(btn);
-      }
-      const bz = this.iconBtn(
+      choice(
         "Benzene",
-        null,
+        () => board.getState().ringKind === "benzene",
         () => {
-          this.board.setRingTemplate(6, "benzene");
-          this.board.setTool("ring");
-        },
-        { icon: ringSizeIcon(6, true) },
-      );
-      bz.disabled = disabled;
-      const benzeneSelected =
-        state.ringKind === "benzene" && state.ringSize === 6;
-      bz.classList.toggle("active", benzeneSelected);
-      bz.setAttribute("aria-pressed", benzeneSelected ? "true" : "false");
-      bar.appendChild(bz);
-    }
-
-    if (tool === "fragment") {
-      // Show selected fragment structure in context rail (structure only).
-      const template = this.board.getFragmentTemplate();
-      const preview = this.iconBtn(
-        template.label,
-        null,
-        () => {
-          this.setFragmentMenuOpen(true);
-        },
-        {
-          icon: parseSvgMarkup(
-            fragmentPreviewSvg(template, {
-              width: 48,
-              height: 48,
-              padding: 4,
-            }),
-          ),
-          className: "msk-btn--preview",
+          board.setTool("ring");
+          board.setRingTemplate(6, "benzene");
         },
       );
-      preview.disabled = disabled;
-      preview.classList.add("active");
-      bar.appendChild(preview);
     }
-
     if (tool === "charge") {
-      for (const delta of [-1, 1] as const) {
-        const btn = this.iconBtn(
+      for (const delta of [-1, 1] as const)
+        choice(
           delta < 0 ? "Decrease formal charge" : "Increase formal charge",
-          null,
-          () => {
-            this.board.setChargeDelta(delta);
-            this.board.setTool("charge");
-          },
-          { icon: chargeDeltaIcon(delta) },
+          () => board.getState().chargeDelta === delta,
+          () => board.setChargeDelta(delta),
         );
-        btn.disabled = disabled;
-        const selected = state.chargeDelta === delta;
-        btn.classList.toggle("active", selected);
-        btn.setAttribute("aria-pressed", selected ? "true" : "false");
-        bar.appendChild(btn);
-      }
     }
-
     if (tool === "stereo") {
-      for (const mode of ["up", "down", "none"] as const) {
-        const btn = this.iconBtn(
-          mode === "up"
-            ? "Solid wedge"
-            : mode === "down"
-              ? "Hashed wedge"
-              : "Clear stereochemistry",
-          null,
-          () => {
-            this.board.setStereoMode(mode);
-            this.board.setTool("stereo");
-          },
-          { icon: stereoModeIcon(mode) },
+      for (const [mode, label] of [
+        ["up", "Solid wedge"],
+        ["down", "Hashed wedge"],
+        ["none", "Clear stereochemistry"],
+      ] as const)
+        choice(
+          label,
+          () => board.getState().stereoMode === mode,
+          () => board.setStereoMode(mode),
         );
-        btn.disabled = disabled;
-        const selected = state.stereoMode === mode;
-        btn.classList.toggle("active", selected);
-        btn.setAttribute("aria-pressed", selected ? "true" : "false");
-        bar.appendChild(btn);
+    }
+    const state = board.getState();
+    const color = sketchColorChoice(
+      "Drawing color",
+      state.customColor,
+      (value) => {
+        board.setCustomColor(value);
+        board.setColorOverrideEnabled(true);
+        board.applyColorToSelection(value);
+      },
+      {
+        enabled: state.colorOverrideEnabled,
+        change: (enabled) => {
+          board.setColorOverrideEnabled(enabled);
+          board.applyColorToSelection(
+            enabled ? board.getState().customColor : null,
+          );
+        },
+      },
+    );
+    this.optionUpdates.push(() => {
+      const current = board.getState();
+      color.update(current.customColor, current.colorOverrideEnabled);
+    });
+    bar.append(color.element);
+  }
+
+  private selectVariant(
+    kind: Exclude<SketchAnnotation["kind"], "text">,
+    id: string,
+  ) {
+    const item = this.figurePresets.get(kind);
+    if (item?.kind === "rectangle")
+      this.figurePresets.set(kind, {
+        ...item,
+        radius: id === "sharp" ? 0 : 0.25,
+      });
+    else if (item?.kind === "bracket")
+      this.figurePresets.set(kind, { ...item, variant: id as BracketVariant });
+    else if (item?.kind === "ellipse") this.circleTool = id === "circle";
+    this.selectFigureTool(kind);
+  }
+
+  private selectFigureTool(kind: SketchAnnotation["kind"]): void {
+    const preset = this.figurePresets.get(kind);
+    if (!preset) return;
+    this.figureKind = kind;
+    this.board.setAnnotationTemplate(
+      preset,
+      kind === "ellipse" && this.circleTool,
+    );
+    this.renderedTool = undefined;
+    this.board.setTool("annotation");
+    this.syncUi();
+    this.canvas.focus({ preventScroll: true });
+  }
+
+  private handleFigureShortcut(event: KeyboardEvent): void {
+    const state = this.board.getState();
+    if (state.disabled || event.isComposing || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "a" && !isCtrlOrMeta(event) && !event.shiftKey) {
+      event.preventDefault();
+      this.board.setTool("atom");
+      return;
+    }
+    const mod = isCtrlOrMeta(event);
+    if (mod && key === "d" && state.selectedAnnotationCount) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.board.duplicateSelectedAnnotations();
+      return;
+    }
+    if (event.ctrlKey || event.metaKey) return;
+    const canUseShapeKeys =
+      state.tool === "select" ||
+      state.tool === "pan" ||
+      state.tool === "annotation" ||
+      state.tool === "erase";
+    const kind = FIGURE_TOOLS.find(
+      ({ kind }) => FIGURE_SHORTCUTS[kind] === key,
+    )?.kind;
+    if (kind && (canUseShapeKeys || kind === "text")) {
+      this.selectFigureTool(kind);
+    } else if (key === "v" || key === "e" || (key === "h" && canUseShapeKeys)) {
+      this.board.setTool(
+        key === "v" ? "select" : key === "e" ? "erase" : "pan",
+      );
+    } else if (key === "q") {
+      this.board.setFigureToolLocked(!state.figureToolLocked);
+    } else if (key === "!" || (key === "1" && event.shiftKey)) {
+      this.board.fitToView();
+    } else if (key === "enter" && state.tool === "select") {
+      const selected = this.board.getSelectedAnnotation();
+      if (selected) {
+        this.editAnnotationText(
+          selected.item,
+          selected.index,
+          this.bracketCorner,
+        );
+      } else {
+        const atoms = this.board.selectedAtomIndices();
+        if (atoms.length !== 1 || state.selectedBondCount) return;
+        this.editAtomText(atoms[0]);
+      }
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  private buildFigureStyleControls(
+    bar: HTMLElement,
+    item: SketchAnnotation,
+    apply: (item: SketchAnnotation) => void,
+    index?: number,
+  ): void {
+    const theme = this.board.renderer.getTheme();
+    const group = document.createElement("div");
+    group.className = "molvis-figure-style";
+    const control = (label: string, input: TextInput) => {
+      const caption = document.createElement("span");
+      caption.className = "molvis-sketch-visually-hidden";
+      caption.textContent = label;
+      input.prepend(caption);
+      group.append(input);
+    };
+    const color = (
+      label: string,
+      value: string,
+      update: (value: string) => SketchAnnotation,
+    ) => {
+      group.append(
+        sketchColorChoice(label, value, (next) => apply(update(next))).element,
+      );
+    };
+    const number = (
+      label: string,
+      value: number,
+      minimum: number,
+      update: (value: number) => SketchAnnotation,
+    ) => {
+      const input = sketchValue(
+        label,
+        String(Number(value.toFixed(3))),
+        "number",
+        minimum,
+      );
+      input.addEventListener("change", () =>
+        apply(update(Number(input.value))),
+      );
+      control(label, input);
+    };
+    const command = (
+      name: string,
+      run: () => void,
+      icon?: Parameters<typeof toolIcon>[0],
+    ) => {
+      const button = document.createElement("fluent-button");
+      button.setAttribute("size", "small");
+      if (icon) {
+        button.setAttribute("icon-only", "");
+        button.append(toolIcon(icon));
+        group.append(sketchCommandHint(button, name));
+      } else button.textContent = name;
+      button.addEventListener("click", run);
+      return button;
+    };
+    if (item.kind !== "text") {
+      color("Stroke color", item.stroke ?? theme.bondStroke, (stroke) => ({
+        ...item,
+        stroke,
+      }));
+      number(
+        "Stroke width",
+        item.strokeWidth ?? DEFAULT_ANNOTATION_STROKE,
+        0,
+        (strokeWidth) => ({ ...item, strokeWidth }),
+      );
+      if (index !== undefined) {
+        const rotate = command(
+          "Rotate 90° clockwise",
+          () => {
+            apply({ ...item, rotation: (item.rotation ?? 0) + 90 });
+            bar
+              .querySelector<HTMLButtonElement>(".molvis-rotate-shape")
+              ?.focus({ preventScroll: true });
+          },
+          "rotate",
+        );
+        rotate.toggleAttribute("disabled", !!item.locked);
+        rotate.className = "molvis-rotate-shape";
+        group.append(rotate);
       }
     }
-
-    const colorControls = document.createElement("div");
-    colorControls.className = "msk-assoc-color-controls";
-    if (bar.childElementCount > 0) this.sep(colorControls);
-
-    const colorToggle = this.iconBtn("Color override", "color", () => {
-      const next = !state.colorOverrideEnabled;
-      this.board.setColorOverrideEnabled(next);
-      if (state.selectedAtomCount + state.selectedBondCount > 0) {
-        this.board.applyColorToSelection(next ? state.customColor : null);
+    if (item.kind === "rectangle" || item.kind === "ellipse") {
+      const fill = item.fill ?? DEFAULT_ANNOTATION_FILL;
+      color("Fill color", fill, (fill) => ({ ...item, fill }));
+      const toggle = document.createElement(
+        "fluent-toggle-button",
+      ) as ToggleButton;
+      toggle.textContent = "Shape fill";
+      toggle.setAttribute("size", "small");
+      toggle.pressed = !!item.fill;
+      toggle.addEventListener("click", () =>
+        apply({ ...item, fill: item.fill ? undefined : fill }),
+      );
+      group.append(toggle);
+    }
+    if (item.kind === "bracket" && index !== undefined) {
+      const variants = document.createElement(
+        "fluent-dropdown",
+      ) as import("@fluentui/web-components/dropdown/class.js").Dropdown;
+      variants.setAttribute("appearance", "transparent");
+      variants.setAttribute("aria-label", "Bracket style");
+      const list = document.createElement("fluent-listbox");
+      for (const { id, name } of BRACKET_CHOICES) {
+        const option = document.createElement("fluent-option");
+        option.textContent = name;
+        option.setAttribute("value", id);
+        option.toggleAttribute("selected", id === item.variant);
+        list.append(option);
       }
-      this.renderedAssocTool = null;
-      this.syncUi();
+      variants.append(list);
+      variants.addEventListener("change", () =>
+        apply({ ...item, variant: variants.value as BracketVariant }),
+      );
+      group.prepend(variants);
+    }
+    const label = annotationLabel(item, this.bracketCorner);
+    if (label && (index === undefined || item.kind === "text")) {
+      color("Text color", label.color ?? theme.labelFill, (color) =>
+        withAnnotationLabel(item, { ...label, color }, this.bracketCorner),
+      );
+      number("Font size", label.size, 0.01, (size) =>
+        withAnnotationLabel(item, { ...label, size }, this.bracketCorner),
+      );
+    }
+    if (index !== undefined) {
+      group.append(
+        command(
+          "Duplicate figure",
+          () => this.board.duplicateSelectedAnnotations(),
+          "duplicate",
+        ),
+        command(
+          item.locked ? "Unlock position" : "Lock position",
+          () => apply({ ...item, locked: !item.locked }),
+          item.locked ? "lock" : "unlock",
+        ),
+        command(
+          "Delete figure",
+          () => this.board.removeAnnotation(index),
+          "clear",
+        ),
+      );
+    }
+    this.renderProperties(item, index !== undefined, apply);
+    bar.append(group);
+  }
+
+  private renderProperties(
+    item: SketchAnnotation,
+    placed: boolean,
+    apply: (next: SketchAnnotation) => void,
+  ) {
+    this.properties.hidden = !this.propertiesOpen;
+    if (this.propertiesToggle)
+      this.propertiesToggle.pressed = this.propertiesOpen;
+    if (!this.propertiesOpen || this.editingProperties) return;
+    this.properties.replaceChildren();
+    const title = item.kind[0].toUpperCase() + item.kind.slice(1);
+    this.properties.setAttribute("aria-label", `${title} properties`);
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    const header = document.createElement("header");
+    const close = document.createElement("fluent-button");
+    close.setAttribute("icon-only", "");
+    close.setAttribute("size", "small");
+    close.append(toolIcon("dismiss"));
+    close.addEventListener("click", () => {
+      this.propertiesToggle?.click();
+      this.propertiesToggle?.focus();
     });
-    colorToggle.title = state.colorOverrideEnabled
-      ? "Color override on: use default colors"
-      : "Color override off: override new and selected content";
-    colorToggle.disabled = disabled;
-    colorToggle.classList.toggle("active", state.colorOverrideEnabled);
-    colorToggle.setAttribute(
-      "aria-pressed",
-      state.colorOverrideEnabled ? "true" : "false",
+    header.append(
+      heading,
+      close,
+      sketchCommandHint(close, "Close figure properties"),
     );
-    colorControls.appendChild(colorToggle);
+    this.properties.append(header);
+    renderFigureProperties(
+      this.properties,
+      item,
+      placed,
+      this.board.renderer.getTheme(),
+      (next) => {
+        this.editingProperties = true;
+        try {
+          apply(next);
+        } finally {
+          this.editingProperties = false;
+        }
+      },
+      this.bracketCorner,
+    );
+  }
 
-    const colorInput = document.createElement("input");
-    colorInput.className = "msk-assoc-color";
-    colorInput.type = "color";
-    colorInput.title = "Choose override color";
-    colorInput.setAttribute("aria-label", "Choose override color");
-    colorInput.value = state.customColor;
-    colorInput.disabled = disabled || !state.colorOverrideEnabled;
-    colorInput.addEventListener("input", () => {
-      this.board.setCustomColor(colorInput.value);
-      if (
-        state.colorOverrideEnabled &&
-        state.selectedAtomCount + state.selectedBondCount > 0
-      ) {
-        this.board.applyColorToSelection(colorInput.value);
+  private positionTextEditor(
+    editor: HTMLElement,
+    x: number,
+    y: number,
+    inkHeight: number,
+  ) {
+    const below = y + inkHeight / 2;
+    const top =
+      below + editor.offsetHeight <= this.stage.clientHeight
+        ? below
+        : Math.max(0, y - inkHeight / 2 - editor.offsetHeight);
+    editor.style.left = `${Math.max(0, Math.min(x - editor.offsetWidth / 2, this.stage.clientWidth - editor.offsetWidth))}px`;
+    editor.style.top = `${top}px`;
+  }
+
+  private editAnnotationText(
+    item: SketchAnnotation,
+    index?: number,
+    corner: AnnotationCorner = "bottomRight",
+  ): void {
+    if (this.board.getState().disabled || this.inlineTextEditor) return;
+    if (item.kind === "bracket") this.bracketCorner = corner;
+    const initial = {
+      ...(item.kind === "bracket"
+        ? DEFAULT_BRACKET_LABEL
+        : DEFAULT_TEXT_ANNOTATION.label),
+      text: "",
+      ...annotationLabel(item, corner),
+    };
+    const original = initial.text;
+    const updatePreview = (editor: TextInput | TextArea) => {
+      const label = { ...initial, text: editor.value };
+      const text = annotationText(item, corner, {
+        ...label,
+        text: label.text || " ",
+      });
+      if (!text) return;
+      const viewport = this.board.viewport;
+      const { x, y } = viewport.docToScreen(text.x, text.y);
+      this.positionTextEditor(
+        editor,
+        x,
+        y,
+        text.lines.length * text.step * viewport.getScale(),
+      );
+      this.board.setAnnotationDraft({
+        index,
+        item: withAnnotationLabel(item, label, corner),
+      });
+    };
+
+    const commit = (value: string) => {
+      const label = { ...initial, text: value };
+      if (index === undefined) {
+        if (item.kind === "text" && label.text.trim())
+          this.board.placeAnnotation({ ...item, label });
+        else if (
+          this.board.getTool() === "annotation" &&
+          !this.board.getState().figureToolLocked
+        )
+          this.board.setTool("select");
+      } else if (label.text !== original) {
+        if (item.kind === "text") {
+          if (label.text.trim())
+            this.board.updateAnnotation(index, { ...item, label });
+          else this.board.removeAnnotation(index);
+        } else {
+          this.board.updateAnnotation(
+            index,
+            withAnnotationLabel(item, label, corner),
+          );
+        }
       }
+    };
+    this.openInlineTextEditor({
+      accessibleName:
+        item.kind === "bracket"
+          ? `${CORNER_NAMES[corner]} label`
+          : "Figure text",
+      original,
+      multiline: true,
+      updatePreview,
+      commit,
     });
-    colorControls.appendChild(colorInput);
-    bar.appendChild(colorControls);
+  }
+
+  private editAtomText(index: number): void {
+    const atom = this.board.graph.getAtom(index);
+    const original = atom.label ?? atom.element;
+    const viewport = this.board.viewport;
+    const { x, y } = viewport.docToScreen(atom.x, atom.y);
+    const ink = depictionInk(viewport.getScale());
+    const lineHeight = ink.fontPx * 1.25;
+    this.openInlineTextEditor({
+      accessibleName: "Atom label",
+      original,
+      multiline: false,
+      updatePreview: (editor) => {
+        this.positionTextEditor(editor, x, y + ink.baselineNudgePx, lineHeight);
+        this.board.setAtomLabelDraft({ index, text: editor.value });
+      },
+      commit: (value) => this.board.updateAtomLabel(index, value),
+    });
+  }
+
+  private openInlineTextEditor({
+    accessibleName,
+    original,
+    multiline,
+    updatePreview,
+    commit,
+  }: {
+    accessibleName: string;
+    original: string;
+    multiline: boolean;
+    updatePreview: (editor: TextInput | TextArea) => void;
+    commit: (value: string) => void;
+  }): void {
+    if (this.board.getState().disabled || this.inlineTextEditor) return;
+    const editor = multiline
+      ? (document.createElement("fluent-textarea") as TextArea)
+      : (document.createElement("fluent-text-input") as TextInput);
+    editor.setAttribute(
+      "appearance",
+      multiline ? "filled-lighter" : "underline",
+    );
+    editor.className = "molvis-inline-text-editor";
+    editor.setAttribute("aria-label", accessibleName);
+    const caption = document.createElement("span");
+    if (multiline) caption.slot = "label";
+    caption.textContent = accessibleName;
+    editor.append(caption);
+    if (multiline) editor.append(document.createTextNode(original));
+    else editor.value = original;
+
+    editor.spellcheck = false;
+    this.stage.append(editor);
+    this.inlineTextEditor = editor;
+
+    const finish = (save: boolean) => {
+      if (this.inlineTextEditor !== editor) return;
+      const value = editor.value;
+      this.closeInlineTextEditor();
+      if (save) commit(value);
+    };
+    editor.addEventListener("keydown", (event) => {
+      const submit =
+        event.key === "Enter" && (!multiline || isCtrlOrMeta(event));
+      if (event.isComposing || (!submit && event.key !== "Escape")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish(submit || multiline);
+      this.canvas.focus({ preventScroll: true });
+    });
+    editor.addEventListener("blur", () => finish(true), { once: true });
+    editor.addEventListener("input", () => updatePreview(editor));
+    const begin = () => {
+      updatePreview(editor);
+      editor.focus({ preventScroll: true });
+      editor.select();
+    };
+    if (multiline) activateSketchTextArea(editor, begin);
+    else begin();
+  }
+
+  private closeInlineTextEditor(): void {
+    const editor = this.inlineTextEditor;
+    if (!editor) return;
+    this.inlineTextEditor = null;
+    this.board.setAnnotationDraft(null);
+    this.board.setAtomLabelDraft(null);
+    editor.remove();
   }
 
   private syncUi(): void {
-    if (!this.gui) return;
+    if (!this.toolButtons.size) return;
     const state = this.board.getState();
-    const current = state.tool;
-
-    for (const [id, btn] of this.toolButtons) {
-      btn.classList.toggle("active", id === current);
-      btn.setAttribute("aria-pressed", id === current ? "true" : "false");
-      btn.disabled = state.disabled;
+    for (const [tool, button] of this.toolButtons) {
+      button.pressed =
+        state.tool === tool || (tool === "ring" && state.tool === "fragment");
+      if (tool === "atom") button.textContent = this.board.getElement();
+      button.toggleAttribute("disabled", state.disabled);
     }
-
-    if (this.renderedAssocTool !== current) {
-      this.rebuildAssoc();
-      this.renderedAssocTool = current;
-    } else if (
-      current === "ring" ||
-      current === "fragment" ||
-      current === "charge" ||
-      current === "stereo"
-    ) {
-      // Refresh selection highlights without full rebuild when cheap.
-      this.rebuildAssoc();
+    for (const [kind, button] of this.figureButtons) {
+      button.pressed = state.tool === "annotation" && this.figureKind === kind;
+      button.disabled = state.disabled;
     }
-
-    if (this.elementPicker) {
-      this.elementPicker.value = this.board.getElement();
-      this.elementPicker.disabled = state.disabled;
+    if (this.figureLock) {
+      this.figureLock.pressed = state.figureToolLocked;
+      this.figureLock.disabled = state.disabled;
     }
-    // Atom-tool quick chips (keyboard element shortcuts update these).
-    if (this.assocBar && this.board.getTool() === "atom") {
-      const el = this.board.getElement();
-      for (const btn of this.assocBar.querySelectorAll<HTMLButtonElement>(
-        ".msk-element-chip",
-      )) {
-        const selected = btn.dataset.element === el;
-        btn.classList.toggle("active", selected);
-        btn.setAttribute("aria-pressed", selected ? "true" : "false");
-        btn.disabled = state.disabled;
-      }
+    for (const [name, item] of this.commands) {
+      const enabled =
+        name === "Undo"
+          ? state.canUndo
+          : name === "Redo"
+            ? state.canRedo
+            : [
+                  "Clear",
+                  "Save Sketch document",
+                  "Export image…",
+                  "Zoom in",
+                  "Zoom out",
+                  "Fit",
+                ].includes(name)
+              ? this.board.hasContent()
+              : true;
+      item.toggleAttribute("disabled", state.disabled || !enabled);
     }
-    const order = this.board.getBondOrder();
-    for (const [o, btn] of this.orderButtons) {
-      btn.classList.toggle("active", o === order);
-      btn.disabled = state.disabled;
+    const figure =
+      state.tool === "select"
+        ? JSON.stringify(this.board.getSelectedAnnotation())
+        : undefined;
+    if (this.renderedTool !== state.tool || this.renderedFigure !== figure) {
+      if (figure && !this.renderedFigure) this.propertiesOpen = true;
+      this.renderedFigure = figure;
+      this.renderedTool = state.tool;
+      this.rebuildOptions(state.tool);
     }
-
-    // Common rail: undo/redo/clear/fit/export (inline icons + overflow menu)
-    if (this.commonInline) {
-      const buttons = this.commonInline.querySelectorAll<HTMLButtonElement>(
-        ":scope > .msk-btn, :scope > .msk-export > .msk-btn",
-      );
-      for (const btn of buttons) {
-        const label = btn.getAttribute("aria-label") ?? "";
-        if (label === "Undo") btn.disabled = state.disabled || !state.canUndo;
-        else if (label === "Redo")
-          btn.disabled = state.disabled || !state.canRedo;
-        else if (label === "Clear" || label === "Fit" || label === "Export") {
-          btn.disabled = state.disabled || state.atomCount === 0;
-        }
-      }
-    }
-    if (this.commonOverflowBtn) {
-      this.commonOverflowBtn.disabled = state.disabled;
-    }
-    if (this.commonOverflowMenu && !this.commonOverflowMenu.hidden) {
-      this.syncCommonOverflowDisabled();
-    }
+    if (this.assocBar) this.assocBar.inert = state.disabled;
+    for (const update of this.optionUpdates) update();
   }
 
   /** The canvas host, for a notice a preview host lays over the board. */
@@ -1199,26 +1417,55 @@ export class SketchComposer {
     return { atoms: atoms.length, bonds: bonds.length };
   }
 
-  /** Save the board as `filename` (the host's file sink, else a download). Empty boards save nothing. */
-  async exportImage(
-    format: "svg" | "png",
-    filename = `molvis-sketch.${format}`,
-  ): Promise<void> {
-    if (this.board.getMoleculeData().atoms.length === 0) return;
-    const blob =
-      format === "svg"
-        ? new Blob([this.board.toSvg()], {
-            type: "image/svg+xml;charset=utf-8",
-          })
-        : await this.board.toPng();
-    if (this.onExportFile) {
-      await this.onExportFile(blob, filename);
-    } else {
-      await saveBlob(blob, filename);
-    }
+  async openImageExport(filename = "molvis-sketch.png"): Promise<void> {
+    if (!this.board.hasContent() || this.board.getState().disabled) return;
+    await import("./elements");
+    showSketchExport(
+      this.root,
+      filename,
+      () => this.board.toSvg({ background: "transparent" }, DEFAULT_THEME),
+      (blob, name) => this.saveFile(blob, name),
+    );
   }
 
-  private async exportSketch(format: "svg" | "png"): Promise<void> {
-    await this.exportImage(format);
+  private async saveSketchDocument(): Promise<void> {
+    const blob = new Blob(
+      [`${JSON.stringify(this.board.getSketchDocument(), null, 2)}\n`],
+      { type: "application/json" },
+    );
+    await this.saveFile(blob, "drawing.molvis-sketch.json");
+  }
+
+  private fileError?: HTMLElement;
+
+  private openSketchDocument(): void {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      this.fileError?.remove();
+      try {
+        const data = JSON.parse(await file.text()) as SketchDocument;
+        if (!this.container || this.board.getState().disabled) return;
+        this.board.updateSketchDocument(data);
+        this.board.fitToView();
+      } catch (error) {
+        this.fileError = createNativeErrorBar({
+          sentence: `Could not open ${file.name}.`,
+          detail: error instanceof Error ? error.message : String(error),
+          dismiss: () => this.fileError?.remove(),
+        });
+        this.fileError.className = "molvis-sketch-composer__file-error";
+        this.stage.append(this.fileError);
+      }
+    };
+    input.click();
+  }
+
+  private async saveFile(blob: Blob, filename: string): Promise<void> {
+    if (this.onExportFile) await this.onExportFile(blob, filename);
+    else await saveBlob(blob, filename);
   }
 }

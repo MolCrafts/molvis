@@ -1,10 +1,41 @@
+import { Label, makeStyles, tokens } from "@fluentui/react-components";
 import type {
   AssignColorModifier as CoreAssignColorModifier,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import { Label } from "@molcrafts/ui";
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { ModifierColor } from "./ModifierColor";
+
+const useStyles = makeStyles({
+  fieldset: {
+    minWidth: "0px",
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalL },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+  text: {
+    fontFamily: tokens.fontFamilyMonospace,
+    color: tokens.colorNeutralForeground2,
+  },
+  grid: { display: "grid", gap: tokens.spacingHorizontalS },
+  row2: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
+  text2: {
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground2,
+  },
+});
 
 interface ModifierProps {
   modifier: CoreAssignColorModifier;
@@ -23,6 +54,8 @@ export const AssignColorModifier: React.FC<ModifierProps> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -38,26 +71,23 @@ export const AssignColorModifier: React.FC<ModifierProps> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 min-w-0 space-y-4 border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="flex items-center justify-between text-label">
+      <div className={styles.row}>
         <Label>Affected Atoms</Label>
-        <span className="font-mono text-muted-foreground">
-          {modifier.selectedCount}
-        </span>
+        <span className={styles.text}>{modifier.selectedCount}</span>
       </div>
 
-      <div className="grid gap-2">
+      <div className={styles.grid}>
         <Label htmlFor={`${modifier.id}-assign-color`}>Color</Label>
-        <div className="flex items-center gap-2">
-          <input
+        <div className={styles.row2}>
+          <ModifierColor
+            label="Color"
             id={`${modifier.id}-assign-color`}
-            type="color"
             value={modifier.primaryColor}
-            onChange={(event) => handleColorChange(event.target.value)}
-            className="h-9 w-12 cursor-pointer rounded-control border bg-transparent p-1"
+            onChange={(hex) => handleColorChange(hex)}
           />
-          <div className="font-mono text-label text-muted-foreground">
+          <div className={styles.text2}>
             {modifier.primaryColor.toUpperCase()}
           </div>
         </div>

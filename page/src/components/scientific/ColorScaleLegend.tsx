@@ -1,5 +1,33 @@
+import { makeStyles, shorthands, tokens } from "@fluentui/react-components";
+
 import { getColorMap } from "@molcrafts/molvis-stage";
 import type React from "react";
+
+const useStyles = makeStyles({
+  figure: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
+  },
+  content: {
+    height: "8px",
+    width: "100%",
+    borderRadius: tokens.borderRadiusMedium,
+    ...shorthands.borderStyle("solid"),
+    ...shorthands.borderWidth("1px"),
+    ...shorthands.borderColor(tokens.colorNeutralStroke2),
+  },
+  figcaption: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacingHorizontalS,
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorNeutralForeground2,
+  },
+  content2: { fontFamily: tokens.fontFamilyBase },
+});
 
 export interface ColorScaleLegendProps {
   colorMap: string;
@@ -25,6 +53,8 @@ export const ColorScaleLegend: React.FC<ColorScaleLegendProps> = ({
   min,
   max,
 }) => {
+  const styles = useStyles();
+
   const scale = getColorMap(colorMap);
   const gradient = `linear-gradient(to right, ${SAMPLE_POSITIONS.map(
     (position) => {
@@ -37,17 +67,14 @@ export const ColorScaleLegend: React.FC<ColorScaleLegendProps> = ({
 
   return (
     <figure
-      className="space-y-1"
+      className={styles.figure}
       role="img"
       aria-label={`${label}: ${colorMap} scale from ${minLabel} to ${maxLabel}`}
     >
-      <div
-        className="h-2 w-full rounded-control border border-border"
-        style={{ backgroundImage: gradient }}
-      />
-      <figcaption className="flex items-center justify-between gap-2 font-mono text-micro tabular-nums text-muted-foreground">
+      <div className={styles.content} style={{ backgroundImage: gradient }} />
+      <figcaption className={styles.figcaption}>
         <span>{minLabel}</span>
-        <span className="font-sans">{label}</span>
+        <span className={styles.content2}>{label}</span>
         <span>{maxLabel}</span>
       </figcaption>
     </figure>

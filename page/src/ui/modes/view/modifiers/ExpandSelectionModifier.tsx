@@ -1,20 +1,28 @@
+import { Field, makeStyles, Select, tokens } from "@fluentui/react-components";
+
 import type {
   ExpandSelectionModifier as CoreExpandSelectionModifier,
   ExpandSelectionMode,
   Molvis,
 } from "@molcrafts/molvis-stage";
-import {
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import { ScalarSliderRow } from "./ScalarSliderRow";
 import { SelectionHighlightColor } from "./SelectionHighlightColor";
+
+const useStyles = makeStyles({
+  fieldset: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
+  },
+  content: {
+    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
+  },
+  label: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+  },
+});
 
 interface Props {
   modifier: CoreExpandSelectionModifier;
@@ -35,6 +43,8 @@ export const ExpandSelectionModifier: React.FC<Props> = ({
   app,
   onUpdate,
 }) => {
+  const styles = useStyles();
+
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
@@ -45,32 +55,32 @@ export const ExpandSelectionModifier: React.FC<Props> = ({
     <fieldset
       disabled={!app || pipelineRunning}
       aria-busy={pipelineRunning}
-      className="m-0 space-y-3 border-0 p-0"
+      className={styles.fieldset}
     >
-      <div className="space-y-1.5">
-        <Label className="text-micro">Mode</Label>
+      <Field
+        className={styles.content}
+        label={{ children: "Mode", className: styles.label }}
+      >
         <Select
+          appearance="underline"
           value={modifier.mode}
-          onValueChange={(v) => {
+          onChange={(_, { value: v }) => {
             modifier.mode = v as ExpandSelectionMode;
             void applyPipeline();
           }}
+          className={styles.label}
         >
-          <SelectTrigger size="sm" className="text-label">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {MODES.map((m) => (
-              <SelectItem key={m} value={m} className="text-label">
-                {m}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          {MODES.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
         </Select>
-      </div>
+      </Field>
       {(modifier.mode === "cutoff" || modifier.mode === "both") && (
         <ScalarSliderRow
-          label="Cutoff (Å)"
+          label="Cutoff"
+          unit="Å"
           value={modifier.cutoff}
           min={0.5}
           max={12}

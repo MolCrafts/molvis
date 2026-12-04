@@ -1,7 +1,26 @@
 import {
-  ArrowDownloadRegular as Download,
-  SpinnerIosRegular as Loader2,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  DialogTrigger,
+  Field,
+  Input,
+  makeStyles,
+  Select,
+  ToolbarButton,
+  Tooltip,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  ArrowDownloadRegular,
+  DismissRegular,
+  SpinnerIosRegular,
 } from "@fluentui/react-icons";
+
 import type { Molvis } from "@molcrafts/molvis-stage";
 import {
   defaultExtensionForFormat,
@@ -11,30 +30,41 @@ import {
   inferFormatFromFilename,
   isWritableFormat,
 } from "@molcrafts/molvis-stage/io";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  IconAction,
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@molcrafts/ui";
+
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
-import { ViewerAction } from "@/components/viewer/ViewerAction";
 
 import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
 
+const useStyles = makeStyles({
+  dialogSurface: { maxWidth: "28rem" },
+  grid: {
+    display: "grid",
+    gap: tokens.spacingHorizontalL,
+    paddingBlock: tokens.spacingVerticalL,
+  },
+  grid2: {
+    display: "grid",
+    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalL,
+  },
+  label: { textAlign: "right" },
+  select: { gridColumn: "span 3 / span 3" },
+  loader2: {
+    marginRight: tokens.spacingHorizontalS,
+    height: "16px",
+    width: "16px",
+    animationName: { to: { transform: "rotate(360deg)" } },
+    animationDuration: "0.8s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+  },
+});
+
 interface ExportDialogProps {
+  disabled: boolean;
   app: Molvis | null;
 }
 
@@ -55,7 +85,12 @@ const EXPORT_COPY = {
   error: "Scene export failed",
 };
 
-export const ExportDialog: React.FC<ExportDialogProps> = ({ app }) => {
+export const ExportDialog: React.FC<ExportDialogProps> = ({
+  app,
+  disabled,
+}) => {
+  const styles = useStyles();
+
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState<FileFormat>(DEFAULT_FORMAT);
   const [filename, setFilename] = useState(
@@ -146,93 +181,111 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({ app }) => {
 
   return (
     <Dialog
-      modal={false}
       open={open}
-      onOpenChange={(next) => {
+      onOpenChange={(_, { open: next }) => {
         if (isExporting) return;
         setOpen(next);
         if (!next) resetExport();
       }}
     >
-      <DialogTrigger asChild>
-        <IconAction icon={<Download />} label="Export" />
-      </DialogTrigger>
-      <DialogContent className="max-w-dialog-sm">
-        <DialogHeader>
-          <DialogTitle>Export Scene</DialogTitle>
-        </DialogHeader>
-        <div className="grid gap-4 py-4">
-          <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="export-format" className="text-right">
-              Format
-            </Label>
-            <Select
-              value={format}
-              onValueChange={onFormatChange}
-              disabled={isExporting}
-            >
-              <SelectTrigger
-                id="export-format"
-                className="col-span-3"
-                aria-label="Export format"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {formatOptions.map((opt) => (
-                  <SelectItem key={opt.format} value={opt.format}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid grid-cols-4 items-center gap-4">
-            <Label htmlFor="filename" className="text-right">
-              File Name
-            </Label>
-            <Input
-              id="filename"
-              value={filename}
-              disabled={isExporting}
-              onChange={(e) => onFilenameChange(e.target.value)}
-              className="col-span-3"
-              spellCheck={false}
-            />
-          </div>
-          {!app ? (
-            <ViewerOperationState
-              phase="disabled"
-              message="Export is not available yet"
-              detail="Wait for the molecular viewer to finish loading."
-            />
-          ) : !filename.trim() ? (
-            <ViewerOperationState
-              phase="empty"
-              message="Enter a file name"
-              detail="Pick a format above, or type an extension."
-            />
-          ) : (
-            feedback && <ViewerOperationState {...feedback} />
-          )}
-        </div>
-        <DialogFooter>
-          <ViewerAction
-            onClick={handleExport}
-            disabled={isExporting || !app || !filename.trim()}
-            aria-busy={isExporting}
+      <Tooltip content="Export" relationship="label">
+        <DialogTrigger disableButtonEnhancement>
+          <ToolbarButton
+            aria-label="Export"
+            disabled={disabled}
+            icon={<ArrowDownloadRegular />}
+          />
+        </DialogTrigger>
+      </Tooltip>
+      <DialogSurface className={styles.dialogSurface}>
+        <DialogBody>
+          <DialogTitle
+            action={
+              <Tooltip content="Close dialog" relationship="label">
+                <DialogTrigger action="close" disableButtonEnhancement>
+                  <Button appearance="subtle" icon={<DismissRegular />} />
+                </DialogTrigger>
+              </Tooltip>
+            }
           >
-            {isExporting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isExporting
-              ? "Exporting…"
-              : feedback?.phase === "error"
-                ? "Retry export"
-                : feedback?.phase === "success"
-                  ? "Export again"
-                  : "Export"}
-          </ViewerAction>
-        </DialogFooter>
-      </DialogContent>
+            Export scene
+          </DialogTitle>
+          <DialogContent>
+            <div className={styles.grid}>
+              <Field
+                className={styles.grid2}
+                label={{ children: "Format", className: styles.label }}
+              >
+                <Select
+                  appearance="underline"
+                  value={format}
+                  disabled={isExporting}
+                  onChange={(_, { value }) => onFormatChange(value)}
+                  id="export-format"
+                  className={styles.select}
+                  aria-label="Export format"
+                >
+                  {formatOptions.map((opt) => (
+                    <option key={opt.format} value={opt.format}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                className={styles.grid2}
+                label={{ children: "File name", className: styles.label }}
+              >
+                <Input
+                  appearance="underline"
+                  id="filename"
+                  value={filename}
+                  disabled={isExporting}
+                  onChange={(e) => onFilenameChange(e.target.value)}
+                  className={styles.select}
+                  spellCheck={false}
+                />
+              </Field>
+              {!app ? (
+                <ViewerOperationState
+                  phase="disabled"
+                  message="Export is not available yet"
+                  detail="Wait for the molecular viewer to finish loading."
+                />
+              ) : !filename.trim() ? (
+                <ViewerOperationState
+                  phase="empty"
+                  message="Enter a file name"
+                  detail="Pick a format above, or type an extension."
+                />
+              ) : (
+                feedback && <ViewerOperationState {...feedback} />
+              )}
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <DialogTrigger action="close" disableButtonEnhancement>
+              <Button>Cancel</Button>
+            </DialogTrigger>
+            <Button
+              onClick={handleExport}
+              disabled={isExporting || !app || !filename.trim()}
+              aria-busy={isExporting}
+              appearance="primary"
+              size="small"
+            >
+              {isExporting && <SpinnerIosRegular className={styles.loader2} />}
+              {isExporting
+                ? "Exporting…"
+                : feedback?.phase === "error"
+                  ? "Retry export"
+                  : feedback?.phase === "success"
+                    ? "Export again"
+                    : "Export"}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
     </Dialog>
   );
 };

@@ -1,4 +1,3 @@
-import { arrayMove } from "@dnd-kit/sortable";
 import {
   CenterOfMassModifier,
   ClusterModifier,
@@ -445,9 +444,10 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       if (activeIsSource !== overIsSource) return;
 
       // The pipeline may refuse the move (a periodic-cell step dragged past
-      // the step that ends the cell); the list follows only what it accepts.
+      // the step that ends the cell). An accepted move emits ENTRY_REORDERED,
+      // which reloads the list in the pipeline's order; moving it here too
+      // would move it twice, i.e. back.
       if (!app.modifierPipeline.reorderEntry(fromId, newIndex)) return;
-      setEntries((current) => arrayMove(current, oldIndex, newIndex));
       void run(() => app.applyPipeline({ fullRebuild: true }), REORDER_COPY);
     },
     [app, entries, pipelineRunning, run],

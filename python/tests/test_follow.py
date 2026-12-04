@@ -117,18 +117,22 @@ def test_a_poll_reads_only_what_follows_the_frames_handed_out(tmp_path: Path) ->
     CountingReader.seen = []
     follower = TrajectoryFollower(path, reader=CountingReader)
     whole, torn = dump_frame(1), dump_frame(2)
-    path.write_text(dump_frame(0) + whole + torn[: torn.index("2 1 O")])
+    # Bytes, not text: the count below must not depend on the platform's
+    # newline ("\r\n" on Windows).
+    path.write_bytes((dump_frame(0) + whole + torn[: torn.index("2 1 O")]).encode())
     assert xs(list(follower.poll())) == [0.125, 1.125]
 
-    with path.open("a") as fh:
-        fh.write(torn[torn.index("2 1 O") :] + dump_frame(3))
+    with path.open("ab") as fh:
+        fh.write((torn[torn.index("2 1 O") :] + dump_frame(3)).encode())
     assert xs(list(follower.poll())) == [2.125, 3.125]
     # the second poll parsed the torn frame and the new one, not frames 0-1
-    assert CountingReader.seen[-1] == len(torn) + len(dump_frame(3))
+    assert CountingReader.seen[-1] == len((torn + dump_frame(3)).encode())
     assert follower.frames_read == 4
 
 
-def test_a_restart_that_outgrew_the_old_file_between_polls_is_reported(tmp_path: Path) -> None:
+def test_a_restart_that_outgrew_the_old_file_between_polls_is_reported(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "run.lammpstrj"
     path.write_text(dump_frame(0))
     follower = TrajectoryFollower(path)

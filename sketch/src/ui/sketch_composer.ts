@@ -1024,6 +1024,10 @@ export class SketchComposer {
         "number",
         minimum,
       );
+      // Small, like the row's buttons: a medium field (36px) would make the
+      // content-sized row taller for this tool than for every other one.
+      input.setAttribute("control-size", "small");
+      input.classList.add("molvis-tool-option-field");
       input.addEventListener("change", () =>
         apply(update(Number(input.value))),
       );
@@ -1090,6 +1094,8 @@ export class SketchComposer {
         "fluent-dropdown",
       ) as import("@fluentui/web-components/dropdown/class.js").Dropdown;
       variants.setAttribute("appearance", "transparent");
+      // Small, like the rest of the one-row options bar.
+      variants.setAttribute("size", "small");
       variants.setAttribute("aria-label", "Bracket style");
       const list = document.createElement("fluent-listbox");
       for (const { id, name } of BRACKET_CHOICES) {

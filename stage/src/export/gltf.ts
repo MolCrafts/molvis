@@ -91,7 +91,7 @@ export async function exportFrameToGLB(
     };
 
     // Atoms → spheres. instanceData = [x, y, z, radius]; instanceColor = linear RGBA.
-    const atomBuffers = buildAtomBuffers(atomsBlock, styleManager, 0).buffers;
+    const atomBuffers = buildAtomBuffers(atomsBlock, styleManager).buffers;
     const atomData = atomBuffers.get("instanceData");
     const atomColor = atomBuffers.get("instanceColor");
     if (!atomData || !atomColor) {
@@ -116,7 +116,7 @@ export async function exportFrameToGLB(
     // Bonds → two split-coloured half cylinders per (sub-)bond instance.
     const bondsBlock = frame.has("bonds") ? frame.get("bonds") : undefined;
     if (bondsBlock && bondsBlock.nRows > 0) {
-      const bond = buildBondBuffers(bondsBlock, atomsBlock, atomColor, 0, {
+      const bond = buildBondBuffers(bondsBlock, atomsBlock, atomColor, {
         radius: styleManager.getBondStyle(1).radius,
       });
       if (bond) {

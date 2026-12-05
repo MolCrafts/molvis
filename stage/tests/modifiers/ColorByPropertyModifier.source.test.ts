@@ -230,7 +230,7 @@ describe("ColorByPropertyModifier — categorical numeric (source_id)", () => {
     expect(atoms).toBeTruthy();
     if (!atoms) return;
 
-    const buffers = buildAtomBuffers(atoms, makeStyleManager(), 0).buffers;
+    const buffers = buildAtomBuffers(atoms, makeStyleManager()).buffers;
     const instanceColor = buffers.get("instanceColor");
     expect(instanceColor).toBeTruthy();
     if (!instanceColor) return;

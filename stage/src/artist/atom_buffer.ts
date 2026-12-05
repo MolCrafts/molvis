@@ -8,7 +8,7 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { viewAtomCoords } from "../io/atom_coords";
-import { encodePickingColorInto } from "../picker";
+import { encodePickingColorInto, PICK_TARGET } from "../picker";
 import { isMetalElement } from "../system/elements";
 import {
   shouldSkipOriginSentinels,
@@ -54,7 +54,6 @@ export interface AtomBufferBuild {
 export function buildAtomBuffers(
   atomsBlock: Block,
   styleManager: StyleManager,
-  atomMeshUniqueId: number,
   options?: AtomBufferOptions,
   /** Owning frame, when known — lets the origin-sentinel scan reuse the
    *  per-frame memo shared with frame_diff / perceive. */
@@ -175,7 +174,7 @@ export function buildAtomBuffers(
     }
 
     // Picking color (zero-allocation write)
-    encodePickingColorInto(atomMeshUniqueId, written, atomPick, idx4);
+    encodePickingColorInto(PICK_TARGET.atom, written, atomPick, idx4);
 
     atomStyle[idx4] =
       representation.atomVisibility === "all" ||

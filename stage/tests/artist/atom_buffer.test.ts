@@ -12,7 +12,7 @@ import {
 } from "../../src/artist/representation";
 import type { StyleManager } from "../../src/artist/style_manager";
 import type { AtomStyle } from "../../src/artist/theme";
-import { encodePickingColor } from "../../src/picker";
+import { encodePickingColor, PICK_TARGET } from "../../src/picker";
 
 function makeTypeOnlyBlock(types: string[]): Block {
   const atoms = new Block();
@@ -59,7 +59,7 @@ function readColor(
 describe("buildAtomBuffers", () => {
   it("uses dataset-level categorical colors for type-only frames", () => {
     const block = makeTypeOnlyBlock(["opls_146", "opls_145", "opls_146"]);
-    const buffers = buildAtomBuffers(block, makeStyleManager(), 7).buffers;
+    const buffers = buildAtomBuffers(block, makeStyleManager()).buffers;
     const colors = buffers.get("instanceColor")!;
     expect(buffers.get("instanceStyle")?.[0]).toBe(1);
 
@@ -73,7 +73,7 @@ describe("buildAtomBuffers", () => {
     atoms.set("y", new Float64Array([0.1, 0.1, 0.1]));
     atoms.set("z", new Float64Array([0.1, 0.1, 0.1]));
     atoms.set("type_id", toDomainUint([1, 2, 1]));
-    const colors = buildAtomBuffers(atoms, makeStyleManager(), 7).buffers.get(
+    const colors = buildAtomBuffers(atoms, makeStyleManager()).buffers.get(
       "instanceColor",
     )!;
     expect(readColor(colors, 0)).toEqual(readColor(colors, 2));
@@ -84,12 +84,10 @@ describe("buildAtomBuffers", () => {
     const first = buildAtomBuffers(
       makeTypeOnlyBlock(["opls_145", "opls_146"]),
       makeStyleManager(),
-      7,
     ).buffers.get("instanceColor")!;
     const second = buildAtomBuffers(
       makeTypeOnlyBlock(["opls_146", "opls_145"]),
       makeStyleManager(),
-      7,
     ).buffers.get("instanceColor")!;
 
     expect(readColor(first, 0)).toEqual(readColor(second, 1));
@@ -102,7 +100,7 @@ describe("buildAtomBuffers", () => {
     atoms.set("y", new Float64Array(6));
     atoms.set("z", new Float64Array(6));
     atoms.set("element", ["C", "C", "C", "C", "C", "C"]);
-    const built = buildAtomBuffers(atoms, makeStyleManager(), 7);
+    const built = buildAtomBuffers(atoms, makeStyleManager());
     const data = built.buffers.get("instanceData")!;
     expect(data.length / 4).toBe(2);
     expect(built.instanceMap).toEqual(new Uint32Array([0, 1]));
@@ -116,14 +114,14 @@ describe("buildAtomBuffers", () => {
     atoms.set("y", new Float64Array(6));
     atoms.set("z", new Float64Array(6));
     atoms.set("element", ["C", "C", "C", "C", "C", "C"]);
-    const built = buildAtomBuffers(atoms, makeStyleManager(), 7);
+    const built = buildAtomBuffers(atoms, makeStyleManager());
     expect(built.instanceMap).toEqual(Uint32Array.of(2, 4));
     const colors = built.buffers.get("instancePickingColor")!;
     expect(Array.from(colors)).toEqual(
       Array.from(
         new Float32Array([
-          ...encodePickingColor(7, 0),
-          ...encodePickingColor(7, 1),
+          ...encodePickingColor(PICK_TARGET.atom, 0),
+          ...encodePickingColor(PICK_TARGET.atom, 1),
         ]),
       ),
     );

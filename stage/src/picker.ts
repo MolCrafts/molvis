@@ -49,12 +49,16 @@ function pickRibbonAt(
 }
 
 /**
- * ID Encoder/Decoder Constants
+ * Picking IDs fill one RGBA8 texel: a 2-bit target (which impostor layer)
+ * above a 30-bit render-instance index. Target 0 is reserved so a cleared
+ * (all-zero) texel always means "no hit".
  */
-const MESH_ID_BITS = 12; // 4096 meshes max
-const INSTANCE_ID_BITS = 20; // 1M instances per mesh max
-const MAX_MESH_ID = (1 << MESH_ID_BITS) - 1;
-const MAX_INSTANCE_ID = (1 << INSTANCE_ID_BITS) - 1;
+export const PICK_TARGET = { atom: 1, bond: 2 } as const;
+export type PickTarget = (typeof PICK_TARGET)[keyof typeof PICK_TARGET];
+
+const PICK_INSTANCE_BITS = 30;
+const PICK_INSTANCE_SPAN = 2 ** PICK_INSTANCE_BITS;
+export const MAX_PICK_INSTANCE = PICK_INSTANCE_SPAN - 1;
 
 export interface NormalizedPickPoint {
   x: number;
@@ -183,24 +187,12 @@ class IdPassPickerBackend implements PickerBackend {
         buffer.byteLength,
       );
 
-      // Decode RGBA -> ID
-      const r = data[0];
-      const g = data[1];
-      const b = data[2];
-      const a = data[3];
-
-      if (r === 0 && g === 0 && b === 0 && a === 0) {
-        return { type: "empty" };
-      }
-
-      // Reconstruct 32-bit int
-      const fullId = ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
-
-      const meshId = fullId >>> INSTANCE_ID_BITS;
-      const thinId = fullId & MAX_INSTANCE_ID;
+      const decoded = decodePickingColor(data);
+      if (!decoded) return { type: "empty" };
+      const thinId = decoded.instance;
 
       // All picking now uses the impostor pipeline
-      const mesh = this.findMeshByShortId(meshId);
+      const mesh = this.meshForTarget(decoded.target);
       if (!mesh) return { type: "empty" };
 
       const meta =
@@ -369,20 +361,13 @@ class IdPassPickerBackend implements PickerBackend {
     return this._pickingEnabled;
   }
 
-  private findMeshByShortId(id: number): AbstractMesh | undefined {
+  private meshForTarget(target: PickTarget): AbstractMesh | undefined {
     const registry = this.app.world.sceneIndex.meshRegistry;
-
-    const atomState = registry.getAtomState();
-    if (atomState && (atomState.mesh.uniqueId & MAX_MESH_ID) === id) {
-      return atomState.mesh;
-    }
-
-    const bondState = registry.getBondState();
-    if (bondState && (bondState.mesh.uniqueId & MAX_MESH_ID) === id) {
-      return bondState.mesh;
-    }
-
-    return undefined;
+    const state =
+      target === PICK_TARGET.atom
+        ? registry.getAtomState()
+        : registry.getBondState();
+    return state?.mesh;
   }
 
   /**
@@ -459,22 +444,27 @@ export class Picker {
   }
 }
 
-/**
- * Helper to encode ID (MeshID << 20 | ThinID) to Normalized Color Array
- */
+function encodePickId(target: PickTarget, instance: number): number {
+  if (
+    !Number.isInteger(instance) ||
+    instance < 0 ||
+    instance > MAX_PICK_INSTANCE
+  ) {
+    throw new RangeError(
+      `Picking instance ${instance} is outside 0..${MAX_PICK_INSTANCE}`,
+    );
+  }
+  return target * PICK_INSTANCE_SPAN + instance;
+}
+
+/** Encode a picking ID as a normalized RGBA color. */
 export function encodePickingColor(
-  meshId: number,
-  thinId: number,
+  target: PickTarget,
+  instance: number,
 ): [number, number, number, number] {
-  const fullId =
-    ((meshId & MAX_MESH_ID) << INSTANCE_ID_BITS) | (thinId & MAX_INSTANCE_ID);
-
-  const r = ((fullId >>> 24) & 0xff) / 255.0;
-  const g = ((fullId >>> 16) & 0xff) / 255.0;
-  const b = ((fullId >>> 8) & 0xff) / 255.0;
-  const a = (fullId & 0xff) / 255.0;
-
-  return [r, g, b, a];
+  const out = new Float32Array(4);
+  encodePickingColorInto(target, instance, out, 0);
+  return [out[0], out[1], out[2], out[3]];
 }
 
 /**
@@ -482,16 +472,25 @@ export function encodePickingColor(
  * Zero-allocation variant for hot buffer-building loops.
  */
 export function encodePickingColorInto(
-  meshId: number,
-  thinId: number,
-  target: Float32Array,
+  target: PickTarget,
+  instance: number,
+  out: Float32Array,
   offset: number,
 ): void {
-  const fullId =
-    ((meshId & MAX_MESH_ID) << INSTANCE_ID_BITS) | (thinId & MAX_INSTANCE_ID);
+  const fullId = encodePickId(target, instance);
+  out[offset] = ((fullId >>> 24) & 0xff) / 255.0;
+  out[offset + 1] = ((fullId >>> 16) & 0xff) / 255.0;
+  out[offset + 2] = ((fullId >>> 8) & 0xff) / 255.0;
+  out[offset + 3] = (fullId & 0xff) / 255.0;
+}
 
-  target[offset] = ((fullId >>> 24) & 0xff) / 255.0;
-  target[offset + 1] = ((fullId >>> 16) & 0xff) / 255.0;
-  target[offset + 2] = ((fullId >>> 8) & 0xff) / 255.0;
-  target[offset + 3] = (fullId & 0xff) / 255.0;
+/** Decode one RGBA8 picking texel; `null` for background or unknown targets. */
+export function decodePickingColor(
+  rgba: ArrayLike<number>,
+): { target: PickTarget; instance: number } | null {
+  const fullId =
+    ((rgba[0] << 24) | (rgba[1] << 16) | (rgba[2] << 8) | rgba[3]) >>> 0;
+  const target = Math.floor(fullId / PICK_INSTANCE_SPAN);
+  if (target !== PICK_TARGET.atom && target !== PICK_TARGET.bond) return null;
+  return { target, instance: fullId % PICK_INSTANCE_SPAN };
 }

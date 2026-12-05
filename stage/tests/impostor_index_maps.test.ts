@@ -1,6 +1,7 @@
 import type { Mesh } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
 import { ATOM_IMPOSTOR_SPEC } from "../src/artist/material_spec";
+import { PICK_TARGET } from "../src/picker";
 import { ImpostorState } from "../src/scene_index";
 
 // ImpostorState's index bookkeeping (getIndex / getIdByIndex / promote /
@@ -11,6 +12,7 @@ import { ImpostorState } from "../src/scene_index";
 function makeState(): ImpostorState {
   return new ImpostorState(
     { uniqueId: 7 } as Mesh,
+    PICK_TARGET.atom,
     ATOM_IMPOSTOR_SPEC.bufferDefs,
     64,
   );

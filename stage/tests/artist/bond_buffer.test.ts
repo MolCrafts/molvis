@@ -188,7 +188,7 @@ describe("buildBondBuffers with bond order", () => {
   it("should produce 1 instance for single bond", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 1 }]);
     const atomColor = makeAtomColor(2);
-    const result = buildBondBuffers(bonds, atoms, atomColor, 42);
+    const result = buildBondBuffers(bonds, atoms, atomColor);
     expect(result).not.toBeUndefined();
     expect(result?.instanceCount).toBe(1);
     expect(result?.instanceMap[0]).toBe(0);
@@ -197,7 +197,7 @@ describe("buildBondBuffers with bond order", () => {
   it("should produce 2 instances for double bond", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 2 }]);
     const atomColor = makeAtomColor(2);
-    const result = buildBondBuffers(bonds, atoms, atomColor, 42);
+    const result = buildBondBuffers(bonds, atoms, atomColor);
     expect(result?.instanceCount).toBe(2);
     // Both instances map to logical bond 0
     expect(result?.instanceMap[0]).toBe(0);
@@ -207,7 +207,7 @@ describe("buildBondBuffers with bond order", () => {
   it("should produce 3 instances for triple bond", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 3 }]);
     const atomColor = makeAtomColor(2);
-    const result = buildBondBuffers(bonds, atoms, atomColor, 42);
+    const result = buildBondBuffers(bonds, atoms, atomColor);
     expect(result?.instanceCount).toBe(3);
     expect(result?.instanceMap[0]).toBe(0);
     expect(result?.instanceMap[1]).toBe(0);
@@ -216,7 +216,7 @@ describe("buildBondBuffers with bond order", () => {
 
   it("emits one tube for a triple bond in single-order mode", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 3 }]);
-    const result = buildBondBuffers(bonds, atoms, makeAtomColor(2), 42, {
+    const result = buildBondBuffers(bonds, atoms, makeAtomColor(2), {
       orderMode: "single",
     });
     expect(result?.instanceCount).toBe(1);
@@ -229,7 +229,7 @@ describe("buildBondBuffers with bond order", () => {
       { i: 2, j: 3, order: 3 },
     ]);
     const atomColor = makeAtomColor(4);
-    const result = buildBondBuffers(bonds, atoms, atomColor, 42);
+    const result = buildBondBuffers(bonds, atoms, atomColor);
     expect(result?.instanceCount).toBe(6);
     expect(result?.buffers.get("matrix")?.length).toBe(6 * 16);
     expect(result?.buffers.get("instanceData0")?.length).toBe(6 * 4);
@@ -242,7 +242,7 @@ describe("buildBondBuffers with bond order", () => {
       { i: 2, j: 3, order: 1 }, // instance 3 → bond 2
     ]);
     const atomColor = makeAtomColor(4);
-    const result = buildBondBuffers(bonds, atoms, atomColor, 42);
+    const result = buildBondBuffers(bonds, atoms, atomColor);
     expect(result?.instanceCount).toBe(4);
     expect(result?.instanceMap[0]).toBe(0);
     expect(result?.instanceMap[1]).toBe(1);
@@ -253,7 +253,7 @@ describe("buildBondBuffers with bond order", () => {
   it("keeps double-bond strokes as thick as a single bond", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 2 }]);
     const atomColor = makeAtomColor(2);
-    const result = buildBondBuffers(bonds, atoms, atomColor, 42, {
+    const result = buildBondBuffers(bonds, atoms, atomColor, {
       radius: 0.1,
     });
     const data0 = getBuffer(result, "instanceData0");
@@ -264,7 +264,7 @@ describe("buildBondBuffers with bond order", () => {
   it("keeps triple-bond strokes compact and centered", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 3 }]);
     atoms.set("x", new Float64Array([0, 10]));
-    const result = buildBondBuffers(bonds, atoms, makeAtomColor(2), 42, {
+    const result = buildBondBuffers(bonds, atoms, makeAtomColor(2), {
       radius: 0.1,
     });
     const data0 = getBuffer(result, "instanceData0");
@@ -287,7 +287,7 @@ describe("buildBondBuffers with bond order", () => {
     // reference axis decides — the answer stays a function of the molecule.
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 2 }]);
     atoms.set("x", new Float64Array([0, 10]));
-    const result = buildBondBuffers(bonds, atoms, makeAtomColor(2), 42);
+    const result = buildBondBuffers(bonds, atoms, makeAtomColor(2));
     const data0 = getBuffer(result, "instanceData0");
 
     // X-axis bond crosses ẑ, so the strokes spread along ∓y.
@@ -299,7 +299,7 @@ describe("buildBondBuffers with bond order", () => {
 
   it("keeps benzene double bonds flat in the ring plane", () => {
     const { atoms, bonds, normal } = makeBenzene();
-    const result = buildBondBuffers(bonds, atoms, makeAtomColor(6), 42);
+    const result = buildBondBuffers(bonds, atoms, makeAtomColor(6));
     const data0 = getBuffer(result, "instanceData0");
 
     expect(result?.instanceCount).toBe(9); // 3 doubles + 3 singles
@@ -317,7 +317,7 @@ describe("buildBondBuffers with bond order", () => {
 
   it("splits benzene double-bond strokes symmetrically about the bond axis", () => {
     const { atoms, bonds, normal } = makeBenzene();
-    const result = buildBondBuffers(bonds, atoms, makeAtomColor(6), 42);
+    const result = buildBondBuffers(bonds, atoms, makeAtomColor(6));
     const data0 = getBuffer(result, "instanceData0");
     const data1 = getBuffer(result, "instanceData1");
 
@@ -340,7 +340,7 @@ describe("buildBondBuffers with bond order", () => {
     const atomBlock = atoms;
     atomBlock.set("x", new Float64Array([0, 10]));
     const atomColor = makeAtomColor(2);
-    const result = buildBondBuffers(bonds, atomBlock, atomColor, 42);
+    const result = buildBondBuffers(bonds, atomBlock, atomColor);
     const data0 = getBuffer(result, "instanceData0");
     // Two sub-instances should have same x (midpoint) but different y or z (offset)
     const cx0 = data0[0];
@@ -360,7 +360,7 @@ describe("buildBondBuffers with bond order", () => {
   it("encodes distinct render slots for sub-instances of the same bond", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 2 }]);
     const atomColor = makeAtomColor(2);
-    const result = buildBondBuffers(bonds, atoms, atomColor, 42);
+    const result = buildBondBuffers(bonds, atoms, atomColor);
     const pick = getBuffer(result, "instancePickingColor");
     // Logical identity is resolved through the returned instance map.
     expect(pick[0]).toBe(pick[4]);
@@ -380,7 +380,7 @@ describe("buildBondBuffers with bond order", () => {
     bondsBlock.set("atomj", toDomainUint([1]));
     // No order column
     const atomColor = makeAtomColor(2);
-    const result = buildBondBuffers(bondsBlock, atoms, atomColor, 42);
+    const result = buildBondBuffers(bondsBlock, atoms, atomColor);
     expect(result?.instanceCount).toBe(1);
   });
 });
@@ -393,7 +393,7 @@ describe("refreshBondPositions", () => {
     atoms.set("x", new Float64Array([0, 2]));
     atoms.set("y", new Float64Array([0, 0]));
     atoms.set("z", new Float64Array([0, 0]));
-    const built = buildBondBuffers(bonds, atoms, makeAtomColor(2), 1);
+    const built = buildBondBuffers(bonds, atoms, makeAtomColor(2));
     expect(built).toBeDefined();
     const matrix = built!.buffers.get("matrix")!;
     const d0 = built!.buffers.get("instanceData0")!;
@@ -433,7 +433,7 @@ describe("refreshBondPositions", () => {
     // bond every frame was pure bandwidth. The matrix keeps the full build's
     // layout (its length is Babylon's thin-instance count).
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 1 }]);
-    const built = buildBondBuffers(bonds, atoms, makeAtomColor(2), 1);
+    const built = buildBondBuffers(bonds, atoms, makeAtomColor(2));
     const matrix = built!.buffers.get("matrix")!;
     const before = matrix.slice();
     const uploads: string[] = [];
@@ -467,7 +467,7 @@ describe("refreshBondPositions", () => {
     // trajectory step swung every double-bond stroke out of the ring plane
     // that the initial draw had put it in.
     const { atoms, bonds, normal } = makeBenzene();
-    const built = buildBondBuffers(bonds, atoms, makeAtomColor(6), 1);
+    const built = buildBondBuffers(bonds, atoms, makeAtomColor(6));
     const matrix = built!.buffers.get("matrix")!;
     const d0 = built!.buffers.get("instanceData0")!;
     const d1 = built!.buffers.get("instanceData1")!;
@@ -572,10 +572,10 @@ describe("buildBondBuffers with PBC minimum image", () => {
       [true, true, true],
     );
 
-    const noPbc = buildBondBuffers(bondsBlock, atoms, atomColor, 42);
+    const noPbc = buildBondBuffers(bondsBlock, atoms, atomColor);
     expect(getBuffer(noPbc, "instanceData1")[3]).toBeCloseTo(9, 3);
 
-    const withPbc = buildBondBuffers(bondsBlock, atoms, atomColor, 42, {
+    const withPbc = buildBondBuffers(bondsBlock, atoms, atomColor, {
       miDisplacements: miDisplacementsViaBox(box, atoms, bondsBlock),
     });
     const d0 = getBuffer(withPbc, "instanceData0");
@@ -596,7 +596,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
     // The image that starts on atom j carries j's color at that end.
     atomColor[0] = 0.2;
     atomColor[4] = 0.8;
-    const colored = buildBondBuffers(bondsBlock, atoms, atomColor, 42, {
+    const colored = buildBondBuffers(bondsBlock, atoms, atomColor, {
       miDisplacements: miDisplacementsViaBox(box, atoms, bondsBlock),
     });
     const c0 = getBuffer(colored, "instanceColor0");
@@ -625,7 +625,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
       [true, true, true],
     );
 
-    const result = buildBondBuffers(bondsBlock, atoms, atomColor, 42, {
+    const result = buildBondBuffers(bondsBlock, atoms, atomColor, {
       miDisplacements: miDisplacementsViaBox(box, atoms, bondsBlock),
     });
     expect(result?.instanceCount).toBe(2);
@@ -663,7 +663,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
     expect(disp[0]).toBeCloseTo(1, 3);
     expect(disp[2]).toBeCloseTo(9, 3);
 
-    const result = buildBondBuffers(bondsBlock, atoms, atomColor, 42, {
+    const result = buildBondBuffers(bondsBlock, atoms, atomColor, {
       miDisplacements: disp,
     });
     const d1 = getBuffer(result, "instanceData1");
@@ -724,7 +724,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
     // would produce ~5.0) or to no fix at all (~8.66).
     expect(dispLen).toBeLessThan(4);
 
-    const result = buildBondBuffers(bondsBlock, atoms, atomColor, 42, {
+    const result = buildBondBuffers(bondsBlock, atoms, atomColor, {
       miDisplacements: disp,
     });
     expect(getBuffer(result, "instanceData1")[3]).toBeCloseTo(2.588, 2);
@@ -758,7 +758,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
       new Float64Array(3),
       [true, true, true],
     );
-    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(2), 1, {
+    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(2), {
       miDisplacements: miDisplacementsViaBox(box, atoms, bondsBlock),
     });
     expect(built?.instanceCount).toBe(2);
@@ -801,7 +801,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
       new Float64Array(3),
       [true, true, true],
     );
-    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(2), 1, {
+    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(2), {
       miDisplacements: miDisplacementsViaBox(box, atoms, bondsBlock),
     });
     const bondState = stateFor(built!);
@@ -839,7 +839,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
     bondsBlock.set("atomj", toDomainUint([1, 3]));
     bondsBlock.set("bond_type", toDomainUint([1, 1]));
     bondsBlock.set("bond_number", toDomainUint([1, 1]));
-    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(4), 1);
+    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(4));
     expect(built?.instanceCount).toBe(2);
     expect(reservedPlacementCount(built!.instanceCount, 2)).toBe(1);
     const bondState = stateFor(built!);
@@ -882,7 +882,7 @@ describe("buildBondBuffers with PBC minimum image", () => {
       new Float64Array(3),
       [true, true, true],
     );
-    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(4), 1, {
+    const built = buildBondBuffers(bondsBlock, atoms, makeAtomColor(4), {
       miDisplacements: miDisplacementsViaBox(box, atoms, bondsBlock),
     });
     expect(built?.instanceCount).toBe(4);

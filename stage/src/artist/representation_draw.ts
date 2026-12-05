@@ -108,7 +108,6 @@ export async function drawAtomsRepresentation(
   const built = buildAtomBuffers(
     atomsBlock,
     host.app.styleManager,
-    host.atomMesh.uniqueId,
     options,
     frame,
   );
@@ -171,26 +170,20 @@ export async function drawBondsRepresentation(
     : host.app.styleManager.getBondColorMode();
 
   const visible = options?.visible;
-  const bondResult = buildBondBuffers(
-    bondsBlock,
-    atomsBlock,
-    atomColor,
-    host.bondMesh.uniqueId,
-    {
-      radius: options?.radii ?? host.app.styleManager.getBondStyle(1).radius,
-      visible: visible ? (i: number) => visible[i] : undefined,
-      visibleBond: (_bondIndex, i, j) =>
-        !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
-      orderMode: representation.bondOrderMode,
-      colorMode: bondColorMode,
-      bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
-      miDisplacements: host.computeBondMIDisplacements(
-        frame,
-        atomsBlock,
-        bondsBlock,
-      ),
-    },
-  );
+  const bondResult = buildBondBuffers(bondsBlock, atomsBlock, atomColor, {
+    radius: options?.radii ?? host.app.styleManager.getBondStyle(1).radius,
+    visible: visible ? (i: number) => visible[i] : undefined,
+    visibleBond: (_bondIndex, i, j) =>
+      !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
+    orderMode: representation.bondOrderMode,
+    colorMode: bondColorMode,
+    bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
+    miDisplacements: host.computeBondMIDisplacements(
+      frame,
+      atomsBlock,
+      bondsBlock,
+    ),
+  });
   if (!bondResult) return;
 
   sceneIndex.registerBondFrame({

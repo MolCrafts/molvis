@@ -1,6 +1,8 @@
+import { CommandManager } from "@molcrafts/molvis-core/command";
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "./setup_wasm";
+import { AtomSource, BondSource } from "../src/entity_source";
 import { FileDataSource } from "../src/pipeline/data_source";
 import { MeshOverlayModifier } from "../src/pipeline/mesh_overlay";
 import { ModifierPipeline } from "../src/pipeline/pipeline";
@@ -28,6 +30,16 @@ function hostStub(): {
     clearLastRenderedFrame: () => {},
     renderActiveTrajectoryFrame: async () => {},
     applyPipeline: async () => null,
+    sceneIndex: {
+      metaRegistry: { atoms: new AtomSource(), bonds: new BondSource() },
+      markAllSaved() {},
+    } as unknown as SceneSessionHost["sceneIndex"],
+    selectionManager: {
+      getSelectedAtomIds: () => [],
+      getSelectedBondIds: () => [],
+      apply() {},
+    } as unknown as SceneSessionHost["selectionManager"],
+    commitSceneBox: () => {},
   };
   return { host, system, pipeline };
 }
@@ -298,5 +310,37 @@ describe("SceneSession preload ownership", () => {
     await pending;
     expect(pipeline.sources()).toHaveLength(0);
     expect(pipeline.modifiers()).toHaveLength(0);
+  });
+});
+
+describe("SceneSession.commitScene", () => {
+  it("ends the undo history whose commands address pre-commit atom ids", async () => {
+    const { host, system } = hostStub();
+    system.updateCurrentFrame(new Frame());
+    // Atoms 0 and 2 are in the edit pool (atom 1 was deleted): commit packs
+    // id 2 into row 1, so a command still holding id 2 would hit nothing.
+    const atoms = host.sceneIndex.metaRegistry.atoms;
+    for (const [atomId, x] of [
+      [0, 0],
+      [2, 1.5],
+    ]) {
+      atoms.setEdit(atomId, {
+        type: "atom",
+        atomId,
+        element: "C",
+        position: { x, y: 0, z: 0 },
+      });
+    }
+    const history = new CommandManager({ events: { emit() {} } });
+    const session = new SceneSession({
+      ...host,
+      commandManager: history as unknown as SceneSessionHost["commandManager"],
+    });
+    history.execute({ do() {}, undo() {} });
+
+    await session.commitScene();
+
+    expect(history.canUndo()).toBe(false);
+    expect(history.canRedo()).toBe(false);
   });
 });

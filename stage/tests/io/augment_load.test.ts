@@ -30,6 +30,10 @@ function fakeApp(): {
     clearLastRenderedFrame: () => {},
     renderActiveTrajectoryFrame: async () => {},
     applyPipeline: async () => null,
+    // Loads never commit; the commit-only members stay unset.
+    sceneIndex: undefined as never,
+    selectionManager: undefined as never,
+    commitSceneBox: () => {},
   };
   const session = new SceneSession(host);
   const app = {

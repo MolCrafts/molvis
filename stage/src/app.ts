@@ -43,13 +43,7 @@ import { SelectModifier } from "./modifiers/SelectModifier";
 import { OverlayManager } from "./overlays/overlay_manager";
 import type { AtomAnchored, Overlay } from "./overlays/types";
 import { ModifierPipeline, PipelineEvents } from "./pipeline";
-import { applyAutoAttach, attachSimulationCell } from "./pipeline/auto_attach";
-import {
-  DataSource,
-  type DataSourceOptions,
-  MemoryDataSource,
-} from "./pipeline/data_source";
-import { primaryDataSource } from "./pipeline/empty_scene";
+import { DataSource, type DataSourceOptions } from "./pipeline/data_source";
 import type { PipelineEntry } from "./pipeline/entry";
 import { type Modifier, ModifierCapability } from "./pipeline/modifier";
 import { registerDefaultModifiers } from "./pipeline/modifier_registry";
@@ -59,7 +53,6 @@ import type { FrameChangeKind, PipelineContext } from "./pipeline/types";
 import { SelectionMask } from "./pipeline/types";
 import { defaultSaveFile } from "./save_file";
 import { SceneSession } from "./scene_session";
-import { materializeFrameFromScene } from "./scene_sync";
 import {
   captureStructuralSelectionSnapshot,
   reconcileSelectionAfterStructuralUpdate,
@@ -317,6 +310,9 @@ export class MolvisApp implements App {
       renderActiveTrajectoryFrame: (forceFull) =>
         this.renderActiveTrajectoryFrame(forceFull),
       applyPipeline: (opts) => this.applyPipeline(opts),
+      sceneIndex: this._world.sceneIndex,
+      selectionManager: this._world.selectionManager,
+      commitSceneBox: () => commitSceneBox(this),
     });
 
     // Boot: empty pipeline + length-1 system trajectory. User adds a Source
@@ -568,88 +564,12 @@ export class MolvisApp implements App {
    *
    * Writes the built frame into System HEAD + the pipeline primary DataSource
    * (creates a memory primary when the pipeline is still empty), rebinds meta
-   * so hover / pick keep resolving atom info, auto-attaches Draw modifiers
-   * when structure appears for the first time, and rebuilds the GPU scene.
+   * so hover / pick keep resolving atom info, ends the undo history,
+   * auto-attaches Draw modifiers when structure appears for the first time,
+   * and rebuilds the GPU scene.
    */
   public async commitScene(): Promise<void> {
-    // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
-    // frame's box); the committed frame inherits it from `sourceFrame`.
-    const sourceFrame = this._system.frame;
-    if (!sourceFrame) return;
-    const built = materializeFrameFromScene(this._world.sceneIndex, {
-      sourceFrame,
-    });
-    const saved = built.frame;
-
-    // Remap live canvas selection through dense re-index before dropping
-    // the edit pool — sparse edit ids become 0..N-1 rows.
-    const sm = this._world.selectionManager;
-    const prevAtoms = [...sm.getSelectedAtomIds()];
-    const prevBonds = [...sm.getSelectedBondIds()];
-    if (prevAtoms.length > 0 || prevBonds.length > 0) {
-      const nextAtoms = prevAtoms
-        .map((id) => built.atomIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      const nextBonds = prevBonds
-        .map((id) => built.bondIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      sm.apply({ type: "replace", atoms: nextAtoms, bonds: nextBonds });
-    }
-
-    this._system.updateCurrentFrame(saved);
-    commitSceneBox(this);
-
-    let primary = primaryDataSource(this._modifierPipeline);
-    // Sketch/edit on an empty pipeline: install a memory primary so commit
-    // has a composition head (user-facing name stays "Memory Source").
-    if (!primary) {
-      const atomCount = saved.has("atoms") ? saved.get("atoms").nRows : 0;
-      if (atomCount > 0) {
-        const ds = new MemoryDataSource(saved, {
-          sourceType: "backend",
-          filename: "Scene",
-        });
-        this._modifierPipeline.addSource(ds);
-        this._system.trajectory = ds.trajectory;
-        primary = ds;
-      }
-    }
-    // When System already shares the primary DS trajectory,
-    // updateCurrentFrame already mutated that trajectory.
-    // Only rewrite a *separate* memory primary (e.g. after load swap).
-    if (
-      primary &&
-      primary.trajectory !== this._system.trajectory &&
-      primary instanceof MemoryDataSource &&
-      primary.frameCount === 1
-    ) {
-      primary.trajectory.replaceFrame(0, saved);
-    }
-
-    // Point meta at the committed frame and drop the edit overlay so
-    // hover/pick resolve through the dense HEAD layout (0..N-1). Without
-    // this, edit-pool IDs and GPU thin-instance indices can drift after
-    // the next pipeline rebuild and atom info goes blank.
-    this._world.sceneIndex.metaRegistry.atoms.setFrame(saved);
-    this._world.sceneIndex.metaRegistry.atoms.edits.clear();
-    this._world.sceneIndex.metaRegistry.bonds.setFrame(saved);
-    this._world.sceneIndex.metaRegistry.bonds.edits.clear();
-
-    const atomCount = saved.has("atoms") ? saved.get("atoms").nRows : 0;
-    if (atomCount > 0 && primary) {
-      const hadDraw = this._modifierPipeline
-        .modifiers()
-        .some((m) => m.capabilities.has(ModifierCapability.Draws));
-      if (!hadDraw) {
-        applyAutoAttach(this._modifierPipeline, saved, undefined, primary);
-      } else {
-        // A cell drawn or placed into a scene that had none.
-        attachSimulationCell(this._modifierPipeline, saved, primary);
-      }
-      // Rebuild GPU from HEAD so impostor pick IDs + frameOffset match the
-      // committed frame.
-      await this.applyPipeline({ changeKind: "full" });
-    }
+    await this._sceneSession.commitScene();
   }
 
   /**

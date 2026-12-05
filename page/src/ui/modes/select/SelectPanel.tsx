@@ -512,7 +512,7 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
                 id="select-expression"
                 aria-label="Selection expression"
                 className={styles.input}
-                placeholder="element == 'C'"
+                placeholder="within 5 of (res_name LIG)"
                 value={expression}
                 onChange={(e) => setExpression(e.target.value)}
               />

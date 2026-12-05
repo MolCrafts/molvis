@@ -217,13 +217,20 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       ——molpy `bff6999a`（绑定）+ `eacb66a2`（Depictor 根原子两键弯折修复）；sketch 的
       `MoleculeLayout` 改由 `Depictor` 布局（`sketch/tests/geometry/molecule_layout.test.ts`），
       `superposition.ts`/`svd3.ts`/`layout_refiner.ts` 已删除。
-- [ ] molrs 选择引擎 + WASM/Python 绑定；molvis live 与 pipeline 两条选择路径都改用它；
+- [x] molrs 选择引擎 + WASM/Python 绑定；molvis live 与 pipeline 两条选择路径都改用它；
       删除 `new Function` 求值；Python `selector.py` 改用它。
+      ——molpy `ac663b66`（引擎+绑定）+ `b3378502`（无周期 `within` 剪枝，2 s→24 ms）：`molrs::core::{Selection, Formula, SelectError}`，WASM `Selection`/`Formula`，
+      Python `mp.core.Selection`（取代 `ColumnSelector`）；跨绑定一致性由同一份
+      `crates/molrs/src/core/select/cases.json` 在 Rust、wasm-bindgen、pytest 三处校验。
+      列名即 molrs 规范键（`res_name` 而非 `resn`），不设关键字别名。molvis：
+      `selectByExpression`（live，含编辑池）、Select/Expression Select（pipeline，`$名称`
+      引用前序命名选区）、Compute property（`Formula`，失败即校验错误不再写 0）；
+      `core/tests/selection_perf.test.ts` 验证 10⁶ 原子 < 200 ms。旧 JS 语法的已保存表达式不再兼容。
 - [ ] molrs 层级视图 + WASM 绑定。
 - [ ] molrs 稳定身份与变更集 + WASM 绑定。
 - [ ] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
 - 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器
-  返回相同掩码（跨绑定一致性测试）；`within 5 of (resn LIG)` 在 10⁶ 原子上 < 200 ms。
+  返回相同掩码（跨绑定一致性测试）；`within 5 of (res_name LIG)` 在 10⁶ 原子上 < 200 ms。
 
 ### M2 场景对象模型
 
@@ -308,7 +315,7 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 | # | 任务 | 依赖 |
 |---|---|---|
 | T1 | 下载 PDB 条目，蛋白 cartoon（按链着色）+ 配体 sticks + 口袋 5 Å 内残基表面，保存会话、重开一致 | M1 M2 M7 |
-| T2 | 选择 `byres (polymer within 5 of resn LIG)`，命名为 pocket，在 Python 中取回同一选区 | M1 M2 M4 |
+| T2 | 选择 `byres (within 5 of (res_name LIG) and not res_name LIG HOH)`，命名为 pocket，在 Python 中取回同一选区 | M1 M2 M4 |
 | T3 | 10⁶ 原子 LAMMPS 轨迹：改末级着色参数不重算上游；播放流畅；拾取任意原子正确 | M3 M6 |
 | T4 | 用 Python 函数写一个 modifier，结果作为逐原子属性驱动着色，随帧更新 | M3 M5 |
 | T5 | 第三方插件新增一种格式与一种表示，在 Web、VS Code、Jupyter 中都可用 | M5 |

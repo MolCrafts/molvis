@@ -413,7 +413,7 @@ app.pipeline.setEnabled(id, false);
 | Class | Category | What it does |
 |---|---|---|
 | `DataSourceModifier` | Data | Selects which trajectory slice feeds the pipeline. |
-| `ExpressionSelectionModifier` | Selection | VMD-style selection expression. |
+| `ExpressionSelectionModifier` | Selection | molrs selection expression (`within 5 of (res_name LIG)`). |
 | `ClearSelectionModifier` | Selection | Empty selection (OVITO clear; not select-all). |
 | `InvertSelectionModifier` | Selection | Complement of current selection. |
 | `SelectTypeModifier` | Selection | Multi-select by `element` / `type` columns. |
@@ -424,7 +424,7 @@ app.pipeline.setEnabled(id, false);
 | `ReplicateModifier` | Modification | Tile images along cell vectors. |
 | `UnwrapTrajectoriesModifier` | Modification | Remove PBC jumps across frames. |
 | `SmoothTrajectoryModifier` | Modification | Sliding-window coordinate average. |
-| `ComputePropertyModifier` | Modification | Expression → per-atom float column. |
+| `ComputePropertyModifier` | Modification | molrs formula (`sqrt(x^2 + y^2)`) → per-atom float column. |
 | `FreezePropertyModifier` | Modification | Freeze a column across frames. |
 | `EditTypesModifier` | Modification | Set element/type on selection. |
 

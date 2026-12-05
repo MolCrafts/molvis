@@ -22,10 +22,10 @@ function hchFrame(): Frame {
 describe("SelectModifier", () => {
   const mockApp = {} as MolvisApp;
 
-  test("expression element == 'C' selects only carbon", () => {
+  test("expression element C selects only carbon", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
-    const modifier = new SelectModifier("sel", "element == 'C'");
+    const modifier = new SelectModifier("sel", "element C");
 
     expect(modifier.validate(frame, context).valid).toBe(true);
     modifier.apply(frame, context);
@@ -93,7 +93,7 @@ describe("SelectModifier", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
     context.currentSelection = SelectionMask.fromIndices(3, [0]);
-    new SelectModifier("sel", "element == 'C'", "add").apply(frame, context);
+    new SelectModifier("sel", "element C", "add").apply(frame, context);
     expect(context.currentSelection.isSelected(0)).toBe(true);
     expect(context.currentSelection.isSelected(1)).toBe(true);
     expect(context.currentSelection.isSelected(2)).toBe(false);
@@ -103,7 +103,7 @@ describe("SelectModifier", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
     context.currentSelection = SelectionMask.all(3);
-    new SelectModifier("sel", "element == 'H'", "remove").apply(frame, context);
+    new SelectModifier("sel", "element H", "remove").apply(frame, context);
     expect(context.currentSelection.count()).toBe(1);
     expect(context.currentSelection.isSelected(1)).toBe(true);
   });

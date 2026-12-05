@@ -1,6 +1,7 @@
 import { EventEmitter } from "./events";
 import type { SceneIndex } from "./scene_index";
-import { ExpressionSelector } from "./selection/expression";
+import { materializeFrameFromScene } from "./scene_sync";
+import { selectAtomRows } from "./selection/expression";
 
 export type SelectionKey = string;
 
@@ -282,20 +283,53 @@ export class SelectionManager extends EventEmitter<SelectionEventMap> {
   }
 
   /**
-   * Select atoms using a boolean expression.
+   * Select atoms by an expression in the molrs selection language.
    *
-   * @param expression - The boolean expression (e.g. "element == 'C'")
+   * @param expression - The expression (e.g. `within 5 of (res_name LIG)`)
    * @param op - The selection operation (default: "replace")
+   * @throws ExpressionError when molrs refuses the expression on the scene.
    */
   selectByExpression(
     expression: string,
     op: "replace" | "add" | "remove" | "toggle" = "replace",
   ): void {
-    const atomIds = ExpressionSelector.select(this.sceneIndex, expression);
+    const atomIds = this.atomIdsMatching(expression);
     this.apply(
       { type: op, atoms: atomIds },
       { source: "expression", expression },
     );
+  }
+
+  /**
+   * Scene atom ids `expression` selects. A scene without edit-pool changes
+   * is the drawn frame row for row; otherwise the expression runs over the
+   * scene materialized as a frame (edits included, deleted atoms gone) and
+   * its dense rows map back to scene ids.
+   */
+  private atomIdsMatching(expression: string): number[] {
+    const { atoms, bonds } = this.sceneIndex.metaRegistry;
+    const pristine =
+      atoms.edits.size === 0 &&
+      atoms.deleted.size === 0 &&
+      bonds.edits.size === 0 &&
+      bonds.deleted.size === 0;
+    if (pristine && atoms.frame) {
+      return Array.from(selectAtomRows(atoms.frame, expression));
+    }
+    const built = materializeFrameFromScene(this.sceneIndex, {
+      sourceFrame: atoms.frame ?? undefined,
+      markSaved: false,
+    });
+    try {
+      const sceneIds = new Array<number>(built.atomIdToFrameIndex.size);
+      for (const [id, row] of built.atomIdToFrameIndex) sceneIds[row] = id;
+      return Array.from(
+        selectAtomRows(built.frame, expression),
+        (row) => sceneIds[row],
+      );
+    } finally {
+      built.frame.free();
+    }
   }
 
   /**

@@ -116,6 +116,6 @@ describe("pipeline validation failures", () => {
     await pipeline.compute(0, mockApp);
 
     expect(announced).toHaveLength(1);
-    expect(announced[0].join(" ")).toMatch(/charge is not defined/);
+    expect(announced[0].join(" ")).toMatch(/no atom column 'charge'/);
   });
 });

@@ -23,10 +23,7 @@ describe("ExpressionSelectionModifier", () => {
     const context = createDefaultContext(frame, mockApp);
 
     // Modifier
-    const modifier = new ExpressionSelectionModifier(
-      "test-1",
-      "element == 'C'",
-    );
+    const modifier = new ExpressionSelectionModifier("test-1", "element C");
 
     // Validate
     expect(modifier.validate(frame, context).valid).toBe(true);
@@ -84,8 +81,6 @@ describe("ExpressionSelectionModifier", () => {
       "element ==",
     );
 
-    // Validate should catch it or apply should handle it?
-    // In code, validate tries `new Function`.
     const validation = modifierInvalid.validate(frame, context);
     expect(validation.valid).toBe(false);
   });
@@ -106,6 +101,29 @@ describe("ExpressionSelectionModifier", () => {
     );
 
     expect(result.valid).toBe(false);
-    expect(result.errors?.join(" ")).toMatch(/charge is not defined/);
+    expect(result.errors?.join(" ")).toMatch(/no atom column 'charge'/);
+  });
+
+  test("reads an earlier named selection as $name", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", new Float64Array([0, 1, 2]));
+    atoms.set("y", new Float64Array(3));
+    atoms.set("z", new Float64Array(3));
+    atoms.set("element", ["H", "C", "C"]);
+    frame.set("atoms", atoms);
+    const context = createDefaultContext(frame, mockApp);
+    const first = new ExpressionSelectionModifier("Alpha", "x < 1.5");
+    const second = new ExpressionSelectionModifier(
+      "Bravo",
+      "$Alpha and element C",
+    );
+
+    for (const modifier of [first, second]) {
+      expect(modifier.validate(frame, context).valid).toBe(true);
+      modifier.apply(frame, context);
+    }
+
+    expect(context.currentSelection.getIndices()).toEqual([1]);
   });
 });

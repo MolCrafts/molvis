@@ -40,6 +40,25 @@ export class SelectionMask {
   }
 
   /**
+   * Create a mask from one 0/1 flag per entry (nonzero = selected), as a
+   * molrs selection returns it. The flags are copied.
+   */
+  static fromFlags(flags: Uint8Array): SelectionMask {
+    const mask = new SelectionMask(flags.length, false);
+    for (let i = 0; i < flags.length; i++) {
+      mask.mask[i] = flags[i] === 0 ? 0 : 1;
+    }
+    return mask;
+  }
+
+  /**
+   * A copy of the mask as one 0/1 flag per entry (a molrs `$name` mask).
+   */
+  flags(): Uint8Array {
+    return this.mask.slice();
+  }
+
+  /**
    * Get the size of the mask.
    */
   get size(): number {

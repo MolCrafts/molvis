@@ -2,14 +2,14 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
-import { ExpressionSelector } from "../selection/expression";
+import { namedMasks, selectAtoms } from "../selection/expression";
 
 export type SelectModifierMode = "replace" | "add" | "remove" | "toggle";
 
 /**
  * Selection modifier that creates or updates a named selection.
- * Supports atom indices, boolean expressions (via {@link ExpressionSelector}),
- * and bond IDs.
+ * Supports atom indices, expressions in the molrs selection language (via
+ * {@link selectAtoms}; `$name` reads an earlier named selection), and bond IDs.
  */
 export class SelectModifier extends BaseModifier {
   /** When false, the pipeline selection will not trigger visual highlighting. */
@@ -76,10 +76,20 @@ export class SelectModifier extends BaseModifier {
     return this.id;
   }
 
-  /** Indices `validate` evaluated, consumed by the `apply` on the same frame. */
-  private evaluated: { frame: Frame; indices: number[] } | null = null;
+  /** Mask `validate` evaluated, consumed by the `apply` on the same frame. */
+  private evaluated: { frame: Frame; mask: SelectionMask } | null = null;
 
-  validate(input: Frame, _context: PipelineContext): ValidationResult {
+  private evaluate(
+    input: Frame,
+    expression: string,
+    context: PipelineContext,
+  ): SelectionMask {
+    return SelectionMask.fromFlags(
+      selectAtoms(input, expression, namedMasks(context.selectionSet)),
+    );
+  }
+
+  validate(input: Frame, context: PipelineContext): ValidationResult {
     this.evaluated = null;
     if (Array.isArray(this._expression)) {
       // Validate indices
@@ -105,7 +115,7 @@ export class SelectModifier extends BaseModifier {
     try {
       this.evaluated = {
         frame: input,
-        indices: ExpressionSelector.selectFromFrame(input, this._expression),
+        mask: this.evaluate(input, this._expression, context),
       };
     } catch (e) {
       return { valid: false, errors: [(e as Error).message] };
@@ -125,11 +135,10 @@ export class SelectModifier extends BaseModifier {
     } else if (!this._expression?.trim()) {
       mask = SelectionMask.fromIndices(atomCount, []);
     } else {
-      const indices =
+      mask =
         this.evaluated?.frame === input
-          ? this.evaluated.indices
-          : ExpressionSelector.selectFromFrame(input, this._expression);
-      mask = SelectionMask.fromIndices(atomCount, indices);
+          ? this.evaluated.mask
+          : this.evaluate(input, this._expression, context);
     }
     this.evaluated = null;
 

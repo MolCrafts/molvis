@@ -63,6 +63,8 @@ export const ComputePropertyModifier: React.FC<Props> = ({
         <Input
           appearance="underline"
           className={styles.input}
+          placeholder="sqrt(x^2 + y^2)"
+          title="Arithmetic over atom columns; a condition counts 1"
           defaultValue={modifier.expression}
           onBlur={(e) => {
             modifier.setExpression(e.target.value);

@@ -1,148 +1,121 @@
-import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
-import type { SceneIndex } from "../scene_index";
+import { Formula, type Frame, Selection } from "@molcrafts/molvis-core/molrs";
 
 /**
- * Parses and evaluates boolean expressions for atom selection.
+ * Atom selection and per-atom formulas in the molrs selection language
+ * (`name CA`, `within 5 of (res_name LIG)`, `sqrt(x^2 + y^2)`): parsing and
+ * evaluation are molrs's, so an expression selects the same atoms here as in
+ * Python. This module owns the WASM objects' lifetime and turns a refusal
+ * into an {@link ExpressionError}.
  */
-type ExpressionEvaluator = (...args: unknown[]) => boolean;
-
-/** Single-entry cache for compiled expression evaluators. */
-let _cachedExpression: string | null = null;
-let _cachedEvaluator: ExpressionEvaluator | null = null;
 
 /**
- * A selection expression that does not compile, or that throws while being
- * evaluated. Evaluation never degrades to a silent empty selection.
+ * An expression molrs refused, while parsing or on the frame it was
+ * evaluated over. `start` / `end` locate the offending text in
+ * `expression`. Evaluation never degrades to a silent empty selection.
  */
 export class ExpressionError extends Error {
   constructor(
     readonly expression: string,
     message: string,
+    readonly start: number,
+    readonly end: number,
   ) {
     super(message);
     this.name = "ExpressionError";
   }
 }
 
-function causeText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+/** Masks an expression's `$name` reads: one 0/1 flag per atom, by name. */
+export type NamedMasks = Record<string, Uint8Array>;
 
-function evaluateAt(
-  evaluator: ExpressionEvaluator,
-  expression: string,
-  atomId: number,
-  args: unknown[],
-): boolean {
-  try {
-    return Boolean(evaluator(...args));
-  } catch (error) {
+/** Rethrow molrs' `SelectError` as an {@link ExpressionError}. */
+function refused(expression: string, error: unknown): never {
+  if (error instanceof Error && error.name === "SelectError") {
+    const { start, end } = error as Error & { start: number; end: number };
     throw new ExpressionError(
       expression,
-      `Expression "${expression}" failed on atom ${atomId}: ${causeText(error)}`,
+      `Expression "${expression}": ${error.message}`,
+      start,
+      end,
     );
+  }
+  throw error;
+}
+
+function parse<T>(expression: string, build: (text: string) => T): T {
+  try {
+    return build(expression);
+  } catch (error) {
+    refused(expression, error);
   }
 }
 
-// biome-ignore lint/complexity/noStaticOnlyClass: ExpressionSelector groups related static methods for selection evaluation
-export class ExpressionSelector {
-  /**
-   * Select atoms based on a boolean expression from SceneIndex.
-   * Returns logical atom ids; throws {@link ExpressionError} on failure.
-   */
-  static select(sceneIndex: SceneIndex, expression: string): number[] {
-    const matchingAtomIds: number[] = [];
-    const evaluator = ExpressionSelector.createEvaluator(expression);
-
-    const atomSource = sceneIndex.metaRegistry.atoms;
-
-    for (const atomId of atomSource.getAllIds()) {
-      const meta = atomSource.getMeta(atomId);
-      if (!meta) continue;
-
-      const { x, y, z } = meta.position;
-      const args = [{ ...meta }, x, y, z, meta.element, atomId, atomId];
-      if (evaluateAt(evaluator, expression, atomId, args)) {
-        matchingAtomIds.push(atomId);
-      }
-    }
-    return matchingAtomIds;
+/** Parse `expression`, run `use` on it, free it; refusals rethrown. */
+function withSelection<T>(
+  expression: string,
+  use: (selection: Selection) => T,
+): T {
+  const selection = parse(expression, (text) => new Selection(text));
+  try {
+    return use(selection);
+  } catch (error) {
+    refused(expression, error);
+  } finally {
+    selection.free();
   }
+}
 
-  /**
-   * Select atoms based on a boolean expression from a Frame.
-   * Returns atom indices; throws {@link ExpressionError} on failure. Columns
-   * the frame lacks (coordinates, element) evaluate as `undefined`.
-   */
-  static selectFromFrame(frame: Frame, expression: string): number[] {
-    const indices: number[] = [];
-    const evaluator = ExpressionSelector.createEvaluator(expression);
+/**
+ * One 0/1 flag per row of `frame`'s `atoms` block: the atoms `expression`
+ * selects. `named` supplies the masks `$name` refers to.
+ *
+ * @throws ExpressionError when the expression does not parse or cannot be
+ * evaluated on `frame` (an unknown column, a type mismatch).
+ */
+export function selectAtoms(
+  frame: Frame,
+  expression: string,
+  named?: NamedMasks,
+): Uint8Array {
+  return withSelection(expression, (s) => s.mask(frame, named));
+}
 
-    if (!frame.has("atoms")) return [];
-    const atomsBlock = frame.get("atoms");
+/**
+ * The rows of `frame`'s `atoms` block `expression` selects, ascending.
+ *
+ * @throws ExpressionError as {@link selectAtoms}.
+ */
+export function selectAtomRows(
+  frame: Frame,
+  expression: string,
+  named?: NamedMasks,
+): Uint32Array {
+  return withSelection(expression, (s) => s.indices(frame, named));
+}
 
-    const count = atomsBlock.nRows;
-    const coords = viewAtomCoords(atomsBlock);
-    const species = new AtomSpecies(atomsBlock);
-    const elCol = species.has() ? species.symbols() : undefined;
-
-    for (let i = 0; i < count; i++) {
-      const x = coords?.x[i];
-      const y = coords?.y[i];
-      const z = coords?.z[i];
-      const element = elCol?.[i];
-      const atomProxy = { x, y, z, element, atomId: i };
-      if (
-        evaluateAt(evaluator, expression, i, [
-          atomProxy,
-          x,
-          y,
-          z,
-          element,
-          i,
-          i,
-        ])
-      ) {
-        indices.push(i);
-      }
-    }
-    return indices;
+/**
+ * One value per row of `frame`'s `atoms` block; a condition counts 1 where
+ * it holds, a null cell yields NaN.
+ *
+ * @throws ExpressionError when the formula does not parse or cannot be
+ * evaluated on `frame`.
+ */
+export function computeFormula(frame: Frame, expression: string): Float64Array {
+  const formula = parse(expression, (text) => new Formula(text));
+  try {
+    return formula.values(frame);
+  } catch (error) {
+    refused(expression, error);
+  } finally {
+    formula.free();
   }
+}
 
-  /**
-   * Compile an expression, throwing {@link ExpressionError} on syntax error.
-   * Exposed so the pipeline's {@link ExpressionSelectionModifier} validates
-   * through the *exact same* compile path used for evaluation.
-   */
-  static compile(expression: string): ExpressionEvaluator {
-    return ExpressionSelector.createEvaluator(expression);
-  }
-
-  private static createEvaluator(expression: string): ExpressionEvaluator {
-    if (_cachedExpression === expression && _cachedEvaluator) {
-      return _cachedEvaluator;
-    }
-    try {
-      const evaluator = new Function(
-        "atom",
-        "x",
-        "y",
-        "z",
-        "element",
-        "id",
-        "index",
-        `"use strict"; return (${expression});`,
-      );
-      _cachedExpression = expression;
-      _cachedEvaluator = evaluator as ExpressionEvaluator;
-      return evaluator as ExpressionEvaluator;
-    } catch (error) {
-      throw new ExpressionError(
-        expression,
-        `Invalid expression "${expression}": ${causeText(error)}`,
-      );
-    }
-  }
+/** The pipeline's named selections as `$name` masks. */
+export function namedMasks(
+  selections: ReadonlyMap<string, { flags(): Uint8Array }>,
+): NamedMasks {
+  const named: NamedMasks = {};
+  for (const [name, mask] of selections) named[name] = mask.flags();
+  return named;
 }

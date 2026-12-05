@@ -1,103 +1,105 @@
+import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { beforeEach, describe, expect, test } from "@rstest/core";
+import "../setup_wasm";
 import { SceneIndex } from "../../src/scene_index";
 import { ExpressionError } from "../../src/selection/expression";
 import { SelectionManager } from "../../src/selection_manager";
 
-describe("Expression Selection", () => {
+function selected(manager: SelectionManager): number[] {
+  return [...manager.getState().atoms].sort((a, b) => a - b);
+}
+
+describe("live expression selection over an edit-pool scene", () => {
   let sceneIndex: SceneIndex;
   let selectionManager: SelectionManager;
 
   beforeEach(() => {
     sceneIndex = new SceneIndex();
     selectionManager = new SelectionManager(sceneIndex);
-    // sceneIndex.metaRegistry.atoms.clear(); // Ensure clean state (Already new instance)
-
-    // Setup mock data
-    // We need to register a frame or add edits.
-    // Let's use edits for simplicity as it doesn't require complex Block mocking if not needed,
-    // but ExpressionSelector iterates sources.
-    // SceneIndex.metaRegistry.atoms is an AtomSource.
-
-    // Add 3 atoms
-    // Atom 0: C at (0, 0, 0)
-    sceneIndex.metaRegistry.atoms.setEdit(0, {
+    const atoms = sceneIndex.metaRegistry.atoms;
+    atoms.setEdit(0, {
       type: "atom",
       atomId: 0,
       element: "C",
       position: { x: 0, y: 0, z: 0 },
     });
-
-    // Atom 1: O at (10, 0, 0)
-    sceneIndex.metaRegistry.atoms.setEdit(1, {
+    atoms.setEdit(1, {
       type: "atom",
       atomId: 1,
       element: "O",
       position: { x: 10, y: 0, z: 0 },
     });
-
-    // Atom 2: H at (5, 5, 0)
-    sceneIndex.metaRegistry.atoms.setEdit(2, {
+    atoms.setEdit(2, {
       type: "atom",
       atomId: 2,
       element: "H",
       position: { x: 5, y: 5, z: 0 },
     });
-
-    // Expression selection returns logical atom ids directly; it does not need
-    // render-time selection keys or a mesh registry.
   });
 
-  test("Select by element", () => {
-    selectionManager.selectByExpression("element == 'C'");
-    const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(1);
-    expect(selected.has(0)).toBe(true);
+  test("selects by element", () => {
+    selectionManager.selectByExpression("element C");
+    expect(selected(selectionManager)).toEqual([0]);
   });
 
-  test("Select by coordinate >", () => {
+  test("selects by coordinate and logic", () => {
     selectionManager.selectByExpression("x > 2");
-    const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(2);
-    expect(selected.has(1)).toBe(true);
-    expect(selected.has(2)).toBe(true);
+    expect(selected(selectionManager)).toEqual([1, 2]);
+    selectionManager.selectByExpression("x > 2 and y < 2");
+    expect(selected(selectionManager)).toEqual([1]);
   });
 
-  test("Select by combined logic", () => {
-    selectionManager.selectByExpression("x > 2 && y < 2");
-    const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(1);
-    expect(selected.has(1)).toBe(true); // O is at (10, 0, 0) which is y=0 < 2
+  test("selects by neighbourhood", () => {
+    selectionManager.selectByExpression("within 7.1 of element H");
+    expect(selected(selectionManager)).toEqual([0, 1, 2]);
+    selectionManager.selectByExpression("within 7 of element H");
+    expect(selected(selectionManager)).toEqual([2]);
   });
 
-  test("Select by ID", () => {
-    selectionManager.selectByExpression("id == 2");
-    const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(1);
-    expect(selected.has(2)).toBe(true);
+  test("adds to the selection", () => {
+    selectionManager.selectByExpression("element C");
+    selectionManager.selectByExpression("element O", "add");
+    expect(selected(selectionManager)).toEqual([0, 1]);
   });
 
-  test("Select by Index (same as ID for now)", () => {
-    selectionManager.selectByExpression("index == 0");
-    const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(1);
-    expect(selected.has(0)).toBe(true);
-  });
-
-  test("Add to selection", () => {
-    selectionManager.selectByExpression("element == 'C'");
-    selectionManager.selectByExpression("element == 'O'", "add");
-    const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(2);
-    expect(selected.has(0)).toBe(true);
-    expect(selected.has(1)).toBe(true);
-  });
-
-  test("A failing expression throws and keeps the previous selection", () => {
-    selectionManager.selectByExpression("element == 'C'");
+  test("a failing expression throws and keeps the previous selection", () => {
+    selectionManager.selectByExpression("element C");
     expect(() => selectionManager.selectByExpression("foo == 1")).toThrow(
       ExpressionError,
     );
-    const selected = selectionManager.getState().atoms;
-    expect([...selected]).toEqual([0]);
+    expect(selected(selectionManager)).toEqual([0]);
+  });
+});
+
+function drawnFrame(): Frame {
+  const frame = new Frame();
+  const atoms = new Block();
+  atoms.set("x", Float64Array.of(0, 1.5, 6, 30));
+  atoms.set("y", new Float64Array(4));
+  atoms.set("z", new Float64Array(4));
+  atoms.set("element", ["C", "C", "C", "O"]);
+  atoms.set("res_name", ["ALA", "ALA", "LIG", "HOH"]);
+  frame.set("atoms", atoms);
+  return frame;
+}
+
+describe("live expression selection over the drawn frame", () => {
+  test("reads the frame's own columns", () => {
+    const sceneIndex = new SceneIndex();
+    sceneIndex.metaRegistry.atoms.setFrame(drawnFrame());
+    const manager = new SelectionManager(sceneIndex);
+    manager.selectByExpression("within 5 of (res_name LIG)");
+    expect(selected(manager)).toEqual([1, 2]);
+  });
+
+  test("maps rows back to scene ids once an atom is deleted", () => {
+    const sceneIndex = new SceneIndex();
+    sceneIndex.metaRegistry.atoms.setFrame(drawnFrame());
+    sceneIndex.metaRegistry.atoms.removeEdit(0);
+    const manager = new SelectionManager(sceneIndex);
+    manager.selectByExpression("element C");
+    expect(selected(manager)).toEqual([1, 2]);
+    manager.selectByExpression("res_name HOH");
+    expect(selected(manager)).toEqual([3]);
   });
 });

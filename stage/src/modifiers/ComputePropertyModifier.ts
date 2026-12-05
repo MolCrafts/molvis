@@ -1,25 +1,13 @@
-import { AtomSpecies } from "@molcrafts/molvis-core";
 /**
- * OVITO-style **Compute property**: evaluate a per-atom expression and
+ * OVITO-style **Compute property**: evaluate a per-atom formula in the molrs
+ * selection language (`sqrt(x^2 + y^2)`, `charge * 2`, `element O`) and
  * write a float column.
  */
 
 import { Frame } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
-import { ExpressionSelector } from "../selection/expression";
-import { logger } from "../utils/logger";
-
-type NumEval = (
-  atom: { x: number; y: number; z: number; element: string; atomId: number },
-  x: number,
-  y: number,
-  z: number,
-  element: string,
-  id: number,
-  index: number,
-) => number;
+import { computeFormula } from "../selection/expression";
 
 export class ComputePropertyModifier extends BaseModifier {
   static readonly NAME = "Compute property";
@@ -51,61 +39,35 @@ export class ComputePropertyModifier extends BaseModifier {
     if (t) this._outputColumn = t;
   }
 
-  validate(_input: Frame, _context: PipelineContext): ValidationResult {
-    if (!this._expression?.trim()) return { valid: true };
-    try {
-      ExpressionSelector.compile(this._expression);
+  /** Values `validate` computed, consumed by the `apply` on the same frame. */
+  private evaluated: { frame: Frame; values: Float64Array } | null = null;
+
+  validate(input: Frame, _context: PipelineContext): ValidationResult {
+    this.evaluated = null;
+    if (!this._expression?.trim() || !input.has("atoms")) {
       return { valid: true };
-    } catch (e) {
-      return {
-        valid: false,
-        errors: [`Invalid expression: ${(e as Error).message}`],
-      };
     }
+    // Evaluate on the frame apply() will receive: a formula that cannot be
+    // computed on this data is reported, never written as zeros.
+    try {
+      this.evaluated = {
+        frame: input,
+        values: computeFormula(input, this._expression),
+      };
+    } catch (e) {
+      return { valid: false, errors: [(e as Error).message] };
+    }
+    return { valid: true };
   }
 
   apply(input: Frame, _context: PipelineContext): Frame {
-    if (!input.has("atoms")) return input;
+    if (!input.has("atoms") || !this._expression?.trim()) return input;
     const atoms = input.get("atoms");
-    const n = atoms.nRows;
-    if (n === 0) return input;
-
-    const coords = viewAtomCoords(atoms);
-    const xCol = coords?.x;
-    const yCol = coords?.y;
-    const zCol = coords?.z;
-    const elCol = new AtomSpecies(atoms).has()
-      ? new AtomSpecies(atoms).symbols()
-      : undefined;
-    if (!xCol || !yCol || !zCol || !elCol) {
-      logger.warn("Compute property: missing coords/element, skipping");
-      return input;
-    }
-
-    let evalFn: NumEval;
-    try {
-      evalFn = ExpressionSelector.compile(
-        this._expression,
-      ) as unknown as NumEval;
-    } catch {
-      logger.warn("Compute property: compile failed, writing zeros");
-      evalFn = () => 0;
-    }
-
-    const out = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const x = xCol[i];
-      const y = yCol[i];
-      const z = zCol[i];
-      const element = elCol[i];
-      const atom = { x, y, z, element, atomId: i };
-      try {
-        const v = evalFn(atom, x, y, z, element, i, i);
-        out[i] = typeof v === "number" && Number.isFinite(v) ? v : 0;
-      } catch {
-        out[i] = 0;
-      }
-    }
+    const out =
+      this.evaluated?.frame === input
+        ? this.evaluated.values
+        : computeFormula(input, this._expression);
+    this.evaluated = null;
 
     const result = new Frame();
     result.set("atoms", atoms);

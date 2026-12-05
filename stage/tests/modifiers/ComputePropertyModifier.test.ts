@@ -23,4 +23,34 @@ describe("ComputePropertyModifier", () => {
     expect(col?.[1]).toBeCloseTo(2, 6);
     expect(col?.[2]).toBeCloseTo(3, 6);
   });
+
+  test("a formula the frame cannot answer fails validation, never zeros", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", new Float64Array([0, 1]));
+    frame.set("atoms", atoms);
+    const mod = new ComputePropertyModifier();
+    mod.setExpression("charge * 2");
+    const result = mod.validate(
+      frame,
+      createDefaultContext(frame, {} as MolvisApp),
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors?.join(" ")).toMatch(/no atom column 'charge'/);
+  });
+
+  test("needs no element column and counts a condition as 1", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", new Float64Array([0, 3]));
+    frame.set("atoms", atoms);
+    const mod = new ComputePropertyModifier();
+    mod.setExpression("x > 1");
+    const context = createDefaultContext(frame, {} as MolvisApp);
+    expect(mod.validate(frame, context).valid).toBe(true);
+    const out = mod.apply(frame, context);
+    expect([...(out.get("atoms").view("Compute") as Float64Array)]).toEqual([
+      0, 1,
+    ]);
+  });
 });

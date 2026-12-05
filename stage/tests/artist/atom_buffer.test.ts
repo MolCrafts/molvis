@@ -129,7 +129,7 @@ describe("buildAtomBuffers", () => {
 });
 
 describe("refreshAtomPositions", () => {
-  function makeAtomState(count: number) {
+  function makeAtomState(count: number, rowForSlot?: readonly number[]) {
     const uploads: string[] = [];
     const matrix = new Float32Array(count * 16).fill(7);
     const instanceData = new Float32Array(count * 4);
@@ -140,6 +140,7 @@ describe("refreshAtomPositions", () => {
       instanceData,
       state: {
         getTotalCount: () => count,
+        getIdByIndex: (slot: number) => rowForSlot?.[slot] ?? slot,
         buffers: new Map([
           ["matrix", { data: matrix }],
           ["instanceData", { data: instanceData }],
@@ -176,5 +177,20 @@ describe("refreshAtomPositions", () => {
       state,
     );
     expect(Array.from(instanceData)).toEqual([1, 2, 3, 0.5]);
+  });
+
+  it("reads each slot's own row when origin sentinels were compacted out", () => {
+    // Rows 0, 1, 3, 5 are origin sentinels; the full build kept rows 2 and 4
+    // in render slots 0 and 1.
+    const { instanceData, state } = makeAtomState(2, [2, 4]);
+    refreshAtomPositions(
+      Float64Array.of(0, 0, 1.5, 0, 3.5, 0),
+      Float64Array.of(0, 0, 2.5, 0, 4.5, 0),
+      Float64Array.of(0, 0, 3.0, 0, 5.0, 0),
+      state,
+    );
+    expect(Array.from(instanceData)).toEqual([
+      1.5, 2.5, 3, 0.5, 3.5, 4.5, 5, 0.5,
+    ]);
   });
 });

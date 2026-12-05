@@ -1,5 +1,9 @@
-import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  type Block,
+  cellChange,
+  type Frame,
+  frameChange,
+} from "@molcrafts/molvis-core/molrs";
 import { occupiedAtomCountForFrame } from "./occupancy";
 import type { SectionUpdates } from "./trajectory";
 
@@ -38,57 +42,12 @@ function decision(
   };
 }
 
-function equalNumberArray(
-  left: Float32Array | Float64Array | Uint32Array | BigUint64Array,
-  right: Float32Array | Float64Array | Uint32Array | BigUint64Array,
-): boolean {
-  if (left.length !== right.length) return false;
-  for (let i = 0; i < left.length; i++) {
-    if (left[i] !== right[i]) return false;
-  }
-  return true;
-}
-
-function equalStringArray(left: string[], right: string[]): boolean {
-  if (left.length !== right.length) return false;
-  for (let i = 0; i < left.length; i++) {
-    if (left[i] !== right[i]) return false;
-  }
-  return true;
-}
-
-// `copy("element")` materializes the whole element column out of WASM —
-// the dominant cost of classifying a transition on large systems. During
-// playback the same Frame object is compared as `next` on one seek and
-// `previous` on the next, and trajectory frames are immutable, so cache the
-// copied column keyed weakly on the Frame. Entries are collected when the
-// frame is GC'd / freed. `null` means "no element column".
-const elementColumnCache = new WeakMap<Frame, string[] | null>();
-
-function getElementColumn(frame: Frame, atoms: Block): string[] | null {
-  const cached = elementColumnCache.get(frame);
-  if (cached !== undefined) return cached;
-  const column = new AtomSpecies(atoms).has()
-    ? new AtomSpecies(atoms).symbols()
-    : null;
-  elementColumnCache.set(frame, column);
-  return column;
-}
-
-function compareOptionalElement(
-  leftFrame: Frame,
-  leftAtoms: Block,
-  rightFrame: Frame,
-  rightAtoms: Block,
-): boolean {
-  // Canonical atomic numbers decide species; raw symbols are a file-boundary
-  // fallback. Type-only frames have no species column.
-  const left = getElementColumn(leftFrame, leftAtoms);
-  const right = getElementColumn(rightFrame, rightAtoms);
-  if (left === null && right === null) return true;
-  if (left === null || right === null) return false;
-  return equalStringArray(left, right);
-}
+/** molrs `FrameChange.kind` in this module's vocabulary. */
+const KIND: Record<string, FrameUpdateKind> = {
+  positions: "position",
+  bonds: "bond",
+  full: "full",
+};
 
 function occupiedCount(frame: Frame, atoms: Block, n: number): number | null {
   if (!atoms.has("x") || !atoms.has("y") || !atoms.has("z")) return null;
@@ -99,38 +58,25 @@ function occupiedCount(frame: Frame, atoms: Block, n: number): number | null {
   return occupiedAtomCountForFrame(frame, x, y, z, n);
 }
 
-function hasSameBondTopology(leftBonds: Block, rightBonds: Block): boolean {
-  const leftI = leftBonds.view("atomi") as BigUint64Array;
-  const leftJ = leftBonds.view("atomj") as BigUint64Array;
-  const rightI = rightBonds.view("atomi") as BigUint64Array;
-  const rightJ = rightBonds.view("atomj") as BigUint64Array;
-
-  if (!leftI || !leftJ || !rightI || !rightJ) {
-    return false;
-  }
-  if (!equalNumberArray(leftI, rightI)) return false;
-  if (!equalNumberArray(leftJ, rightJ)) return false;
-
-  const leftType = leftBonds.view("bond_type") as BigUint64Array;
-  const rightType = rightBonds.view("bond_type") as BigUint64Array;
-  const leftNumber = leftBonds.view("bond_number") as BigUint64Array;
-  const rightNumber = rightBonds.view("bond_number") as BigUint64Array;
-  if (!leftType && !rightType && !leftNumber && !rightNumber) return true;
-  if ((!leftType && rightType) || (leftType && !rightType)) return false;
-  if ((!leftNumber && rightNumber) || (leftNumber && !rightNumber))
-    return false;
-
-  const count = leftBonds.nRows;
-  for (let i = 0; i < count; i++) {
-    if ((leftType?.[i] ?? 0n) !== (rightType?.[i] ?? 0n)) return false;
-    if ((leftNumber?.[i] ?? 0n) !== (rightNumber?.[i] ?? 0n)) return false;
-  }
-  return true;
+/**
+ * Occupancy before and after, when it changed: molpack parks unplaced
+ * molecules at the origin with the row count fixed, so growth keeps every
+ * count the comparison sees.
+ */
+function occupancyChange(
+  previous: Frame,
+  next: Frame,
+  n: number,
+): string | null {
+  const before = occupiedCount(previous, previous.get("atoms"), n);
+  const after = occupiedCount(next, next.get("atoms"), n);
+  if (before === null || after === null || before === after) return null;
+  return `Occupancy changed: ${before} -> ${after}`;
 }
 
 /**
  * Index-driven verdict for a transition whose provider exposes molrec section
- * update ids. `null` when either side has no index.
+ * update ids.
  *
  * Every block section (atoms included) is a CSR update list in the store: a
  * frame resolves to the latest update at or before it, and bit-identical
@@ -148,7 +94,7 @@ function hasSameBondTopology(leftBonds: Block, rightBonds: Block): boolean {
 function classifyBySectionUpdates(
   previous: SectionUpdates,
   next: SectionUpdates,
-): { kind: "position" | "full"; reason: string } | null {
+): { kind: "position" | "full"; reason: string } {
   if (previous.size !== next.size) {
     return { kind: "full", reason: "Store index: block set changed" };
   }
@@ -170,6 +116,12 @@ function classifyBySectionUpdates(
   };
 }
 
+/**
+ * What the step from `previous` to `next` invalidates. molrs
+ * `frameChange` compares the box, the atom count, the species and the bonds;
+ * this adds the store index (when both sides carry one, it decides the blocks
+ * after the box and the counts) and the occupancy of molpack growth.
+ */
 export function classifyFrameTransition(
   previous: Frame | null,
   next: Frame,
@@ -178,187 +130,42 @@ export function classifyFrameTransition(
   const nextAtoms = next.has("atoms") ? next.get("atoms") : undefined;
   const nextAtomCount = nextAtoms?.nRows ?? 0;
   const nextBondCount = next.has("bonds") ? next.get("bonds").nRows : 0;
+  const full = (reason: string) =>
+    decision("full", nextAtomCount, nextBondCount, reason);
 
-  if (!previous) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      "No previous frame available",
-    );
-  }
+  if (!previous) return full("No previous frame available");
 
-  // A changed cell needs new box geometry and periodic bond placements.
-  // Check before the store-index shortcut, which tracks blocks only.
-  const previousBox = previous.box;
-  const nextBox = next.box;
-  if (!!previousBox !== !!nextBox) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      "Box presence changed",
-    );
-  }
-  if (previousBox && nextBox) {
-    const previousPbc = previousBox.pbc();
-    const nextPbc = nextBox.pbc();
-    if (previousPbc.some((value, axis) => value !== nextPbc[axis])) {
-      return decision(
-        "full",
-        nextAtomCount,
-        nextBondCount,
-        "Box periodicity changed",
-      );
-    }
-    for (const field of ["h", "origin"] as const) {
-      const before = previousBox[field]();
-      const after = nextBox[field]();
-      try {
-        if (
-          !equalNumberArray(
-            before.toCopy() as Float64Array,
-            after.toCopy() as Float64Array,
-          )
-        ) {
-          return decision(
-            "full",
-            nextAtomCount,
-            nextBondCount,
-            `Box ${field} changed`,
-          );
-        }
-      } finally {
-        before.free();
-        after.free();
-      }
-    }
-  }
-
-  const prevAtoms = previous.has("atoms") ? previous.get("atoms") : undefined;
-  if (!prevAtoms || !nextAtoms) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      "Atoms block is missing in previous or next frame",
-    );
-  }
-
-  const prevAtomCount = prevAtoms.nRows;
-  if (prevAtomCount !== nextAtomCount) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      `Atom count changed: ${prevAtomCount} -> ${nextAtomCount}`,
-    );
-  }
-
-  const occupancyChanged = (): boolean => {
-    const prevOcc = occupiedCount(previous, prevAtoms, prevAtomCount);
-    const nextOcc = occupiedCount(next, nextAtoms, nextAtomCount);
-    return prevOcc !== null && nextOcc !== null && prevOcc !== nextOcc;
-  };
-
-  // Index path first: skip the O(N) occupancy walk when the store already
-  // knows topology changed. Occupancy still runs when the index says
-  // "position" (molpack growth keeps nrows fixed).
   if (updates?.previous && updates.next) {
-    const indexed = classifyBySectionUpdates(updates.previous, updates.next);
-    if (indexed) {
-      if (indexed.kind === "full") {
-        return decision("full", nextAtomCount, nextBondCount, indexed.reason);
-      }
-      if (occupancyChanged()) {
-        return decision(
-          "full",
-          nextAtomCount,
-          nextBondCount,
-          "Occupancy changed",
-        );
-      }
-      return decision("position", nextAtomCount, nextBondCount, indexed.reason);
+    // The index tracks blocks only: the box and the counts come first.
+    const cell = cellChange(previous, next);
+    if (cell) {
+      const reason = cell.reason;
+      cell.free();
+      return full(reason);
     }
+    const prevAtomCount = previous.has("atoms")
+      ? previous.get("atoms").nRows
+      : undefined;
+    if (prevAtomCount === undefined || !nextAtoms) {
+      return full("an atoms block is missing");
+    }
+    if (prevAtomCount !== nextAtomCount) {
+      return full(`atom count changed: ${prevAtomCount} -> ${nextAtomCount}`);
+    }
+    const indexed = classifyBySectionUpdates(updates.previous, updates.next);
+    if (indexed.kind === "full") return full(indexed.reason);
+    const occupancy = occupancyChange(previous, next, nextAtomCount);
+    if (occupancy) return full(occupancy);
+    return decision("position", nextAtomCount, nextBondCount, indexed.reason);
   }
 
-  if (occupancyChanged()) {
-    const prevOcc = occupiedCount(previous, prevAtoms, prevAtomCount);
-    const nextOcc = occupiedCount(next, nextAtoms, nextAtomCount);
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      `Occupancy changed: ${prevOcc} -> ${nextOcc}`,
-    );
-  }
-
-  if (!compareOptionalElement(previous, prevAtoms, next, nextAtoms)) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      "Atom element column changed",
-    );
-  }
-
-  const prevBonds = previous.has("bonds") ? previous.get("bonds") : undefined;
-  const nextBonds = next.has("bonds") ? next.get("bonds") : undefined;
-  const prevHasBonds = !!prevBonds && prevBonds.nRows > 0;
-  const nextHasBonds = !!nextBonds && nextBonds.nRows > 0;
-
-  if (prevHasBonds !== nextHasBonds) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      "Bond block presence changed",
-    );
-  }
-
-  if (!prevHasBonds && !nextHasBonds) {
-    return decision(
-      "position",
-      nextAtomCount,
-      0,
-      "No bonds in both frames; only positions can change",
-    );
-  }
-
-  const prevBondCount = prevBonds?.nRows ?? 0;
-  if (prevBondCount !== nextBondCount) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      `Bond count changed: ${prevBondCount} -> ${nextBondCount}`,
-    );
-  }
-
-  if (!prevBonds || !nextBonds) {
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      "Bond block missing unexpectedly",
-    );
-  }
-
-  if (!hasSameBondTopology(prevBonds, nextBonds)) {
-    return decision(
-      "bond",
-      nextAtomCount,
-      nextBondCount,
-      "Bond topology/order changed while counts remained stable",
-    );
-  }
-
-  return decision(
-    "position",
-    nextAtomCount,
-    nextBondCount,
-    "Topology unchanged; position-only update",
-  );
+  const change = frameChange(previous, next);
+  const { kind, stage, reason } = change;
+  change.free();
+  if (stage === "cell" || stage === "atoms") return full(reason);
+  const occupancy = occupancyChange(previous, next, nextAtomCount);
+  if (occupancy) return full(occupancy);
+  return decision(KIND[kind], nextAtomCount, nextBondCount, reason);
 }
 
 /**

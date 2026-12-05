@@ -1,4 +1,4 @@
-import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { Box, Cell, Frame, type Pbc } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import {
   classifyFrameTransition,
@@ -21,149 +21,93 @@ interface BondSpec {
   order: number;
 }
 
-type MockColumn = Float64Array | BigUint64Array | Int32Array | string[];
-
-/** The molrs `Block` surface `frame_diff` reads, over plain columns. */
-class MockBlock {
-  constructor(
-    readonly nRows: number,
-    private readonly columns: ReadonlyMap<string, MockColumn>,
-  ) {}
-
-  keys(): string[] {
-    return [...this.columns.keys()];
-  }
-
-  has(name: string): boolean {
-    return this.columns.has(name);
-  }
-
-  dtype(name: string): string {
-    const column = this.column(name);
-    if (Array.isArray(column)) return "string";
-    if (column instanceof Float64Array) return "f64";
-    if (column instanceof Int32Array) return "i32";
-    return "u64";
-  }
-
-  view(name: string): Float64Array | BigUint64Array | Int32Array {
-    const column = this.column(name);
-    if (Array.isArray(column)) {
-      throw new Error(`column '${name}' is a string column`);
-    }
-    return column;
-  }
-
-  copy(name: string): MockColumn {
-    const column = this.column(name);
-    return Array.isArray(column) ? [...column] : column.slice();
-  }
-
-  private column(name: string): MockColumn {
-    const column = this.columns.get(name);
-    if (!column) throw new Error(`column '${name}' not found`);
-    return column;
-  }
-}
-
-/** The molrs `Frame` surface `frame_diff` reads. */
-class MockFrame {
-  constructor(private readonly blocks: ReadonlyMap<string, MockBlock>) {}
-
-  has(name: string): boolean {
-    return this.blocks.has(name);
-  }
-
-  get(name: string): MockBlock {
-    const block = this.blocks.get(name);
-    if (!block) throw new Error(`block '${name}' not found`);
-    return block;
-  }
-}
-
-function buildAtomBlock(atoms: AtomSpec[]): MockBlock {
-  const columns = new Map<string, MockColumn>([
-    ["x", new Float64Array(atoms.map((atom) => atom.x))],
-    ["y", new Float64Array(atoms.map((atom) => atom.y))],
-    ["z", new Float64Array(atoms.map((atom) => atom.z))],
-    ["element", atoms.map((atom) => atom.element)],
-  ]);
+function buildAtomBlock(frame: Frame, atoms: AtomSpec[]): void {
+  const block = frame.createBlock("atoms");
+  block.set("x", new Float64Array(atoms.map((atom) => atom.x)));
+  block.set("y", new Float64Array(atoms.map((atom) => atom.y)));
+  block.set("z", new Float64Array(atoms.map((atom) => atom.z)));
+  block.set(
+    "element",
+    atoms.map((atom) => atom.element),
+  );
   if (atoms.some((atom) => atom.atomicNumber !== undefined)) {
-    columns.set(
+    block.set(
       "atomic_number",
       BigUint64Array.from(atoms, (atom) => BigInt(atom.atomicNumber ?? 0)),
     );
   }
   if (atoms.some((atom) => atom.type !== undefined)) {
-    columns.set(
+    block.set(
       "type",
       atoms.map((atom) => atom.type ?? ""),
     );
   }
-  return new MockBlock(atoms.length, columns);
 }
 
 interface LammpsAtomSpec {
   x: number;
   y: number;
   z: number;
-  /** LAMMPS dump `type` column is int — no `element` at all. */
+  /** LAMMPS dump numeric type (molrs `type_id`) — no `element` at all. */
   type: number;
 }
 
-function buildLammpsAtomBlock(atoms: LammpsAtomSpec[]): MockBlock {
-  return new MockBlock(
-    atoms.length,
-    new Map<string, MockColumn>([
-      ["x", new Float64Array(atoms.map((atom) => atom.x))],
-      ["y", new Float64Array(atoms.map((atom) => atom.y))],
-      ["z", new Float64Array(atoms.map((atom) => atom.z))],
-      ["type", new Int32Array(atoms.map((atom) => atom.type))],
-    ]),
-  );
-}
-
-function buildBondBlock(bonds: BondSpec[]): MockBlock {
+function buildBondBlock(frame: Frame, bonds: BondSpec[]): void {
   // molrs: bond_type + bond_number (uint). BondSpec.order 1.5 → aromatic type 4.
-  const types = BigUint64Array.from(
-    bonds.map((bond) =>
-      BigInt(
-        bond.order === 1.5
-          ? 4
-          : Math.max(1, Math.min(3, Math.round(bond.order))),
-      ),
+  const kekule = (order: number) => Math.max(1, Math.min(3, Math.round(order)));
+  const block = frame.createBlock("bonds");
+  block.set(
+    "atomi",
+    BigUint64Array.from(bonds, (bond) => BigInt(bond.i)),
+  );
+  block.set(
+    "atomj",
+    BigUint64Array.from(bonds, (bond) => BigInt(bond.j)),
+  );
+  block.set(
+    "bond_type",
+    BigUint64Array.from(bonds, (bond) =>
+      BigInt(bond.order === 1.5 ? 4 : kekule(bond.order)),
     ),
   );
-  const numbers = BigUint64Array.from(
-    bonds.map((bond) =>
-      BigInt(
-        bond.order === 1.5
-          ? 0
-          : Math.max(1, Math.min(3, Math.round(bond.order))),
-      ),
+  block.set(
+    "bond_number",
+    BigUint64Array.from(bonds, (bond) =>
+      BigInt(bond.order === 1.5 ? 0 : kekule(bond.order)),
     ),
-  );
-  return new MockBlock(
-    bonds.length,
-    new Map<string, MockColumn>([
-      ["atomi", BigUint64Array.from(bonds.map((bond) => BigInt(bond.i)))],
-      ["atomj", BigUint64Array.from(bonds.map((bond) => BigInt(bond.j)))],
-      ["bond_type", types],
-      ["bond_number", numbers],
-    ]),
   );
 }
 
 function buildFrame(atoms: AtomSpec[], bonds?: BondSpec[]): Frame {
-  const blocks = new Map<string, MockBlock>([["atoms", buildAtomBlock(atoms)]]);
-  if (bonds && bonds.length > 0) blocks.set("bonds", buildBondBlock(bonds));
-  return new MockFrame(blocks) as unknown as Frame;
+  const frame = new Frame();
+  buildAtomBlock(frame, atoms);
+  if (bonds && bonds.length > 0) buildBondBlock(frame, bonds);
+  return frame;
 }
 
 function buildLammpsFrame(atoms: LammpsAtomSpec[]): Frame {
-  return new MockFrame(
-    new Map([["atoms", buildLammpsAtomBlock(atoms)]]),
-  ) as unknown as Frame;
+  const frame = new Frame();
+  const block = frame.createBlock("atoms");
+  block.set("x", new Float64Array(atoms.map((atom) => atom.x)));
+  block.set("y", new Float64Array(atoms.map((atom) => atom.y)));
+  block.set("z", new Float64Array(atoms.map((atom) => atom.z)));
+  block.set(
+    "type_id",
+    BigUint64Array.from(atoms, (atom) => BigInt(atom.type)),
+  );
+  return frame;
+}
+
+function cube(
+  edge: number,
+  origin: [number, number, number] = [0, 0, 0],
+  pbc: Pbc = [true, true, true],
+): Box {
+  return new Box(
+    Cell.lengths(new Float64Array([edge, edge, edge])),
+    new Float64Array(origin),
+    pbc,
+  );
 }
 
 describe("classifyFrameTransition", () => {
@@ -175,37 +119,19 @@ describe("classifyFrameTransition", () => {
   ] as const)("rebuilds when box %s changes even with unchanged store sections", (field) => {
     const previous = buildFrame([{ x: 0, y: 0, z: 0, element: "C" }]);
     const next = buildFrame([{ x: 1, y: 0, z: 0, element: "C" }]);
-    const matrix = new Float64Array([10, 0, 0, 0, 10, 0, 0, 0, 10]);
-    const origin = new Float64Array([0, 0, 0]);
-    const box = {
-      h: () => ({ toCopy: () => matrix.slice(), free: () => {} }),
-      origin: () => ({ toCopy: () => origin.slice(), free: () => {} }),
-      pbc: () => [true, true, true],
-    } as unknown as Box;
-    Object.assign(previous, { box });
-    Object.assign(next, { box });
+    previous.box = cube(10);
+    next.box = cube(10);
     const sections = new Map([["atoms", 0]]);
     const updates = { previous: sections, next: sections };
     expect(classifyFrameTransition(previous, next, updates).kind).toBe(
       "position",
     );
-    if (field === "presence") Object.assign(next, { box: undefined });
-    else if (field === "pbc") {
-      Object.assign(next, { box: { ...box, pbc: () => [true, false, true] } });
-    } else {
-      Object.assign(next, {
-        box: {
-          ...box,
-          [field]: () => ({
-            toCopy: () =>
-              field === "h"
-                ? new Float64Array([12, 0, 0, 0, 10, 0, 0, 0, 10])
-                : new Float64Array([1, 0, 0]),
-            free: () => {},
-          }),
-        },
-      });
-    }
+    next.box = {
+      presence: undefined,
+      pbc: cube(10, [0, 0, 0], [true, false, true]),
+      h: cube(12),
+      origin: cube(10, [1, 0, 0]),
+    }[field];
     expect(classifyFrameTransition(previous, next, updates).kind).toBe("full");
   });
 
@@ -463,7 +389,7 @@ describe("classifyFrameTransition with store section updates", () => {
       next: updates(5, { bonds: 1 }),
     });
     expect(decision.kind).toBe("full");
-    expect(decision.reasons[0]).toMatch(/Atom count changed/);
+    expect(decision.reasons[0]).toMatch(/atom count changed/);
   });
 
   it("falls back to value compares when either side has no index", () => {
@@ -477,6 +403,6 @@ describe("classifyFrameTransition with store section updates", () => {
       next: updates(5, { bonds: 1 }),
     });
     expect(decision.kind).toBe("full");
-    expect(decision.reasons[0]).toMatch(/element column changed/);
+    expect(decision.reasons[0]).toMatch(/species changed/);
   });
 });

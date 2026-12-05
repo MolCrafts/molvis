@@ -1,5 +1,6 @@
 import { toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import {
+  Alignment,
   Block,
   Box,
   Cell,
@@ -8,9 +9,7 @@ import {
   type DType as MolrsDType,
   type NumericColumn,
 } from "@molcrafts/molvis-core/molrs";
-import { AtomColumnCarrier } from "../atom_columns";
 import { BOND_TYPE_SINGLE, setBondTopology } from "../utils/bond_order";
-import { DType } from "../utils/dtype";
 import type { Trajectory } from "./trajectory";
 
 const SOURCE_ID = "source_id";
@@ -411,142 +410,28 @@ function mergeAtomTopologyAndTrajectory(
 ): Block {
   const topology = incomingBroadcast ? incoming : existing;
   const trajectory = incomingBroadcast ? existing : incoming;
-  const alignedTraj = AtomIdAlignment.between(topology, trajectory).apply(
-    trajectory,
-  );
-  const merged = new Block();
-  const keys = new Set([...existing.keys(), ...incoming.keys()]);
-  for (const key of keys) {
-    const prefer = isTimeVaryingAtomColumn(key) ? alignedTraj : topology;
-    const fallback = prefer === alignedTraj ? topology : alignedTraj;
-    if (prefer.has(key)) copyColumn(merged, key, prefer);
-    else if (fallback.has(key)) copyColumn(merged, key, fallback);
+  // LAMMPS `write_data` keeps file order (ids are a permutation) while
+  // DCD/XTC/TRR write coordinates in increasing-id order: overlaying by row
+  // would leave bonds (row indices into the data file) on the wrong atoms.
+  const alignment = Alignment.between(topology, trajectory);
+  const alignedTraj = alignment.isIdentity
+    ? trajectory
+    : alignment.apply(trajectory);
+  try {
+    const merged = new Block();
+    const keys = new Set([...existing.keys(), ...incoming.keys()]);
+    for (const key of keys) {
+      const prefer = isTimeVaryingAtomColumn(key) ? alignedTraj : topology;
+      const fallback = prefer === alignedTraj ? topology : alignedTraj;
+      if (prefer.has(key)) copyColumn(merged, key, prefer);
+      else if (fallback.has(key)) copyColumn(merged, key, fallback);
+    }
+    applyMergedShape(merged, existing, incoming);
+    return merged;
+  } finally {
+    if (alignedTraj !== trajectory) alignedTraj.free();
+    alignment.free();
   }
-  applyMergedShape(merged, existing, incoming);
-  return merged;
-}
-
-/**
- * Map trajectory atom rows onto topology rows by `id`.
- *
- * LAMMPS `write_data` keeps file order (ids are a permutation). DCD/XTC/TRR
- * write coordinates in increasing atom-id order and stamp `id` = 1..N.
- * Overlaying xyz by row leaves bonds (row indices into the data file)
- * pointing at the wrong atoms — the topology looks exploded.
- */
-class AtomIdAlignment {
-  private constructor(private readonly srcOfDest: Int32Array | null) {}
-
-  /**
-   * Cache by both complete ID orders, including whether IDs are absent.
-   * Retain only JS-owned keys and permutations, never borrowed Blocks/views.
-   */
-  static between(topology: Block, trajectory: Block): AtomIdAlignment {
-    const cacheKey = alignmentCacheKey(topology, trajectory);
-    const cached = alignmentCache.get(cacheKey);
-    if (cached && cached.n === topology.nRows) return cached.align;
-
-    const topoIds = atomIdColumn(topology);
-    if (!topoIds) {
-      const identity = new AtomIdAlignment(null);
-      cacheAlignment(cacheKey, topology.nRows, identity);
-      return identity;
-    }
-    const n = topology.nRows;
-    const trajIds = atomIdColumn(trajectory);
-    const destOfSrc = new Int32Array(n);
-    const topoRowById = new Map<number, number>();
-    for (let i = 0; i < n; i++) {
-      const id = toRowIndex(topoIds[i]);
-      if (topoRowById.has(id)) {
-        throw new Error(`Source composition: duplicate atom id ${id}`);
-      }
-      topoRowById.set(id, i);
-    }
-    if (trajIds) {
-      if (trajIds.length !== n) {
-        throw new Error(
-          `Source composition: trajectory has ${trajIds.length} atom ids but topology has ${n}`,
-        );
-      }
-      for (let src = 0; src < n; src++) {
-        const dest = topoRowById.get(toRowIndex(trajIds[src]));
-        if (dest === undefined) {
-          throw new Error(
-            `Source composition: trajectory atom id ${toRowIndex(trajIds[src])} is missing from the topology`,
-          );
-        }
-        destOfSrc[src] = dest;
-      }
-    } else {
-      const order = Array.from({ length: n }, (_, i) => i);
-      order.sort((a, b) => toRowIndex(topoIds[a]) - toRowIndex(topoIds[b]));
-      for (let rank = 0; rank < n; rank++) destOfSrc[rank] = order[rank];
-    }
-    const srcOfDest = new Int32Array(n);
-    srcOfDest.fill(-1);
-    for (let src = 0; src < n; src++) {
-      const dest = destOfSrc[src];
-      if (dest < 0 || dest >= n || srcOfDest[dest] !== -1) {
-        throw new Error(
-          "Source composition: atom id alignment is not a permutation",
-        );
-      }
-      srcOfDest[dest] = src;
-    }
-    let identity = true;
-    for (let i = 0; i < n; i++) {
-      if (srcOfDest[i] !== i) {
-        identity = false;
-        break;
-      }
-    }
-    const align = new AtomIdAlignment(identity ? null : srcOfDest);
-    cacheAlignment(cacheKey, n, align);
-    return align;
-  }
-
-  apply(block: Block): Block {
-    if (!this.srcOfDest) return block;
-    return permuteAtomRows(block, this.srcOfDest);
-  }
-}
-
-const alignmentCache = new Map<string, { n: number; align: AtomIdAlignment }>();
-
-function alignmentCacheKey(topology: Block, trajectory: Block): string {
-  return [topology, trajectory]
-    .map((block) => {
-      const ids = atomIdColumn(block);
-      const order = ids ? Array.from(ids, toRowIndex).join(",") : "absent";
-      return `${block.nRows}:${order}`;
-    })
-    .join("|");
-}
-
-function cacheAlignment(key: string, n: number, align: AtomIdAlignment): void {
-  if (alignmentCache.size > 8) alignmentCache.clear();
-  alignmentCache.set(key, { n, align });
-}
-
-function atomIdColumn(block: Block): ArrayLike<number | bigint> | null {
-  if (!block.has("id")) return null;
-  const dtype = block.dtype("id");
-  if (dtype === DType.Uint) return block.view("id") as BigUint64Array;
-  if (dtype === DType.Int) return block.view("id") as Int32Array;
-  return null;
-}
-
-function permuteAtomRows(block: Block, srcOfDest: Int32Array): Block {
-  const out = new Block();
-  new AtomColumnCarrier(block).copyInto(
-    out,
-    srcOfDest.length,
-    (row) => srcOfDest[row],
-  );
-  const shape = block.structuralShape;
-  if (shape) out.setShape(shape);
-  return out;
 }
 
 function applyMergedShape(

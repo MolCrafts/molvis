@@ -234,7 +234,16 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       ribbon「Select residue」（`mode/residue_pick.ts`）改用它——插入码残基不再并入邻居，
       断链后（`A__brk1`）的残基也能选中。`topology.ts` 是编辑池的稀疏 ID 成键图而非层级，
       移入下一项（molrs `Topology` 为稠密索引、删原子重编号，不能直接顶替）。
-- [ ] molrs 稳定身份与变更集 + WASM 绑定。
+- [x] molrs 稳定身份与变更集 + WASM 绑定。
+      ——molpy `5f0748a2` + `e4f3d581`：`molrs::core::{IdGraph, Alignment, Changeset, Edit,
+      FrameChange}`，WASM `IdGraph`/`Alignment`/`Changeset`/`frameChange`/`cellChange`。
+      `Changeset::apply` 返回编辑后的帧与精确还原它的逆变更集（删原子带走其键并重编号其余键；
+      无 `id` 列的块用按行位置的 `RemoveRows`）。molvis：`SceneIndex.topology` 即 molrs
+      `IdGraph`（编辑池位置写入的 `incident`/`endpoints` 经它；重注册同一键 ID 不再残留在旧原子上，
+      `stage/tests/scene_index.test.ts`），`topology.ts` 删除；`source_composition.ts` 的
+      `AtomIdAlignment` 改为 molrs `Alignment`；`frame_diff.ts` 的盒/原子数/物种/键比较改为
+      `frameChange`（存储段更新 ID 路径先经 `cellChange`），占位哨兵与段索引策略仍在 MolVis
+      （`stage/tests/system/frame_diff.test.ts` 改用真实 molrs 帧）。
 - [ ] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
   - 进度：成键感知（`perceive::BondPerception`：距离 / 共价半径 / 元素对窗口）、全镜像配对
     （`core::image_pairs`）与 VESTA 边界模式 2（`perceive::boundary_partners`）已下沉并绑定；

@@ -148,11 +148,13 @@ scene, and they do **different** things. You do not choose between them
 by picking a command — `classifyFrameTransition`
 (`system/frame_diff.ts`) compares the incoming frame against the last
 rendered one and threads the verdict through `PipelineContext.changeKind`,
-which the Draw modifiers read.
+which the Draw modifiers read. The comparison itself (box, atom count,
+species, bonds) is molrs `frameChange`; MolVis adds the store's section
+update ids and molpack's origin-sentinel occupancy.
 
 - **`changeKind: "full"`** — full rebuild. Clears `SceneIndex`, re-creates
   `ImpostorState` buffers, then renders from scratch. Chosen when the
-  topology (atom count, bond count, element types) changes.
+  topology (box, atom count, bond count, species) changes.
 - **`changeKind: "position"`** — buffer-only update. Writes new positions
   into existing `ImpostorState` buffers. Chosen when only coordinates
   change between frames of a trajectory.

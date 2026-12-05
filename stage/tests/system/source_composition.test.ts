@@ -382,7 +382,7 @@ describe("composeSources augment", () => {
     {
       source: "topology",
       ids: [301, 302, 302, 304],
-      error: /duplicate atom id/,
+      error: /duplicate id/,
     },
     {
       source: "trajectory",
@@ -392,9 +392,9 @@ describe("composeSources augment", () => {
     {
       source: "trajectory",
       ids: [301, 302, 999, 304],
-      error: /missing from the topology/,
+      error: /missing from the reference/,
     },
-  ])("validates changed $source IDs after a cached alignment", async ({
+  ])("validates changed $source IDs on every composition", async ({
     source,
     ids,
     error,

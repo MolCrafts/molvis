@@ -236,7 +236,7 @@ export class DeleteAtomCommand extends Command<void> {
     }
 
     // Save and remove connected bonds
-    const connectedBonds = this.app.world.sceneIndex.topology.getBondsForAtom(
+    const connectedBonds = this.app.world.sceneIndex.topology.incident(
       this.atomId,
     );
     this.deletedBonds = [];

@@ -1,6 +1,6 @@
 import type { Mesh, Vector3 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
-import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { type Block, type Frame, IdGraph } from "@molcrafts/molvis-core/molrs";
 import { BondPlaneAxis } from "./artist/bond_plane";
 import { ATOM_IMPOSTOR_SPEC, BOND_IMPOSTOR_SPEC } from "./artist/material_spec";
 import {
@@ -13,7 +13,6 @@ import {
 } from "./entity_source";
 import { encodePickingColor, PICK_TARGET, type PickTarget } from "./picker";
 import { makeSelectionKey } from "./selection_manager";
-import { Topology } from "./system/topology";
 
 // ============ Registration Options ============
 
@@ -622,7 +621,8 @@ export class MeshRegistry {
 export class SceneIndex {
   public readonly meshRegistry = new MeshRegistry();
   public readonly metaRegistry = new MetaRegistry();
-  public topology: Topology = new Topology();
+  /** Bond graph of the live scene by atom and bond id (molrs `IdGraph`). */
+  public topology: IdGraph = new IdGraph();
 
   private allUnsaved = false;
   public onDirtyChange?: (isDirty: boolean) => void;
@@ -758,7 +758,7 @@ export class SceneIndex {
    * Does **not** reset the topology: a layer does not know whether it runs
    * first or last in the pass. Draw order follows the pipeline (Bonds
    * auto-attaches ahead of Particles), so resetting here wiped the edges the
-   * bond layer had just registered, leaving `getBondsForAtom` empty for every
+   * bond layer had just registered, leaving `topology.incident` empty for every
    * atom. The pass owns that lifetime — see `MolvisApp.applyPipeline`, which
    * clears once per full rebuild before any Draw runs.
    *
@@ -778,16 +778,9 @@ export class SceneIndex {
       ?.setFrameData(buffers, instanceCount, instanceMap);
     this.metaRegistry.atoms.setFrame(frame);
 
-    if (instanceMap) {
-      for (let i = 0; i < instanceMap.length; i++) {
-        this.topology.addAtom(instanceMap[i]);
-      }
-    } else {
-      const atomCount = block.nRows;
-      for (let i = 0; i < atomCount; i++) {
-        this.topology.addAtom(i);
-      }
-    }
+    this.topology.addAtoms(
+      instanceMap ?? Uint32Array.from({ length: block.nRows }, (_, i) => i),
+    );
   }
 
   /**
@@ -805,13 +798,17 @@ export class SceneIndex {
       ?.setFrameData(buffers, renderCount, instanceMap);
     this.metaRegistry.bonds.setFrame(frame);
 
-    const bondCount = block.nRows;
     const iAtoms = block.view("atomi") as BigUint64Array;
     const jAtoms = block.view("atomj") as BigUint64Array;
     if (!iAtoms || !jAtoms) return;
-    for (let b = 0; b < bondCount; b++) {
-      this.topology.addBond(b, toRowIndex(iAtoms[b]), toRowIndex(jAtoms[b]));
-    }
+    // Copy out of the zero-copy views before the WASM call allocates.
+    const i = Uint32Array.from(iAtoms, toRowIndex);
+    const j = Uint32Array.from(jAtoms, toRowIndex);
+    this.topology.addBonds(
+      Uint32Array.from({ length: block.nRows }, (_, b) => b),
+      i,
+      j,
+    );
   }
 
   registerBox(options: RegisterBoxOptions): void {

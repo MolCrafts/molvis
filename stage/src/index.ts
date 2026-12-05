@@ -712,7 +712,6 @@ export {
   type StructureOutline,
   type StructureOutlineNode,
 } from "./system/structure_outline";
-export { Topology } from "./system/topology";
 export {
   type AttachWebSocketBridgeOpts,
   applyBackendState,

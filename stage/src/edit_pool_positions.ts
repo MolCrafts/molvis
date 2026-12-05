@@ -56,8 +56,8 @@ interface MetaLookup<T> {
 
 /** The bond graph queries a position write needs — no mutation. */
 interface BondTopology {
-  incident(atomId: number): number[];
-  endpoints(bondId: number): [number, number] | undefined;
+  incident(atomId: number): Iterable<number>;
+  endpoints(bondId: number): ArrayLike<number> | undefined;
 }
 
 /**
@@ -235,7 +235,8 @@ export class EditPoolPositions {
 
     const endpoints = this.scene.topology.endpoints(bondId);
     if (!endpoints) return;
-    const [atom1, atom2] = endpoints;
+    const atom1 = endpoints[0];
+    const atom2 = endpoints[1];
     const meta1 = this.scene.metaRegistry.atoms.getMeta(atom1);
     const meta2 = this.scene.metaRegistry.atoms.getMeta(atom2);
     if (!meta1 || !meta2) return;

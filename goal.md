@@ -142,11 +142,8 @@ pip entry point 发现 Python 侧扩展。
 - 每帧拷贝链：worker 从 WASM 拷出 → 主线程写回 WASM → f64→f32 交错 → JS 重算键中心/方向；
   `thinInstanceSetBuffer` 每次新建 GL buffer（未用 `bufferSubData`）。开启 Create bonds 时
   每帧都退化为 full rebuild（`frame_diff.ts:379`）。
-- **正确性缺陷**：
-  - 拾取 ID 为 12-bit mesh + 20-bit 实例（`stage/src/picker.ts:53-56`），超过约 104 万原子
-    后按位掩码**静默冲突**。
-  - 疑似：去哨兵后的 full build 通过 `instanceMap` 压紧（`atom_buffer.ts:120,190`），position
-    快路径却按 `i` 直写（`:234-241`），守卫只比较占用数，播放中位置可能错槽。
+- **正确性缺陷**（M0 已修复）：拾取 ID 曾为 12-bit mesh + 20-bit 实例，超过约 104 万
+  原子后静默冲突；position 快路径曾忽略 `instanceMap`，去哨兵后播放写错槽位。
 - 无 LOD、无分块、atom/bond mesh 关闭视锥剔除；高亮变化重传整份颜色/样式 buffer
   （`stage/src/highlighter.ts:212-224`）。
 - 质量：仅 FXAA、半分辨率 SSAO2、DoF（`stage/src/world.ts:473-535`）；SSAO 很可能看到的是
@@ -201,13 +198,18 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M0 地基缺陷清理（已知 bug 与死代码）
 
-- [ ] 拾取 ID 超过 20-bit 时不再静默冲突（扩位或至少显式报错），附回归测试。
-- [ ] 核实并修复 position 快路径忽略 `instanceMap` 的错槽问题，附回归测试。
-- [ ] `commitScene` 重编号后撤销历史不再指向错误原子（重映射或清空），附回归测试。
-- [ ] 选择表达式求值错误对用户可见（RPC 返回错误、UI 显示），不再静默返回空。
-- [ ] 删除未使用的 `getCacheKey` 体系，或在 M3 中真正接入（二选一，不留死代码）。
-- [ ] `build:molwasm` 去掉 `--out-name molrs` 遗留，`molwasm/pkg` 只含一份 wasm。
-- [ ] `docs/development/extending.md` 的 overlay 章节与代码一致。
+- [x] 拾取 ID 超过 20-bit 时不再静默冲突（扩位或至少显式报错），附回归测试。
+      ——2-bit 目标 + 30-bit 实例，越界抛 RangeError（`stage/tests/picker.test.ts`）。
+- [x] 核实并修复 position 快路径忽略 `instanceMap` 的错槽问题，附回归测试。
+      ——已确认为真缺陷；按 `getIdByIndex` 映射槽位到行（`stage/tests/artist/atom_buffer.test.ts`）。
+- [x] `commitScene` 重编号后撤销历史不再指向错误原子（重映射或清空），附回归测试。
+      ——commit 与 discard 一致地结束历史；跨 commit 的重映射留给 M2 稳定身份（`stage/tests/scene_session.test.ts`）。
+- [x] 选择表达式求值错误对用户可见（RPC 返回错误、UI 显示），不再静默返回空。
+      ——`ExpressionError`；管线 `modifier-invalid` → 状态栏警告（`stage/tests/selection/expression.test.ts` 等）。
+- [x] 删除未使用的 `getCacheKey` 体系，或在 M3 中真正接入（二选一，不留死代码）。
+      ——已删除；M3 以参数 schema 生成缓存键。
+- [x] `build:molwasm` 去掉 `--out-name molrs` 遗留，`molwasm/pkg` 只含一份 wasm。
+- [x] `docs/development/extending.md` 的 overlay 章节与代码一致。
 
 ### M1 内核下沉（molpy/molrs）
 

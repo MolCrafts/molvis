@@ -14,11 +14,7 @@
  */
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import {
-  type CoordinationPolyhedron,
-  polyhedraEdgeMesh,
-  polyhedraFaceMesh,
-} from "../algo/coord_polyhedra";
+import type { SurfaceMesh } from "../algo/surface_mesh";
 import type { MolvisApp } from "../app";
 import { hexToLinearRgb } from "../artist/palette";
 import {
@@ -26,7 +22,10 @@ import {
   type SurfaceDrawStyle,
 } from "../artist/surface/surface_mesh_renderer";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
-import type { PipelineContext } from "../pipeline/types";
+import type {
+  CoordinationPolyhedron,
+  PipelineContext,
+} from "../pipeline/types";
 import {
   type ProjectParams,
   type ProjectParamsCarrier,
@@ -183,4 +182,113 @@ export class CoordinationPolyhedraModifier
     this._app?.artist.releaseSurfaceLayer(this.id);
     this._app = null;
   }
+}
+
+/** Flat-shaded triangles of `polyhedra`, one vertex per face corner. */
+export function polyhedraFaceMesh(
+  polyhedra: readonly CoordinationPolyhedron[],
+): SurfaceMesh {
+  let corners = 0;
+  for (const p of polyhedra) corners += p.triangles.length;
+  const positions = new Float32Array(corners * 3);
+  const normals = new Float32Array(corners * 3);
+  const indices = new Uint32Array(corners);
+  let at = 0;
+  for (const p of polyhedra) {
+    const vertex = (k: number) => [
+      p.vertices[3 * k],
+      p.vertices[3 * k + 1],
+      p.vertices[3 * k + 2],
+    ];
+    for (let t = 0; t < p.triangles.length; t += 3) {
+      const tri = [0, 1, 2].map((c) => vertex(p.triangles[t + c]));
+      const n = normalize(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
+      for (const corner of tri) {
+        positions.set(corner, at * 3);
+        normals.set(n, at * 3);
+        indices[at] = at;
+        at++;
+      }
+    }
+  }
+  return { positions, normals, indices };
+}
+
+/** Sides of the prism each edge is drawn as. */
+const TUBE_SIDES = 6;
+
+/**
+ * The edges of `polyhedra` as thin prisms of `radius` Å, so they keep a
+ * world-space width (GPU lines are one pixel wide).
+ */
+export function polyhedraEdgeMesh(
+  polyhedra: readonly CoordinationPolyhedron[],
+  radius: number,
+): SurfaceMesh {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  for (const p of polyhedra) {
+    for (let e = 0; e < p.edges.length; e += 2) {
+      const a = [0, 1, 2].map((c) => p.vertices[3 * p.edges[e] + c]);
+      const b = [0, 1, 2].map((c) => p.vertices[3 * p.edges[e + 1] + c]);
+      pushTube(a, b, radius, positions, normals, indices);
+    }
+  }
+  return {
+    positions: Float32Array.from(positions),
+    normals: Float32Array.from(normals),
+    indices: Uint32Array.from(indices),
+  };
+}
+
+function pushTube(
+  a: number[],
+  b: number[],
+  radius: number,
+  positions: number[],
+  normals: number[],
+  indices: number[],
+): void {
+  const axis = sub(b, a);
+  if (Math.hypot(axis[0], axis[1], axis[2]) === 0) return;
+  const dir = normalize(axis);
+  const helper = Math.abs(dir[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const u = normalize(cross(dir, helper));
+  const v = cross(dir, u);
+  const base = positions.length / 3;
+  for (let s = 0; s < TUBE_SIDES; s++) {
+    const angle = (2 * Math.PI * s) / TUBE_SIDES;
+    const n = [0, 1, 2].map(
+      (c) => Math.cos(angle) * u[c] + Math.sin(angle) * v[c],
+    );
+    for (const end of [a, b]) {
+      positions.push(...[0, 1, 2].map((c) => end[c] + radius * n[c]));
+      normals.push(...n);
+    }
+  }
+  for (let s = 0; s < TUBE_SIDES; s++) {
+    const a0 = base + 2 * s;
+    const b0 = a0 + 1;
+    const a1 = base + 2 * ((s + 1) % TUBE_SIDES);
+    const b1 = a1 + 1;
+    indices.push(a0, a1, b0, b0, a1, b1);
+  }
+}
+
+function sub(a: number[], b: number[]): number[] {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function cross(a: number[], b: number[]): number[] {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function normalize(a: number[]): number[] {
+  const len = Math.hypot(a[0], a[1], a[2]);
+  return len > 0 ? [a[0] / len, a[1] / len, a[2] / len] : [0, 0, 0];
 }

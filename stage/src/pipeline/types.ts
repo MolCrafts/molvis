@@ -170,9 +170,22 @@ export class SelectionMask {
   }
 }
 
-import type { CoordinationPolyhedron } from "../algo/coord_polyhedra";
 import type { SurfacePart } from "../algo/surface_mesh";
 import type { MolvisApp } from "../app";
+
+/** A coordination polyhedron a producer publishes in {@link PipelineContext.polyhedra}. */
+export interface CoordinationPolyhedron {
+  /** Atom row of the centre. */
+  center: number;
+  /** Element symbol of the centre. */
+  element: string;
+  /** Vertex (ligand) positions in Å, xyz triples, unwrapped around the centre. */
+  vertices: Float64Array;
+  /** Faces: index triples into {@link vertices}, wound outward. */
+  triangles: Uint32Array;
+  /** Edges: index pairs into {@link vertices}, face diagonals left out. */
+  edges: Uint32Array;
+}
 
 /**
  * What kind of frame change triggered this pipeline run. Threaded into

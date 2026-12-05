@@ -1,14 +1,16 @@
 import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
+import type { MolvisApp } from "../../src/app";
 import {
   BOUNDARY_REACH_META,
+  BoundaryModifier,
   isBoundaryCluster,
-  withBoundaryLigands,
-} from "../../src/algo/boundary_ligands";
-import type { MolvisApp } from "../../src/app";
-import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
-import { ComputeBondsModifier } from "../../src/modifiers/ComputeBondsModifier";
+} from "../../src/modifiers/BoundaryModifier";
+import {
+  type BondPairSpec,
+  ComputeBondsModifier,
+} from "../../src/modifiers/ComputeBondsModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
 
 const EDGE = 10;
@@ -52,11 +54,25 @@ function zrNearFace(): Frame {
 const ZR_O = { a1: "Zr", a2: "O", min: 0, max: 2.4, polyhedra: true };
 const LI_O = { a1: "Li", a2: "O", min: 0, max: 2.4, polyhedra: false };
 
+/**
+ * `frame`, marked as a Boundary cluster, through Create bonds with the pair
+ * `specs`: its atoms gain the partners the boundary cut off.
+ */
+function withBoundaryLigands(
+  frame: Frame,
+  specs: readonly BondPairSpec[],
+): Frame {
+  frame.setMeta(BOUNDARY_REACH_META, 0.01);
+  const bonds = new ComputeBondsModifier();
+  bonds.fromProjectParams({ criterion: "pairs", pairs: [...specs] });
+  return bonds.apply(frame, createDefaultContext(frame, {} as MolvisApp));
+}
+
 function xs(frame: Frame): number[] {
   return [...(frame.get("atoms").view("x") as Float64Array)];
 }
 
-describe("boundary ligands (VESTA boundary mode 2)", () => {
+describe("Create bonds on a Boundary cluster (VESTA boundary mode 2)", () => {
   it("Boundary marks its cluster; a plain periodic frame is not one", () => {
     const frame = zrNearFace();
     const shown = new BoundaryModifier().apply(
@@ -116,9 +132,9 @@ describe("boundary ligands (VESTA boundary mode 2)", () => {
     );
   });
 
-  it("returns the frame itself when no partner is missing", () => {
+  it("adds no atom when no partner is missing", () => {
     const frame = cell(["Zr", "O"], [5, 5, 5, 7, 5, 5]);
-    expect(withBoundaryLigands(frame, [ZR_O])).toBe(frame);
+    expect(withBoundaryLigands(frame, [ZR_O]).get("atoms").nRows).toBe(2);
   });
 
   it("Create bonds after Boundary draws whole polyhedra and their bonds", () => {

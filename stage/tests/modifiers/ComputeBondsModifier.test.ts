@@ -282,6 +282,36 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
     expect(plainContext.polyhedra.size).toBe(0);
   });
 
+  it("takes no polyhedron ligands across a missing or unwrapped cell", () => {
+    const coords = [
+      0, 0, 0, 2, 0, 0, 8, 0, 0, 0, 2, 0, 0, 8, 0, 0, 0, 2, 0, 0, 8,
+    ];
+    const elements = ["Zr", "O", "O", "O", "O", "O", "O"];
+    const polyhedraOf = (frame: Frame) => {
+      const mod = pairsModifier([ZR_O]);
+      const context = createDefaultContext(frame, mockApp);
+      mod.apply(frame, context);
+      return context.polyhedra.get(mod.id) ?? [];
+    };
+    // Without a cell only the three O 2 Å away are in reach: one face.
+    const [free] = polyhedraOf(makeFrame(elements, coords));
+    expect(free.vertices.length / 3).toBe(3);
+    expect(free.triangles.length / 3).toBe(1);
+    // Unwrapped positions are not in the cell either.
+    const unwrapped = new Frame();
+    const atoms = new Block();
+    ["xu", "yu", "zu"].forEach((name, d) => {
+      atoms.set(
+        name,
+        Float64Array.from(elements, (_, i) => coords[3 * i + d]),
+      );
+    });
+    atoms.set("element", elements);
+    unwrapped.set("atoms", atoms);
+    const [inCell] = polyhedraOf(withCell(unwrapped, 10));
+    expect(inCell.vertices.length / 3).toBe(3);
+  });
+
   it("round-trips its parameters through the project record", () => {
     const mod = pairsModifier([ZR_O, LA_O]);
     mod.minDistance = 0.3;

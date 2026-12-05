@@ -9,8 +9,7 @@ import {
 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Block, Box, Frame } from "@molcrafts/molvis-core/molrs";
-import { NDArray } from "@molcrafts/molvis-core/molrs";
-import { latticeVectors, readBondImages } from "./algo/periodic_images";
+import { bondImageKeys, NDArray } from "@molcrafts/molvis-core/molrs";
 import type { GridField } from "./algo/surface/grid_field";
 import type { SurfacePart } from "./algo/surface_mesh";
 import type { MolvisApp } from "./app";
@@ -117,7 +116,7 @@ let MI_OUT_SCRATCH = new Float64Array(0);
 /**
  * Compute per-bond minimum-image displacement vectors
  * `(atom_j - atom_i)` via WASM `Box.delta(..., minimum_image = true)` —
- * or, for a bonds block with image columns (`BOND_IMAGE_COLUMNS`), to the
+ * or, for a bonds block with image columns (molrs `bondImageKeys()`), to the
  * lattice image each bond names.
  *
  * Returns a row-major `Float64Array` view of length `3 * nbonds`
@@ -181,18 +180,29 @@ export function computeBondMIDisplacements(
 
   // Bonds perceived in a cell too thin for the minimum image name the image
   // each reaches; draw that one, not the nearest.
-  const images = readBondImages(bondsBlock);
-  if (images) {
-    const lattice = latticeVectors(box);
+  const imageKeys = bondImageKeys();
+  if (imageKeys.every((key) => bondsBlock.has(key))) {
+    const images = imageKeys.map((key) =>
+      Int32Array.from(bondsBlock.copy(key) as ArrayLike<number>),
+    );
+    // Row-major h with the lattice vectors as columns: image k moves
+    // component d by h[3d + k].
+    const cell = box.h();
+    let h: Float64Array;
+    try {
+      h = cell.toCopy();
+    } finally {
+      cell.free();
+    }
     for (let b = 0; b < nbonds; b++) {
       for (let d = 0; d < 3; d++) {
         const o = 3 * b + d;
         MI_OUT_SCRATCH[o] =
           bBuf[o] -
           aBuf[o] +
-          images[0][b] * lattice[0][d] +
-          images[1][b] * lattice[1][d] +
-          images[2][b] * lattice[2][d];
+          images[0][b] * h[3 * d] +
+          images[1][b] * h[3 * d + 1] +
+          images[2][b] * h[3 * d + 2];
       }
     }
     return MI_OUT_SCRATCH.subarray(0, flatLen);

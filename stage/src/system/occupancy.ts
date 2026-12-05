@@ -11,8 +11,8 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
  * down. A single atom on the origin is a real atom and is kept.
  *
  * The rule is applied in three places — `atom_buffer.ts` (GPU instances),
- * `perceive_bonds.ts` (neighbour search), and `frame_diff.ts` (change
- * classification). It is deliberately **not silent**: when it fires, the draw
+ * bond perception (molrs `bondFrame` with `skipOriginSentinels`), and
+ * `frame_diff.ts` (change classification). It is deliberately **not silent**: when it fires, the draw
  * path (`representation_draw.ts`) emits a user-visible `status-message` naming
  * how many rows were hidden, so a non-molpack file that happens to stack atoms
  * on the origin does not lose them without warning.

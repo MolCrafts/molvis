@@ -2,16 +2,13 @@ import { NullEngine, Scene } from "@babylonjs/core";
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import {
-  buildPolyhedron,
-  type CoordinationPolyhedron,
-} from "../../src/algo/coord_polyhedra";
 import type { SurfaceMesh } from "../../src/algo/surface_mesh";
 import type { MolvisApp } from "../../src/app";
 import { hexToLinearRgb } from "../../src/artist/palette";
 import { StyleManager } from "../../src/artist/style_manager";
 import { CoordinationPolyhedraModifier } from "../../src/modifiers/CoordinationPolyhedraModifier";
 import {
+  type CoordinationPolyhedron,
   createDefaultContext,
   type PipelineContext,
   SelectionMask,
@@ -58,13 +55,21 @@ function fakeApp(elementColors: Record<string, string>) {
   return { app, painted };
 }
 
+/** Vertices ±x (0, 1), ±y (2, 3), ±z (4, 5): 8 faces, 12 edges. */
 function octahedron(center: number, element: string): CoordinationPolyhedron {
-  const vertices = Float64Array.from([
-    2, 0, 0, -2, 0, 0, 0, 2, 0, 0, -2, 0, 0, 0, 2, 0, 0, -2,
-  ]);
-  const polyhedron = buildPolyhedron(center, element, vertices);
-  if (!polyhedron) throw new Error("octahedron fixture is degenerate");
-  return polyhedron;
+  return {
+    center,
+    element,
+    vertices: Float64Array.from([
+      2, 0, 0, -2, 0, 0, 0, 2, 0, 0, -2, 0, 0, 0, 2, 0, 0, -2,
+    ]),
+    triangles: Uint32Array.from([
+      0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5,
+    ]),
+    edges: Uint32Array.from([
+      0, 2, 2, 1, 1, 3, 3, 0, 0, 4, 1, 4, 2, 4, 3, 4, 0, 5, 1, 5, 2, 5, 3, 5,
+    ]),
+  };
 }
 
 function contextWith(

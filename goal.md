@@ -250,6 +250,17 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `PerceiveBonds`、配位多面体、`withBoundaryLigands` 改走 molrs，`BondPairTable`、
       `periodicImagePairs`、`needsExplicitImages`、`latticeShifts`、`forEachPointPair` 已删除；
       镜像成键从仅 pairs 推广到全部判据，边界配体不再限于一个晶胞内。
+      帧级成键 `BondPerception::bond_frame`（`FrameBonding`：占位哨兵、未知元素、是否用晶胞；
+      xu/yu/zu 自动自由边界；无 `atomic_number` 时读 `element` 符号；镜像列 `IMAGE_KEYS`）、
+      `with_boundary_partners`（配体副本作为原子行追加）与配位多面体
+      `perceive::coordination_polyhedra`（凸包 / 共面扇形、特征边、薄晶胞全镜像、
+      `centre_rows`）进 molrs 并绑定 WASM（`bondFrame`、`bondImageKeys`、
+      `withBoundaryPartners`、`coordinationPolyhedra[InCell]`）。`perceive_bonds.ts`、
+      `bond_pairs.ts`、`periodic_images.ts`、`coord_polyhedra.ts`、`boundary_ligands.ts`
+      全部删除：配对规格校验并入 `ComputeBondsModifier`，边界簇标记并入 `BoundaryModifier`，
+      面/边网格并入 `CoordinationPolyhedraModifier`，力场预检 `perceiveForceFieldBonds`
+      在 `optimize/job_runner.ts`，键镜像位移直接读 `box.h()`
+      （`stage/tests/modifiers/ComputeBondsModifier.boundary.test.ts`）。
       DSSP 与 Zhang–Skolnick（`perceive::dssp` / `zhang_skolnick`）：`ribbon/dssp.ts` 删除，
       在 1bcu（249 残基）上与原 TS 逐残基一致。
       表面网格（molpy `bfa45f4f` + `67b37a1c` + `9d4a9199`，`molrs::surface`）：marching cubes

@@ -23,7 +23,6 @@ import {
   type Frame,
   NDArray,
 } from "@molcrafts/molvis-core/molrs";
-import { BOUNDARY_REACH_META } from "../algo/boundary_ligands";
 import { viewAtomCoords } from "../io/atom_coords";
 import { hasPresentBox } from "../io/box_presence";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
@@ -40,6 +39,18 @@ import {
  * rounding of positions printed to 4–6 decimals.
  */
 const BOUNDARY_REACH = 0.01;
+
+/**
+ * Frame metadata a Boundary step writes on its cluster: the reach (Å) it
+ * drew the cell's boundary with. Its presence says the atoms are the content
+ * of a drawing boundary on a known lattice, not a free cluster.
+ */
+export const BOUNDARY_REACH_META = "boundary_reach";
+
+/** Whether `frame` is a Boundary cluster (see {@link BOUNDARY_REACH_META}). */
+export function isBoundaryCluster(frame: Frame): boolean {
+  return typeof frame.getMeta(BOUNDARY_REACH_META) === "number";
+}
 
 /** Fractional slack for "inside the cell" (positions read from a file). */
 const INSIDE_TOL = 1e-6;

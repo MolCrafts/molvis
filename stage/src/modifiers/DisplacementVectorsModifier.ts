@@ -38,10 +38,6 @@ export class DisplacementVectorsModifier extends BaseModifier {
     this._referenceFrame = Math.max(0, Math.floor(i));
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._referenceFrame}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) return input;
     const atoms = input.get("atoms");

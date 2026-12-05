@@ -191,15 +191,6 @@ describe("ComputeBondsModifier", () => {
     noEl.set("atoms", atoms);
     expect(ComputeBondsModifier.hasElementData(noEl)).toBe(false);
   });
-
-  it("cache key reflects criterion and parameters", () => {
-    const mod = new ComputeBondsModifier();
-    mod.criterion = "covalent";
-    mod.tolerance = 1.2;
-    const key1 = mod.getCacheKey();
-    mod.tolerance = 1.3;
-    expect(mod.getCacheKey()).not.toBe(key1);
-  });
 });
 
 /** A cubic periodic cell of `edge` Å on `frame`. */

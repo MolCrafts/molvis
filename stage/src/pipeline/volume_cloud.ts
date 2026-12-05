@@ -57,11 +57,6 @@ export class VolumeCloudModifier extends BaseModifier {
     return hasMeshableGrid(frame);
   }
 
-  getCacheKey(): string {
-    const s = this._style;
-    return `${super.getCacheKey()}:c=${this._channel ?? "auto"}:t=${s.threshold}:st=${s.stride}:pbc=${s.showPbcImages}`;
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
     this._app = ctx.app;
     const channel = this._channel ?? gridChannels(input)[0];

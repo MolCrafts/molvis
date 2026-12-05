@@ -50,10 +50,6 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
     this._state = null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._moleculeAware}:${this._state?.lastFrameIndex ?? -1}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     const box = input.box;
     if (!box) {

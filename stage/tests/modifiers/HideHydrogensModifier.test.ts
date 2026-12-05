@@ -138,15 +138,6 @@ describe("HideHydrogensModifier", () => {
     expect(z[1]).toBeCloseTo(6, 5);
   });
 
-  it("should produce different cache keys for different states", () => {
-    const mod = new HideHydrogensModifier();
-    mod.hideHydrogens = false;
-    const key1 = mod.getCacheKey();
-    mod.hideHydrogens = true;
-    const key2 = mod.getCacheKey();
-    expect(key1).not.toBe(key2);
-  });
-
   it("should handle frame with no atoms block", () => {
     const mod = new HideHydrogensModifier();
     mod.hideHydrogens = true;

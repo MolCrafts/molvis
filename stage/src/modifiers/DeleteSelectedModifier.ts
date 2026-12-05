@@ -22,10 +22,6 @@ export class DeleteSelectedModifier extends BaseModifier {
     );
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;
     const deletedIndices = new Set(selection.getIndices());

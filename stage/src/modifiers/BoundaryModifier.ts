@@ -88,10 +88,6 @@ export class BoundaryModifier
     return otherBlocks(frame).length === 0 && isCrystalCell(frame);
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._reach}`;
-  }
-
   toProjectParams(): ProjectParams {
     return { reach: this._reach };
   }

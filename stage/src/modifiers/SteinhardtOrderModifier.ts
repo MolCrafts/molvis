@@ -155,10 +155,6 @@ export class SteinhardtOrderModifier extends BaseModifier {
     return atoms !== undefined && atoms.nRows > 0;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:l=${this._lValues.join(",")}:c=${this._cutoff}:avg=${this._average}:wl=${this._wl}/${this._wlNormalize}:color=${this._colorScene}:${this._colorL}`;
-  }
-
   apply(input: Frame, _ctx: PipelineContext): Frame {
     if (!this.isApplicable(input)) return input;
     const n = input.has("atoms") ? input.get("atoms").nRows : 0;

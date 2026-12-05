@@ -110,10 +110,9 @@ describe("AtomColorModifier", () => {
   it("rejects a bad color or index and changes nothing", () => {
     const mod = new AtomColorModifier();
     mod.assign([0], "#FF0000");
-    const key = mod.getCacheKey();
     expect(() => mod.assign([1], "red")).toThrow();
     expect(() => mod.assign([-1], "#00FF00")).toThrow();
     expect(() => mod.assign([0, 1.5], "#00FF00", { reset: true })).toThrow();
-    expect(mod.getCacheKey()).toBe(key);
+    expect(mod.toProjectParams()).toEqual({ colors: [[0, "#FF0000"]] });
   });
 });

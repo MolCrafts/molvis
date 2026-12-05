@@ -31,10 +31,6 @@ export class SmoothTrajectoryModifier extends BaseModifier {
     this._windowHalf = Math.max(0, Math.floor(v));
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._windowHalf}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (this._windowHalf === 0) return input;
 

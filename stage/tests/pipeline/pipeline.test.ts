@@ -23,7 +23,6 @@ function makeTestModifier(
     isApplicable: () => true,
     apply: (frame: Frame) => frame,
     validate: () => ({ valid: true }),
-    getCacheKey: () => `${id}:true`,
     applyVisibility: () => {},
   };
 }

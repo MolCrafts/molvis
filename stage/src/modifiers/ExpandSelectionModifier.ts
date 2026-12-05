@@ -49,10 +49,6 @@ export class ExpandSelectionModifier extends BaseModifier {
     this._cutoff = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._mode}:${this._cutoff}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) {
       context.currentSelection = SelectionMask.none(0);

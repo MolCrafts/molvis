@@ -42,10 +42,6 @@ export class EditTypesModifier extends BaseModifier {
     this._typeValue = v?.trim() ? v.trim() : null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._element ?? ""}:${this._typeValue ?? ""}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this._element && !this._typeValue) return input;
     const indices = context.currentSelection.getIndices();

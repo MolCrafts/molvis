@@ -188,12 +188,6 @@ export interface Modifier {
   apply(input: Frame, context: PipelineContext): Frame | Promise<Frame>;
 
   /**
-   * Get a cache key for this modifier's current state.
-   * Used for caching modifier results.
-   */
-  getCacheKey(): string;
-
-  /**
    * Sync this modifier's render layer to `visible`. Default no-op on
    * `BaseModifier`; `Draws`-capability modifiers override (mesh
    * `setEnabled`, ribbon `setVisible`, …). `MolvisApp.applyPipeline`
@@ -283,14 +277,6 @@ export abstract class BaseModifier implements Modifier {
     input: Frame,
     context: PipelineContext,
   ): Frame | Promise<Frame>;
-
-  /**
-   * Default cache key: modifier id + enabled state.
-   * Override in subclasses to include modifier-specific parameters.
-   */
-  getCacheKey(): string {
-    return `${this.id}:${this.enabled}`;
-  }
 
   /**
    * Helper: Get the effective selection for this modifier.

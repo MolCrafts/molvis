@@ -61,10 +61,6 @@ export class TrajectoryLinesModifier extends BaseModifier {
     this._opacity = Math.max(0, Math.min(1, v));
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._onlySelection}:${this._maxAtoms}:${this._frameStride}:${this._color}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled) return input;
 

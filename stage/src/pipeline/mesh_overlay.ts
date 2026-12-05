@@ -89,10 +89,6 @@ export class MeshOverlayModifier
     this._sourceName = sourceName;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:src=${this._sourceName}:tri=${this.triangleCount}`;
-  }
-
   toProjectParams(): ProjectParams {
     return { sourceName: this._sourceName };
   }

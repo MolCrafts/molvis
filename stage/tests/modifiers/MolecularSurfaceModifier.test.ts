@@ -84,30 +84,6 @@ describe("MolecularSurfaceModifier", () => {
     expect(mod.solventParams.radiusScale).toBe(before);
   });
 
-  it("cache key changes with the algorithm", () => {
-    const mod = new MolecularSurfaceModifier();
-    const ses = mod.getCacheKey();
-    mod.setAlgorithm("vdw");
-    expect(mod.getCacheKey()).not.toBe(ses);
-  });
-
-  it("cache key tracks the active algorithm's parameters", () => {
-    const mod = new MolecularSurfaceModifier();
-    mod.setAlgorithm("gaussian");
-    const before = mod.getCacheKey();
-    mod.setGaussianParams({ sigma: 2 });
-    expect(mod.getCacheKey()).not.toBe(before);
-  });
-
-  it("cache key ignores parameters of inactive algorithms", () => {
-    // Otherwise editing a hidden arm would force a pointless recompute.
-    const mod = new MolecularSurfaceModifier();
-    mod.setAlgorithm("vdw");
-    const before = mod.getCacheKey();
-    mod.setGaussianParams({ sigma: 3.7 });
-    expect(mod.getCacheKey()).toBe(before);
-  });
-
   it("classifies which algorithms bypass the grid entirely", () => {
     for (const mesh of ["hull", "alpha"] as const) {
       expect(isMeshAlgorithm(mesh)).toBe(true);
@@ -127,14 +103,6 @@ describe("MolecularSurfaceModifier", () => {
 
     expect(mod.alphaParams.probeRadius).toBe(4);
     expect(mod.solventParams.probeRadius).toBe(1.4);
-  });
-
-  it("cache key tracks alpha parameters when alpha is active", () => {
-    const mod = new MolecularSurfaceModifier();
-    mod.setAlgorithm("alpha");
-    const before = mod.getCacheKey();
-    mod.setAlphaParams({ smoothing: 5 });
-    expect(mod.getCacheKey()).not.toBe(before);
   });
 
   it("convex hull shares the solvent radius scale", () => {
@@ -361,11 +329,9 @@ describe("MolecularSurfaceModifier — void phase", () => {
     frame.free();
   });
 
-  it("phase and colorBy round-trip and enter the cache key", () => {
+  it("phase and colorBy round-trip through project params", () => {
     const a = new MolecularSurfaceModifier("a");
-    const key = a.getCacheKey();
     a.setSolventParams({ phase: "void", colorBy: "spanning" });
-    expect(a.getCacheKey()).not.toBe(key);
     const b = new MolecularSurfaceModifier("b");
     b.fromProjectParams(a.toProjectParams());
     expect(b.solventParams.phase).toBe("void");

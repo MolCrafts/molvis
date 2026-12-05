@@ -90,10 +90,6 @@ export class IsosurfaceModifier
     return hasMeshableGrid(frame);
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:c=${this._channel ?? "auto"}:iv=${this._isovalue ?? "auto"}:neg=${this._showNegative ?? "auto"}`;
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
     const channel = this._channel ?? pickChannel(input);
     if (!channel) return input;

@@ -97,11 +97,6 @@ export class DrawSurfaceModifier extends BaseModifier {
     return false;
   }
 
-  getCacheKey(): string {
-    const s = this._style;
-    return `${super.getCacheKey()}:p=${this.producerId ?? "-"}:rgb=${s.color.join(",")}:rgb2=${s.secondaryColor.join(",")}:o=${s.opacity}:f=${s.finish}`;
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
     this._app = ctx.app;
     const parts = this.producerId

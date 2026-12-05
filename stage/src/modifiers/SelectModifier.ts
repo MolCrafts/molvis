@@ -169,15 +169,6 @@ export class SelectModifier extends BaseModifier {
     // Frame is unchanged (selection is context-only)
     return input;
   }
-
-  getCacheKey(): string {
-    const exprKey = Array.isArray(this._expression)
-      ? this._expression.join(",")
-      : this._expression;
-    const bondKey =
-      this.bondIds.length > 0 ? `:b${this.bondIds.join(",")}` : "";
-    return `${super.getCacheKey()}:${exprKey}:${this.mode}${bondKey}`;
-  }
 }
 
 /**

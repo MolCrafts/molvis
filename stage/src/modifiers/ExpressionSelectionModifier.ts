@@ -76,8 +76,4 @@ export class ExpressionSelectionModifier extends BaseModifier {
 
     return input;
   }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this.expression}:${this.selectionName ?? ""}`;
-  }
 }

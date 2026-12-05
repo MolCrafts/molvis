@@ -374,10 +374,6 @@ export class MolecularSurfaceModifier
     return atoms !== undefined && atoms.nRows > 0;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._algorithm}:${this.paramsCacheKey()}:scope=${this.selectionScopeId ?? ""}`;
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
     const atoms = input.has("atoms") ? input.get("atoms") : undefined;
     if (!atoms || atoms.nRows === 0) return input;
@@ -522,18 +518,6 @@ export class MolecularSurfaceModifier
       ...merged,
       classes: majorityClasses(merged.positions, raw, PORE_SMOOTHING_A),
     };
-  }
-
-  private paramsCacheKey(): string {
-    if (this._algorithm === "gaussian") {
-      const g = this._gaussian;
-      return `r=${g.resolution}:σ=${g.sigma}:c=${g.cutoff ?? "auto"}:iv=${g.isovalue ?? "auto"}`;
-    }
-    if (this._algorithm === "alpha") {
-      return `a=${this._alpha.probeRadius}:sm=${this._alpha.smoothing}`;
-    }
-    const v = this._solvent;
-    return `r=${v.resolution}:p=${v.probeRadius}:s=${v.radiusScale}:rs=${v.radiusSet}:d=${v.domain}:cap=${v.caps}:ph=${v.phase}:cb=${v.colorBy}`;
   }
 
   private buildMeshAlgorithm(

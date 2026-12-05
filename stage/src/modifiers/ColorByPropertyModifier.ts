@@ -83,12 +83,6 @@ export class ColorByPropertyModifier extends BaseModifier {
     this._config.categorical = v;
   }
 
-  getCacheKey(): string {
-    const r = this._config.range;
-    const rangeStr = r ? `${r.min}:${r.max}` : "auto";
-    return `${super.getCacheKey()}:${this._config.columnName}:${rangeStr}:${this._config.clampOutOfRange}:cat=${this._config.categorical}`;
-  }
-
   /**
    * Only gates the `source_id` column: not applicable when coloring by
    * `source_id` but the frame has no such column (single-source / no combine).

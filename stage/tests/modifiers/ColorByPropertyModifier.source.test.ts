@@ -208,20 +208,6 @@ describe("ColorByPropertyModifier — categorical numeric (source_id)", () => {
     expect(triples2).toEqual(triples1);
   });
 
-  it("ac-007: getCacheKey differs between categorical=true and categorical=false", () => {
-    const off = new ColorByPropertyModifier();
-    off.columnName = "source_id";
-    off.categorical = false;
-    const keyOff = off.getCacheKey();
-
-    const on = new ColorByPropertyModifier();
-    on.columnName = "source_id";
-    on.categorical = true;
-    const keyOn = on.getCacheKey();
-
-    expect(keyOn).not.toBe(keyOff);
-  });
-
   it("ac-009: buildAtomBuffers honors injected __color override over default colors", () => {
     const mod = makeCategoricalSourceModifier();
     const frame = makeAtoms([0, 1, 2]);

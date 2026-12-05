@@ -118,10 +118,6 @@ export class CoordinationPolyhedraModifier
     };
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${JSON.stringify(this._style)}`;
-  }
-
   /** The polyhedra this step paints for `context`: its producer's, scoped. */
   shownPolyhedra(context: PipelineContext): CoordinationPolyhedron[] {
     const owner = this.sourceOwnerId;

@@ -125,10 +125,6 @@ export class ComputeBondsModifier
     );
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this.job.criterion}:${this.job.cutoff}:${this.job.tolerance}:${this.job.minDistance}:${JSON.stringify(this.job.pairs)}`;
-  }
-
   toProjectParams(): ProjectParams {
     return {
       criterion: this.job.criterion,

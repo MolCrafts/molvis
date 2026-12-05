@@ -43,10 +43,6 @@ export class AssignColorModifier extends BaseModifier {
     this._color = color;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._color}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;
     const indices = selection.getIndices();

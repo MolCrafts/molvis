@@ -72,10 +72,6 @@ export class AffineTransformationModifier extends BaseModifier {
     this._matrix = [f, 0, 0, 0, f, 0, 0, 0, f];
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._matrix.join(",")}:${this._translation.join(",")}:${this._transformCell}`;
-  }
-
   apply(input: Frame, _context: PipelineContext): Frame {
     if (!input.has("atoms")) return input;
     const atoms = input.get("atoms");

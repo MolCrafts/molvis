@@ -51,10 +51,6 @@ export class ComputePropertyModifier extends BaseModifier {
     if (t) this._outputColumn = t;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._expression}:${this._outputColumn}`;
-  }
-
   validate(_input: Frame, _context: PipelineContext): ValidationResult {
     if (!this._expression?.trim()) return { valid: true };
     try {

@@ -99,11 +99,6 @@ export class AtomColorModifier extends BaseModifier {
     }
   }
 
-  getCacheKey(): string {
-    const entries = [...this.colors].sort((a, b) => a[0] - b[0]);
-    return `${super.getCacheKey()}:${JSON.stringify(entries)}`;
-  }
-
   apply(input: Frame): Frame {
     if (this.colors.size === 0 || !input.has("atoms")) return input;
     const atoms = input.get("atoms");

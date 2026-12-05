@@ -29,10 +29,6 @@ export class HideSelectionModifier extends BaseModifier {
     return this._lastCount;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;
     const hiddenIndices = new Set(selection.getIndices());

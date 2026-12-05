@@ -53,10 +53,6 @@ export class ReplicateModifier extends BaseModifier {
     this._adjustBox = v;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._nx}:${this._ny}:${this._nz}:${this._adjustBox}`;
-  }
-
   apply(input: Frame, _context: PipelineContext): Frame {
     if (this._nx === 1 && this._ny === 1 && this._nz === 1) {
       return input;

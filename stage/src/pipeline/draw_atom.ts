@@ -31,10 +31,6 @@ export class DrawAtomModifier extends BaseModifier {
     this._radiusScale = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:rs=${this._radiusScale}`;
-  }
-
   async apply(input: Frame, ctx: PipelineContext): Promise<Frame> {
     const artist = ctx.app.artist;
     if (ctx.changeKind === "position") {

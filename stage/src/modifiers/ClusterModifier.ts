@@ -110,10 +110,6 @@ export class ClusterModifier extends BaseModifier {
     return !!atoms && atoms.nRows > 0;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:slot=${this._slot}:${this._mode}:${this._rMax}:color=${this._colorScene}:scope=${this.selectionScopeId ?? ""}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled || !this.isApplicable(input)) return input;
 

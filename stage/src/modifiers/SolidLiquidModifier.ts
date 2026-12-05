@@ -149,10 +149,6 @@ export class SolidLiquidModifier extends BaseModifier {
     return atoms !== undefined && atoms.nRows > 0;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:l=${this._l}:c=${this._cutoff}:q=${this._qThreshold ?? "def"}:n=${this._nThreshold ?? "def"}:nq=${this._normalizeQ}:color=${this._colorScene}:${this._liquidColor}:${this._solidColor}`;
-  }
-
   apply(input: Frame, _ctx: PipelineContext): Frame {
     if (!this.isApplicable(input)) return input;
     const n = input.has("atoms") ? input.get("atoms").nRows : 0;

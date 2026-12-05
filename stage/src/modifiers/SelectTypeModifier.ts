@@ -45,10 +45,6 @@ export class SelectTypeModifier extends BaseModifier {
     this._types = [...value];
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._elements.join(",")}:${this._types.join(",")}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) {
       context.currentSelection = SelectionMask.none(0);

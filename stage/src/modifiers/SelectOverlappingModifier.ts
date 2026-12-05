@@ -30,10 +30,6 @@ export class SelectOverlappingModifier extends BaseModifier {
     this._cutoff = Math.max(1e-6, v);
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._cutoff}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) {
       context.currentSelection = SelectionMask.none(0);

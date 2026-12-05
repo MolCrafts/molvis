@@ -38,10 +38,6 @@ export class DrawBondModifier extends BaseModifier {
     this._radius = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:r=${this._radius ?? "auto"}`;
-  }
-
   async apply(input: Frame, ctx: PipelineContext): Promise<Frame> {
     const artist = ctx.app.artist;
     if (ctx.changeKind === "position") {

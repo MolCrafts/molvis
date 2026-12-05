@@ -192,34 +192,4 @@ describe("SliceModifier", () => {
       expect(result.has("_visual_guide")).toBe(false);
     });
   });
-
-  describe("getCacheKey", () => {
-    it("should include all parameters in cache key", () => {
-      const mod = new SliceModifier("test-id");
-      mod.normal = [0, 1, 0];
-      mod.offset = 5;
-      mod.isSlab = true;
-      mod.slabThickness = 3;
-      mod.invert = true;
-
-      const key = mod.getCacheKey();
-      expect(key).toContain("test-id");
-      expect(key).toContain("0,1,0");
-      expect(key).toContain("5");
-      expect(key).toContain("true");
-      expect(key).toContain("3");
-    });
-
-    it("should produce different keys for different parameters", () => {
-      const mod = new SliceModifier("test");
-
-      mod.offset = 0;
-      const key1 = mod.getCacheKey();
-
-      mod.offset = 10;
-      const key2 = mod.getCacheKey();
-
-      expect(key1).not.toBe(key2);
-    });
-  });
 });

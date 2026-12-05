@@ -45,10 +45,6 @@ export class FreezePropertyModifier extends BaseModifier {
     this._frozen = null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._column}:frozen=${this._frozen !== null}`;
-  }
-
   apply(input: Frame, _context: PipelineContext): Frame {
     if (!this._column) return input;
     if (!input.has("atoms")) return input;

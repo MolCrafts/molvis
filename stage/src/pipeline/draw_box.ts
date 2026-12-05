@@ -145,10 +145,6 @@ export class DrawBoxModifier
       : null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:t=${this._thicknessScale}:c=${this._color}:box=${JSON.stringify(this._manualBox)}`;
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
     // Manual box is frame data first, wireframe second. Always write
     // `frame.box` when the user defined a cell — even if the box mesh is

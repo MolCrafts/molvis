@@ -24,10 +24,6 @@ export class HideHydrogensModifier extends BaseModifier {
     this._hideHydrogens = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._hideHydrogens}`;
-  }
-
   apply(input: Frame, _context: PipelineContext): Frame {
     if (!this._hideHydrogens) return input;
 

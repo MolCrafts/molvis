@@ -4,7 +4,6 @@ import type { Residue } from "../artist/ribbon/pdb_backbone";
 import {
   DEFAULT_RIBBON_STYLE,
   displayRgbFromHex,
-  displayRgbToHex,
   type RibbonColorMode,
   type RibbonStyle,
 } from "../artist/ribbon/ribbon_style";
@@ -256,20 +255,6 @@ export class DrawRibbonModifier extends BaseModifier {
   }
   set opacity(value: number) {
     this._opacity = Math.max(0, Math.min(1, value));
-  }
-
-  getCacheKey(): string {
-    return [
-      super.getCacheKey(),
-      `cm=${this._colorMode}`,
-      `uc=${this._uniformColor.join(",")}`,
-      `w=${this._widthScale}`,
-      `s=${this._smoothness}`,
-      `o=${this._opacity}`,
-      `hx=${displayRgbToHex(this._helixColor)}`,
-      `sx=${displayRgbToHex(this._sheetColor)}`,
-      `cx=${displayRgbToHex(this._coilColor)}`,
-    ].join(":");
   }
 
   private currentStyle(): RibbonStyle {

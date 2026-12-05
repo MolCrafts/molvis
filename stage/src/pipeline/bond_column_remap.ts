@@ -53,11 +53,6 @@ export class BondColumnRemapModifier extends BaseModifier {
     this._mapping = value;
   }
 
-  getCacheKey(): string {
-    const m = this._mapping;
-    return `${super.getCacheKey()}:${m.atomiSource}>atomi:${m.atomjSource}>atomj:${m.offset}`;
-  }
-
   apply(input: Frame, _ctx: PipelineContext): Frame {
     const m = this._mapping;
     if (!m.atomiSource || !m.atomjSource) return input;

@@ -77,10 +77,6 @@ export class CenterOfMassModifier extends BaseModifier {
     return readClusterMask(frame, this._maskColumn || null) !== null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:col=${this._maskColumn}:massCol=${this._useMassColumn}:r=${this._markerRadius}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled) return input;
     this._app = context.app;

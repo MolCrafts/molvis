@@ -75,13 +75,6 @@ export class SliceModifier extends BaseModifier {
   }
 
   /**
-   * Cache key includes parameters
-   */
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._offset}:${this._normal.join(",")}:${this._invert}:${this._isSlab}:${this._slabThickness}`;
-  }
-
-  /**
    * Main Compute Function (Synchronous)
    */
   apply(input: Frame, _context: PipelineContext): Frame {

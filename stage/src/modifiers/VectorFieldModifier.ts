@@ -102,11 +102,6 @@ export class VectorFieldModifier extends BaseModifier {
     );
   }
 
-  getCacheKey(): string {
-    const c = this._cfg;
-    return `${super.getCacheKey()}:${c.vxCol}:${c.vyCol}:${c.vzCol}:${c.scale}:${c.colorMode}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled) return input;
 

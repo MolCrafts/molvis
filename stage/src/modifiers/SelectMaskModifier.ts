@@ -10,18 +10,6 @@ import {
 } from "../selection/mask_file";
 import { DType } from "../utils/dtype";
 
-/** FNV-1a over the 4 bytes of each sorted atom id → stable 32-bit hex. */
-function hashIds(ids: readonly number[]): string {
-  let hash = 0x811c9dc5;
-  for (const value of ids) {
-    for (let shift = 0; shift < 32; shift += 8) {
-      hash ^= (value >>> shift) & 0xff;
-      hash = Math.imul(hash, 0x01000193);
-    }
-  }
-  return (hash >>> 0).toString(16);
-}
-
 /**
  * Selection producer backed by a MolVis mask file: a set of atom ids (the
  * molrs canonical `id` column, u32 — see `selection/mask_file.ts`). Replace
@@ -161,10 +149,6 @@ export class SelectMaskModifier extends BaseModifier {
     context.selectionSet.set(this.id, mask);
     context.currentSelection = mask;
     return input;
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${hashIds(this._ids)}:${this._expectedCount ?? ""}`;
   }
 }
 

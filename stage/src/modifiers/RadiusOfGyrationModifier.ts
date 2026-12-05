@@ -98,10 +98,6 @@ export class RadiusOfGyrationModifier extends BaseModifier {
     return readClusterMask(frame, this._maskColumn || null) !== null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:col=${this._maskColumn}:massCol=${this._useMassColumn}:ctr=${this._showCenters}:r=${this._markerRadius}:op=${this._wireOpacity}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled) return input;
     this._app = context.app;

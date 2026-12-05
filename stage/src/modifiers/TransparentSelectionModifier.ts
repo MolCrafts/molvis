@@ -38,10 +38,6 @@ export class TransparentSelectionModifier extends BaseModifier {
     );
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this.opacity}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;
     const indices = new Set(selection.getIndices());

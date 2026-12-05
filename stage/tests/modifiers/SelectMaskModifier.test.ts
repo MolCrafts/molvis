@@ -93,14 +93,14 @@ describe("SelectMaskModifier", () => {
     expect(() => mod.setMaskText("10\n-1")).toThrow(MaskFileSyntaxError);
   });
 
-  test("cache key is stable for the same set and changes for a different set", () => {
+  test("the same set in any order yields the same ids", () => {
     const mod = new SelectMaskModifier("mask");
     mod.setMaskText("30 10");
-    const first = mod.getCacheKey();
+    const first = [...mod.ids];
     mod.setMaskText("10 30");
-    expect(mod.getCacheKey()).toBe(first);
+    expect([...mod.ids]).toEqual(first);
     mod.setMaskText("10 20");
-    expect(mod.getCacheKey()).not.toBe(first);
+    expect([...mod.ids]).not.toEqual(first);
   });
 
   test("fromProjectParams hydrates sorted, deduped ids", () => {

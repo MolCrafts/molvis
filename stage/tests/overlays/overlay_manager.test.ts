@@ -257,36 +257,6 @@ describe("VectorFieldModifier", () => {
     expect(ctx.postRenderEffects).toHaveLength(0);
   });
 
-  test("getCacheKey() differs for different vxCol", () => {
-    const m1 = new VectorFieldModifier("v", {
-      vxCol: "fx",
-      vyCol: "fy",
-      vzCol: "fz",
-    });
-    const m2 = new VectorFieldModifier("v", {
-      vxCol: "gx",
-      vyCol: "gy",
-      vzCol: "gz",
-    });
-    expect(m1.getCacheKey()).not.toBe(m2.getCacheKey());
-  });
-
-  test("getCacheKey() differs for different scale", () => {
-    const m1 = new VectorFieldModifier("v", {
-      vxCol: "fx",
-      vyCol: "fy",
-      vzCol: "fz",
-      scale: 1,
-    });
-    const m2 = new VectorFieldModifier("v", {
-      vxCol: "fx",
-      vyCol: "fy",
-      vzCol: "fz",
-      scale: 2,
-    });
-    expect(m1.getCacheKey()).not.toBe(m2.getCacheKey());
-  });
-
   test("cleanup() is a no-op before any overlay is created", () => {
     const mod = new VectorFieldModifier("vf4", {
       vxCol: "fx",

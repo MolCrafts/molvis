@@ -85,14 +85,6 @@ describe("AssignColorModifier", () => {
     expect(result.has("bonds")).toBe(true);
   });
 
-  it("should produce different cache keys for different colors", () => {
-    const mod = new AssignColorModifier();
-    const key1 = mod.getCacheKey();
-    mod.setPrimaryColor("#00FF00");
-    const key2 = mod.getCacheKey();
-    expect(key1).not.toBe(key2);
-  });
-
   it("should expose selectedCount after apply", () => {
     const mod = new AssignColorModifier();
     mod.setPrimaryColor("#FF0000");

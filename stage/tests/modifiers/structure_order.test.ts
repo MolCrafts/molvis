@@ -111,20 +111,14 @@ describe("applyColumnColors", () => {
 });
 
 describe("SolidLiquidModifier", () => {
-  it("defaults liquid/solid to Tab10 hex and includes them in the cache key", () => {
+  it("defaults liquid/solid to Tab10 hex and accepts new colors", () => {
     const mod = new SolidLiquidModifier();
     expect(mod.liquidColor).toBe("#4E79A7");
     expect(mod.solidColor).toBe("#E15759");
-    const key = mod.getCacheKey();
-    expect(key).toContain("#4E79A7");
-    expect(key).toContain("#E15759");
     mod.setLiquidColor("#00FF00");
-    expect(mod.getCacheKey()).not.toBe(key);
-    const afterLiquid = mod.getCacheKey();
-    expect(afterLiquid).toContain("#00FF00");
     mod.setSolidColor("#0000FF");
-    expect(mod.getCacheKey()).not.toBe(afterLiquid);
-    expect(mod.getCacheKey()).toContain("#0000FF");
+    expect(mod.liquidColor).toBe("#00FF00");
+    expect(mod.solidColor).toBe("#0000FF");
   });
 
   it("writes solid_liquid and Tab10 linear RGB when colorScene is on", () => {

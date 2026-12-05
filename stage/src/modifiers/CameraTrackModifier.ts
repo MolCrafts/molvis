@@ -120,10 +120,6 @@ export class CameraTrackModifier extends BaseModifier {
     this._elapsed = 0;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:d=${this._duration}:l=${this._loop}:r=${this._rate}:k=${this._keys.length}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (this.enabled && this._keys.length >= 2) {
       this.start(context.app);

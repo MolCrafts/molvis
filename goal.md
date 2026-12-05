@@ -213,7 +213,10 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M1 内核下沉（molpy/molrs）
 
-- [ ] WASM 绑定 `superpose`、`Depictor`、`SymOp/SpaceGroup`；删除对应 TS 实现。
+- [x] WASM 绑定 `superpose`、`Depictor`、`SymOp/SpaceGroup`；删除对应 TS 实现。
+      ——molpy `bff6999a`（绑定）+ `eacb66a2`（Depictor 根原子两键弯折修复）；sketch 的
+      `MoleculeLayout` 改由 `Depictor` 布局（`sketch/tests/geometry/molecule_layout.test.ts`），
+      `superposition.ts`/`svd3.ts`/`layout_refiner.ts` 已删除。
 - [ ] molrs 选择引擎 + WASM/Python 绑定；molvis live 与 pipeline 两条选择路径都改用它；
       删除 `new Function` 求值；Python `selector.py` 改用它。
 - [ ] molrs 层级视图 + WASM 绑定。

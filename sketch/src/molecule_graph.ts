@@ -1,4 +1,4 @@
-import { AtomSpecies, toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
+import { AtomSpecies, toRowIndex } from "@molcrafts/molvis-core";
 import {
   type Column,
   Frame,
@@ -6,6 +6,7 @@ import {
 } from "@molcrafts/molvis-core/molrs";
 import { MoleculeLayout } from "./geometry/molecule_layout";
 import { normalizeSketchColor } from "./style/custom_color";
+import { topologyFrame } from "./topology_frame";
 import type { Atom2D, Bond2D, MoleculeData, TopologyAtom } from "./types";
 
 function cloneAtom(a: Atom2D): Atom2D {
@@ -182,52 +183,11 @@ export class MoleculeGraph {
   }
 
   /**
-   * Export molrs Frame for `Conformer.generate`.
-   * Columns: atoms.element (str); bonds.atomi/atomj (u64), bond_type +
-   * bond_number (u64, sketch Kekulé 1–3). No x/y (the conformer embeds coords).
+   * Export molrs Frame for `Conformer.generate` ({@link topologyFrame}: no
+   * x/y, the conformer embeds coords).
    */
   toFrame(runtime = { Frame, fillAtomicNumbers }): Frame {
-    // Conformer consumes a handle in its own WASM instance. A CDN host can
-    // load the drawing and Stage from independently bundled modules.
-    const frame = new runtime.Frame();
-    try {
-      const atoms = frame.createBlock("atoms");
-      try {
-        atoms.set(
-          "element",
-          this.atoms.map((atom) => atom.element),
-        );
-        atoms.set(
-          "formal_charge",
-          BigInt64Array.from(this.atoms, (atom) => BigInt(atom.charge ?? 0)),
-        );
-        if (this.atoms.some((atom) => atom.hydrogens !== undefined)) {
-          atoms.set(
-            "h_count",
-            toDomainUint(this.atoms.map((atom) => atom.hydrogens ?? 0)),
-          );
-        }
-      } finally {
-        atoms.free();
-      }
-      if (this.bonds.length) {
-        const bonds = frame.createBlock("bonds");
-        try {
-          const orders = toDomainUint(this.bonds.map((bond) => bond.order));
-          bonds.set("atomi", toDomainUint(this.bonds.map((bond) => bond.i)));
-          bonds.set("atomj", toDomainUint(this.bonds.map((bond) => bond.j)));
-          bonds.set("bond_type", orders);
-          bonds.set("bond_number", orders);
-        } finally {
-          bonds.free();
-        }
-      }
-      runtime.fillAtomicNumbers(frame);
-      return frame;
-    } catch (error) {
-      frame.free();
-      throw error;
-    }
+    return topologyFrame({ atoms: this.atoms, bonds: this.bonds }, runtime);
   }
 
   /**

@@ -1,5 +1,5 @@
 /**
- * Structure-formula proportions — the only place bond angles, label size,
+ * Structure-formula proportions — the only place label size,
  * stroke weight, and multi-bond spacing are defined.
  *
  * Ratios follow the ChemDraw ACS Document 1996 sheet, measured against one
@@ -15,24 +15,11 @@
  * double-bond gap stayed put. Floors exist only so a thumbnail does not
  * collapse to a sub-pixel hairline.
  *
- * The layout and both painters read this module. Do not copy the numbers
- * into the renderer, the exporter, or the layout.
+ * Both painters read this module. Do not copy the numbers into the renderer
+ * or the exporter.
  */
 
 export const DEPICTION_TOKENS = {
-  /** Acyclic zig-zag and the opening of a terminal cap, in degrees. */
-  chainAngleDeg: 120,
-  /** Direction of the first bond when an atom has nothing placed yet. */
-  seedAngleDeg: -30,
-
-  /**
-   * A centre with one bond in and three leaf substituents (CF₃, CCl₃, t-Bu)
-   * draws a cap: one substituent continues the bond, the other two sit
-   * `chainAngleDeg` off the parent. Splitting the circle into four equal
-   * 90° sectors draws a cross that towers over the rings.
-   */
-  terminalCap: true,
-
   /** em ÷ on-screen bond length. ACS 10 pt / 14.4 pt. */
   fontSizeRatio: 10 / 14.4,
   /** Raster floor. Does not bind at the board's minimum bond size. */
@@ -282,25 +269,6 @@ export function portReachDoc(): number {
     t.portTextGapRatio +
     t.portFontEm * t.fontSizeRatio * 0.9
   );
-}
-
-export function chainAngleRad(): number {
-  return (DEPICTION_TOKENS.chainAngleDeg * Math.PI) / 180;
-}
-
-export function seedAngleRad(): number {
-  return (DEPICTION_TOKENS.seedAngleDeg * Math.PI) / 180;
-}
-
-/**
- * Directions for three leaf substituents already attached by `parentAngle`.
- * Order is left of the continuation, straight on, right.
- */
-export function terminalCapAngles(
-  parentAngle: number,
-): [number, number, number] {
-  const turn = chainAngleRad();
-  return [parentAngle + turn, parentAngle + Math.PI, parentAngle - turn];
 }
 
 export interface MarkPoint {

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "@rstest/core";
-import type { Residue } from "../../../src/artist/ribbon/pdb_backbone";
+import "../../setup_wasm";
+import type {
+  BackboneAtom,
+  Residue,
+} from "../../../src/artist/ribbon/pdb_backbone";
 import { assignSecondaryStructureAuto } from "../../../src/artist/ribbon/secondary_structure";
 
 /**
@@ -166,5 +170,107 @@ describe("assignSecondaryStructureAuto", () => {
     }
     assignSecondaryStructureAuto(rows);
     expect(rows.every((r) => r.ss === "coil")).toBe(true);
+  });
+});
+
+type Vec3 = [number, number, number];
+
+/**
+ * The atom bonded to `c` at `length` Å, angle b–c–new `angle`° and dihedral
+ * a–b–c–new `torsion`° (natural extension reference frame).
+ */
+function place(
+  a: Vec3,
+  b: Vec3,
+  c: Vec3,
+  length: number,
+  angle: number,
+  torsion: number,
+): Vec3 {
+  const sub = (p: Vec3, q: Vec3): Vec3 => [
+    p[0] - q[0],
+    p[1] - q[1],
+    p[2] - q[2],
+  ];
+  const unit = (p: Vec3): Vec3 => {
+    const l = Math.hypot(...p);
+    return [p[0] / l, p[1] / l, p[2] / l];
+  };
+  const cross = (p: Vec3, q: Vec3): Vec3 => [
+    p[1] * q[2] - p[2] * q[1],
+    p[2] * q[0] - p[0] * q[2],
+    p[0] * q[1] - p[1] * q[0],
+  ];
+  const bc = unit(sub(c, b));
+  const n = unit(cross(sub(b, a), bc));
+  const m = cross(n, bc);
+  const [theta, tau] = [angle, torsion].map((d) => (d * Math.PI) / 180);
+  const d = [
+    -length * Math.cos(theta),
+    length * Math.sin(theta) * Math.cos(tau),
+    length * Math.sin(theta) * Math.sin(tau),
+  ];
+  return [0, 1, 2].map(
+    (k) => c[k] + d[0] * bc[k] + d[1] * m[k] + d[2] * n[k],
+  ) as Vec3;
+}
+
+/** An ideal α helix with full backbone: φ −57.8°, ψ −47°, ω 180°. */
+function fullBackboneHelix(len: number): Residue[] {
+  const atom = (p: Vec3, atomName: string, resSeq: number): BackboneAtom => ({
+    x: p[0],
+    y: p[1],
+    z: p[2],
+    atomName,
+    resName: "ALA",
+    chainId: "A",
+    resSeq,
+  });
+  let n: Vec3 = [0, 0, 0];
+  let ca: Vec3 = [1.458, 0, 0];
+  const t = (111.2 * Math.PI) / 180;
+  let c: Vec3 = [ca[0] - 1.525 * Math.cos(t), 1.525 * Math.sin(t), 0];
+  const rows: Residue[] = [];
+  for (let i = 0; i < len; i++) {
+    const o = place(n, ca, c, 1.231, 120.5, 133);
+    rows.push({
+      chainId: "A",
+      resSeq: i + 1,
+      resName: "ALA",
+      n: atom(n, "N", i + 1),
+      ca: atom(ca, "CA", i + 1),
+      c: atom(c, "C", i + 1),
+      o: atom(o, "O", i + 1),
+      ss: "coil",
+    });
+    const nextN = place(n, ca, c, 1.329, 116.2, -47);
+    const nextCa = place(ca, c, nextN, 1.458, 121.7, 180);
+    const nextC = place(c, nextN, nextCa, 1.525, 111.2, -57.8);
+    [n, ca, c] = [nextN, nextCa, nextC];
+  }
+  return rows;
+}
+
+describe("assignSecondaryStructureAuto with a full backbone", () => {
+  it("runs DSSP: every residue of an ideal α helix but the two ends", () => {
+    const rows = fullBackboneHelix(12);
+    expect(assignSecondaryStructureAuto(rows)).toBe("dssp");
+    expect(rows.map((r) => r.ss)).toEqual([
+      "coil",
+      ...Array(10).fill("helix"),
+      "coil",
+    ]);
+  });
+
+  it("prefers the depositor's ranges over DSSP", () => {
+    const rows = fullBackboneHelix(12);
+    const method = assignSecondaryStructureAuto(rows, [
+      { type: "sheet", chainId: "A", startResSeq: 3, endResSeq: 5 },
+    ]);
+    expect(method).toBe("model");
+    expect(rows.filter((r) => r.ss === "sheet").map((r) => r.resSeq)).toEqual([
+      3, 4, 5,
+    ]);
+    expect(rows.some((r) => r.ss === "helix")).toBe(false);
   });
 });

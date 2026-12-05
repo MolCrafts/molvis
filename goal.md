@@ -241,7 +241,9 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
     `PerceiveBonds`、配位多面体、`withBoundaryLigands` 改走 molrs，`BondPairTable`、
     `periodicImagePairs`、`needsExplicitImages`、`latticeShifts`、`forEachPointPair` 已删除。
     镜像成键从仅 pairs 推广到全部判据；边界配体不再限于一个晶胞内。
-    剩余：DSSP、marching cubes 与 `algo/surface/*`。
+    DSSP 与 Zhang–Skolnick 已下沉（`perceive::dssp` / `zhang_skolnick`），`ribbon/dssp.ts`
+    删除；在 1bcu（249 残基）上与原 TS 逐残基一致。
+    剩余：marching cubes 与 `algo/surface/*`。
 - 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器
   返回相同掩码（跨绑定一致性测试）；`within 5 of (res_name LIG)` 在 10⁶ 原子上 < 200 ms。
 

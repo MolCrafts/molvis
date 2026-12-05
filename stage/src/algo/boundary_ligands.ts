@@ -53,10 +53,12 @@ export function withBoundaryLigands(
   const species = new AtomSpecies(atoms);
   if (!coords || !species.has()) return frame;
   const n = atoms.nRows;
-  const elements = species.symbols().map(normalizeElement);
+  // Copied before anything allocates in WASM: growing its memory detaches
+  // the views.
   const x = Float64Array.from(coords.x);
   const y = Float64Array.from(coords.y);
   const z = Float64Array.from(coords.z);
+  const elements = species.symbols().map(normalizeElement);
   const shifts = latticeShifts(box);
   const cutoff = Math.max(...specs.map((s) => s.max));
   const centres = new Set(specs.map((s) => s.a1));

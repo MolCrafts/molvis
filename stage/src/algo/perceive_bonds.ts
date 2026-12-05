@@ -1,19 +1,22 @@
 import { AtomSpecies, toDomainUint } from "@molcrafts/molvis-core";
-import { Block, type Box, Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  normalizeElement,
+  PeriodicTableElements,
+} from "@molcrafts/molvis-core/elements";
+import {
+  Block,
+  BondPerception,
+  Frame,
+  type PerceivedBonds,
+} from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { shouldDrawBox } from "../io/box_presence";
-import { normalizeElement, PeriodicTable } from "../system/elements";
 import {
   isExactOrigin,
   shouldSkipOriginSentinelsForFrame,
 } from "../system/occupancy";
-import { type BondPairSpec, BondPairTable } from "./bond_pairs";
-import { SpatialNeighborQuery } from "./neighbor_list";
-import {
-  BOND_IMAGE_COLUMNS,
-  needsExplicitImages,
-  periodicImagePairs,
-} from "./periodic_images";
+import type { BondPairSpec } from "./bond_pairs";
+import { BOND_IMAGE_COLUMNS } from "./periodic_images";
 
 /**
  * How a pair of atoms is judged to be bonded: a fixed `distance`, summed
@@ -21,15 +24,28 @@ import {
  */
 export type BondCriterion = "distance" | "covalent" | "pairs";
 
-/** Fallback covalent radius (carbon, Å) when an element is unknown. */
-const FALLBACK_RADIUS = 0.77;
+/** Atomic number by element symbol. */
+const ATOMIC_NUMBER = new Map(
+  PeriodicTableElements.map((e) => [e.symbol, e.atomicNumber]),
+);
+
+/** Carbon stands in for an unknown species under the covalent rule. */
+const FALLBACK_ATOMIC_NUMBER = 6;
 
 /**
- * Geometry → bond topology. No pipeline, no modifier, no DOM.
+ * Geometry → bond topology, perceived by molrs `BondPerception`. No
+ * pipeline, no modifier, no DOM.
  *
  * Construct → set criterion / cutoffs → {@link PerceiveBonds.apply}.
  * The compute worker uses {@link PerceiveBonds.forForceField}; the pipeline
  * modifier is a thin wrapper around the same object.
+ *
+ * What molvis decides before the search: origin sentinels (atoms molpack
+ * parked at exactly (0, 0, 0)) are left out; unwrapped `xu/yu/zu` are
+ * searched free-boundary (wrapping them invents bonds), wrapped `x/y/z`
+ * carry the drawable cell. In a cell too thin for the minimum image, molrs
+ * bonds each pair through every image it reaches, and the bonds block gains
+ * {@link BOND_IMAGE_COLUMNS}.
  */
 export class PerceiveBonds {
   criterion: BondCriterion = "covalent";
@@ -45,7 +61,7 @@ export class PerceiveBonds {
   /** Element-pair windows (`pairs` criterion). */
   pairs: readonly BondPairSpec[] = [];
 
-  /** True when `frame` has the string `element` column covalent mode needs. */
+  /** True when `frame` has the species data covalent mode needs. */
   static hasElementData(frame: Frame): boolean {
     if (!frame.has("atoms")) return false;
     const atoms = frame.get("atoms");
@@ -53,7 +69,7 @@ export class PerceiveBonds {
   }
 
   /**
-   * Force-field preflight: covalent when `element` exists, else fixed
+   * Force-field preflight: covalent when species exist, else fixed
    * distance. Returns a new frame (caller owns it).
    */
   static forForceField(input: Frame): Frame {
@@ -71,222 +87,108 @@ export class PerceiveBonds {
   apply(input: Frame): Frame {
     const atoms = input.has("atoms") ? input.get("atoms") : undefined;
     if (!atoms || atoms.nRows < 2) return input;
+    const view = viewAtomCoords(atoms);
+    if (!view) return input;
+    // Copied before anything allocates in WASM: growing its memory detaches
+    // the views.
+    const unwrapped = view.columns.x !== "x";
+    const coords = {
+      x: Float64Array.from(view.x),
+      y: Float64Array.from(view.y),
+      z: Float64Array.from(view.z),
+    };
+    if (this.criterion === "pairs" && this.pairs.length === 0) return input;
+    const species =
+      this.criterion === "distance" ? undefined : new AtomSpecies(atoms);
+    if (species && !species.has()) return input;
 
-    const coords = viewAtomCoords(atoms);
-    if (!coords) return input;
-
-    const elements = new AtomSpecies(atoms).has()
-      ? new AtomSpecies(atoms).symbols().map(normalizeElement)
+    const numbers = species
+      ? this.searchNumbers(species.symbols().map(normalizeElement))
       : undefined;
-    if (this.criterion !== "distance" && !elements) return input;
-
-    const radii = elements
-      ? elements.map((el) => PeriodicTable[el]?.radius ?? FALLBACK_RADIUS)
-      : undefined;
-    const pairTable =
-      this.criterion === "pairs" ? new BondPairTable(this.pairs) : undefined;
-
-    const searchCutoff = pairTable
-      ? pairTable.maxLength
-      : this.searchCutoff(radii);
-    if (searchCutoff <= 0) return input;
-
-    const minSq = pairTable ? 0 : this.minDistance * this.minDistance;
-    const tol = this.tolerance;
-    const fixedSq = this.cutoff * this.cutoff;
-    const covalent = this.criterion === "covalent";
-
-    const bondI: number[] = [];
-    const bondJ: number[] = [];
-
-    const n = atoms.nRows;
     const dropSentinels = shouldSkipOriginSentinelsForFrame(
       input,
       coords.x,
       coords.y,
       coords.z,
-      n,
+      atoms.nRows,
     );
-    // LinkedCell reads literal x/y/z. Only wrapped `x` frames carry the box
-    // into the search; unwrapped xu/yu/zu use free boundaries (wrapping
-    // invents bonds). When origin sentinels must be dropped, filter them out
-    // *before* the search: molpack parks every unplaced atom at exact (0,0,0),
-    // so k coincident sentinels land in one cell and generate O(k²) pairs
-    // before a per-pair check could discard them.
-    const literalXyz = coords.columns.x === "x";
-    // A cell too thin for the minimum image: an A1–A2 pair can bond through
-    // two images (cubic SrTiO3, Ti–O), so list each image as its own bond.
-    const cell = literalXyz && pairTable && elements ? input.box : undefined;
-    if (
-      cell &&
-      pairTable &&
-      elements &&
-      shouldDrawBox(cell) &&
-      needsExplicitImages(cell, searchCutoff)
-    ) {
-      return PerceiveBonds.pairsThroughImages(
-        input,
-        atoms,
-        cell,
-        pairTable,
-        elements,
-        dropSentinels,
-        searchCutoff,
-      );
-    }
-    let searchFrame: Frame;
-    let tempFrame: Frame | undefined;
-    // Maps a search-frame row back to its original atom index; undefined when
-    // the search runs over `input` unfiltered (identity mapping).
-    let indexMap: Int32Array | undefined;
-
-    if (!dropSentinels && literalXyz) {
-      searchFrame = input;
-    } else {
-      const included: number[] = [];
-      for (let i = 0; i < n; i++) {
-        if (
-          dropSentinels &&
-          isExactOrigin(coords.x[i], coords.y[i], coords.z[i])
-        ) {
-          continue;
-        }
-        included.push(i);
-      }
-      indexMap = Int32Array.from(included);
-      const m = included.length;
-      const sx = new Float64Array(m);
-      const sy = new Float64Array(m);
-      const sz = new Float64Array(m);
-      for (let k = 0; k < m; k++) {
-        const i = included[k];
-        sx[k] = coords.x[i];
-        sy[k] = coords.y[i];
-        sz[k] = coords.z[i];
-      }
-      tempFrame = new Frame();
-      const tempAtoms = new Block();
-      tempAtoms.set("x", sx);
-      tempAtoms.set("y", sy);
-      tempAtoms.set("z", sz);
-      tempFrame.set("atoms", tempAtoms);
-      // Wrapped coords keep PBC; unwrapped stay free-boundary.
-      if (literalXyz) {
-        const box = input.box;
-        if (box) tempFrame.box = box;
-      }
-      searchFrame = tempFrame;
-    }
-
-    const query = new SpatialNeighborQuery(searchCutoff, {
-      distSq: true,
-      disp: false,
-    });
-    let neighbors: ReturnType<SpatialNeighborQuery["build"]> | undefined;
-    try {
-      neighbors = query.build(searchFrame);
-      const iIdx = neighbors.queryPointIndices();
-      const jIdx = neighbors.pointIndices();
-      const dSq = neighbors.distSq();
-      if (!dSq) {
-        throw new Error(
-          "neighbor table is missing the requested distSq column",
-        );
-      }
-      const pairs = neighbors.nPairs;
-
-      for (let p = 0; p < pairs; p++) {
-        const d2 = dSq[p];
-        if (d2 < minSq) continue;
-        const oi = indexMap ? indexMap[iIdx[p]] : iIdx[p];
-        const oj = indexMap ? indexMap[jIdx[p]] : jIdx[p];
-
-        if (pairTable && elements) {
-          if (pairTable.match(elements[oi], elements[oj], Math.sqrt(d2))) {
-            bondI.push(oi);
-            bondJ.push(oj);
-          }
-          continue;
-        }
-
-        let thresholdSq: number;
-        if (covalent && radii) {
-          const sum = (radii[oi] + radii[oj]) * tol;
-          thresholdSq = sum * sum;
-        } else {
-          thresholdSq = fixedSq;
-        }
-
-        if (d2 <= thresholdSq) {
-          bondI.push(oi);
-          bondJ.push(oj);
-        }
-      }
-    } finally {
-      neighbors?.free();
-      query.free();
-      tempFrame?.free();
-    }
-
-    return PerceiveBonds.withBonds(input, atoms, bondI, bondJ);
-  }
-
-  /**
-   * Cell-list search radius. Distance uses the fixed cutoff; covalent
-   * uses `2 * max(radius) * tolerance`.
-   */
-  private searchCutoff(radii: number[] | undefined): number {
-    if (this.criterion === "distance") return this.cutoff;
-    let maxRadius = 0;
-    if (radii) {
-      for (const r of radii) if (r > maxRadius) maxRadius = r;
-    }
-    return 2 * maxRadius * this.tolerance;
-  }
-
-  /**
-   * `pairs` bonds in a cell too thin for the minimum image: one bond row per
-   * lattice image a pair bonds through, with its image columns. Origin
-   * sentinels are left out of the search when `dropSentinels`.
-   */
-  private static pairsThroughImages(
-    input: Frame,
-    atoms: Block,
-    box: Box,
-    pairTable: BondPairTable,
-    elements: readonly string[],
-    dropSentinels: boolean,
-    cutoff: number,
-  ): Frame {
-    const coords = viewAtomCoords(atoms);
-    if (!coords) return input;
-    const bondI: number[] = [];
-    const bondJ: number[] = [];
     const kept: number[] = [];
     for (let i = 0; i < atoms.nRows; i++) {
-      const sentinel =
-        dropSentinels && isExactOrigin(coords.x[i], coords.y[i], coords.z[i]);
-      if (!sentinel) kept.push(i);
-    }
-    const pairs = periodicImagePairs(
-      kept.map((i) => coords.x[i]),
-      kept.map((i) => coords.y[i]),
-      kept.map((i) => coords.z[i]),
-      box,
-      cutoff,
-    );
-    const images: number[] = [];
-    for (let p = 0; p < pairs.count; p++) {
-      const oi = kept[pairs.i[p]];
-      const oj = kept[pairs.j[p]];
-      if (!pairTable.match(elements[oi], elements[oj], pairs.distance[p])) {
+      if (numbers && numbers[i] === 0) continue;
+      if (
+        dropSentinels &&
+        isExactOrigin(coords.x[i], coords.y[i], coords.z[i])
+      ) {
         continue;
       }
-      bondI.push(oi);
-      bondJ.push(oj);
-      images.push(...pairs.image.subarray(3 * p, 3 * p + 3));
+      kept.push(i);
     }
-    return PerceiveBonds.withBonds(input, atoms, bondI, bondJ, images);
+    if (kept.length === 0) return PerceiveBonds.withBonds(input, atoms, [], []);
+
+    const x = Float64Array.from(kept, (i) => coords.x[i]);
+    const y = Float64Array.from(kept, (i) => coords.y[i]);
+    const z = Float64Array.from(kept, (i) => coords.z[i]);
+    const search = new Frame();
+    const block = new Block();
+    block.set("x", x);
+    block.set("y", y);
+    block.set("z", z);
+    if (numbers) {
+      block.set("atomic_number", toDomainUint(kept.map((i) => numbers[i])));
+    }
+    search.set("atoms", block);
+    const box = input.box;
+    if (!unwrapped && shouldDrawBox(box)) search.box = box;
+
+    const perception = this.perception();
+    let bonds: PerceivedBonds | undefined;
+    try {
+      bonds = perception.perceive(search);
+      const images = bonds.images();
+      return PerceiveBonds.withBonds(
+        input,
+        atoms,
+        Array.from(bonds.i(), (k) => kept[k]),
+        Array.from(bonds.j(), (k) => kept[k]),
+        images,
+      );
+    } finally {
+      bonds?.free();
+      perception.free();
+      search.free();
+    }
+  }
+
+  /**
+   * Each atom's atomic number for the search; `0` marks an atom left out.
+   * An unknown species is carbon under the covalent rule (it still bonds by
+   * a typical radius) and left out under pair windows (it matches none).
+   */
+  private searchNumbers(symbols: readonly string[]): number[] {
+    const fallback = this.criterion === "covalent" ? FALLBACK_ATOMIC_NUMBER : 0;
+    return symbols.map((symbol) => ATOMIC_NUMBER.get(symbol) ?? fallback);
+  }
+
+  private perception(): BondPerception {
+    let perception: BondPerception;
+    switch (this.criterion) {
+      case "distance":
+        perception = BondPerception.distance(this.cutoff);
+        break;
+      case "covalent":
+        perception = BondPerception.covalent(this.tolerance);
+        break;
+      case "pairs":
+        perception = BondPerception.pairWindows(
+          this.pairs.map((p) => p.a1),
+          this.pairs.map((p) => p.a2),
+          Float64Array.from(this.pairs, (p) => p.min),
+          Float64Array.from(this.pairs, (p) => p.max),
+        );
+        break;
+    }
+    perception.minDistance = this.minDistance;
+    return perception;
   }
 
   /**
@@ -299,7 +201,7 @@ export class PerceiveBonds {
     atoms: Block,
     bondI: number[],
     bondJ: number[],
-    images?: readonly number[],
+    images?: ArrayLike<number>,
   ): Frame {
     const result = new Frame();
     result.set("atoms", atoms);

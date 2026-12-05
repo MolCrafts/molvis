@@ -14,13 +14,17 @@
  */
 
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  Block,
+  Frame,
+  imagePairs,
+  needsImages,
+} from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { shouldDrawBox } from "../io/box_presence";
 import { normalizeElement } from "../system/elements";
 import type { BondPairSpec } from "./bond_pairs";
 import { SpatialNeighborQuery } from "./neighbor_list";
-import { needsExplicitImages, periodicImagePairs } from "./periodic_images";
 import { ConvexHull } from "./surface/convex_hull";
 import type { SurfaceMesh } from "./surface_mesh";
 
@@ -67,12 +71,13 @@ export function findCoordinationPolyhedra(
   const coords = viewAtomCoords(atoms);
   const species = new AtomSpecies(atoms);
   if (n < 2 || !coords || !species.has()) return [];
-  const elements = species.symbols().map(normalizeElement);
-  const centres = Math.min(centreRows ?? n, n);
-
+  // Copied before anything allocates in WASM: growing its memory detaches
+  // the views.
   const x = Float64Array.from(coords.x);
   const y = Float64Array.from(coords.y);
   const z = Float64Array.from(coords.z);
+  const elements = species.symbols().map(normalizeElement);
+  const centres = Math.min(centreRows ?? n, n);
   const cutoff = Math.max(...centreSpecs.map((s) => s.max));
 
   const ligands = new Map<number, number[]>();
@@ -333,7 +338,7 @@ interface Pair {
 /**
  * Every atom pair within `cutoff`. Wrapped `x/y/z` (`wrapped`) carry the
  * cell into the search — by minimum image, or through every lattice image
- * when the cell is too thin for one ({@link needsExplicitImages}); unwrapped
+ * when the cell is too thin for one (molrs `imagePairs`); unwrapped
  * `xu/yu/zu` are searched free-boundary, as bond perception does.
  */
 function forEachPair(
@@ -346,17 +351,29 @@ function forEachPair(
   visit: (pair: Pair) => void,
 ): void {
   const box = wrapped ? frame.box : undefined;
-  if (box && shouldDrawBox(box) && needsExplicitImages(box, cutoff)) {
-    const pairs = periodicImagePairs(x, y, z, box, cutoff);
-    for (let p = 0; p < pairs.count; p++) {
-      visit({
-        i: pairs.i[p],
-        j: pairs.j[p],
-        d: pairs.distance[p],
-        dx: pairs.disp[3 * p],
-        dy: pairs.disp[3 * p + 1],
-        dz: pairs.disp[3 * p + 2],
-      });
+  if (box && shouldDrawBox(box) && needsImages(box, cutoff)) {
+    const searchFrame = positionsFrame(x, y, z, frame);
+    const pairs = imagePairs(searchFrame, cutoff);
+    try {
+      const [i, j, d, disp] = [
+        pairs.i(),
+        pairs.j(),
+        pairs.distance(),
+        pairs.disp(),
+      ];
+      for (let p = 0; p < pairs.count; p++) {
+        visit({
+          i: i[p],
+          j: j[p],
+          d: d[p],
+          dx: disp[3 * p],
+          dy: disp[3 * p + 1],
+          dz: disp[3 * p + 2],
+        });
+      }
+    } finally {
+      pairs.free();
+      searchFrame.free();
     }
     return;
   }

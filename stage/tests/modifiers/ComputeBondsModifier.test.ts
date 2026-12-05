@@ -452,6 +452,33 @@ describe("ComputeBondsModifier pairs in a thin cell", () => {
     expect(octahedron.vertices.length / 3).toBe(6);
   });
 
+  it("bonds a covalent chain through its images, not only pairs specs", () => {
+    // Two carbon chains 5 Å apart, one atom per 1.5 Å along c: each atom is
+    // bonded to its own image above (1.5 Å ≤ 1.2 × 2 × 0.76 Å), image (0,0,1).
+    const frame = makeFrame(["C", "C"], [2, 5, 0.75, 7, 5, 0.75]);
+    frame.box = new Box(
+      Cell.lengths(new Float64Array([10, 10, 1.5])),
+      new Float64Array([0, 0, 0]),
+      [true, true, true],
+    );
+    const mod = new ComputeBondsModifier();
+    mod.fromProjectParams({ criterion: "covalent" });
+    const bonds = mod
+      .apply(frame, createDefaultContext(frame, mockApp))
+      .get("bonds");
+    const column = (name: string) =>
+      Array.from(bonds.copy(name) as ArrayLike<number | bigint>, Number);
+    expect([column("atomi"), column("atomj")]).toEqual([
+      [0, 1],
+      [0, 1],
+    ]);
+    expect(["image_a", "image_b", "image_c"].map(column)).toEqual([
+      [0, 0],
+      [0, 0],
+      [1, 1],
+    ]);
+  });
+
   it("keeps one row per pair in a cell wide enough for the minimum image", () => {
     const frame = withCell(makeFrame(["Zr", "O"], [0.5, 5, 5, 9.5, 5, 5]), 10);
     const out = pairsModifier([ZR_O]).apply(

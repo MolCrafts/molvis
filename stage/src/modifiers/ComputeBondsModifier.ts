@@ -31,17 +31,18 @@ export type { BondCriterion } from "../algo/perceive_bonds";
 const CRITERIA = ["covalent", "distance", "pairs"] as const;
 
 /**
- * Pipeline wrapper around {@link PerceiveBonds}.
+ * Pipeline wrapper around {@link PerceiveBonds} (molrs `BondPerception`).
  *
  * - `"distance"`: two atoms bond when `minDistance <= d <= cutoff`
- * - `"covalent"`: `d <= (r_i + r_j) * tolerance`
+ * - `"covalent"`: `minDistance <= d <= (r_i + r_j) * tolerance`
  * - `"pairs"`: VESTA's "Search A2 bonded to A1" — an A1–A2 pair bonds when
- *   `min <= d <= max` of its {@link BondPairSpec}; across the cell by
- *   minimum image when the frame has a real cell — or, in a cell thinner
- *   than twice the longest window, one bond row per lattice image the pair
- *   bonds through (`image_a/b/c` columns). On a `Boundary` cluster
+ *   `min <= d <= max` of its {@link BondPairSpec}. On a `Boundary` cluster
  *   it first adds the A2 partners outside the boundary of every A1 atom
  *   inside it (VESTA boundary mode 2), so no polyhedron is cut
+ *
+ * Every criterion bonds across a real cell by minimum image — or, in a cell
+ * thinner than twice the search radius, one bond row per lattice image the
+ * pair bonds through (`image_a/b/c` columns).
  *
  * Data transform first: a new Frame with a rebuilt `bonds` block, placed
  * before `DrawBondModifier` (added with it when the scene has none) so the

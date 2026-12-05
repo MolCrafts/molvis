@@ -1,0 +1,327 @@
+# MolVis 产品目标：架构能力差距与打磨路线
+
+> 基于 2026-12-05 `dev` 分支（molvis）与 molpy 0.20.1（`crates/molrs`、`molwasm`）
+> 的代码审查。证据以 `path:line` 给出，行号随代码演进会漂移，执行前请重新定位。
+
+## 0. 区分"架构能力"与"内容"
+
+对照 OVITO、Avogadro、PyMOL，真正的差距不在于少了几个算法或 modifier。
+RDF、CNA、氢键、构建器、量化格式等都属于**内容**，应当通过扩展机制源源不断地
+接入。本文关注的是**架构能力**：决定内容能否接入、能否组合、能否扩展到大体系、
+能否保存与脚本化的那些结构。
+
+| 层 | 问题 | 标杆的做法 |
+|---|---|---|
+| 场景模型 | 场景里"有什么"、如何标识 | PyMOL 对象 + 命名选区；OVITO 每个 pipeline 一个场景节点 |
+| 求值引擎 | 数据如何流经变换 | OVITO 惰性求值、逐 modifier 缓存、异步、DataCollection |
+| 命令面 | 一个动作能从哪里触发 | PyMOL：每个 GUI 动作都是 `cmd.*`，可撤销、可脚本化 |
+| 扩展机制 | 第三方能加什么 | OVITO：Python modifier/reader/overlay，pip 分发；Avogadro：脚本插件 |
+| 渲染引擎 | 多大、多好看 | OVITO 10⁷ 原子交互 + Tachyon/OSPRay；PyMOL ray |
+| 核心库 | 算法与数据语义放在哪 | 三者都有统一内核；MolVis 应以 molpy/molrs 为唯一内核 |
+
+MolVis 的差异化依旧是：零安装、多宿主一致（Web / VS Code / Jupyter）、agent 与人
+通过 RPC 共享同一可审阅场景、2D↔3D 联动编辑。架构目标是让这些差异化建立在一个
+**能长到 OVITO/PyMOL 规模的地基**上。
+
+## 1. 架构能力对照总表
+
+| 能力 | PyMOL | OVITO | Avogadro | MolVis 现状 | 级别 |
+|---|---|---|---|---|---|
+| 多个独立分子对象（各自表示/颜色/变换/可见性） | ✅ | ✅ | ✅ | ❌ 一对 atom/bond mesh、一个全局样式 | **P0** |
+| 链/残基/分子层级 | ✅ | 部分 | ✅ | ❌ 扁平表 + 列 | **P0** |
+| 稳定原子身份（编辑/隐藏/删除后不变） | ✅ | ✅（Particle Identifier） | ✅ | ❌ 行号即身份，commit/hide/delete 重编号 | **P0** |
+| 选择语言（层级、距离、命名选区、可报错） | ✅ | ✅ | 部分 | ❌ `new Function` JS 表达式，静默吞错 | **P0** |
+| 按选区叠加多种表示 | ✅ | ✅（多个 vis element） | 部分 | ❌ 全局唯一表示 | **P0** |
+| 管线缓存与增量求值 | — | ✅ | — | ❌ 每次变化全量重跑，`getCacheKey` 是死代码 | **P0** |
+| 重计算不阻塞 UI、可取消 | — | ✅ | — | ❌ modifier 全部主线程同步 | P1 |
+| 类型化数据容器（属性/全局属性/表/网格） | — | ✅ | — | ❌ Frame + 无类型 side channel | P1 |
+| 时间维度（任意帧的管线输出、时序、时间平均） | 部分 | ✅ | — | ❌ 跨帧 modifier 直读原始轨迹，绕过上游 | P1 |
+| 声明式参数 schema（UI/保存/RPC/动画共用） | 部分 | ✅ | — | ❌ 手写 setter + 约 40 个手写面板；仅 10/43 可保存 | **P0** |
+| 完整会话持久化 | ✅ .pse | ✅ .ovito | ✅ .cjson | ⚠️ 漏选区/测量/标签/帧号/wrap/大部分 modifier 参数；按显示名还原 | **P0** |
+| 统一可撤销命令（含管线、拖拽） | ✅ | ✅ | ✅ | ⚠️ 管线/数据源/拖拽不可撤销；commit 后旧历史指向错误原子；栈无上限 | **P0** |
+| 每个 GUI 动作可脚本化 | ✅ | ✅ | 部分 | ⚠️ 53 个 RPC；两套命令系统；Python 手抄目录 | **P0** |
+| 面向 agent 的自描述（schema/内省） | — | — | — | ❌ `list_methods` 仅返回名字 | P1 |
+| 开放的格式/导出/表示/调色板注册 | ✅ | ✅ | ✅ | ❌ 全部是闭合 union / switch | P1 |
+| 插件版本约束、隔离、全宿主可用 | 部分 | ✅ | 部分 | ❌ semver 不校验；VS Code 不加载插件 | P1 |
+| 以 Python 扩展查看器（自定义 modifier） | ✅ | ✅ | ✅ | ❌ Python 只能远程控制 | P1 |
+| 10⁶–10⁷ 原子交互 | 10⁵ 级 | ✅ | 10⁴ 级 | ⚠️ ~10⁶ 上限；20-bit 拾取 ID 超限静默冲突；无 LOD/剔除 | **P0**（基准+正确性）/ P1（规模） |
+| 离线高质量渲染 | ✅ ray | ✅ | 部分 | ❌ 只有 WebGL 光栅截图；headless 强制 SwiftShader | P1 |
+| 统一内核 | ✅ | ✅ | ✅（libavogadro） | ⚠️ 大量算法在 TS 重写，molrs 已有的未绑定 | **P0** |
+
+## 2. 分支柱诊断
+
+### 2.1 场景模型：从"一张扁平表"到"对象 + 层级 + 稳定身份"
+
+- **单场景**：`MeshRegistry` 只有一个 atom state 和一个 bond state
+  （`stage/src/scene_index.ts:540-552`），`MetaRegistry` 只有一个 AtomSource/BondSource
+  （`stage/src/entity_source.ts:411-414`），`System` 只有一条 Trajectory（`stage/src/system.ts:24-32`）。
+- **多数据源被压平**：Augment 要求原子数相同（`stage/src/system/source_composition.ts:68-75`），
+  Extend 把来源降格为 `source_id` 列（`:177-184`）。数据源的 `enabled` 只是参不参与合并
+  （`stage/src/pipeline/pipeline.ts:549-563`）。
+- **无层级**：`AtomMeta` 只有 `atomId/element/position`（`entity_source.ts:29-35`），
+  residues block 只服务于 ribbon（`stage/src/artist/ribbon/backbone_block.ts`）。
+- **身份即行号**：`entity_source.ts:217,236-247`；`commitScene` 压紧重编号（`stage/src/app.ts:584-597`）；
+  Hide/Delete 重编号（`HideSelectionModifier.ts:10-11`）；拓扑变化清空选区
+  （`stage/src/selection_reconciler.ts:43-61`）。
+- **表示全局唯一**：`StyleManager._representation`（`stage/src/artist/style_manager.ts:107`）。
+- **选择**：单一 live selection（`selection_manager.ts:43-49`）；表达式经 `new Function`
+  编译（`stage/src/selection/expression.ts:105-113`），只能访问 `x/y/z/element/id/index`，
+  逐原子异常被吞（`:40-42,83-85`），缺 element 列时返回空（`:67`）；对 RPC 传入的
+  任意 JS 也是安全隐患。
+
+**目标架构**：`Scene` 持有若干 `MolecularObject`；每个对象拥有自己的数据源、管线分支、
+表示层、变换与可见性；原子身份是 `(objectId, stableAtomId)`，与行号解耦；层级
+（model→chain→residue→atom、molecule）由 molrs 提供索引视图；选区是对稳定 ID 的
+命名集合，由 molrs 选择引擎求值。
+
+### 2.2 求值引擎：从"每次全量重跑"到"缓存、增量、异步、可时间寻址"
+
+- 任意参数变化、帧切换都调用 `applyPipeline` → `pipeline.compute` 跑完所有 modifier
+  （`app.ts:1445-1481,1646`；`pipeline.ts:590-630`）；RPC 改参一律 `fullRebuild`
+  （`stage/src/transport/rpc/router.ts:1726`）。
+- `getCacheKey()` 在约 15 个 modifier 中被覆写，但**没有任何调用方**（已核实）。
+- modifier 之间传递一个 Frame + 无类型 `PipelineContext`（`stage/src/pipeline/types.ts:173-247`），
+  其中混有 surfaces、polyhedra、`app` 句柄；modifier 直接调用 app（样式、overlay、原始轨迹），
+  不是纯函数。读写哪些列无从得知。
+- 重计算（`MolecularSurfaceModifier.apply`、`ClusterModifier`）在主线程同步执行；
+  只有分析面板用 worker。
+- 跨帧 modifier（`SmoothTrajectoryModifier.ts:41-60`、`TrajectoryLinesModifier.ts:71`）
+  直读原始轨迹，绕过上游管线；分析子系统同样读原始轨迹
+  （`page/src/ui/layout/analysis/GenericAnalysisPanel.tsx:387`），结果不回流管线。
+- 参数无 schema，手写面板约 40 个（`page/src/ui/modes/view/modifiers/`）；`toProjectParams`
+  只有 10/43 实现，RPC `set_params` 拒绝其余（`router.ts:1723-1725`）。
+
+**目标架构**：modifier = `{ 参数 schema, 声明的输入/输出, 纯 compute(input, params, frame) → output, 可选 present(scene) }`。
+引擎按 `(上游 revision, 参数 hash, 帧号)` 缓存每级输出，按声明的依赖做增量失效；
+compute 可调度到 worker 并支持 `AbortSignal`；数据容器类型化（逐原子属性、全局标量、
+表格、网格、体数据）；提供 `pipeline.evaluate(frame=k)`，使跨帧 modifier、时序、
+分析都消费**处理后的**数据。参数 schema 复用分析注册表已有的 `ComputeSpec + ui_rows`
+组合（`stage/src/analysis/registry.ts`），同时驱动 UI 自动生成、保存、RPC 校验与关键帧。
+
+### 2.3 命令面：一个注册表，四个入口
+
+- 两套并行系统：`@command` 注册表（13 个）与 RPC 目录（53 个，
+  `stage/src/transport/rpc/catalog.ts:9-64`）。`rpcExposed` 标志从未被读取（`stage/src/commands/base.ts:60`）。
+- RPC 缺：文件加载、格式导出、分析、测量、编辑/构建工具、插件命令、撤销/重做。
+- Python 目录手写（`python/src/molvis/commands/catalog.py:35-108`），一致性测试靠扫描 TS 文本
+  且只校验单向（`python/tests/test_wire_parity.py`），`camera.*` 已以裸字符串调用（`control.py:213,272`）。
+- 无 schema 内省；事件只有 5 种固定通知（`stage/src/transport/event_forwarder.ts:42-90`）。
+- 撤销：管线增删/重排、数据源、Manipulate 拖拽不进历史（`stage/src/mode/manipulate.ts:373-417`）；
+  RPC 命令不进历史（`commands/base.ts:42-50`）；`commitScene` 重编号后不清历史；栈无上限
+  （`core/src/command.ts:84-188`）。
+
+**目标架构**：一个 `CommandRegistry`，每条命令带 id、参数/结果 JSON Schema、是否可撤销、
+所需模式。RPC router、命令面板、快捷键、Python 绑定（生成而非手抄）、agent 内省
+（`rpc.describe`）全部由它派生。所有改变场景的命令进入同一有界、可合并的撤销栈；
+事件流覆盖管线、数据源、相机、对象变化，并支持订阅过滤。
+
+### 2.4 扩展机制：开放词汇 + 可信的插件运行时
+
+- 可扩展：modifier、mode、overlay 实例、部分 UI 面板、插件自定义 RPC。
+- 闭合：文件格式（`stage/src/io/formats.ts:12-26`、`reader.ts:168,207`）、导出
+  （`io/writer.ts:32`）、表示（`artist/representation.ts:6`）、调色板（`style_manager.ts:33-37`）、
+  overlay 类型（`commands/overlays.ts:37`）。
+- 运行时：正则改写 import 后 `import(blobUrl)`（`page/src/plugins/loader.ts:74-99,283`），
+  在宿主 realm 拿到完整 `app`；manifest 的 `molvis` semver 范围"仅建议"不校验
+  （`page/src/plugins/contract.ts:42`）；VS Code 声明 `molvis.plugins` 但不加载（`vsc-ext/package.json:605`）。
+- Python 无法定义 modifier/reader/overlay；但已有高效的二进制 Frame 传输
+  （`python/src/molvis/wire.py:257`、`transport/_codec.py`），是远程 modifier 的现成通道。
+- `docs/development/extending.md:196-215` 描述的 overlay API 已与代码不符。
+
+**目标架构**：每个闭合 union 改为字符串键注册表 + 描述符 + 工厂（`api.formats`、
+`api.writers`、`api.representations`、`api.palettes`、`api.overlayTypes`）；插件声明能力并
+经 semver 校验，三宿主一致加载；"远程 modifier"让 Python 以 molpy Frame 参与管线求值；
+pip entry point 发现 Python 侧扩展。
+
+### 2.5 渲染引擎：规模、正确性与质量
+
+- 现状良好的部分：impostor + thin instance，两次 draw call（`stage/src/artist.ts:1304-1335`）；
+  帧切换区分 position/full（`stage/src/system/frame_diff.ts:173-290`）。
+- 内存：每原子 32 float（`atom_buffer.ts:92-97`），其中 16 float 矩阵 shader 不读；
+  `ImpostorState` 按 2× 容量分配。10⁷ 原子仅实例数据约 2.5 GB，不可行。
+- 每帧拷贝链：worker 从 WASM 拷出 → 主线程写回 WASM → f64→f32 交错 → JS 重算键中心/方向；
+  `thinInstanceSetBuffer` 每次新建 GL buffer（未用 `bufferSubData`）。开启 Create bonds 时
+  每帧都退化为 full rebuild（`frame_diff.ts:379`）。
+- **正确性缺陷**：
+  - 拾取 ID 为 12-bit mesh + 20-bit 实例（`stage/src/picker.ts:53-56`），超过约 104 万原子
+    后按位掩码**静默冲突**。
+  - 疑似：去哨兵后的 full build 通过 `instanceMap` 压紧（`atom_buffer.ts:120,190`），position
+    快路径却按 `i` 直写（`:234-241`），守卫只比较占用数，播放中位置可能错槽。
+- 无 LOD、无分块、atom/bond mesh 关闭视锥剔除；高亮变化重传整份颜色/样式 buffer
+  （`stage/src/highlighter.ts:212-224`）。
+- 质量：仅 FXAA、半分辨率 SSAO2、DoF（`stage/src/world.ts:473-535`）；SSAO 很可能看到的是
+  impostor 平面而非球面（未核实）；截图单 render target，受 `MAX_TEXTURE_SIZE` 限制；
+  glTF 导出逐原子三角化；headless 强制 SwiftShader（`python/src/molvis/headless.py:58-62`）。
+- 无任何性能基准或大 N 测试。
+
+**目标架构**：SoA 紧凑实例数据在 worker 内直接生成为可转移 f32 buffer；持久动态 GPU
+buffer + 子区更新（WebGPU 下 `writeBuffer`）；32-bit 整数拾取目标；空间分块 + 剔除 +
+远距 LOD；渐进累积渲染路径（AO、软阴影、超采样）+ 分块高分辨率截图；headless 可用 GPU；
+基准进 CI。
+
+### 2.6 内核：把算法与语义沉入 molpy/molrs
+
+molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molpy/molwasm/pkg`，
+0.20.1），`core/src/molrs.ts` 是唯一网关。molrs 已有大量能力但 WASM 只暴露了一部分，
+同时 molvis 在 TS 里重写了不少本应共享的算法。
+
+**已在 Rust、未绑定（最便宜的收益）**
+
+| molrs | 替换的 TS |
+|---|---|
+| `op/superpose.rs`（加权 Kabsch） | `stage/src/system/superposition.ts`、`svd3.ts` |
+| `depict::Depictor`（2D 布局） | `sketch/src/geometry/molecule_layout.ts`、`layout_refiner.ts` |
+| `core/symmetry`（SymOp、SpaceGroup） | 无（解锁晶体对称/组装体） |
+
+**需要在 molrs 新增的核心概念**（按依赖顺序）
+
+1. **选择引擎** `core/select`：语法（元素、名称、resname、chain、resid、molecule、
+   `within`、`bonded`、`byres`、区域、命名选区引用、任意数值列比较）→ 掩码；带位置的
+   解析错误；WASM / Python / C 共用。替换 `stage/src/selection/expression.ts` 与
+   `molpy/python/molpy/core/selector.py`。
+2. **层级视图** `core/hierarchy`：由 `chain`/`res_id`/`mol_id` 列构建 model→chain→residue→atom
+   与 molecule 范围索引。替换 ribbon/标签/拾取中的临时分组与 `stage/src/system/topology.ts`。
+3. **稳定身份与变更集** `core/identity` + changeset：与行号解耦的原子 ID、帧间对齐、
+   可逆编辑操作（加/删/改原子与键、改列）及其逆。替换 `stage/src/system/frame_diff.ts`、
+   `source_composition.ts` 的 `AtomIdAlignment`、`edit_pool_positions.ts` 的部分逻辑。
+4. **几何成键感知** `perceive/bonds`：共价半径/距离/成对窗口，PBC 感知，基于 `core/neighbors`。
+   替换 `stage/src/algo/perceive_bonds.ts`、`bond_pairs.ts`。
+5. **二级结构** `perceive/secondary`（DSSP）+ 主链轨迹提取。替换 `stage/src/artist/ribbon/dssp.ts`。
+6. **表面网格** `compute/surface`：marching cubes、SAS/SES、alpha shape、凸包，输出 `TriMesh`。
+   替换 `stage/src/algo/marching_cubes.ts`、`stage/src/algo/surface/*`（约 85 KB）。
+7. **全镜像周期配对查询 + 组装体展开**：跨晶胞成键、配位多面体、BIOMT / 空间群展开。
+   替换 `stage/src/algo/periodic_images.ts`、`coord_polyhedra.ts`、`boundary_ligands.ts`。
+
+视觉状态（表示、颜色、相机）留在 MolVis；只有选区与 mrec 内嵌注释属于内核。
+
+## 3. 路线图
+
+依赖顺序：M0 → M1 → (M2, M3 可并行) → M4 → (M5, M6 可并行) → M7。
+每个里程碑是一组可独立合并的 PR；跨仓库时先改 molpy，再改 molvis。
+
+### M0 地基缺陷清理（已知 bug 与死代码）
+
+- [ ] 拾取 ID 超过 20-bit 时不再静默冲突（扩位或至少显式报错），附回归测试。
+- [ ] 核实并修复 position 快路径忽略 `instanceMap` 的错槽问题，附回归测试。
+- [ ] `commitScene` 重编号后撤销历史不再指向错误原子（重映射或清空），附回归测试。
+- [ ] 选择表达式求值错误对用户可见（RPC 返回错误、UI 显示），不再静默返回空。
+- [ ] 删除未使用的 `getCacheKey` 体系，或在 M3 中真正接入（二选一，不留死代码）。
+- [ ] `build:molwasm` 去掉 `--out-name molrs` 遗留，`molwasm/pkg` 只含一份 wasm。
+- [ ] `docs/development/extending.md` 的 overlay 章节与代码一致。
+
+### M1 内核下沉（molpy/molrs）
+
+- [ ] WASM 绑定 `superpose`、`Depictor`、`SymOp/SpaceGroup`；删除对应 TS 实现。
+- [ ] molrs 选择引擎 + WASM/Python 绑定；molvis live 与 pipeline 两条选择路径都改用它；
+      删除 `new Function` 求值；Python `selector.py` 改用它。
+- [ ] molrs 层级视图 + WASM 绑定。
+- [ ] molrs 稳定身份与变更集 + WASM 绑定。
+- [ ] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
+- 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器
+  返回相同掩码（跨绑定一致性测试）；`within 5 of (resn LIG)` 在 10⁶ 原子上 < 200 ms。
+
+### M2 场景对象模型
+
+- [ ] `Scene` → `MolecularObject[]`；每个对象拥有数据源、管线分支、变换、可见性。
+- [ ] SceneIndex、拾取、选区、高亮以 `(objectId, stableAtomId)` 为键。
+- [ ] 表示改为对象内的**表示层列表**：`{ selection, representation, style }`，同一原子可被多层绘制；
+      默认单层保持现有行为。
+- [ ] 命名选区作为对象/场景级一等实体（创建、重命名、引用、持久化）。
+- [ ] Hide/Delete/commit 不再改变用户可见身份；选区跨编辑、跨帧保持。
+- 验收：分别加载蛋白与配体为两个对象，蛋白 cartoon + 配体 ball-and-stick + 口袋表面同屏，
+  各自着色与平移；删除若干原子后既有命名选区仍指向原原子。
+
+### M3 管线引擎 v2
+
+- [ ] modifier 声明参数 schema 与输入/输出（读写的列、产出的数据类型）。
+- [ ] 类型化数据容器：逐原子属性、全局属性（逐帧标量）、表格、网格、体数据；移除
+      `PipelineContext` 中的 ad hoc 通道与 `context.app` 直接访问。
+- [ ] 逐级缓存 `(上游 revision, 参数 hash, 帧号)` + 依赖驱动的增量失效。
+- [ ] compute 与 present 分离；重 compute 在 worker 中运行，可取消，最新请求优先。
+- [ ] `evaluate(frame=k)`：跨帧 modifier、时序面板、分析面板消费管线输出。
+- [ ] 由 schema 自动生成 modifier 属性面板；手写面板只保留确需定制的少数。
+- 验收：改末级 modifier 参数时上游不重算（测试断言调用次数）；表面计算期间 UI 保持 60 fps
+  且可取消；所有内置 modifier 参数可保存、可 RPC 设置、可经 schema 校验。
+
+### M4 统一命令面
+
+- [ ] 合并 `@command` 与 RPC 目录为一个带 JSON Schema 的 `CommandRegistry`。
+- [ ] RPC router、命令面板、快捷键由注册表派生；`rpc.describe` 返回完整 schema。
+- [ ] Python 绑定由注册表生成（构建时产物），删除手写 catalog 与文本扫描式一致性测试。
+- [ ] 所有改变场景的命令（含管线增删/重排、数据源、拖拽结束、RPC 调用）进入同一有界、
+      可合并的撤销栈；撤销/重做可经 RPC 调用。
+- [ ] 补齐 RPC：文件加载、格式导出、分析运行、测量、编辑/构建、插件命令。
+- [ ] 事件流覆盖对象、管线、数据源、相机、撤销栈；支持订阅过滤。
+- 验收：一个由 UI 完成的完整工作流可被录制为命令序列并在 headless 中重放得到相同截图；
+  Python 中不再出现裸字符串方法名。
+
+### M5 开放词汇与插件运行时
+
+- [ ] 格式读写、表示、调色板、overlay 类型改为注册表，插件 API 暴露对应注册方法；
+      内置项也经同一注册表注册。
+- [ ] 插件 manifest 的 `molvis` semver 范围强制校验；替换正则 import 改写为可靠的
+      import map 或打包约定。
+- [ ] VS Code 宿主加载插件，与 Web、Jupyter 行为一致。
+- [ ] 远程 modifier：Python 回调经现有二进制 Frame 通道参与管线求值（带缓存与超时）。
+- [ ] Python 侧扩展经 pip entry point 发现。
+- 验收：一个第三方插件同时新增一种文件格式、一种表示和一个 modifier，在三宿主中均可用；
+  一个 20 行 Python 函数作为 modifier 出现在管线中并随帧更新。
+
+### M6 渲染规模与质量
+
+- [ ] 基准套件（10⁵ / 10⁶ / 10⁷ 原子：加载、首帧、旋转 fps、轨迹播放 fps、内存）进 CI 并
+      记录趋势。
+- [ ] 实例数据改为 SoA、去掉未使用矩阵、在 worker 中直接生成；持久 GPU buffer + 子区更新。
+- [ ] 32-bit 拾取；高亮只更新变化的实例。
+- [ ] 空间分块 + 剔除 + 远距 LOD。
+- [ ] 渐进累积渲染（AO、软阴影、超采样）+ 分块超大截图；修正 impostor 的 SSAO 深度来源。
+- [ ] headless 在有 GPU 时使用 GPU。
+- 验收：10⁶ 原子旋转 ≥ 30 fps、轨迹播放 ≥ 15 fps（参考硬件写入基准说明）；
+  10⁷ 原子可加载并交互；8K 截图不受纹理上限限制。
+
+### M7 会话 v3
+
+- [ ] 项目文件保存全部用户可见状态：对象、表示层、命名选区、测量、标签、overlay、当前帧、
+      wrap、设置、插件状态。
+- [ ] modifier 以稳定类型 id + 各自 schema 版本保存，不再按显示名还原；提供逐 modifier 迁移。
+- [ ] 大数据源以引用（路径 / URL / mrec）保存，可选内嵌。
+- 验收：任意会话保存→重开→截图像素级一致（容差内）；重命名 modifier 显示名不影响旧文件。
+
+## 4. 贯穿原则
+
+1. **内核唯一**：分子语义与算法只在 molrs 实现一次，经 WASM / Python 绑定共享；
+   molvis 的 TS 只做编排与呈现。
+2. **一个动作，一个注册项**：UI、命令面板、RPC、Python、撤销都从同一命令定义派生。
+3. **身份稳定**：用户看到的原子、选区、对象在编辑、隐藏、跨帧时不改变身份。
+4. **数据单向流动**：管线是纯变换，状态由拥有者持有，网格永远是派生物。
+5. **失败可见**：不吞异常、不返回静默空结果；错误带定位。
+6. **可量化**：性能与正确性以测试和基准守护，而不是口头约定。
+7. **内容走扩展**：新算法、新格式、新表示优先以插件或 molrs 模块形式接入，不再修改闭合 union。
+
+## 5. 验收任务集（端到端）
+
+| # | 任务 | 依赖 |
+|---|---|---|
+| T1 | 下载 PDB 条目，蛋白 cartoon（按链着色）+ 配体 sticks + 口袋 5 Å 内残基表面，保存会话、重开一致 | M1 M2 M7 |
+| T2 | 选择 `byres (polymer within 5 of resn LIG)`，命名为 pocket，在 Python 中取回同一选区 | M1 M2 M4 |
+| T3 | 10⁶ 原子 LAMMPS 轨迹：改末级着色参数不重算上游；播放流畅；拾取任意原子正确 | M3 M6 |
+| T4 | 用 Python 函数写一个 modifier，结果作为逐原子属性驱动着色，随帧更新 | M3 M5 |
+| T5 | 第三方插件新增一种格式与一种表示，在 Web、VS Code、Jupyter 中都可用 | M5 |
+| T6 | Agent 通过 `rpc.describe` 发现命令、执行 T1 的前半，人用命名选区反馈，agent 完成剩余并可整体撤销 | M4 |
+
+## 6. 非目标
+
+- 不在前端实现新的计算方法；方法属于内容，进 molrs 或插件。
+- 不复刻 PyMOL/OVITO 脚本语言；脚本入口是 Python（molpy/molvis）与 RPC。
+- 不做桌面原生安装包；所有宿主共享浏览器渲染栈。
+- 不为旧项目格式与旧 API 保留兼容层（1.0 之前），重命名一次改完所有调用方。
+
+## 7. 执行约定
+
+- 每个里程碑开始前重新核对本文 `path:line` 证据；与代码不符时先更新本文。
+- 跨仓库改动先在 molpy 落地并通过其 gates，再改 molvis；本地开发经
+  `file:../../molpy/molwasm/pkg` 联动，发布前由 `check:molrs-release` 把关。
+- 每个 PR 附对应包的单元测试；本地运行 biome + typecheck，重测试交给 CI。
+- 行为变化时同步更新 `docs/` 与 `.agents/skills/` 中的当前契约。
+- 不向任何远端推送、不打 tag，除非用户明确要求。
+- 完成一个复选项就在本文勾选，并在 commit message 中引用里程碑编号（如 `M2`）。

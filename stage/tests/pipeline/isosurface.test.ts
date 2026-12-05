@@ -3,7 +3,7 @@
  *
  * It is a geometry *producer* now: it publishes triangles into
  * `context.surfaces` and never touches the artist. These cover the gating and
- * channel selection; the meshing itself is `algo/marching_cubes`' business.
+ * channel selection; the meshing itself is molrs `marchingCubes`' business.
  */
 
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";

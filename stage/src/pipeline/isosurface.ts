@@ -13,8 +13,7 @@
  * and Bonds do for atoms: opening a CUBE file should show the density.
  */
 
-import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { marchingCubes } from "../algo/marching_cubes";
+import { type Frame, marchingCubes } from "@molcrafts/molvis-core/molrs";
 import {
   channelIsSigned,
   defaultIsovalueFor,
@@ -22,7 +21,11 @@ import {
   hasMeshableGrid,
   readGridField,
 } from "../algo/surface/grid_field";
-import type { SurfacePart } from "../algo/surface_mesh";
+import {
+  type SurfaceMesh,
+  type SurfacePart,
+  surfaceMeshOf,
+} from "../algo/surface_mesh";
 import { DrawSurfaceModifier } from "./draw_surface";
 import {
   BaseModifier,
@@ -105,27 +108,28 @@ export class IsosurfaceModifier
       this._showNegative = channelIsSigned(channel);
     }
 
+    const mesh = (isovalue: number): SurfaceMesh => {
+      const raw = marchingCubes(
+        field.data,
+        Uint32Array.from(field.shape),
+        field.cell,
+        field.origin,
+        isovalue,
+        field.gridType === "periodic",
+      );
+      try {
+        return surfaceMeshOf(raw);
+      } finally {
+        raw.free();
+      }
+    };
     const parts: SurfacePart[] = [];
-    const positive = marchingCubes(
-      field.data,
-      field.shape,
-      field.cell,
-      field.origin,
-      this._isovalue,
-      field.gridType,
-    );
+    const positive = mesh(this._isovalue);
     if (positive.indices.length > 0) {
       parts.push({ mesh: positive, role: "primary" });
     }
     if (this._showNegative) {
-      const negative = marchingCubes(
-        field.data,
-        field.shape,
-        field.cell,
-        field.origin,
-        -this._isovalue,
-        field.gridType,
-      );
+      const negative = mesh(-this._isovalue);
       if (negative.indices.length > 0) {
         parts.push({ mesh: negative, role: "complement" });
       }

@@ -244,15 +244,21 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `AtomIdAlignment` 改为 molrs `Alignment`；`frame_diff.ts` 的盒/原子数/物种/键比较改为
       `frameChange`（存储段更新 ID 路径先经 `cellChange`），占位哨兵与段索引策略仍在 MolVis
       （`stage/tests/system/frame_diff.test.ts` 改用真实 molrs 帧）。
-- [ ] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
-  - 进度：成键感知（`perceive::BondPerception`：距离 / 共价半径 / 元素对窗口）、全镜像配对
-    （`core::image_pairs`）与 VESTA 边界模式 2（`perceive::boundary_partners`）已下沉并绑定；
-    `PerceiveBonds`、配位多面体、`withBoundaryLigands` 改走 molrs，`BondPairTable`、
-    `periodicImagePairs`、`needsExplicitImages`、`latticeShifts`、`forEachPointPair` 已删除。
-    镜像成键从仅 pairs 推广到全部判据；边界配体不再限于一个晶胞内。
-    DSSP 与 Zhang–Skolnick 已下沉（`perceive::dssp` / `zhang_skolnick`），`ribbon/dssp.ts`
-    删除；在 1bcu（249 残基）上与原 TS 逐残基一致。
-    剩余：marching cubes 与 `algo/surface/*`。
+- [x] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
+      ——成键感知（`perceive::BondPerception`：距离 / 共价半径 / 元素对窗口）、全镜像配对
+      （`core::image_pairs`）与 VESTA 边界模式 2（`perceive::boundary_partners`）：
+      `PerceiveBonds`、配位多面体、`withBoundaryLigands` 改走 molrs，`BondPairTable`、
+      `periodicImagePairs`、`needsExplicitImages`、`latticeShifts`、`forEachPointPair` 已删除；
+      镜像成键从仅 pairs 推广到全部判据，边界配体不再限于一个晶胞内。
+      DSSP 与 Zhang–Skolnick（`perceive::dssp` / `zhang_skolnick`）：`ribbon/dssp.ts` 删除，
+      在 1bcu（249 残基）上与原 TS 逐残基一致。
+      表面网格（molpy `bfa45f4f` + `67b37a1c` + `9d4a9199`，`molrs::surface`）：marching cubes
+      （三斜、周期）与晶胞封盖、vdW/SAS/SES 场（Tkatchenko/Bondi 半径、精确欧氏距离变换）、
+      凸包与球面采样包络、Delaunay 与 alpha shape、孔道标记（周期维度）、梯度法向、
+      顶点孔归属与多数类；WASM 全部绑定。`MolecularSurfaceModifier`、`IsosurfaceModifier`、
+      配位多面体凸包改走 molrs；`marching_cubes.ts` 与 `algo/surface/*`（`grid_field.ts`
+      读帧除外）删除。未知元素逐原子取 1.7 Å 并报告（原 TS 只在整列缺失时报告），零探针
+      回落到 vdW 包络（`stage/tests/modifiers/MolecularSurfaceModifier.test.ts`）。
 - 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器
   返回相同掩码（跨绑定一致性测试）；`within 5 of (res_name LIG)` 在 10⁶ 原子上 < 200 ms。
 

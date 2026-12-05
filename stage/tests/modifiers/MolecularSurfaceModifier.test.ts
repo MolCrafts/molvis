@@ -1,7 +1,7 @@
 /**
  * MolecularSurfaceModifier tests.
  *
- * Field math lives in `tests/algo/surface/`; this file covers the modifier
+ * Field math lives in molrs `surface` (Rust tests); this file covers the modifier
  * contract — gating, the algorithm discriminant, per-algorithm parameter
  * isolation, and the cache key.
  *
@@ -336,5 +336,147 @@ describe("MolecularSurfaceModifier — void phase", () => {
     b.fromProjectParams(a.toProjectParams());
     expect(b.solventParams.phase).toBe("void");
     expect(b.solventParams.colorBy).toBe("spanning");
+  });
+});
+
+function emptyContext(): PipelineContext {
+  return {
+    selectionSet: new Map(),
+    currentSelection: SelectionMask.none(0),
+    selectedBondIds: [],
+    suppressHighlight: false,
+    postRenderEffects: [],
+    selectionCache: new Map(),
+    surfaces: new Map(),
+    polyhedra: new Map(),
+    frameIndex: 0,
+    app: undefined as never,
+    changeKind: "full",
+  } as PipelineContext;
+}
+
+/** Two atoms 1.4 Å apart along x, a C and one of `second`. */
+function pair(second = "O"): Frame {
+  const frame = new Frame();
+  const atoms = frame.createBlock("atoms");
+  atoms.set("x", new Float64Array([0, 1.4]));
+  atoms.set("y", new Float64Array([0, 0]));
+  atoms.set("z", new Float64Array([0, 0]));
+  atoms.set("element", ["C", second]);
+  return frame;
+}
+
+function moleculeSurface(
+  frame: Frame,
+  configure: (mod: MolecularSurfaceModifier) => void,
+) {
+  const mod = new MolecularSurfaceModifier("molecule-surface");
+  configure(mod);
+  const ctx = emptyContext();
+  mod.apply(frame, ctx);
+  const parts = ctx.surfaces.get("molecule-surface") ?? [];
+  return {
+    mesh: parts[0]?.mesh,
+    report: mod.report,
+  };
+}
+
+/** Largest |x| of a mesh's vertices. */
+function reach(positions: Float32Array): number {
+  let max = 0;
+  for (let i = 0; i < positions.length; i += 3) {
+    max = Math.max(max, Math.abs(positions[i]));
+  }
+  return max;
+}
+
+describe("MolecularSurfaceModifier — molecule surfaces", () => {
+  it("every algorithm draws a closed-looking mesh around two atoms", () => {
+    for (const algorithm of [
+      "vdw",
+      "sas",
+      "ses",
+      "gaussian",
+      "hull",
+    ] as const) {
+      const frame = pair();
+      const { mesh, report } = moleculeSurface(frame, (mod) =>
+        mod.setAlgorithm(algorithm),
+      );
+      expect(mesh, algorithm).toBeDefined();
+      expect(mesh!.indices.length % 3).toBe(0);
+      expect(mesh!.positions.length).toBe(mesh!.normals.length);
+      expect(report?.degenerate, algorithm).toBe(false);
+      frame.free();
+    }
+  });
+
+  it("the accessible surface lies one probe radius outside the vdW one", () => {
+    const frame = pair();
+    const vdw = moleculeSurface(frame, (mod) => mod.setAlgorithm("vdw")).mesh!;
+    const sas = moleculeSurface(frame, (mod) => {
+      mod.setAlgorithm("sas");
+      mod.setSolventParams({ probeRadius: 1.4 });
+    }).mesh!;
+    // Along x the envelope reaches 1.4 (O's centre) + its radius; the probe
+    // adds 1.4 Å, within a voxel.
+    expect(reach(sas.positions) - reach(vdw.positions)).toBeCloseTo(1.4, 0);
+    frame.free();
+  });
+
+  it("a zero probe draws the vdW envelope, as any unresolvable probe does", () => {
+    const frame = pair();
+    const vdw = moleculeSurface(frame, (mod) => mod.setAlgorithm("vdw")).mesh!;
+    const ses = moleculeSurface(frame, (mod) => {
+      mod.setAlgorithm("ses");
+      mod.setSolventParams({ probeRadius: 0 });
+    }).mesh;
+    expect(ses).toBeDefined();
+    expect(ses!.positions.length).toBe(vdw.positions.length);
+    frame.free();
+  });
+
+  it("an unknown element takes the fallback radius and says so", () => {
+    const frame = pair("Xx");
+    const { mesh, report } = moleculeSurface(frame, (mod) =>
+      mod.setAlgorithm("hull"),
+    );
+    expect(mesh).toBeDefined();
+    expect(report?.usedFallbackRadius).toBe(true);
+    // The fallback 1.7 Å sphere around x = 1.4.
+    expect(reach(mesh!.positions)).toBeCloseTo(1.4 + 1.7, 1);
+    frame.free();
+  });
+
+  it("alpha shape refuses a flat set and reports its triangles otherwise", () => {
+    const frame = new Frame();
+    const atoms = frame.createBlock("atoms");
+    // A 3×3×3 lattice at 1.5 Å: a probe of 3 Å keeps the whole cube.
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const zs: number[] = [];
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 3; j++)
+        for (let k = 0; k < 3; k++) {
+          xs.push(1.5 * i);
+          ys.push(1.5 * j);
+          zs.push(1.5 * k);
+        }
+    atoms.set("x", new Float64Array(xs));
+    atoms.set("y", new Float64Array(ys));
+    atoms.set("z", new Float64Array(zs));
+    atoms.set(
+      "element",
+      xs.map(() => "C"),
+    );
+    const { mesh, report } = moleculeSurface(frame, (mod) =>
+      mod.setAlgorithm("alpha"),
+    );
+    expect(mesh).toBeDefined();
+    expect(report?.triangleCount).toBe(mesh!.indices.length / 3);
+    const flat = moleculeSurface(pair(), (mod) => mod.setAlgorithm("alpha"));
+    expect(flat.mesh).toBeUndefined();
+    expect(flat.report?.degenerate).toBe(true);
+    frame.free();
   });
 });

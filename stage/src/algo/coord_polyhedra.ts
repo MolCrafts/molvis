@@ -16,6 +16,7 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
 import {
   Block,
+  convexHull,
   Frame,
   imagePairs,
   needsImages,
@@ -25,7 +26,6 @@ import { shouldDrawBox } from "../io/box_presence";
 import { normalizeElement } from "../system/elements";
 import type { BondPairSpec } from "./bond_pairs";
 import { SpatialNeighborQuery } from "./neighbor_list";
-import { ConvexHull } from "./surface/convex_hull";
 import type { SurfaceMesh } from "./surface_mesh";
 
 export interface CoordinationPolyhedron {
@@ -126,15 +126,8 @@ export function buildPolyhedron(
 ): CoordinationPolyhedron | null {
   const count = vertices.length / 3;
   if (count < MIN_LIGANDS) return null;
-  const points = {
-    x: Array.from({ length: count }, (_, k) => vertices[3 * k]),
-    y: Array.from({ length: count }, (_, k) => vertices[3 * k + 1]),
-    z: Array.from({ length: count }, (_, k) => vertices[3 * k + 2]),
-    count,
-  };
-  const hull = count >= 4 ? new ConvexHull(points) : null;
   const triangles =
-    hull && !hull.degenerate ? hull.triangles : planarFan(vertices);
+    (count >= 4 && hullTriangles(vertices)) || planarFan(vertices);
   if (!triangles) return null;
   return {
     center,
@@ -143,6 +136,15 @@ export function buildPolyhedron(
     triangles,
     edges: featureEdges(vertices, triangles),
   };
+}
+
+/** The molrs convex hull's triangles over `vertices`, or `null` when flat. */
+function hullTriangles(vertices: Float64Array): Uint32Array | null {
+  const hull = convexHull(vertices);
+  if (!hull) return null;
+  const triangles = hull.triangles();
+  hull.free();
+  return triangles;
 }
 
 /**

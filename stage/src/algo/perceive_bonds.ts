@@ -1,9 +1,5 @@
 import { AtomSpecies, toDomainUint } from "@molcrafts/molvis-core";
 import {
-  normalizeElement,
-  PeriodicTableElements,
-} from "@molcrafts/molvis-core/elements";
-import {
   Block,
   BondPerception,
   Frame,
@@ -23,11 +19,6 @@ import { BOND_IMAGE_COLUMNS } from "./periodic_images";
  * `covalent` radii, or per-element-pair windows (`pairs`, VESTA style).
  */
 export type BondCriterion = "distance" | "covalent" | "pairs";
-
-/** Atomic number by element symbol. */
-const ATOMIC_NUMBER = new Map(
-  PeriodicTableElements.map((e) => [e.symbol, e.atomicNumber]),
-);
 
 /** Carbon stands in for an unknown species under the covalent rule. */
 const FALLBACK_ATOMIC_NUMBER = 6;
@@ -103,7 +94,7 @@ export class PerceiveBonds {
     if (species && !species.has()) return input;
 
     const numbers = species
-      ? this.searchNumbers(species.symbols().map(normalizeElement))
+      ? this.searchNumbers(species.atomicNumbers())
       : undefined;
     const dropSentinels = shouldSkipOriginSentinelsForFrame(
       input,
@@ -164,9 +155,9 @@ export class PerceiveBonds {
    * An unknown species is carbon under the covalent rule (it still bonds by
    * a typical radius) and left out under pair windows (it matches none).
    */
-  private searchNumbers(symbols: readonly string[]): number[] {
+  private searchNumbers(numbers: readonly number[]): number[] {
     const fallback = this.criterion === "covalent" ? FALLBACK_ATOMIC_NUMBER : 0;
-    return symbols.map((symbol) => ATOMIC_NUMBER.get(symbol) ?? fallback);
+    return numbers.map((z) => (z === 0 ? fallback : z));
   }
 
   private perception(): BondPerception {

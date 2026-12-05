@@ -1,13 +1,12 @@
 /**
- * Lattice images in a periodic cell: the bond image columns a too-thin cell
- * needs, the cell's lattice vectors and translations, and a free-boundary
- * point-pair search. Pairing through every image is molrs `imagePairs`.
+ * Bonds to lattice images: the bond image columns a too-thin cell needs
+ * and the cell's lattice vectors that draw them. Pairing through every
+ * image is molrs `imagePairs`.
  *
  * Pure geometry: no pipeline, no renderer.
  */
 
-import { Block, type Box, Frame, NDArray } from "@molcrafts/molvis-core/molrs";
-import { SpatialNeighborQuery } from "./neighbor_list";
+import { type Block, type Box, NDArray } from "@molcrafts/molvis-core/molrs";
 
 type Vec3 = [number, number, number];
 
@@ -55,68 +54,4 @@ export function latticeVectors(box: Box): [Vec3, Vec3, Vec3] {
     cart[3 * k + 2] - cart[2],
   ];
   return [vector(1), vector(2), vector(3)];
-}
-
-/**
- * Lattice translations `i·a + j·b + k·c` in Å for `|i|, |j|, |k|` up to
- * `range` per axis — by default the 27 of the cell and its neighbours.
- */
-export function latticeShifts(
-  box: Box,
-  range: readonly [number, number, number] = [1, 1, 1],
-): number[][] {
-  const [a, b, c] = latticeVectors(box);
-  const shifts: number[][] = [];
-  for (let i = -range[0]; i <= range[0]; i++) {
-    for (let j = -range[1]; j <= range[1]; j++) {
-      for (let k = -range[2]; k <= range[2]; k++) {
-        shifts.push([0, 1, 2].map((d) => i * a[d] + j * b[d] + k * c[d]));
-      }
-    }
-  }
-  return shifts;
-}
-
-/**
- * Free-boundary pairs of `points` (xyz triples) within `cutoff`, by the
- * neighbour cell list: `visit(p, q, distance)` once per unordered pair.
- */
-export function forEachPointPair(
-  points: readonly number[],
-  cutoff: number,
-  visit: (p: number, q: number, distance: number) => void,
-): void {
-  const m = points.length / 3;
-  if (m < 2) return;
-  const frame = new Frame();
-  const block = new Block();
-  block.set(
-    "x",
-    Float64Array.from({ length: m }, (_, k) => points[3 * k]),
-  );
-  block.set(
-    "y",
-    Float64Array.from({ length: m }, (_, k) => points[3 * k + 1]),
-  );
-  block.set(
-    "z",
-    Float64Array.from({ length: m }, (_, k) => points[3 * k + 2]),
-  );
-  frame.set("atoms", block);
-  const query = new SpatialNeighborQuery(cutoff, { distSq: true });
-  let neighbors: ReturnType<SpatialNeighborQuery["build"]> | undefined;
-  try {
-    neighbors = query.build(frame);
-    const iIdx = neighbors.queryPointIndices();
-    const jIdx = neighbors.pointIndices();
-    const dSq = neighbors.distSq();
-    if (!dSq) throw new Error("neighbor table is missing its distSq column");
-    for (let p = 0; p < neighbors.nPairs; p++) {
-      visit(iIdx[p], jIdx[p], Math.sqrt(dSq[p]));
-    }
-  } finally {
-    neighbors?.free();
-    query.free();
-    frame.free();
-  }
 }

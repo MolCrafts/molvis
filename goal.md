@@ -236,11 +236,12 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       移入下一项（molrs `Topology` 为稠密索引、删原子重编号，不能直接顶替）。
 - [ ] molrs 稳定身份与变更集 + WASM 绑定。
 - [ ] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
-  - 进度：成键感知（`perceive::BondPerception`：距离 / 共价半径 / 元素对窗口）与全镜像配对
-    （`core::image_pairs`）已下沉并绑定；`PerceiveBonds` 改走 molrs，`BondPairTable`、
-    `periodicImagePairs`、`needsExplicitImages` 已删除。镜像成键从仅 pairs 推广到全部判据。
-    剩余：DSSP、marching cubes 与 `algo/surface/*`、`boundary_ligands`（`latticeShifts`、
-    `forEachPointPair`）。
+  - 进度：成键感知（`perceive::BondPerception`：距离 / 共价半径 / 元素对窗口）、全镜像配对
+    （`core::image_pairs`）与 VESTA 边界模式 2（`perceive::boundary_partners`）已下沉并绑定；
+    `PerceiveBonds`、配位多面体、`withBoundaryLigands` 改走 molrs，`BondPairTable`、
+    `periodicImagePairs`、`needsExplicitImages`、`latticeShifts`、`forEachPointPair` 已删除。
+    镜像成键从仅 pairs 推广到全部判据；边界配体不再限于一个晶胞内。
+    剩余：DSSP、marching cubes 与 `algo/surface/*`。
 - 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器
   返回相同掩码（跨绑定一致性测试）；`within 5 of (res_name LIG)` 在 10⁶ 原子上 < 200 ms。
 

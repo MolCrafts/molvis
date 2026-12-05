@@ -1,5 +1,13 @@
-import { PeriodicTableElements } from "./elements";
+import { normalizeElement, PeriodicTableElements } from "./elements";
 import type { Block } from "./molrs";
+
+/** Atomic number by element symbol. */
+const ATOMIC_NUMBER = new Map(
+  PeriodicTableElements.map((element) => [
+    element.symbol,
+    element.atomicNumber,
+  ]),
+);
 
 /** Render-facing species lookup. Atomic numbers take precedence over raw symbols. */
 export class AtomSpecies {
@@ -32,6 +40,24 @@ export class AtomSpecies {
         if (!element) throw new RangeError(`Invalid atomic number ${value}`);
         return element.symbol;
       },
+    );
+  }
+
+  /**
+   * Atomic numbers, as molrs reads species: `atomic_number` when present,
+   * else the `element` symbols (any case). `0` is the wildcard `"*"` and an
+   * unknown symbol alike.
+   */
+  atomicNumbers(): number[] {
+    const block = this.block;
+    if (block.has("atomic_number")) {
+      return Array.from(
+        block.copy("atomic_number") as BigUint64Array,
+        (value) => Number(value),
+      );
+    }
+    return this.symbols().map(
+      (symbol) => ATOMIC_NUMBER.get(normalizeElement(symbol)) ?? 0,
     );
   }
 }

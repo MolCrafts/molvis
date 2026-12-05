@@ -91,6 +91,31 @@ describe("boundary ligands (VESTA boundary mode 2)", () => {
     expect(xs(shown)[2]).toBeCloseTo(-0.5);
   });
 
+  it("reaches partners more than one cell away with a window longer than the cell", () => {
+    // A 2 Å cluster cell: Ti at its centre, O 0.9 Å below. Ti–O at
+    // 4.85–4.95 Å are the O images (0, 0, −2) at 4.9 Å and (±2, 0, −1),
+    // (0, ±2, −1) at √(16 + 2.9²) ≈ 4.94 Å — none within one cell.
+    const frame = cell(["Ti", "O"], [1, 1, 1, 1, 1, 0.1]);
+    frame.box = new Box(
+      Cell.lengths(new Float64Array([2, 2, 2])),
+      new Float64Array([0, 0, 0]),
+      [false, false, false],
+    );
+    const far = { a1: "Ti", a2: "O", min: 4.85, max: 4.95, polyhedra: false };
+    const atoms = withBoundaryLigands(frame, [far]).get("atoms");
+    const axis = (name: string) => [...(atoms.view(name) as Float64Array)];
+    const [x, y, z] = ["x", "y", "z"].map(axis);
+    const copies = new Set(
+      [2, 3, 4, 5, 6].map((r) =>
+        [x[r], y[r], z[r]].map((v) => Math.round(v * 10) / 10).join(","),
+      ),
+    );
+    expect(atoms.nRows).toBe(7);
+    expect(copies).toEqual(
+      new Set(["1,1,-3.9", "5,1,-1.9", "-3,1,-1.9", "1,5,-1.9", "1,-3,-1.9"]),
+    );
+  });
+
   it("returns the frame itself when no partner is missing", () => {
     const frame = cell(["Zr", "O"], [5, 5, 5, 7, 5, 5]);
     expect(withBoundaryLigands(frame, [ZR_O])).toBe(frame);

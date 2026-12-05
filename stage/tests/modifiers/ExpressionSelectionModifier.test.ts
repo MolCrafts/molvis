@@ -89,4 +89,23 @@ describe("ExpressionSelectionModifier", () => {
     const validation = modifierInvalid.validate(frame, context);
     expect(validation.valid).toBe(false);
   });
+
+  test("rejects an expression that fails on the input frame", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", new Float64Array([0, 1]));
+    atoms.set("y", new Float64Array(2));
+    atoms.set("z", new Float64Array(2));
+    atoms.set("element", ["H", "C"]);
+    frame.set("atoms", atoms);
+    const modifier = new ExpressionSelectionModifier("bad", "charge > 0");
+
+    const result = modifier.validate(
+      frame,
+      createDefaultContext(frame, mockApp),
+    );
+
+    expect(result.valid).toBe(false);
+    expect(result.errors?.join(" ")).toMatch(/charge is not defined/);
+  });
 });

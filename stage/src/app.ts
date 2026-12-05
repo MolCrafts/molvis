@@ -332,6 +332,19 @@ export class MolvisApp implements App {
       this._lastSelectionSet = new Map(context.selectionSet);
     });
 
+    // A skipped modifier must not fail silently: surface it on the status
+    // bar (and to RPC hosts, which receive status messages as events).
+    this._modifierPipeline.on(
+      PipelineEvents.MODIFIER_INVALID,
+      ({ name, errors }) => {
+        this.events.emit("status-message", {
+          text: `${name} was skipped`,
+          detail: errors.join("\n"),
+          type: "warning",
+        });
+      },
+    );
+
     this._modifierPipeline.on(PipelineEvents.ENTRY_REMOVED, ({ entry }) => {
       if (entry.id === this._activeSelectionId) {
         this.activateSelection(this.nextSelectionProducerId(entry.id));

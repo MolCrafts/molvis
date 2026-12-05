@@ -66,6 +66,9 @@ export interface PipelineEventMap {
   };
   "pipeline-cleared": Record<string, never>;
   computed: { frame: Frame; context: PipelineContext };
+  /** A modifier failed validation and was skipped. Fires once per distinct
+   *  failure, not on every recompute. */
+  "modifier-invalid": { modifierId: string; name: string; errors: string[] };
 }
 
 export const PipelineEvents = {
@@ -76,6 +79,7 @@ export const PipelineEvents = {
   MODIFIER_OWNER_CHANGED: "modifier-owner-changed" as const,
   PIPELINE_CLEARED: "pipeline-cleared" as const,
   COMPUTED: "computed" as const,
+  MODIFIER_INVALID: "modifier-invalid" as const,
 };
 
 /**
@@ -98,6 +102,8 @@ export const PipelineEvents = {
  */
 export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   private entries: PipelineEntry[] = [];
+  /** Last announced validation failure per modifier id (dedupes the event). */
+  private announcedInvalid = new Map<string, string>();
   /**
    * System wrap gate after DataSource compose. When true, atom columns are
    * folded with {@link applyWrapIfEnabled} once; edge bonds use draw-time MI.
@@ -612,12 +618,10 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
 
       const validation = modifier.validate(frame, context);
       if (!validation.valid) {
-        logger.warn(
-          `Modifier ${modifier.name} validation failed:`,
-          validation.errors,
-        );
+        this.announceInvalid(modifier, validation.errors ?? []);
         continue;
       }
+      this.announcedInvalid.delete(modifier.id);
 
       // `await` covers both sync (Frame) and async (Promise<Frame>)
       // returns — see Modifier.apply doc. Draw modifiers rely on this
@@ -631,6 +635,18 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
 
     this.emit(PipelineEvents.COMPUTED, { frame, context });
     return frame;
+  }
+
+  private announceInvalid(modifier: Modifier, errors: string[]): void {
+    const key = errors.join("\n");
+    if (this.announcedInvalid.get(modifier.id) === key) return;
+    this.announcedInvalid.set(modifier.id, key);
+    logger.warn(`Modifier ${modifier.name} validation failed:`, errors);
+    this.emit(PipelineEvents.MODIFIER_INVALID, {
+      modifierId: modifier.id,
+      name: modifier.name,
+      errors,
+    });
   }
 
   /**
@@ -681,6 +697,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       }
     }
     this.entries = kept;
+    this.announcedInvalid.clear();
     this.emit(PipelineEvents.PIPELINE_CLEARED, {} as Record<string, never>);
   }
 }

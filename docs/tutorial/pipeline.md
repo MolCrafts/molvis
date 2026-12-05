@@ -86,6 +86,12 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
+A modifier that cannot run on the current frame is skipped, and the status bar
+says why. For example, an expression selection that names a column the frame
+lacks (`charge > 0` on a file without charges) reports the failing atom and the
+cause instead of selecting nothing. `selection.select_by_expression` over RPC
+returns the same message as an error.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.

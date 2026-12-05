@@ -69,17 +69,15 @@ describe("SelectModifier", () => {
     expect(result.errors?.length).toBeGreaterThan(0);
   });
 
-  test("invalid expression apply does not select-all", () => {
+  test("invalid expression is rejected, never applied as select-all", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
-    // Leave current selection at all; bad apply must not expand to all via string path
     context.currentSelection = SelectionMask.all(3);
     const modifier = new SelectModifier("sel", "element ==");
-    // Even if validate would fail, apply must not silently select-all
-    modifier.apply(frame, context);
-    // Best-effort: either empty or previous — never force all from bad expr.
-    // Implementation: treat uncompilable like empty → nothing selected.
-    expect(context.currentSelection.count()).toBe(0);
+
+    expect(modifier.validate(frame, context).valid).toBe(false);
+    expect(() => modifier.apply(frame, context)).toThrow(/element ==/);
+    expect(context.currentSelection.count()).toBe(3);
   });
 
   test("number[] path still works", () => {

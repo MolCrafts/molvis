@@ -76,7 +76,11 @@ export class SelectModifier extends BaseModifier {
     return this.id;
   }
 
+  /** Indices `validate` evaluated, consumed by the `apply` on the same frame. */
+  private evaluated: { frame: Frame; indices: number[] } | null = null;
+
   validate(input: Frame, _context: PipelineContext): ValidationResult {
+    this.evaluated = null;
     if (Array.isArray(this._expression)) {
       // Validate indices
       const atomsBlock = input.has("atoms") ? input.get("atoms") : undefined;
@@ -96,13 +100,15 @@ export class SelectModifier extends BaseModifier {
     if (!this._expression?.trim()) {
       return { valid: true };
     }
+    // Evaluate on the frame apply() will receive: a compiling expression can
+    // still fail on this data, which must not become a silent empty selection.
     try {
-      ExpressionSelector.compile(this._expression);
-    } catch (e) {
-      return {
-        valid: false,
-        errors: [`Invalid expression syntax: ${(e as Error).message}`],
+      this.evaluated = {
+        frame: input,
+        indices: ExpressionSelector.selectFromFrame(input, this._expression),
       };
+    } catch (e) {
+      return { valid: false, errors: [(e as Error).message] };
     }
     return { valid: true };
   }
@@ -119,16 +125,13 @@ export class SelectModifier extends BaseModifier {
     } else if (!this._expression?.trim()) {
       mask = SelectionMask.fromIndices(atomCount, []);
     } else {
-      let indices: number[] = [];
-      try {
-        ExpressionSelector.compile(this._expression);
-        indices = ExpressionSelector.selectFromFrame(input, this._expression);
-      } catch {
-        // Invalid syntax: never silent select-all.
-        indices = [];
-      }
+      const indices =
+        this.evaluated?.frame === input
+          ? this.evaluated.indices
+          : ExpressionSelector.selectFromFrame(input, this._expression);
       mask = SelectionMask.fromIndices(atomCount, indices);
     }
+    this.evaluated = null;
 
     let nextMask = mask;
     switch (this.mode) {

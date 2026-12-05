@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "@rstest/core";
 import { SceneIndex } from "../../src/scene_index";
+import { ExpressionError } from "../../src/selection/expression";
 import { SelectionManager } from "../../src/selection_manager";
 
 describe("Expression Selection", () => {
@@ -91,11 +92,12 @@ describe("Expression Selection", () => {
     expect(selected.has(1)).toBe(true);
   });
 
-  test("Safe evaluation prevents crash on error", () => {
-    // This might span console.error, ideally we suppress it or verify it handles gracefully
-    // "foo" is not defined
-    selectionManager.selectByExpression("foo == 1");
+  test("A failing expression throws and keeps the previous selection", () => {
+    selectionManager.selectByExpression("element == 'C'");
+    expect(() => selectionManager.selectByExpression("foo == 1")).toThrow(
+      ExpressionError,
+    );
     const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(0);
+    expect([...selected]).toEqual([0]);
   });
 });

@@ -12,11 +12,45 @@ type ExpressionEvaluator = (...args: unknown[]) => boolean;
 let _cachedExpression: string | null = null;
 let _cachedEvaluator: ExpressionEvaluator | null = null;
 
+/**
+ * A selection expression that does not compile, or that throws while being
+ * evaluated. Evaluation never degrades to a silent empty selection.
+ */
+export class ExpressionError extends Error {
+  constructor(
+    readonly expression: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ExpressionError";
+  }
+}
+
+function causeText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function evaluateAt(
+  evaluator: ExpressionEvaluator,
+  expression: string,
+  atomId: number,
+  args: unknown[],
+): boolean {
+  try {
+    return Boolean(evaluator(...args));
+  } catch (error) {
+    throw new ExpressionError(
+      expression,
+      `Expression "${expression}" failed on atom ${atomId}: ${causeText(error)}`,
+    );
+  }
+}
+
 // biome-ignore lint/complexity/noStaticOnlyClass: ExpressionSelector groups related static methods for selection evaluation
 export class ExpressionSelector {
   /**
    * Select atoms based on a boolean expression from SceneIndex.
-   * returns logical atom ids.
+   * Returns logical atom ids; throws {@link ExpressionError} on failure.
    */
   static select(sceneIndex: SceneIndex, expression: string): number[] {
     const matchingAtomIds: number[] = [];
@@ -29,16 +63,9 @@ export class ExpressionSelector {
       if (!meta) continue;
 
       const { x, y, z } = meta.position;
-      const element = meta.element;
-      const index = atomId;
-      const atomProxy = { ...meta };
-
-      try {
-        if (evaluator(atomProxy, x, y, z, element, atomId, index)) {
-          matchingAtomIds.push(atomId);
-        }
-      } catch (_e) {
-        // Ignore errors
+      const args = [{ ...meta }, x, y, z, meta.element, atomId, atomId];
+      if (evaluateAt(evaluator, expression, atomId, args)) {
+        matchingAtomIds.push(atomId);
       }
     }
     return matchingAtomIds;
@@ -46,7 +73,8 @@ export class ExpressionSelector {
 
   /**
    * Select atoms based on a boolean expression from a Frame.
-   * returns atom indices.
+   * Returns atom indices; throws {@link ExpressionError} on failure. Columns
+   * the frame lacks (coordinates, element) evaluate as `undefined`.
    */
   static selectFromFrame(frame: Frame, expression: string): number[] {
     const indices: number[] = [];
@@ -57,41 +85,36 @@ export class ExpressionSelector {
 
     const count = atomsBlock.nRows;
     const coords = viewAtomCoords(atomsBlock);
-    const xCol = coords?.x;
-    const yCol = coords?.y;
-    const zCol = coords?.z;
-    const elCol = new AtomSpecies(atomsBlock).has()
-      ? new AtomSpecies(atomsBlock).symbols()
-      : undefined;
-
-    if (!xCol || !yCol || !zCol || !elCol) return [];
+    const species = new AtomSpecies(atomsBlock);
+    const elCol = species.has() ? species.symbols() : undefined;
 
     for (let i = 0; i < count; i++) {
-      const x = xCol[i];
-      const y = yCol[i];
-      const z = zCol[i];
-      const element = elCol[i];
-      // Proxy is limited for frame unless we construct full object,
-      // but for perf we might skip if not needed by expression?
-      // For consistency let's provide basic props
+      const x = coords?.x[i];
+      const y = coords?.y[i];
+      const z = coords?.z[i];
+      const element = elCol?.[i];
       const atomProxy = { x, y, z, element, atomId: i };
-
-      try {
-        if (evaluator(atomProxy, x, y, z, element, i, i)) {
-          indices.push(i);
-        }
-      } catch (_e) {
-        // Ignore
+      if (
+        evaluateAt(evaluator, expression, i, [
+          atomProxy,
+          x,
+          y,
+          z,
+          element,
+          i,
+          i,
+        ])
+      ) {
+        indices.push(i);
       }
     }
     return indices;
   }
 
   /**
-   * Compile an expression, throwing on syntax error. Exposed so the pipeline's
-   * {@link ExpressionSelectionModifier} validates through the *exact same*
-   * compile path used for evaluation — a separate validation compile could
-   * accept an expression that then throws at eval time (or vice versa).
+   * Compile an expression, throwing {@link ExpressionError} on syntax error.
+   * Exposed so the pipeline's {@link ExpressionSelectionModifier} validates
+   * through the *exact same* compile path used for evaluation.
    */
   static compile(expression: string): ExpressionEvaluator {
     return ExpressionSelector.createEvaluator(expression);
@@ -115,8 +138,11 @@ export class ExpressionSelector {
       _cachedExpression = expression;
       _cachedEvaluator = evaluator as ExpressionEvaluator;
       return evaluator as ExpressionEvaluator;
-    } catch (_e) {
-      throw new Error(`Invalid expression: ${expression}`);
+    } catch (error) {
+      throw new ExpressionError(
+        expression,
+        `Invalid expression "${expression}": ${causeText(error)}`,
+      );
     }
   }
 }

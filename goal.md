@@ -177,10 +177,11 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
    解析错误；WASM / Python / C 共用。替换 `stage/src/selection/expression.ts` 与
    `molpy/python/molpy/core/selector.py`。
 2. **层级视图** `core/hierarchy`：由 `chain`/`res_id`/`mol_id` 列构建 model→chain→residue→atom
-   与 molecule 范围索引。替换 ribbon/标签/拾取中的临时分组与 `stage/src/system/topology.ts`。
+   与 molecule 范围索引。替换 ribbon/大纲/拾取中的临时分组。
 3. **稳定身份与变更集** `core/identity` + changeset：与行号解耦的原子 ID、帧间对齐、
    可逆编辑操作（加/删/改原子与键、改列）及其逆。替换 `stage/src/system/frame_diff.ts`、
-   `source_composition.ts` 的 `AtomIdAlignment`、`edit_pool_positions.ts` 的部分逻辑。
+   `source_composition.ts` 的 `AtomIdAlignment`、`edit_pool_positions.ts` 的部分逻辑，以及
+   编辑池的稀疏 ID 成键图 `stage/src/system/topology.ts`。
 4. **几何成键感知** `perceive/bonds`：共价半径/距离/成对窗口，PBC 感知，基于 `core/neighbors`。
    替换 `stage/src/algo/perceive_bonds.ts`、`bond_pairs.ts`。
 5. **二级结构** `perceive/secondary`（DSSP）+ 主链轨迹提取。替换 `stage/src/artist/ribbon/dssp.ts`。
@@ -226,7 +227,13 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `selectByExpression`（live，含编辑池）、Select/Expression Select（pipeline，`$名称`
       引用前序命名选区）、Compute property（`Formula`，失败即校验错误不再写 0）；
       `core/tests/selection_perf.test.ts` 验证 10⁶ 原子 < 200 ms。旧 JS 语法的已保存表达式不再兼容。
-- [ ] molrs 层级视图 + WASM 绑定。
+- [x] molrs 层级视图 + WASM 绑定。
+      ——molpy `5eba522e`：`molrs::core::Hierarchy`（残基 = `(chain, res_id, icode)`，链、分子
+      `mol_id`，按首次出现排序，空 ID 不入组），WASM `Hierarchy`；`byres`/`bymol` 改经它分组。
+      molvis：结构大纲（`structure_outline.ts`）、ribbon 残基轨迹（`draw_ribbon.ts`）、
+      ribbon「Select residue」（`mode/residue_pick.ts`）改用它——插入码残基不再并入邻居，
+      断链后（`A__brk1`）的残基也能选中。`topology.ts` 是编辑池的稀疏 ID 成键图而非层级，
+      移入下一项（molrs `Topology` 为稠密索引、删原子重编号，不能直接顶替）。
 - [ ] molrs 稳定身份与变更集 + WASM 绑定。
 - [ ] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
 - 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器

@@ -11,6 +11,7 @@ import {
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
+import { residueAtomRows } from "./residue_pick";
 import type { MenuItem, SceneHit } from "./types";
 
 /**
@@ -90,11 +91,9 @@ class SelectModeContextMenu extends ContextMenuController {
 }
 
 /**
- * Atom ids sharing chain + res_id (ribbon residue pick).
- *
- * Residue columns live on trajectory Frame; identity is still canvas —
- * only ids that exist on SceneIndex are returned (mismatch dropped with
- * no silent frame-only ghosts).
+ * Atom ids of the residue a ribbon pick names. Residue columns live on the
+ * trajectory Frame; identity is still canvas — only ids that exist on
+ * SceneIndex are returned (no silent frame-only ghosts).
  */
 function atomIdsForResidue(
   app: Molvis,
@@ -102,20 +101,11 @@ function atomIdsForResidue(
   resSeq: number,
 ): number[] {
   const frame = app.system.frame;
-  if (!frame?.has("atoms")) return [];
-  const atoms = frame.get("atoms");
-  if (!atoms.has("chain") || !atoms.has("res_id")) return [];
-  const chains = atoms.copy("chain") as string[];
-  const seqs = atoms.copy("res_id") as BigUint64Array;
-  const n = atoms.nRows;
-  const candidates: number[] = [];
-  for (let i = 0; i < n; i++) {
-    if ((chains[i] || "").trim() === chainId && Number(seqs[i]) === resSeq) {
-      candidates.push(i);
-    }
-  }
+  if (!frame) return [];
   const sceneAtoms = app.world.sceneIndex.metaRegistry.atoms;
-  return candidates.filter((id) => sceneAtoms.getMeta(id) != null);
+  return residueAtomRows(frame, chainId, resSeq).filter(
+    (id) => sceneAtoms.getMeta(id) != null,
+  );
 }
 
 /**

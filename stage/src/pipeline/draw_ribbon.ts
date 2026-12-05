@@ -1,4 +1,9 @@
-import { type Box, type Frame, NDArray } from "@molcrafts/molvis-core/molrs";
+import {
+  type Box,
+  type Frame,
+  Hierarchy,
+  NDArray,
+} from "@molcrafts/molvis-core/molrs";
 import { writeResidueRows } from "../artist/ribbon/backbone_block";
 import type { Residue } from "../artist/ribbon/pdb_backbone";
 import {
@@ -305,51 +310,50 @@ export class DrawRibbonModifier extends BaseModifier {
     const y = atoms.copy("y") as Float64Array;
     const z = atoms.copy("z") as Float64Array;
     const names = atoms.copy("name") as string[];
-    const resNames = atoms.copy("res_name") as string[];
-    const resSeqs = Array.from(atoms.copy("res_id") as BigUint64Array, Number);
-    const chainIds = atoms.copy("chain") as string[];
 
-    const byChainRes = new Map<string, Residue>();
-    for (let i = 0; i < n; i++) {
-      const atomName = names[i].trim();
-      if (!BACKBONE_NAMES.has(atomName)) continue;
-
-      const chainId = (chainIds[i] || " ").trim() || "A";
-      const resSeq = resSeqs[i];
-      const key = `${chainId}|${resSeq}`;
-
-      let residue = byChainRes.get(key);
-      if (!residue) {
-        residue = {
+    // Residues are molrs Hierarchy's — (chain, res_id, icode), as `byres`
+    // groups them — so an insertion-code residue keeps its own trace point.
+    const residues: Residue[] = [];
+    const hierarchy = new Hierarchy(input);
+    try {
+      for (let r = 0; r < hierarchy.nResidues; r++) {
+        const chainId =
+          hierarchy.chainId(hierarchy.residueChain(r)).trim() || "A";
+        const residue: Residue = {
           chainId,
-          resSeq,
-          resName: resNames[i],
+          resSeq: hierarchy.residueId(r),
+          resName: hierarchy.residueName(r),
           ca: undefined,
           c: undefined,
           n: undefined,
           o: undefined,
           ss: "coil",
         };
-        byChainRes.set(key, residue);
+        for (const i of hierarchy.residueAtoms(r)) {
+          const atomName = names[i].trim();
+          if (!BACKBONE_NAMES.has(atomName)) continue;
+          const atom = {
+            x: x[i],
+            y: y[i],
+            z: z[i],
+            atomName,
+            resName: residue.resName,
+            chainId,
+            resSeq: residue.resSeq,
+          };
+          if (atomName === "CA") residue.ca = atom;
+          else if (atomName === "O") residue.o = atom;
+          else if (atomName === "C") residue.c = atom;
+          else if (atomName === "N") residue.n = atom;
+        }
+        residues.push(residue);
       }
-
-      const atom = {
-        x: x[i],
-        y: y[i],
-        z: z[i],
-        atomName,
-        resName: residue.resName,
-        chainId,
-        resSeq,
-      };
-      if (atomName === "CA") residue.ca = atom;
-      else if (atomName === "O") residue.o = atom;
-      else if (atomName === "C") residue.c = atom;
-      else if (atomName === "N") residue.n = atom;
+    } finally {
+      hierarchy.free();
     }
 
     const rows: Residue[] = [];
-    for (const r of byChainRes.values()) if (r.ca) rows.push(r);
+    for (const r of residues) if (r.ca) rows.push(r);
     rows.sort(
       (a, b) => a.chainId.localeCompare(b.chainId) || a.resSeq - b.resSeq,
     );

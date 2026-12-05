@@ -150,6 +150,29 @@ describe("DrawRibbonModifier.apply", () => {
     expect([...ss]).toEqual(["coil", "coil", "coil"]);
   });
 
+  it("keeps an insertion-code residue as its own trace point", () => {
+    const frame = pdbShapedFrame(
+      { x: [0, 1, 4, 5, 8, 9], y: [0, 0, 0, 0, 0, 0], z: [0, 0, 0, 0, 0, 0] },
+      {
+        name: ["N", "CA", "N", "CA", "N", "CA"],
+        res_name: ["SER", "SER", "GLY", "GLY", "ALA", "ALA"],
+        res_id: [27, 27, 27, 27, 28, 28],
+        chain: ["A", "A", "A", "A", "A", "A"],
+      },
+    );
+    frame.get("atoms").set("icode", ["", "", "A", "A", "", ""]);
+    const out = new DrawRibbonModifier().apply(frame, testContext());
+    const residues = out.get("residues");
+    expect([...(residues.copy("res_name") as string[])]).toEqual([
+      "SER",
+      "GLY",
+      "ALA",
+    ]);
+    expect(Array.from(residues.copy("ca_x") as Float64Array)).toEqual([
+      1, 5, 9,
+    ]);
+  });
+
   it("drops residues that lack a CA atom", () => {
     const frame = pdbShapedFrame(
       { x: [0, 1], y: [0, 0], z: [0, 0] },

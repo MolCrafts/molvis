@@ -325,5 +325,6 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
   `file:../../molpy/molwasm/pkg` 联动，发布前由 `check:molrs-release` 把关。
 - 每个 PR 附对应包的单元测试；本地运行 biome + typecheck，重测试交给 CI。
 - 行为变化时同步更新 `docs/` 与 `.agents/skills/` 中的当前契约。
+- molvis 与 molpy 的所有提交都在各自的 `dev` 分支上，不另开分支。
 - 不向任何远端推送、不打 tag，除非用户明确要求。
 - 完成一个复选项就在本文勾选，并在 commit message 中引用里程碑编号（如 `M2`）。

@@ -193,30 +193,59 @@ Modes are mutually exclusive — entering one calls `finish()` on the
 previous one first. Keep heavyweight state inside the mode object so
 leaving and re-entering is cheap.
 
-## Artist plugins
+## Overlays
 
-The `Artist` singleton owns GPU resources for atoms and bonds. To draw
-something outside the atom/bond contract — arrows for forces, cages for
-clusters, labels — register an **overlay**:
+The `Artist` owns GPU resources for atoms and bonds. To draw something
+outside the atom/bond contract — arrows for forces, cages for clusters,
+labels — add an **overlay** to `app.overlayManager`. Built-in overlays are
+created through a static factory and own their BabylonJS meshes:
 
 ```typescript
-import type { OverlaySpec } from "@molcrafts/molvis-stage";
+import { Arrow3DOverlay } from "@molcrafts/molvis-stage";
 
-const spec: OverlaySpec = {
-  id: "com-marker",
-  build(ctx) {
-    const mesh = /* BabylonJS mesh */;
-    return { mesh, dispose: () => mesh.dispose() };
-  },
-  update(ctx, instance) { /* keep mesh in sync with frame */ },
-};
-
-app.overlays.add(spec);
+const arrow = app.overlayManager.add(
+  Arrow3DOverlay.create(app.scene, { from: [0, 0, 0], to: [0, 0, 2] }),
+);
+app.overlayManager.setVisible(arrow.id, false);
+app.overlayManager.remove(arrow.id); // calls arrow.dispose()
 ```
 
-Overlays never go through `ImpostorState`; they own their own meshes
-and a `dispose()` lifecycle. The `OverlayManager` runs `update` on
-every `frame-rendered` event.
+A custom overlay implements the `Overlay` interface: a stable `id`, a
+`type` tag, a `visible` flag and `dispose()`, which releases its meshes.
+Implement `updateScreenPositions()` only for screen-space elements; the
+manager calls it once per rendered frame. An overlay that follows an
+atom also implements `AtomAnchored`: after every rendered frame the app
+reads `getAnchorAtomId()` and calls `syncToAtomPosition(x, y, z)` with
+that atom's canvas position.
+
+```typescript
+import type { AtomAnchored, Overlay } from "@molcrafts/molvis-stage";
+
+class ComMarker implements Overlay, AtomAnchored {
+  readonly type = "com-marker";
+  visible = true;
+  constructor(readonly id: string, private atomId: number /* , mesh … */) {}
+  getAnchorAtomId() { return this.atomId; }
+  syncToAtomPosition(x: number, y: number, z: number) { /* move mesh */ }
+  dispose() { /* mesh.dispose() */ }
+}
+
+app.overlayManager.add(new ComMarker("com", 0));
+```
+
+Overlays never go through `ImpostorState` and are not part of the
+pipeline. Adding through `overlayManager.add` (or `app.execute("add_overlay", …)`,
+which registry/RPC calls use) is not undoable. For an undoable add of a
+built-in kind (`arrow3d`, `arrow2d`, `text_label`, `vector_field`), run the
+command through the command manager:
+
+```typescript
+import { AddOverlayCommand } from "@molcrafts/molvis-stage";
+
+await app.commandManager.execute(
+  new AddOverlayCommand(app, { type: "arrow3d", from: [0, 0, 0], to: [0, 0, 2] }),
+);
+```
 
 ## Checklist for a new feature
 

@@ -272,6 +272,10 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       回落到 vdW 包络（`stage/tests/modifiers/MolecularSurfaceModifier.test.ts`）。
 - 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器
   返回相同掩码（跨绑定一致性测试）；`within 5 of (res_name LIG)` 在 10⁶ 原子上 < 200 ms。
+  ——第 2 节列出的算法实现文件均已删除。仍在的三个同名模块不再含被替换的算法，只是 MolVis
+  适配层：`selection/expression.ts`（molrs `Selection`/`Formula` 的释放与带表达式文本的错误）、
+  `system/frame_diff.ts`（`frameChange` 之上的占位哨兵与播放段策略）、
+  `sketch/src/geometry/molecule_layout.ts`（`Depictor` 之上的 sketch 拓扑校验与坐标转换）。
 
 ### M2 场景对象模型
 

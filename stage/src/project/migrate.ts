@@ -7,6 +7,7 @@ import {
   Representation,
   type RepresentationStyle,
 } from "../artist/representation";
+import { DEFAULT_MEASURE_FORMAT, Measurements } from "../measure/measurements";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
 import type { NamedSelection } from "../scene/named_selections";
 import { DEFAULT_SETTING, type GridConfig, Settings } from "../settings";
@@ -130,6 +131,7 @@ export function upgradeProject(document: unknown): MolvisProject {
         ),
       ],
       overlays: [],
+      measurements: { format: DEFAULT_MEASURE_FORMAT, items: [] },
     };
   }
   if (!isRecord(document.settings)) {
@@ -154,6 +156,10 @@ export function upgradeProject(document: unknown): MolvisProject {
     },
     objects,
     overlays: document.overlays.map(checkOverlay),
+    measurements: Measurements.check(
+      document.measurements,
+      "project: measurements",
+    ),
   };
 }
 

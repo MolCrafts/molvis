@@ -1,56 +1,16 @@
-import type {
-  AbstractMesh,
-  Observer,
-  PointerInfo,
-  Scene,
-} from "@babylonjs/core";
-import {
-  Color3,
-  Mesh,
-  MeshBuilder,
-  StandardMaterial,
-  Vector3,
-} from "@babylonjs/core";
-import type { Box } from "@molcrafts/molvis-core/molrs";
+import type { PointerInfo } from "@babylonjs/core";
 import type { MolvisApp as Molvis } from "../app";
-import {
-  measureAngle,
-  measureDihedral,
-  measureDisplacement,
-} from "../coords/measure";
-import { TextLabelOverlay } from "../overlays/text_label";
+import type { MeasureFormat } from "../measure/measurements";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
 import type { MenuItem, SceneHit } from "./types";
 
-interface MeasurementData {
-  id: string;
-  type: "distance" | "angle" | "dihedral";
-  atoms: number[]; // Store Atom Semantic IDs
-  visuals: AbstractMesh[];
-  label?: {
-    overlay: TextLabelOverlay;
-    segment: { end: Vector3; radius: number };
-  };
-  value: number;
-}
-
 interface BufferItem {
   id: number; // Semantic Atom ID
   key: string; // Selection Key
-  /** Render index into the atom impostor pool (`instanceData`). */
-  thinIndex: number;
-  position: Vector3; // Cached display position (matches impostor center)
-  label: string;
 }
-
-/** World-space dash / gap lengths (Å). Fixed so short bonds stay readable. */
-const MEASURE_DASH_LEN = 0.18;
-const MEASURE_GAP_LEN = 0.12;
-/** Tube radius (Å) for the dashed connector — thick enough to read at typical zoom. */
-const MEASURE_LINE_RADIUS = 0.045;
 
 /**
  * Context menu controller for Measure mode.
@@ -79,10 +39,11 @@ class MeasureModeContextMenu extends ContextMenuController {
           { text: "nm", value: "nanometer" },
           { text: "pm", value: "picometer" },
         ],
-        this.mode.distanceUnit,
+        this.app.measurements.format.distanceUnit,
         (value) => {
-          this.mode.distanceUnit = String(value);
-          this.mode.updateAllLabels();
+          this.app.measurements.setFormat({
+            distanceUnit: value as MeasureFormat["distanceUnit"],
+          });
         },
       ),
       CommonMenuItems.radioFolder(
@@ -91,19 +52,19 @@ class MeasureModeContextMenu extends ContextMenuController {
           { text: "°", value: "degrees" },
           { text: "rad", value: "radians" },
         ],
-        this.mode.angleUnit,
+        this.app.measurements.format.angleUnit,
         (value) => {
-          this.mode.angleUnit = String(value);
-          this.mode.updateAllLabels();
+          this.app.measurements.setFormat({
+            angleUnit: value as MeasureFormat["angleUnit"],
+          });
         },
       ),
       CommonMenuItems.radioFolder(
         "Digits",
         [1, 2, 3, 4, 5, 6].map((n) => ({ text: String(n), value: n })),
-        this.mode.precision,
+        this.app.measurements.format.precision,
         (value) => {
-          this.mode.precision = Number(value);
-          this.mode.updateAllLabels();
+          this.app.measurements.setFormat({ precision: Number(value) });
         },
       ),
     ];
@@ -117,31 +78,15 @@ class MeasureModeContextMenu extends ContextMenuController {
   }
 }
 
+/**
+ * Measure by clicking atoms: each click after the first measures the
+ * distance to the previous atom, and the angle and dihedral of the last
+ * three and four. The measurements belong to `app.measurements` and stay on
+ * the canvas after the mode ends; an empty click or Escape clears them.
+ */
 class MeasureMode extends BaseMode {
-  private measurements: Map<string, MeasurementData> = new Map();
   // Selection buffer for sequential measurement (max 4 atoms)
   private selectionBuffer: BufferItem[] = [];
-
-  // Configuration properties
-  public distanceUnit = "angstrom";
-  public angleUnit = "degrees";
-  public precision = 2;
-  private projection: Observer<Scene> | null = null;
-
-  get readings() {
-    return Array.from(this.measurements.values(), (item) => ({
-      id: item.id,
-      type: item.type,
-      atoms: item.atoms,
-      value: this.displayValue(item),
-    })).sort((a, b) => a.atoms.length - b.atoms.length);
-  }
-
-  private displayValue(item: MeasurementData): string {
-    return item.type === "distance"
-      ? this.formatDistance(item.value)
-      : this.formatAngle(item.value);
-  }
 
   constructor(app: Molvis) {
     super(ModeType.Measure, app);
@@ -153,18 +98,12 @@ class MeasureMode extends BaseMode {
 
   public override start(): void {
     super.start();
-    this.projection = this.app.scene.onBeforeRenderObservable.add(() => {
-      for (const reading of this.measurements.values())
-        reading.label?.overlay.updateScreenPositions(reading.label.segment);
-    });
     this.selectionBuffer = [];
     this.app.primary.highlighter.highlightPreview([]);
   }
 
   public override finish(): void {
-    this.clearAllMeasurements();
-    this.app.syncHighlightFromActive();
-    this.app.scene.onBeforeRenderObservable.remove(this.projection);
+    this.clearSelectionBuffer();
     super.finish();
   }
 
@@ -218,86 +157,29 @@ class MeasureMode extends BaseMode {
       this.clearAllMeasurements();
     }
 
-    // Authoritative display position = impostor instanceData (what the
-    // shader draws). Meta.position is the same at frame load, but the GPU
-    // buffer is the single source of truth after position-only updates.
-    const position = this.resolveAtomPosition(thinIndex, meta.position);
-    if (!position) return;
-
-    const label = meta.element;
-    const selectionKey = makeSelectionKey(
-      meshId,
-      thinIndex >= 0 ? thinIndex : undefined,
-    );
-
-    const item: BufferItem = {
+    this.selectionBuffer.push({
       id: atomId,
-      key: selectionKey,
-      thinIndex,
-      position,
-      label,
-    };
-
-    this.selectionBuffer.push(item);
+      key: makeSelectionKey(meshId, thinIndex >= 0 ? thinIndex : undefined),
+    });
     this.syncMeasurePreview();
     this.processBuffer();
   }
 
-  /**
-   * World-space center of the rendered atom impostor.
-   * Prefer the live `instanceData` buffer so the dashed line anchors on
-   * the same coordinates the shader uses (`centerWorld = instanceData.xyz`).
-   */
-  private resolveAtomPosition(
-    thinIndex: number,
-    fallback: { x: number; y: number; z: number },
-  ): Vector3 {
-    if (thinIndex >= 0) {
-      const atomState = this.world.sceneIndex.meshRegistry.getAtomState();
-      const data = atomState?.buffers.get("instanceData");
-      if (data) {
-        const o = thinIndex * data.stride;
-        if (o + 2 < data.data.length) {
-          return new Vector3(data.data[o], data.data[o + 1], data.data[o + 2]);
-        }
-      }
-    }
-    return new Vector3(fallback.x, fallback.y, fallback.z);
-  }
-
   private processBuffer() {
-    const n = this.selectionBuffer.length;
+    const atoms = this.selectionBuffer.map((item) => item.id);
+    const n = atoms.length;
     if (n < 2) return;
 
     // `frame.box` hands out an owned copy; one serves every leg of this click.
     const box = this.app.system.frame.box;
+    const { measurements } = this.app;
     try {
-      // Always measure distance between last two
-      const last = this.selectionBuffer[n - 1];
-      const secondLast = this.selectionBuffer[n - 2];
-      this.createDistanceMeasurement(box, secondLast, last);
-
-      // Measure Angle if >= 3 (A-B-C)
-      if (n >= 3) {
-        const c = this.selectionBuffer[n - 1];
-        const b = this.selectionBuffer[n - 2];
-        const a = this.selectionBuffer[n - 3];
-        this.createAngleMeasurement(box, a, b, c);
-      }
-
-      // Measure Dihedral if >= 4 (A-B-C-D)
-      if (n >= 4) {
-        const d = this.selectionBuffer[n - 1];
-        const c = this.selectionBuffer[n - 2];
-        const b = this.selectionBuffer[n - 3];
-        const a = this.selectionBuffer[n - 4];
-        this.createDihedralMeasurement(box, a, b, c, d);
-      }
+      measurements.add("distance", atoms.slice(n - 2), box);
+      if (n >= 3) measurements.add("angle", atoms.slice(n - 3), box);
+      if (n >= 4) measurements.add("dihedral", atoms.slice(n - 4), box);
     } finally {
       box?.free();
     }
-
-    this.app.events.emit("measurements-change", undefined);
   }
 
   private syncMeasurePreview(): void {
@@ -329,200 +211,9 @@ class MeasureMode extends BaseMode {
     }
   }
 
-  // --- Measurement Creation ---
-
-  private createDistanceMeasurement(
-    box: Box | undefined,
-    start: BufferItem,
-    end: BufferItem,
-  ): void {
-    // Measure along the minimum-image displacement when a simbox is present
-    // (matches bond rendering). The line is drawn from the displayed start
-    // atom to `start + delta`, which is the image of `end` used for the value.
-    const delta = measureDisplacement(box, start.position, end.position);
-    const distance = delta.length();
-    const id = `measure_${Date.now()}_dist`;
-
-    const lineEnd = start.position.add(delta);
-    const line = this.createMeasurementLine(start.position, lineEnd);
-
-    const measurement: MeasurementData = {
-      id,
-      type: "distance",
-      atoms: [start.id, end.id],
-      visuals: [line],
-      value: distance,
-    };
-
-    const center = Vector3.Center(start.position, lineEnd);
-    const ink = getComputedStyle(this.app.canvas);
-    const overlay = TextLabelOverlay.create(
-      this.app.scene,
-      {
-        position: [center.x, center.y, center.z],
-        text: this.displayValue(measurement),
-        color: ink.getPropertyValue("--colorNeutralForeground1"),
-        background: ink.getPropertyValue("--colorNeutralBackground1"),
-        fontSize: parseFloat(ink.getPropertyValue("--fontSizeBase200")),
-      },
-      this.app.overlayManager.labelTexture,
-    );
-    measurement.label = {
-      overlay,
-      segment: { end: lineEnd, radius: MEASURE_LINE_RADIUS },
-    };
-    this.measurements.set(id, measurement);
-  }
-
-  private createAngleMeasurement(
-    box: Box | undefined,
-    a: BufferItem,
-    b: BufferItem,
-    c: BufferItem,
-  ): void {
-    // Visuals are owned by the intervening distance measurements (A–B, B–C).
-    const angleRad = measureAngle(box, a.position, b.position, c.position);
-
-    const id = `measure_${Date.now()}_ang`;
-
-    const measurement: MeasurementData = {
-      id,
-      type: "angle",
-      atoms: [a.id, b.id, c.id],
-      visuals: [],
-      value: angleRad,
-    };
-
-    this.measurements.set(id, measurement);
-  }
-
-  private createDihedralMeasurement(
-    box: Box | undefined,
-    a: BufferItem,
-    b: BufferItem,
-    c: BufferItem,
-    d: BufferItem,
-  ): void {
-    const angleRad = measureDihedral(
-      box,
-      a.position,
-      b.position,
-      c.position,
-      d.position,
-    );
-    if (angleRad === null) return;
-
-    const id = `measure_${Date.now()}_dihedral`;
-
-    const measurement: MeasurementData = {
-      id,
-      type: "dihedral",
-      atoms: [a.id, b.id, c.id, d.id],
-      visuals: [],
-      value: angleRad,
-    };
-
-    this.measurements.set(id, measurement);
-  }
-
-  /**
-   * Build a dashed connector whose endpoints land exactly on `start` / `end`.
-   *
-   * Uses short tubes (not `CreateDashedLines`) so:
-   * - endpoints cover the full interval (no residual gap at the far end)
-   * - the stroke has real world-space thickness (LinesMesh is 1 px and hard to see)
-   */
-  private createMeasurementLine(start: Vector3, end: Vector3): AbstractMesh {
-    const segments = buildDashedLineSegments(
-      start,
-      end,
-      MEASURE_DASH_LEN,
-      MEASURE_GAP_LEN,
-    );
-    const scene = this.world.scene;
-    const root = new Mesh("measurement_line", scene);
-    root.isPickable = false;
-    root.alwaysSelectAsActiveMesh = true;
-    root.renderingGroupId = 1;
-
-    const mat = new StandardMaterial("measurement_line_mat", scene);
-    mat.emissiveColor = new Color3(1, 1, 0);
-    mat.disableLighting = true;
-    mat.alpha = 0.95;
-    // Parent owns the material; disposing root cleans children + mat.
-    root.material = mat;
-
-    for (let i = 0; i < segments.length; i++) {
-      const [a, b] = segments[i];
-      if (Vector3.DistanceSquared(a, b) < 1e-12) continue;
-      const tube = MeshBuilder.CreateTube(
-        `measurement_dash_${i}`,
-        {
-          path: [a, b],
-          radius: MEASURE_LINE_RADIUS,
-          tessellation: 6,
-          cap: Mesh.CAP_ALL,
-        },
-        scene,
-      );
-      tube.material = mat;
-      tube.isPickable = false;
-      tube.parent = root;
-      tube.renderingGroupId = 1;
-    }
-
-    return root;
-  }
-
-  private formatDistance(distance: number): string {
-    let convertedDistance = distance;
-    let unitSymbol = "Å";
-
-    switch (this.distanceUnit) {
-      case "nanometer":
-        convertedDistance = distance / 10;
-        unitSymbol = "nm";
-        break;
-      case "picometer":
-        convertedDistance = distance * 100;
-        unitSymbol = "pm";
-        break;
-      default: // angstrom
-        unitSymbol = "Å";
-        break;
-    }
-
-    return `${convertedDistance.toFixed(this.precision)} ${unitSymbol}`;
-  }
-
-  private formatAngle(radians: number): string {
-    if (this.angleUnit === "degrees") {
-      const deg = radians * (180 / Math.PI);
-      return `${deg.toFixed(this.precision)}°`;
-    }
-    return `${radians.toFixed(this.precision)} rad`;
-  }
-
-  public updateAllLabels(): void {
-    for (const item of this.measurements.values())
-      item.label?.overlay.update({ text: this.displayValue(item) });
-    this.app.events.emit("measurements-change", undefined);
-  }
-
-  public hasMeasurements(): boolean {
-    return this.measurements.size > 0;
-  }
-
   public clearAllMeasurements(): void {
-    for (const measurement of this.measurements.values()) {
-      measurement.label?.overlay.dispose();
-      for (const v of measurement.visuals) {
-        v.dispose();
-      }
-    }
-    this.measurements.clear();
+    this.app.measurements.clear();
     this.clearSelectionBuffer();
-    this.app.events.emit("measurements-change", undefined);
   }
 
   protected override _on_press_escape(): void {
@@ -530,52 +221,13 @@ class MeasureMode extends BaseMode {
       this.clearSelectionBuffer();
       return;
     }
-    if (this.measurements.size > 0) {
+    if (this.app.measurements.items.length > 0) {
       this.clearAllMeasurements();
       return;
     }
     this.app.setMode("select");
     this.app.syncHighlightFromActive();
   }
-}
-
-/**
- * Split `[start, end]` into solid dash segments of fixed world length.
- * The final dash always reaches `end` so the visual anchors land exactly
- * on the measured points (unlike Babylon's count-based CreateDashedLines).
- */
-function buildDashedLineSegments(
-  start: Vector3,
-  end: Vector3,
-  dashLen: number,
-  gapLen: number,
-): Vector3[][] {
-  const dir = end.subtract(start);
-  const total = dir.length();
-  if (total < 1e-8) return [[start.clone(), end.clone()]];
-
-  const unit = dir.scale(1 / total);
-  const segments: Vector3[][] = [];
-  let cursor = 0;
-  while (cursor < total - 1e-8) {
-    const dashEnd = Math.min(cursor + dashLen, total);
-    segments.push([
-      start.add(unit.scale(cursor)),
-      start.add(unit.scale(dashEnd)),
-    ]);
-    if (dashEnd >= total - 1e-8) break;
-    cursor = dashEnd + gapLen;
-  }
-  // Guarantee the far endpoint is present even if a gap would have eaten it.
-  if (segments.length === 0) {
-    segments.push([start.clone(), end.clone()]);
-  } else {
-    const last = segments[segments.length - 1][1];
-    if (Vector3.DistanceSquared(last, end) > 1e-10) {
-      segments.push([last.clone(), end.clone()]);
-    }
-  }
-  return segments;
 }
 
 export { MeasureMode };

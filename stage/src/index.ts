@@ -3,6 +3,13 @@ import type { MolvisConfig } from "./config";
 
 import type { MolvisSetting } from "./settings";
 
+export {
+  type MeasureFormat,
+  type MeasurementKind,
+  Measurements,
+  type Reading,
+  type SavedMeasurements,
+} from "./measure/measurements";
 export { MeasureMode } from "./mode/measure";
 export { MOLVIS_VERSION } from "./version";
 

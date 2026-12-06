@@ -59,6 +59,12 @@ export async function hydrateProject(
   await app.applyPipeline({ fullRebuild: true });
   // After the draw: marks resolve their atoms against the restored scene.
   restoreOverlays(app, project.overlays);
+  const box = app.system.frame.box;
+  try {
+    app.measurements.restore(project.measurements, box);
+  } finally {
+    box?.free();
+  }
 
   app.events.emit("representation-change", view.representation);
   app.events.emit("material-change", view.materials);

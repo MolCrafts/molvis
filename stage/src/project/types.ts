@@ -18,6 +18,7 @@ import type {
   RepresentationStyle,
 } from "../artist/representation";
 import type { CameraPosePayload, CameraProjection } from "../camera/control";
+import type { SavedMeasurements } from "../measure/measurements";
 import type { NamedSelection } from "../scene/named_selections";
 import type { LayerStyle } from "../scene/representation_layers";
 import type {
@@ -180,4 +181,6 @@ export interface MolvisProject {
   objects: ProjectObject[];
   /** Overlays in the order they were added; derived ones are not saved. */
   overlays: ProjectOverlay[];
+  /** Measurements between primary atoms, measured again on load. */
+  measurements: SavedMeasurements;
 }

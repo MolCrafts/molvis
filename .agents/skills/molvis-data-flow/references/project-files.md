@@ -18,6 +18,8 @@ replayed on top, and view state restores the camera and appearance.
   added with `overlayManager.add(o, { derived: true })` and are not saved:
   the pipeline rebuilds them. A type no longer registered loads with a
   warning and is skipped.
+- `measurements`: the atoms of each distance, angle and dihedral on the
+  primary and the display format; values are measured again on load.
 - Saving reads only committed state: data comes from data sources, never
   from GPU buffers or an uncommitted edit overlay.
 

@@ -62,6 +62,7 @@ export async function serializeProject(
     settings: { grid: { ...app.settings.getGrid() } },
     objects: ordered,
     overlays: captureOverlays(app),
+    measurements: app.measurements.toSaved(),
   };
 }
 

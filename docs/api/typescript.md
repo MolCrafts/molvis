@@ -176,6 +176,14 @@ second atom/bond representation.
 | `setConfig(config: Partial<MolvisConfig>): void` | Apply a config delta. |
 | `save(): Promise<void>` | Trigger export. In the browser this downloads; in VSCode it writes through the extension host. |
 
+`app.measurements` holds the distances, angles and dihedrals between atoms of
+the primary object. Measure mode adds them by clicking atoms; they stay on the
+canvas after the mode ends, are measured again on every frame, are cleared
+when a new structure replaces the scene, and are saved in a project.
+`add(kind, atoms, box)`, `setFormat({distanceUnit, angleUnit, precision})`,
+`readings()` and `clear()` are its API; `measurements-change` fires on every
+change.
+
 ### Pipeline
 
 | Accessor | Purpose |

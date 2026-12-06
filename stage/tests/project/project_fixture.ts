@@ -4,6 +4,7 @@ import type { MolvisApp } from "../../src/app";
 import { BALL_AND_STICK } from "../../src/artist/representation";
 import { StyleManager } from "../../src/artist/style_manager";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
+import { Measurements } from "../../src/measure/measurements";
 import { OverlayManager } from "../../src/overlays/overlay_manager";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import type { Modifier } from "../../src/pipeline/modifier";
@@ -88,6 +89,12 @@ export function fakeApp() {
     primary,
     objects,
     syncAnchoredOverlay() {},
+    measurements: new Measurements(services.events, (atomId) => {
+      const meta = primary.sceneIndex.metaRegistry.atoms.getMeta(atomId);
+      return meta
+        ? new Vector3(meta.position.x, meta.position.y, meta.position.z)
+        : null;
+    }),
     system: primary.system,
     modifierPipeline: primary.pipeline,
     getBackgroundColor: () => values.background,
@@ -151,6 +158,10 @@ export function v3Project(pipeline: unknown[] = [], object = {}) {
     version: 3,
     settings: { grid: {} },
     overlays: [],
+    measurements: {
+      format: { distanceUnit: "angstrom", angleUnit: "degrees", precision: 2 },
+      items: [],
+    },
     objects: [
       {
         id: "primary",

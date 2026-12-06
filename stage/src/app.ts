@@ -1,4 +1,4 @@
-import { Color4, Engine } from "@babylonjs/core";
+import { Color4, Engine, Vector3 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { App } from "@molcrafts/molvis-core/app";
 import { cropToContent } from "@molcrafts/molvis-core/image-crop";
@@ -28,6 +28,8 @@ import { createMolvisDOM, registerWebComponents } from "./dom_helpers";
 import { EventEmitter, type MolvisEventMap } from "./events";
 import { FrameRenderScheduler } from "./frame_render_scheduler";
 import { disposeLoadedFile } from "./io";
+import { MeasurementView } from "./measure/measurement_view";
+import { Measurements } from "./measure/measurements";
 import { ModeManager, ModeType } from "./mode";
 import { SelectMode } from "./mode/select";
 import type { MenuItem, SceneHit } from "./mode/types";
@@ -141,6 +143,10 @@ export class MolvisApp implements App {
 
   // Overlay system
   public readonly overlayManager: OverlayManager;
+
+  /** Distances, angles and dihedrals between primary atoms; see MeasureMode. */
+  public readonly measurements: Measurements;
+  private readonly _measurementView: MeasurementView | null = null;
 
   // User settings (public API)
   public readonly settings: Settings;
@@ -263,10 +269,25 @@ export class MolvisApp implements App {
     this.objects = new MolecularScene(this);
     this.objects.adopt(this.primary);
 
+    this.measurements = new Measurements(this.events, (atomId) => {
+      const meta = this._world.sceneIndex.metaRegistry.atoms.getMeta(atomId);
+      return meta
+        ? new Vector3(meta.position.x, meta.position.y, meta.position.z)
+        : null;
+    });
+
     // Initialize GUI + interaction modes — skipped entirely when headless.
     // The render core above (engine, world, scene, pipeline, artist) is all a
     // semi-headless consumer needs for snapshots/animations.
     if (!headless) {
+      this._measurementView = new MeasurementView(
+        this._world.scene,
+        this._canvas,
+        this.overlayManager,
+        this.events,
+        this.measurements,
+      );
+
       // Initialize GUI
       this._guiManager = new GUIManager(this._container, this, this._config);
       this._guiManager.mount();
@@ -359,8 +380,9 @@ export class MolvisApp implements App {
       });
     }
     // Sync atom-anchored overlays from SceneIndex (canvas positions), not HEAD.
-    this.events.on("frame-rendered", () => {
+    this.events.on("frame-rendered", ({ box }) => {
       this._syncAnchoredOverlays();
+      this.measurements.refresh(box);
     });
   }
 
@@ -789,6 +811,7 @@ export class MolvisApp implements App {
     // clears modifier observers. Source-only dispose left Sessions alive.
     this.primary.pipeline.clear();
     disposeComputeRuntime();
+    this._measurementView?.dispose();
     this.overlayManager.dispose();
     this._guiManager?.unmount();
     this._lastRenderedFrame = null;
@@ -1442,6 +1465,7 @@ export class MolvisApp implements App {
     this.primary.selection.clearSelection();
     this.primary.highlighter.clearAll();
     this.overlayManager.clear();
+    this.measurements.clear();
     this.artist.clear();
     this.commandManager.clearHistory();
     this._modeManager?.switch_mode(ModeType.View);
@@ -1595,6 +1619,8 @@ export class MolvisApp implements App {
     meta?: DataSourceOptions,
   ): Promise<void> {
     await this._sceneSession.replaceScene(trajectory, meta);
+    // Measurements name atoms of the structure they were made on.
+    this.measurements.clear();
   }
 
   public async setTrajectory(

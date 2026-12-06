@@ -1,101 +1,38 @@
-import { getPluginHostModules, type PluginHostModules } from "./host_shared";
+import { satisfies, validRange } from "semver";
+import { installPluginHostModules } from "./host_shared";
 import type { MolvisPluginModule, PluginManifest } from "./types";
 
-let importMapReady = false;
-let pluginHostModules: PluginHostModules | undefined;
 /**
- * Bare host specifier → blob URL. These are process-wide singletons shared by
- * every plugin, created once, and are deliberately never revoked.
+ * Entry URL → the blob URL its source was imported from. A plugin is one ES
+ * module built with `pluginExternals` (host modules read from a global, no
+ * relative chunks), so the fetched file is imported unchanged.
  */
-const moduleBlobUrls = new Map<string, string>();
-/** Absolute source URL → rewritten blob URL (supports multi-chunk graphs). */
-const rewrittenModuleBlobs = new Map<string, string>();
-/** In-flight rewrite promises for cycle-safe parallel loads. */
-const rewriteInFlight = new Map<string, Promise<string>>();
+const entryBlobs = new Map<string, string>();
+
 /**
- * Entry URL → every chunk URL its graph pulled in, so unload can revoke them.
- *
- * Without this the rewritten blobs lived forever: each reload leaked a full
- * copy of the plugin's chunks, and the stale cache entry meant "Reload" also
- * re-imported the *old* source instead of re-fetching.
+ * Refuse a plugin whose manifest `molvis` range does not include the host
+ * version, or that states no valid range.
  */
-const graphChunks = new Map<string, Set<string>>();
-
-function buildModuleBlob(
-  spec: string,
-  exports: Record<string, unknown>,
-): string {
-  const existing = moduleBlobUrls.get(spec);
-  if (existing) return existing;
-
-  const hostKey = `__MOLVIS_PLUGIN_HOST_MODULES__`;
-  const g = globalThis as typeof globalThis & {
-    [key: string]: Record<string, Record<string, unknown>>;
-  };
-  if (!g[hostKey]) g[hostKey] = {};
-  g[hostKey][spec] = exports as Record<string, unknown>;
-
-  const lines: string[] = [
-    `const mod = globalThis[${JSON.stringify(hostKey)}][${JSON.stringify(spec)}];`,
-  ];
-
-  const keys = Object.keys(exports).filter(
-    (k) => k !== "default" && k !== "__esModule",
-  );
-  if ("default" in exports) {
-    lines.push(`export default mod.default ?? mod;`);
-  } else {
-    lines.push(`export default mod;`);
-  }
-  for (const key of keys) {
-    if (!/^[A-Za-z_$][\w$]*$/.test(key)) continue;
-    lines.push(`export const ${key} = mod[${JSON.stringify(key)}];`);
-  }
-
-  const blob = new Blob([lines.join("\n")], { type: "text/javascript" });
-  const url = URL.createObjectURL(blob);
-  moduleBlobUrls.set(spec, url);
-  return url;
-}
-
-export async function ensurePluginHostModules(): Promise<PluginHostModules> {
-  if (!pluginHostModules) {
-    pluginHostModules = await getPluginHostModules();
-  }
-  const modules = pluginHostModules;
-  if (importMapReady) return modules;
-  for (const [spec, mod] of Object.entries(modules)) {
-    buildModuleBlob(spec, mod as unknown as Record<string, unknown>);
-  }
-  importMapReady = true;
-  return modules;
-}
-
-async function rewriteBareImports(source: string): Promise<string> {
-  const modules = await ensurePluginHostModules();
-  const specs = Object.keys(modules);
-  let out = source;
-  for (const spec of specs) {
-    const blobUrl = moduleBlobUrls.get(spec);
-    if (!blobUrl) continue;
-    const escaped = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // Static: from"pkg" / from "pkg" / from 'pkg'
-    out = out.replace(
-      new RegExp(`(from\\s*)(['"])${escaped}\\2`, "g"),
-      `$1$2${blobUrl}$2`,
-    );
-    // Dynamic: import("pkg") — allow whitespace *and* block/line comments
-    // between `import(` and the string (TS builds often leave webpackIgnore
-    // comments on their own lines, which broke the old `\\s*`-only pattern).
-    out = out.replace(
-      new RegExp(
-        `import\\s*\\((\\s*(?:\\/\\*[\\s\\S]*?\\*\\/\\s*|\\/\\/[^\\n]*\\n\\s*)*)(['"])${escaped}\\2`,
-        "g",
-      ),
-      `import($1$2${blobUrl}$2`,
+export function checkHostCompatibility(
+  manifest: PluginManifest,
+  hostVersion: string,
+): void {
+  const range = manifest.molvis;
+  if (typeof range !== "string" || !range.trim()) {
+    throw new Error(
+      `Plugin ${manifest.id} manifest must state the molvis versions it supports as 'molvis' (a semver range)`,
     );
   }
-  return out;
+  if (validRange(range) === null) {
+    throw new Error(
+      `Plugin ${manifest.id} manifest 'molvis' is not a valid semver range: '${range}'`,
+    );
+  }
+  if (!satisfies(hostVersion, range, { includePrerelease: true })) {
+    throw new Error(
+      `Plugin ${manifest.id} requires molvis ${range}; this host is ${hostVersion}`,
+    );
+  }
 }
 
 async function fetchText(url: string): Promise<string> {
@@ -128,86 +65,9 @@ export async function fetchPluginManifest(
   }
   if (typeof m.name !== "string") m.name = m.id;
   if (typeof m.version !== "string") m.version = "0.0.0";
+  const host = await installPluginHostModules();
+  checkHostCompatibility(m, host["@molcrafts/molvis-stage"].MOLVIS_VERSION);
   return m;
-}
-
-const REL_IMPORT_RE = /(from\s*|import\s*\(\s*)(['"])(\.[^'"]+)\2/g;
-
-/**
- * Fetch a module graph starting at `url`, rewrite bare host imports to
- * shared blobs, and rewrite relative imports to recursively rewritten
- * chunk blobs. Returns a blob: URL ready for `import()`.
- */
-export async function rewriteModuleGraph(
-  url: string,
-  /** Entry that owns this graph; chunks are revoked together with it. */
-  owner: string = new URL(url).href,
-): Promise<string> {
-  const absolute = new URL(url).href;
-  let owned = graphChunks.get(owner);
-  if (!owned) {
-    owned = new Set();
-    graphChunks.set(owner, owned);
-  }
-  owned.add(absolute);
-
-  const cached = rewrittenModuleBlobs.get(absolute);
-  if (cached) return cached;
-
-  const inflight = rewriteInFlight.get(absolute);
-  if (inflight) return inflight;
-
-  const promise = (async () => {
-    // Reserve the key early so mutual imports don't loop forever.
-    // Temporary empty string is replaced before return.
-    rewrittenModuleBlobs.set(absolute, "");
-
-    const source = await fetchText(absolute);
-    let rewritten = await rewriteBareImports(source);
-
-    const relSpecs = new Set<string>();
-    for (const match of source.matchAll(REL_IMPORT_RE)) {
-      relSpecs.add(match[3]);
-    }
-
-    const relToBlob = new Map<string, string>();
-    await Promise.all(
-      [...relSpecs].map(async (rel) => {
-        const childAbs = new URL(rel, absolute).href;
-        const childBlob = await rewriteModuleGraph(childAbs, owner);
-        relToBlob.set(rel, childBlob);
-      }),
-    );
-
-    rewritten = rewritten.replace(
-      REL_IMPORT_RE,
-      (full, prefix: string, quote: string, rel: string) => {
-        const blob = relToBlob.get(rel);
-        if (!blob) return full;
-        return `${prefix}${quote}${blob}${quote}`;
-      },
-    );
-
-    // Pin the network entry URL for co-located assets (workers, .whl, all.json).
-    // rspack often freezes `import.meta.url` to a build-time file: path inside
-    // the plugin bundle, and blob modules would make it a blob: URL — both
-    // break Release/local flat assets next to plugin.js.
-    rewritten =
-      `globalThis.__MOLVIS_PLUGIN_ENTRY__=${JSON.stringify(absolute)};\n` +
-      rewritten;
-
-    const blob = new Blob([rewritten], { type: "text/javascript" });
-    const blobUrl = URL.createObjectURL(blob);
-    rewrittenModuleBlobs.set(absolute, blobUrl);
-    return blobUrl;
-  })();
-
-  rewriteInFlight.set(absolute, promise);
-  try {
-    return await promise;
-  } finally {
-    rewriteInFlight.delete(absolute);
-  }
 }
 
 function coercePluginModule(
@@ -247,37 +107,33 @@ function coercePluginModule(
   );
 }
 
-/**
- * Revoke every blob created for `entryUrl`'s module graph and drop it from
- * the rewrite cache, so the next load re-fetches the plugin's current source.
- *
- * Host singleton blobs (`moduleBlobUrls`) are intentionally left alone —
- * other plugins still import them.
- */
-export function releasePluginModuleGraph(entryUrl: string): void {
-  const owned = graphChunks.get(new URL(entryUrl).href);
-  if (!owned) return;
-  for (const chunk of owned) {
-    const blobUrl = rewrittenModuleBlobs.get(chunk);
-    if (blobUrl) URL.revokeObjectURL(blobUrl);
-    rewrittenModuleBlobs.delete(chunk);
-  }
-  graphChunks.delete(new URL(entryUrl).href);
+/** Revoke the blob `entryUrl` was imported from. */
+export function releasePluginModule(entryUrl: string): void {
+  const absolute = new URL(entryUrl).href;
+  const blobUrl = entryBlobs.get(absolute);
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  entryBlobs.delete(absolute);
 }
 
 /**
- * Load a plugin ESM entry (and any relative chunk graph it imports).
- * Bare imports of react / molvis-stage / molvis-core/molrs resolve to host singletons.
+ * Fetch a plugin's ES module entry and import it. Host modules are
+ * installed first, where the plugin's externals read them.
  */
 export async function loadPluginModule(
   entryUrl: string,
 ): Promise<MolvisPluginModule> {
-  await ensurePluginHostModules();
+  await installPluginHostModules();
   const absolute = new URL(entryUrl).href;
-  const blobUrl = await rewriteModuleGraph(entryUrl);
+  const source = await fetchText(absolute);
+  releasePluginModule(absolute);
+  const blobUrl = URL.createObjectURL(
+    new Blob([source], { type: "text/javascript" }),
+  );
+  entryBlobs.set(absolute, blobUrl);
   const g = globalThis as { __MOLVIS_PLUGIN_ENTRY__?: string };
   const prevEntry = g.__MOLVIS_PLUGIN_ENTRY__;
-  // Visible while the module body runs (capture PLUGIN_ENTRY_AT_LOAD).
+  // The entry's network URL, for a module body that locates co-located
+  // assets (workers, wheels): `import.meta.url` is the blob's.
   g.__MOLVIS_PLUGIN_ENTRY__ = absolute;
   try {
     const mod = (await import(
@@ -288,9 +144,11 @@ export async function loadPluginModule(
     } & Partial<MolvisPluginModule>;
     return coercePluginModule(mod);
   } catch (err) {
-    throw err instanceof Error
-      ? err
-      : new Error(`Failed to import plugin: ${String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Failed to import plugin ${absolute}: ${message}. A plugin entry is one ES module built with pluginExternals from @molcrafts/molvis-plugin: no bare host imports and no relative chunks.`,
+      { cause: err },
+    );
   } finally {
     g.__MOLVIS_PLUGIN_ENTRY__ = prevEntry;
   }

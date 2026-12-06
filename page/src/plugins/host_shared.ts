@@ -1,5 +1,5 @@
 /**
- * Shared host modules for plugin import-map injection.
+ * Shared host modules a plugin reads from {@link PLUGIN_HOST_GLOBAL}.
  *
  * The specifier list is {@link PluginHostModuleId} in
  * `@molcrafts/molvis-plugin`. This map must inject every id on that list, and
@@ -20,6 +20,7 @@ import * as MolvisElements from "@molcrafts/molvis-core/elements";
 import * as MolvisKeys from "@molcrafts/molvis-core/keys";
 import * as Molrs from "@molcrafts/molvis-core/molrs";
 import * as MolvisPlugin from "@molcrafts/molvis-plugin";
+import { PLUGIN_HOST_GLOBAL } from "@molcrafts/molvis-plugin";
 import * as React from "react";
 import * as JsxDevRuntime from "react/jsx-dev-runtime";
 import * as JsxRuntime from "react/jsx-runtime";
@@ -79,4 +80,40 @@ export function getPluginHostModules(): Promise<PluginHostModules> {
     "@molcrafts/molvis-stage/export-gltf": MolvisStageExportGltf,
   }));
   return pluginHostModulesPromise;
+}
+
+/**
+ * What a `var` external reads: the module's named exports, `default`, and
+ * `__esModule`, so the bundle's interop takes a default import from
+ * `default` and a named import from its property.
+ */
+function asExternal(module: object): Record<string, unknown> {
+  const record: Record<string, unknown> = { ...module };
+  record.default = "default" in module ? module.default : module;
+  record.__esModule = true;
+  return record;
+}
+
+/**
+ * Put `modules` where plugin builds read them (see `pluginExternals`),
+ * keeping any module already published under the same specifier.
+ */
+export function publishPluginHostModules(
+  modules: Readonly<Record<string, object>>,
+): void {
+  const g = globalThis as Record<string, unknown>;
+  const published = (g[PLUGIN_HOST_GLOBAL] ?? {}) as Record<string, unknown>;
+  g[PLUGIN_HOST_GLOBAL] = published;
+  for (const [id, mod] of Object.entries(modules)) {
+    published[id] ??= asExternal(mod);
+  }
+}
+
+/**
+ * Load the lazy peers and publish every host module. Idempotent.
+ */
+export async function installPluginHostModules(): Promise<PluginHostModules> {
+  const modules = await getPluginHostModules();
+  publishPluginHostModules(modules);
+  return modules;
 }

@@ -1,11 +1,13 @@
 /**
  * Host modules every page plugin must externalize at build time.
  *
- * The host loader injects the same bare specifiers. Both directions fail:
- * - externalized but not injected → bare specifier fails at runtime
- * - injected but not externalized → second copy of react/molrs/WASM
+ * The host installs each one on {@link PLUGIN_HOST_GLOBAL}, keyed by its
+ * specifier, before it imports a plugin; {@link pluginExternals} makes the
+ * plugin bundle read them from there. Both directions fail:
+ * - externalized but not installed → the bundle reads `undefined`
+ * - installed but not externalized → second copy of react/molrs/WASM
  *
- * The host's inject map is checked against this list at compile time
+ * The host's install map is checked against this list at compile time
  * (`page/src/plugins/host_shared.ts`), so drift is a type error, not a
  * runtime surprise.
  *
@@ -33,9 +35,23 @@ export const PLUGIN_HOST_MODULE_IDS = [
 
 export type PluginHostModuleId = (typeof PLUGIN_HOST_MODULE_IDS)[number];
 
-/** rspack/rsbuild `externals` map (specifier → specifier). */
+/** Where the host installs its shared modules, keyed by specifier. */
+export const PLUGIN_HOST_GLOBAL = "__MOLVIS_PLUGIN_HOST_MODULES__";
+
+/**
+ * rspack/rsbuild `externals` map: each host specifier becomes a `var`
+ * external reading {@link PLUGIN_HOST_GLOBAL}. The type prefix overrides any
+ * `externalsType`, so the bundle carries no bare host import and the host
+ * imports it unchanged.
+ *
+ * A plugin is one ES module (`performance.chunkSplit.strategy:
+ * "all-in-one"`): the host imports the fetched file as a blob, where a
+ * relative chunk import has nothing to resolve against.
+ */
 export const pluginExternals: Record<PluginHostModuleId, string> =
-  Object.fromEntries(PLUGIN_HOST_MODULE_IDS.map((id) => [id, id])) as Record<
-    PluginHostModuleId,
-    string
-  >;
+  Object.fromEntries(
+    PLUGIN_HOST_MODULE_IDS.map((id) => [
+      id,
+      `var globalThis.${PLUGIN_HOST_GLOBAL}[${JSON.stringify(id)}]`,
+    ]),
+  ) as Record<PluginHostModuleId, string>;

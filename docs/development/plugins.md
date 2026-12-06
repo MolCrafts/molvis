@@ -130,6 +130,9 @@ CDN/release URLs. Users install the **repo**, not this file’s path.
 }
 ```
 
+- **`molvis`** is required: the semver range of host versions the plugin
+  supports. The host refuses to load a plugin whose range does not include
+  its own version (or that states none), naming both in the error.
 - **Local serve:** `entry` stays `dist/plugin.js` next to the repo-root manifest
   (or serve `dist/` and use a local manifest there).
 - **Release packaging** (inline in the repo's `release.yml`): copies `dist/`
@@ -138,15 +141,23 @@ CDN/release URLs. Users install the **repo**, not this file’s path.
   non-rewritten manifest still loads. The template's `release.yml` already
   does this rewrite.
 
-### Multi-chunk
+### One module
 
-Host recursively rewrites **relative** imports under the entry URL into blob
-modules. Everything in `pluginExternals` must stay external (see Build rules).
-Workers for pyodide-kernel must sit next to `plugin.js` on the same Release.
+The host fetches `entry` and imports that file unchanged. A plugin is
+therefore **one ES module**: build it with
+`performance.chunkSplit.strategy: "all-in-one"` (no relative chunk imports)
+and with `pluginExternals` (no bare host imports — see Build rules). The
+import error names both rules when a bundle breaks one. Non-module assets
+(workers, wheels) sit next to `plugin.js` on the same Release; the module
+body finds them through `globalThis.__MOLVIS_PLUGIN_ENTRY__`, the entry's
+network URL while the body runs.
 ## Build rules
 
-Every module the host injects must be **external** in your bundle. Do not
-retype the list — import it:
+Every module the host shares must be **external** in your bundle. Do not
+retype the list — import it. Each entry is a `var` external reading
+`globalThis.__MOLVIS_PLUGIN_HOST_MODULES__["<specifier>"]` (`PLUGIN_HOST_GLOBAL`),
+where the host publishes its copy before importing the plugin; the `var`
+prefix overrides any `externalsType` in your config.
 
 ```ts
 // rsbuild.config.ts — import the externals subpath so Node does not
@@ -167,11 +178,11 @@ and `@molcrafts/molplot`.
 Both directions of a mismatch break something, which is why the list is code
 rather than prose:
 
-- **externalized but not injected** → the bare specifier fails at runtime.
-- **injected but not externalized** → a second copy of React/molrs/WASM, with
+- **externalized but not published** → the bundle reads `undefined`.
+- **published but not externalized** → a second copy of React/molrs/WASM, with
   class identities that are not `===` the host's.
 
-The host's inject map (`page/src/plugins/host_shared.ts`) is checked against
+The host's publish map (`page/src/plugins/host_shared.ts`) is checked against
 this list with `satisfies` at compile time, so the two cannot drift apart
 silently.
 

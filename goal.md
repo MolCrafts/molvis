@@ -457,8 +457,15 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       registerCategoricalTheme`、`api.overlays.registerType`，id 统一加 `plugin.<id>.` 命名空间并在卸载时注销。
       Python 不再用固定列表预先拒绝主题/调色板/表示 id，由前端校验。限制：插件格式只走整读，不进流式 worker；
       项目文件尚不保存 overlay（M7）。
-- [ ] 插件 manifest 的 `molvis` semver 范围强制校验；替换正则 import 改写为可靠的
+- [x] 插件 manifest 的 `molvis` semver 范围强制校验；替换正则 import 改写为可靠的
       import map 或打包约定。
+      ——manifest 的 `molvis` 改为必填，`checkHostCompatibility` 用 `semver` 校验（缺失、非法、范围不含宿主版本
+      均拒绝加载，错误同时给出要求与宿主版本）。正则改写全部删除，改为打包约定：`pluginExternals` 的每个宿主
+      模块都是 `var globalThis.__MOLVIS_PLUGIN_HOST_MODULES__["<id>"]` 外部（前缀覆盖 `externalsType`），宿主
+      `publishPluginHostModules` 先把带 `default`/`__esModule` 互操作的模块挂到该全局，插件为单文件 ES 模块
+      （all-in-one），加载器把取回的文件原样作为 blob 导入；违反约定时导入错误会指明两条规则。已用真实 rspack
+      构建一个玩具插件验证：产物无裸导入，默认与具名导入都解析到宿主模块（`page/tests/plugins/loader.test.ts`）。
+      注意：以旧 SDK 构建的插件（含裸导入）需用新 `@molcrafts/molvis-plugin` 重新构建。
 - [ ] VS Code 宿主加载插件，与 Web、Jupyter 行为一致。
 - [ ] 远程 modifier：Python 回调经现有二进制 Frame 通道参与管线求值（带缓存与超时）。
 - [ ] Python 侧扩展经 pip entry point 发现。

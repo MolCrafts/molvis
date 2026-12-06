@@ -59,8 +59,8 @@ export interface PluginManifest {
   id: string;
   name: string;
   version: string;
-  /** Semver range of host molvis; advisory only. */
-  molvis?: string;
+  /** Semver range of host molvis versions; the host refuses others. */
+  molvis: string;
   /** ESM entry relative to the package root, e.g. `dist/plugin.js`. */
   entry: string;
   description?: string;

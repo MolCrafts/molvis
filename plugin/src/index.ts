@@ -10,9 +10,13 @@
 // `export type *` drops values; the facade must forward these explicitly.
 export { Command, CommandManager } from "@molcrafts/molvis-core/command";
 export { EventEmitter } from "@molcrafts/molvis-core/events";
-export { ModifierCapability } from "@molcrafts/molvis-stage/plugin";
+export {
+  ModifierCapability,
+  SingleFrameReader,
+} from "@molcrafts/molvis-stage/plugin";
 export type * from "./contract";
 export {
+  PLUGIN_HOST_GLOBAL,
   PLUGIN_HOST_MODULE_IDS,
   type PluginHostModuleId,
   pluginExternals,

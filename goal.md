@@ -604,7 +604,20 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       "Create isosurface" 当成另一种类型，网格文件会挂上两个 Isosurface（现按类型去重、只遍历规范条目）。
       测试 `pipeline/modifier_types.test.ts`、`project/project_types.test.ts`、`pipeline/auto_attach.test.ts`、
       `python/tests/test_pipeline_rpc.py`；约定见 `.agents/skills/molvis-data-flow/references/project-files.md`。
-- [ ] 大数据源以引用（路径 / URL / mrec）保存，可选内嵌。
+- [x] 大数据源以引用（路径 / URL / mrec）保存，可选内嵌。
+      ——`DataSource.reference`（`{kind: "url"|"path", location, format, section?}`）记录数据从哪里可以再读一次，
+      由加载入口设置：`loadFileContent`/`loadMrecSource` 末参与 `loadFileStream` 的 `reference` 选项一路传到
+      `replaceScene`/augment 建出的数据源；mrec 存储的 frame 与 trajectory 两个分段各自带 `section`；extend（拼接）
+      不带引用。有引用的数据源默认只存引用、`frames` 为空，`serializeProject(app, {embed: true})` 同时内嵌帧
+      （页面导出对话框在场景含引用数据源时给出该选项）；内嵌副本保留引用，再存仍按引用。编辑过的数据
+      不再是文件内容：`Trajectory.replaceFrame` 记下 `edited`，引用随之失效、改为内嵌。加载时
+      （`project/source_reference.ts`）在动场景之前读入所有仅存引用的数据源：URL 直接 fetch，路径交给
+      `hydrateProject(app, doc, {readSource})`，同一位置只读一次；读不到的全部列在一条错误里，场景不变。
+      解析复用加载时的读取器（文本/二进制格式、mrec zip 或目录）。页面从链接（`?url=`/`?pdb=`）打开的结构
+      记录 `url` 引用；浏览器里拖放或选择的文件无法再读，照旧内嵌。测试
+      `stage/tests/project/project_references.test.ts`（存引用、可选内嵌、URL 回读、宿主读路径、缺失列名且场景
+      不变、编辑后改内嵌、非法引用）、`page/tests/lib/open-structure.test.ts`。限制：VS Code 与 Python 宿主尚未
+      提供 `readSource`，故不设路径引用（否则存出的项目无处可开）；引用回读走整读，不进流式 worker。
 - 验收：任意会话保存→重开→截图像素级一致（容差内）；重命名 modifier 显示名不影响旧文件。
 
 ## 4. 贯穿原则

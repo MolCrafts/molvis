@@ -44,6 +44,20 @@ export abstract class DataSource implements PipelineEntry {
    */
   public contributedBlocks: ReadonlyArray<string> = [];
 
+  private _reference: SourceReference | null = null;
+
+  /**
+   * Where this source's data can be read again, or null: a project saves a
+   * referenced source by its reference. Lapses once the data is edited.
+   */
+  get reference(): SourceReference | null {
+    return this.trajectory.edited ? null : this._reference;
+  }
+
+  set reference(reference: SourceReference | null) {
+    this._reference = reference;
+  }
+
   protected constructor(
     public readonly id: string,
     protected readonly _name: string,
@@ -110,13 +124,32 @@ export abstract class DataSource implements PipelineEntry {
 }
 
 /** Optional fields shared by the concrete data sources. */
+/**
+ * Where a source's data can be read again: a `url` is fetched; a `path`
+ * names a file the host that loaded it can read again (VS Code, a Python
+ * controller). A file opened in a browser has neither and is embedded.
+ */
+export interface SourceReference {
+  readonly kind: "url" | "path";
+  /** The URL, or the path as the host names it. */
+  readonly location: string;
+  /** Reader format (`FileFormat`), or `"mrec"` for an mrec store. */
+  readonly format: string;
+  /** The section of an mrec store this source holds. */
+  readonly section?: "frame" | "trajectory";
+}
+
+export const SOURCE_REFERENCE_KINDS = ["url", "path"] as const;
+
 export interface DataSourceOptions {
   filename?: string;
   sourceType?: DataSource["sourceType"];
   contributedBlocks?: ReadonlyArray<string>;
+  reference?: SourceReference;
 }
 
 function applyOptions(ds: DataSource, options: DataSourceOptions): void {
+  if (options.reference !== undefined) ds.reference = options.reference;
   if (options.filename !== undefined) ds.filename = options.filename;
   if (options.sourceType !== undefined) ds.sourceType = options.sourceType;
   if (options.contributedBlocks !== undefined) {

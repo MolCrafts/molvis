@@ -23,6 +23,7 @@ import {
   extendSourcesToTrajectory,
   FileDataSource,
   MemoryDataSource,
+  type SourceReference,
 } from "../pipeline/data_source";
 import { DrawBondModifier } from "../pipeline/draw_bond";
 import { MeshOverlayModifier } from "../pipeline/mesh_overlay";
@@ -242,6 +243,7 @@ async function augmentTrajectoryAsDataSource(
   meta: {
     filename: string;
     sourceType: DataSource["sourceType"];
+    reference?: SourceReference;
   },
   pickBondMapping?: PickBondMapping,
 ): Promise<void> {
@@ -456,6 +458,7 @@ async function installPrimaryTrajectory(
   dispose: () => void,
   filename: string,
   pickBondMapping?: PickBondMapping,
+  reference?: SourceReference,
 ): Promise<void> {
   disposeInFlightStream(app);
   // Defer the OUTGOING file's cleanup until AFTER replaceScene has swapped
@@ -468,7 +471,11 @@ async function installPrimaryTrajectory(
   appCleanups.delete(app);
   appCleanups.set(app, dispose);
 
-  await app.replaceScene(trajectory, { sourceType: "file", filename });
+  await app.replaceScene(trajectory, {
+    sourceType: "file",
+    filename,
+    reference,
+  });
 
   previousCleanup?.();
 
@@ -571,8 +578,10 @@ async function commitLoadedTrajectory(
   filename: string,
   mode: LoadMode,
   pickBondMapping?: PickBondMapping,
+  reference?: SourceReference,
 ): Promise<void> {
   if (mode === "extend") {
+    // The concatenation is no single file's content: it has no reference.
     await extendIntoScene(app, trajectory, dispose, filename, pickBondMapping);
     return;
   }
@@ -582,7 +591,7 @@ async function commitLoadedTrajectory(
       await augmentTrajectoryAsDataSource(
         app,
         trajectory,
-        { sourceType: "file", filename },
+        { sourceType: "file", filename, reference },
         pickBondMapping,
       );
     } catch (err) {
@@ -600,6 +609,7 @@ async function commitLoadedTrajectory(
     dispose,
     filename,
     pickBondMapping,
+    reference,
   );
 }
 
@@ -695,6 +705,7 @@ export async function loadFileContent(
   format?: FileFormat,
   mode: LoadMode = "replace",
   pickBondMapping?: PickBondMapping,
+  reference?: SourceReference,
 ): Promise<void> {
   if (typeof content === "string" || content instanceof Uint8Array) {
     const report = new LoadReport(app, filename, content.length);
@@ -712,6 +723,7 @@ export async function loadFileContent(
         filename,
         mode,
         pickBondMapping,
+        reference,
       );
       report.done();
     } catch (error) {
@@ -728,6 +740,7 @@ export async function loadFileContent(
     filename,
     mode,
     pickBondMapping,
+    reference,
   );
 }
 
@@ -765,7 +778,14 @@ export async function loadMrecSource(
   filename: string,
   mode: LoadMode = "replace",
   pickBondMapping?: PickBondMapping,
+  reference?: SourceReference,
 ): Promise<void> {
+  // Each section becomes its own source, read again from the same store.
+  const frameRef = reference && { ...reference, section: "frame" as const };
+  const trajectoryRef = reference && {
+    ...reference,
+    section: "trajectory" as const,
+  };
   const input: MrecStoreInput = isMrecDirectorySource(source)
     ? { kind: "files", files: await collectMrecDirectory(source) }
     : source;
@@ -799,6 +819,7 @@ export async function loadMrecSource(
       filename,
       mode,
       pickBondMapping,
+      frameRef,
     );
     app.events.emit("status-message", {
       text: `Loaded a snapshot from ${filename}`,
@@ -816,8 +837,9 @@ export async function loadMrecSource(
       filename,
       mode,
       pickBondMapping,
+      trajectoryRef,
     );
-    await addMrecFrameOverlay(app, frameSection, filename);
+    await addMrecFrameOverlay(app, frameSection, filename, frameRef);
     return;
   }
 
@@ -852,6 +874,7 @@ export async function loadMrecSource(
         filename,
         mode,
         pickBondMapping,
+        frameRef,
       );
       return;
     }
@@ -873,6 +896,7 @@ export async function loadMrecSource(
     filename,
     mode,
     pickBondMapping,
+    trajectoryRef,
   );
   if (mode === "augment" && (trajectory.length ?? 0) <= 1) {
     // A single-frame augment lands as a MemoryDataSource holding frame 0;
@@ -880,7 +904,7 @@ export async function loadMrecSource(
     // data source still holds the one it copied out of the LRU).
     void runtime.close();
   }
-  await addMrecFrameOverlay(app, frameSection, filename);
+  await addMrecFrameOverlay(app, frameSection, filename, frameRef);
   app.events.emit("status-message", {
     text: `Loaded ${trajectory.indexedLength} frame(s) from ${filename}`,
     type: "info",
@@ -900,12 +924,14 @@ async function addMrecFrameOverlay(
   app: Molvis,
   frame: Frame | undefined,
   filename: string,
+  reference: SourceReference | undefined,
 ): Promise<void> {
   if (!frame) return;
   await app.addDataSource(
     new MemoryDataSource(frame, {
       sourceType: "file",
       filename: `${filename} (frame)`,
+      reference,
     }),
   );
 }
@@ -960,6 +986,8 @@ export interface LoadFileStreamOptions {
   signal?: AbortSignal;
   /** Sidecar cache key. Hosts that already indexed near the data pass this. */
   fingerprint?: string;
+  /** Where the file can be read again; a project saves the source by it. */
+  reference?: SourceReference;
 }
 
 export interface LoadFileStreamResult {
@@ -1125,7 +1153,7 @@ export async function loadFileStream(
       await augmentTrajectoryAsDataSource(
         app,
         trajectory,
-        { sourceType: "file", filename },
+        { sourceType: "file", filename, reference: options.reference },
         pickBondMapping,
       );
     } catch (err) {
@@ -1166,6 +1194,7 @@ export async function loadFileStream(
     streamDispose,
     filename,
     pickBondMapping,
+    options.reference,
   );
   return { runtime };
 }

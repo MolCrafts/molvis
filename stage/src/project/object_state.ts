@@ -27,6 +27,12 @@ import { Trajectory } from "../system/trajectory";
 import { logger } from "../utils/logger";
 import { frameToPortable, portableToFrame } from "./portable_frame";
 import {
+  contentFor,
+  readsReference,
+  type SourceContent,
+  sourceFromReference,
+} from "./source_reference";
+import {
   DATA_SOURCE_TYPE,
   type ProjectDataSourcePayload,
   type ProjectObject,
@@ -34,16 +40,21 @@ import {
   type ProjectTransform,
 } from "./types";
 
-/** `object` as a project stores it: committed pipeline, not edit overlays. */
+/**
+ * `object` as a project stores it: committed pipeline, not edit overlays. A
+ * source that can be read again is saved by its reference, with its frames
+ * only when `embed`.
+ */
 export async function captureObject(
   object: MolecularObject,
+  embed: boolean,
 ): Promise<ProjectObject> {
   const pipeline: ProjectPipelineEntry[] = [];
   for (const entry of object.pipeline.getEntries()) {
     if (entry instanceof Session) continue;
     pipeline.push(
       entry instanceof DataSource
-        ? await captureSource(entry)
+        ? await captureSource(entry, embed)
         : captureModifier(entry as Modifier),
     );
   }
@@ -60,11 +71,17 @@ export async function captureObject(
   };
 }
 
-async function captureSource(ds: DataSource): Promise<ProjectPipelineEntry> {
+async function captureSource(
+  ds: DataSource,
+  embed: boolean,
+): Promise<ProjectPipelineEntry> {
+  const { reference } = ds;
   const frames = [];
-  for (let i = 0; i < ds.frameCount; i++) {
-    await ds.preload(i);
-    frames.push(frameToPortable(ds.cachedFrame));
+  if (embed || reference === null) {
+    for (let i = 0; i < ds.frameCount; i++) {
+      await ds.preload(i);
+      frames.push(frameToPortable(ds.cachedFrame));
+    }
   }
   const dataSource: ProjectDataSourcePayload = {
     typeName: ds.constructor.name,
@@ -72,6 +89,7 @@ async function captureSource(ds: DataSource): Promise<ProjectPipelineEntry> {
     sourceType: ds.sourceType,
     contributedBlocks: [...ds.contributedBlocks],
     frames,
+    ...(reference === null ? {} : { reference: { ...reference } }),
   };
   return {
     id: ds.id,
@@ -120,12 +138,20 @@ export interface PreparedObject {
   restoreInto(object: MolecularObject): Promise<void>;
 }
 
-/** Build and check everything `saved` needs; throws naming what is wrong. */
-export function prepareObject(saved: ProjectObject): PreparedObject {
+/**
+ * Build and check everything `saved` needs; throws naming what is wrong.
+ * `read` holds the content of the sources saved by reference only.
+ */
+export async function prepareObject(
+  saved: ProjectObject,
+  read: ReadonlyMap<string, SourceContent>,
+): Promise<PreparedObject> {
   const where = `project: object "${saved.id}"`;
-  const sources = saved.pipeline
-    .filter((entry) => entry.type === DATA_SOURCE_TYPE)
-    .map((entry) => ({ entry, ds: materializeSource(entry) }));
+  const sources: { entry: ProjectPipelineEntry; ds: DataSource }[] = [];
+  for (const entry of saved.pipeline) {
+    if (entry.type !== DATA_SOURCE_TYPE) continue;
+    sources.push({ entry, ds: await materializeSource(entry, read) });
+  }
   const modifiers = saved.pipeline
     .filter((entry) => entry.type !== DATA_SOURCE_TYPE)
     .map((entry) => ({ entry, mod: restoreModifier(entry) }));
@@ -268,8 +294,15 @@ function warnOrphanPolyhedra(loaded: readonly Modifier[]): void {
   }
 }
 
-function materializeSource(entry: ProjectPipelineEntry): DataSource {
+async function materializeSource(
+  entry: ProjectPipelineEntry,
+  read: ReadonlyMap<string, SourceContent>,
+): Promise<DataSource> {
   const payload = entry.dataSource;
+  if (payload?.reference && readsReference(payload)) {
+    const { reference } = payload;
+    return sourceFromReference(payload, reference, contentFor(read, reference));
+  }
   if (!payload || payload.frames.length === 0) {
     return new MemoryDataSource(new Frame(), {
       filename: payload?.filename ?? "Empty Scene",
@@ -282,11 +315,14 @@ function materializeSource(entry: ProjectPipelineEntry): DataSource {
     portableToFrame(pf, `project.dataSource[${entry.id}].frames[${i}]`),
   );
 
+  // An embedded copy keeps its reference: saving again stays referenced.
+  const reference = payload.reference;
   if (payload.typeName === "FileDataSource" || frames.length > 1) {
     return new FileDataSource(new Trajectory(frames), {
       filename: payload.filename || "trajectory",
       sourceType: payload.sourceType === "file" ? "file" : "backend",
       contributedBlocks: payload.contributedBlocks,
+      reference,
     });
   }
 
@@ -294,5 +330,6 @@ function materializeSource(entry: ProjectPipelineEntry): DataSource {
     filename: payload.filename || "Scene",
     sourceType: payload.sourceType === "empty" ? "backend" : payload.sourceType,
     contributedBlocks: payload.contributedBlocks,
+    reference,
   });
 }

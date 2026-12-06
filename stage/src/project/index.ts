@@ -1,4 +1,4 @@
-export { hydrateProject } from "./hydrate";
+export { type HydrateOptions, hydrateProject } from "./hydrate";
 export { upgradeProject } from "./migrate";
 export {
   listProjectStates,
@@ -9,7 +9,12 @@ export {
   frameToPortable,
   portableToFrame,
 } from "./portable_frame";
-export { serializeProject, serializeProjectJson } from "./serialize";
+export {
+  type SerializeOptions,
+  serializeProject,
+  serializeProjectJson,
+} from "./serialize";
+export type { SourceContent, SourceReader } from "./source_reference";
 export {
   DATA_SOURCE_TYPE,
   isProjectPath,

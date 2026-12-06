@@ -626,6 +626,7 @@ export {
   extendSourcesToTrajectory,
   FileDataSource,
   MemoryDataSource,
+  type SourceReference,
 } from "./pipeline/data_source";
 export { DrawAtomModifier } from "./pipeline/draw_atom";
 export { DrawBondModifier } from "./pipeline/draw_bond";
@@ -720,6 +721,7 @@ export {
 export {
   DATA_SOURCE_TYPE,
   downloadProjectJson,
+  type HydrateOptions,
   hydrateProject,
   isProjectPath,
   listProjectStates,
@@ -731,6 +733,8 @@ export {
   type ProjectPipelineEntry,
   type ProjectStateProvider,
   registerProjectState,
+  type SerializeOptions,
+  type SourceReader,
   serializeProject,
   serializeProjectJson,
   upgradeProject,

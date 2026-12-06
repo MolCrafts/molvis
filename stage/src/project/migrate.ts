@@ -11,6 +11,7 @@ import { DEFAULT_MEASURE_FORMAT, Measurements } from "../measure/measurements";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
 import type { NamedSelection } from "../scene/named_selections";
 import { DEFAULT_SETTING, type GridConfig, Settings } from "../settings";
+import { checkReference } from "./source_reference";
 import {
   DATA_SOURCE_TYPE,
   MOLVIS_PROJECT_FORMAT,
@@ -327,8 +328,13 @@ function checkEntry(raw: unknown, where: string): ProjectPipelineEntry {
   if (params !== undefined && !isRecord(params)) {
     throw new Error(`${where}.params must be an object`);
   }
-  if (type === DATA_SOURCE_TYPE && !isRecord(raw.dataSource)) {
-    throw new Error(`${where}.dataSource must be an object`);
+  if (type === DATA_SOURCE_TYPE) {
+    if (!isRecord(raw.dataSource)) {
+      throw new Error(`${where}.dataSource must be an object`);
+    }
+    if (raw.dataSource.reference !== undefined) {
+      checkReference(raw.dataSource.reference, `${where}.dataSource.reference`);
+    }
   }
   return raw as unknown as ProjectPipelineEntry;
 }

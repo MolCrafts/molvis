@@ -111,6 +111,7 @@ export class Trajectory {
   private _knownLength: number | null;
   private _indexComplete: boolean;
   private _providerOverrides = new Map<number, Frame>();
+  private _edited = false;
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
     // Copy, never alias: `dropOldestFrame` and `addFrame` mutate these arrays,
@@ -599,6 +600,14 @@ export class Trajectory {
   }
 
   /**
+   * Whether a frame was replaced since the trajectory was read: its frames
+   * are no longer what its file holds.
+   */
+  get edited(): boolean {
+    return this._edited;
+  }
+
+  /**
    * Replace a frame at the specified index.
    * NOTE: This mutates the trajectory in place for performance — it is called
    * on every pipeline-driven visual update. The caller (System.updateCurrentFrame)
@@ -608,6 +617,7 @@ export class Trajectory {
     if (index < 0 || index >= this._indexedLength) {
       return false;
     }
+    this._edited = true;
 
     if (this._asyncProvider) {
       // Edits survive LRU eviction and invalidate the provider's section ids.

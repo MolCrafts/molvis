@@ -25,6 +25,15 @@ replayed on top, and view state restores the camera and appearance.
   provider's `restore` runs last — with `undefined` when the project holds
   nothing for it — and state whose plugin is not loaded is skipped with a
   warning (and dropped on the next save).
+- Sources saved by reference: a source whose `DataSource.reference` is set
+  (`{kind: "url" | "path", location, format, section?}`, passed as the last
+  argument of `loadFileContent` / `loadMrecSource` or `reference` in
+  `loadFileStream` options) is saved without its frames;
+  `serializeProject(app, {embed: true})` saves them as well. The reference
+  lapses once the source's trajectory is edited (`Trajectory.edited`), and an
+  extend load (a concatenation) has none, so both are embedded. The page sets
+  `url` for structures opened from a link; a file picked or dropped in a
+  browser cannot be read again and is always embedded.
 - Saving reads only committed state: data comes from data sources, never
   from GPU buffers or an uncommitted edit overlay.
 
@@ -33,7 +42,10 @@ replayed on top, and view state restores the camera and appearance.
 `hydrateProject` upgrades and checks the whole document, then builds every
 object (`prepareObject` in `stage/src/project/object_state.ts`: sources from
 frames, modifiers from types, dry runs of selections and layers) before it
-replaces anything; a bad file leaves the scene as it was. Sources are added
+replaces anything; a bad file leaves the scene as it was. Sources saved by
+reference only are read first (`project/source_reference.ts`): a `url` is
+fetched, a `path` goes to `hydrateProject(app, doc, {readSource})`; one
+error names every source that could not be read. Sources are added
 raw — the saved pipeline already holds the draws auto-attach once made — and
 the playhead is the first source unless a longer trajectory file follows.
 Other objects are dropped and rebuilt with `app.objects.create`. A file

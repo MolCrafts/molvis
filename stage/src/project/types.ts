@@ -19,6 +19,7 @@ import type {
 } from "../artist/representation";
 import type { CameraPosePayload, CameraProjection } from "../camera/control";
 import type { SavedMeasurements } from "../measure/measurements";
+import type { SourceReference } from "../pipeline/data_source";
 import type { NamedSelection } from "../scene/named_selections";
 import type { LayerStyle } from "../scene/representation_layers";
 import type {
@@ -62,8 +63,13 @@ export interface ProjectDataSourcePayload {
   filename: string;
   sourceType: "file" | "empty" | "backend";
   contributedBlocks: string[];
-  /** Length-1+ trajectory as portable frames (required for memory DS). */
+  /**
+   * The source's frames. Empty when it is saved by {@link reference} only:
+   * a load reads them from there.
+   */
   frames: PortableFrame[];
+  /** Where the data can be read again; see `DataSource.reference`. */
+  reference?: SourceReference;
 }
 
 export interface ProjectPipelineEntry {

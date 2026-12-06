@@ -12,6 +12,15 @@ import { upgradeProject } from "./migrate";
 import { prepareObject } from "./object_state";
 import { restoreOverlays } from "./overlay_state";
 import { restoreProjectStates } from "./plugin_state";
+import { readReferencedSources, type SourceReader } from "./source_reference";
+
+export interface HydrateOptions {
+  /**
+   * Reads the sources saved by a `path` reference (a URL is fetched);
+   * without one, such a project cannot load.
+   */
+  readSource?: SourceReader;
+}
 
 /**
  * Replace the current scene with a project document. The whole document is
@@ -21,10 +30,18 @@ import { restoreProjectStates } from "./plugin_state";
 export async function hydrateProject(
   app: MolvisApp,
   document: unknown,
+  options?: HydrateOptions,
 ): Promise<void> {
   ModifierRegistry.initialize();
   const project = upgradeProject(document);
-  const prepared = project.objects.map(prepareObject);
+  const read = await readReferencedSources(
+    project.objects.flatMap((object) => object.pipeline),
+    options?.readSource,
+  );
+  const prepared = [];
+  for (const object of project.objects) {
+    prepared.push(await prepareObject(object, read));
+  }
   const { view, settings } = project;
 
   for (const object of app.objects.objects) {

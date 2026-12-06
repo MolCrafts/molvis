@@ -4,6 +4,7 @@ import {
   fetchStructureFile,
   filenameFromUrl,
   normalizePdbId,
+  originOf,
   parseStructureSourceFromParams,
   rcsbPdbUrl,
   resolveOpenInput,
@@ -67,6 +68,12 @@ describe("fetchStructureFile", () => {
     );
     expect(file.name).toBe("tiny.xyz");
     expect(file.size).toBe(3);
+    // A project saves what was opened from here by its URL.
+    expect(originOf(file)).toEqual({
+      kind: "url",
+      location: "https://ex.test/tiny.xyz",
+    });
+    expect(originOf(new File([], "dropped.xyz"))).toBeUndefined();
   });
 });
 

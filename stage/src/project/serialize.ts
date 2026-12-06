@@ -18,14 +18,24 @@ import {
   type MolvisProject,
 } from "./types";
 
+export interface SerializeOptions {
+  title?: string;
+  /**
+   * Also save the frames of sources that can be read again (a URL, a host
+   * path): the project then opens on its own. Default: such sources are
+   * saved by reference only.
+   */
+  embed?: boolean;
+}
+
 /** Build a project snapshot from every object's committed pipeline + view. */
 export async function serializeProject(
   app: MolvisApp,
-  options?: { title?: string },
+  options?: SerializeOptions,
 ): Promise<MolvisProject> {
   const objects = [];
   for (const object of app.objects.objects) {
-    objects.push(await captureObject(object));
+    objects.push(await captureObject(object, options?.embed ?? false));
   }
   const primary = objects.find((object) => object.id === app.primary.id);
   if (!primary?.pipeline.some((e) => e.type === DATA_SOURCE_TYPE)) {
@@ -71,7 +81,7 @@ export async function serializeProject(
 /** JSON string for download / IDB (pretty-printed). */
 export async function serializeProjectJson(
   app: MolvisApp,
-  options?: { title?: string },
+  options?: SerializeOptions,
 ): Promise<string> {
   const project = await serializeProject(app, options);
   return `${JSON.stringify(project, null, 2)}\n`;

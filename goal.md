@@ -364,7 +364,14 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       在共享 compute worker 上作为 `surface` 作业运行，取消即放弃等待并撤销排队作业
       （`stage/tests/pipeline/pipeline_present.test.ts`：被取代运行不绘制、evaluate 不绘制且不破坏缓存、
       worker 表面可取消）。
-- [ ] `evaluate(frame=k)`：跨帧 modifier、时序面板、分析面板消费管线输出。
+- [x] `evaluate(frame=k)`：跨帧 modifier、时序面板、分析面板消费管线输出。
+      ——`PipelineContext.upstreamAt(k)` 在第 k 帧求值当前步骤之前的管线（不呈现，独立步骤缓存与合成头记忆），
+      Smooth trajectory、Displacement vectors、Freeze property、Generate trajectory lines 改读它而非原始轨迹
+      （Freeze 不再依赖“先看到哪一帧”，固定取上游第 0 帧）。`PipelineTrajectory` 把管线求值包成分析帧源，
+      通用分析（worker 与主线程两条路线）、RDF、MSD 均改读它；质心/回转半径直接显示步骤发布的表格。
+      选区生产者发布 `<id>.count`；步骤属性面板新增 “Over frames” 区块，用 `evaluateSeries` 逐帧求值所选属性并
+      绘制折线，可停止（`stage/tests/pipeline/pipeline_evaluate.test.ts`：位移/平滑/冻结读上游、选区计数、
+      `PipelineTrajectory`、序列；`page/tests/ui/step_series.test.ts`）。
 - [x] 由 schema 自动生成 modifier 属性面板；手写面板只保留确需定制的少数。
       ——`page/src/ui/modes/view/modifiers/SchemaParamsPanel.tsx` + `SchemaParamField.tsx` 按参数种类生成
       表单（数值用 `NumericSetting`，列表可增删，记录分组，可空字段清空即 null），提交走 `setParams`，

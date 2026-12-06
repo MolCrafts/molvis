@@ -65,8 +65,15 @@ export class DisplacementVectorsModifier extends BaseModifier {
     this._referenceFrame = Math.max(0, Math.floor(i));
   }
 
-  apply(input: Frame, context: PipelineContext): Frame {
+  /** Measures from the upstream output at the reference frame. */
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!input.has("atoms")) return input;
+    // Read the reference first: evaluating it may grow WASM memory, which
+    // detaches any coordinate view taken before.
+    const refFrame =
+      this._referenceFrame === context.frameIndex
+        ? input
+        : await context.upstreamAt(this._referenceFrame);
     const atoms = input.get("atoms");
     const coords = viewAtomCoords(atoms);
     if (!coords?.x || !coords.y || !coords.z) {
@@ -74,26 +81,6 @@ export class DisplacementVectorsModifier extends BaseModifier {
       return input;
     }
     const n = atoms.nRows;
-
-    const traj = context.object?.system?.trajectory;
-    let refFrame: Frame | null = null;
-    if (traj && typeof traj.get === "function") {
-      try {
-        refFrame = traj.get(this._referenceFrame) ?? null;
-      } catch {
-        refFrame = null;
-      }
-    }
-    if (!refFrame) {
-      // Unit tests / no traj: zero displacement
-      return writeDisplacement(
-        input,
-        n,
-        new Float64Array(n),
-        new Float64Array(n),
-        new Float64Array(n),
-      );
-    }
 
     const refAtoms = refFrame.has("atoms") ? refFrame.get("atoms") : undefined;
     const refCoords = refAtoms ? viewAtomCoords(refAtoms) : null;

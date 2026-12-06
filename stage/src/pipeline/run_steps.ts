@@ -31,6 +31,10 @@ export interface StepRun {
   readonly cache: StepCache;
   /** A step's validation: its errors, or `null` when it is valid. */
   readonly onValidated: (modifier: Modifier, errors: string[] | null) => void;
+  /** Stop before this step (an upstream evaluation), or run them all. */
+  readonly before: Modifier | null;
+  /** The output of the steps before `before` at another frame. */
+  readonly upstream: (frameIndex: number, before: Modifier) => Promise<Frame>;
 }
 
 /**
@@ -56,6 +60,7 @@ export async function runSteps(
   const atomCount = atomsBlock?.nRows ?? 0;
 
   for (const modifier of executionOrder(modifiers)) {
+    if (modifier === run.before) break;
     if (!modifier.enabled) continue;
     if (signal.aborted) throw new PipelineCancelledError();
     if (!run.present && modifier.capabilities.has(ModifierCapability.Draws)) {
@@ -104,6 +109,7 @@ export async function runSteps(
             ? object.services.styleManager.getCategoricalStrategy()
             : null,
         );
+    context.upstreamAt = (index) => run.upstream(index, modifier);
     const reused = key === null ? undefined : cache.lookup(modifier.id, key);
     if (reused) {
       frame = cache.replay(reused, context);
@@ -138,6 +144,10 @@ export async function runSteps(
 
     if (isSelectionProducer(modifier)) {
       context.outputs.selections.set(modifier.id, context.currentSelection);
+      context.outputs.attributes.set(
+        `${modifier.id}.count`,
+        context.currentSelection.count(),
+      );
     }
   }
   return { frame, context };

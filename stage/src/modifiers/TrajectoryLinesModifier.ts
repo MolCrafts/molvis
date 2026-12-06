@@ -112,18 +112,18 @@ export class TrajectoryLinesModifier extends BaseModifier {
     this._opacity = Math.max(0, Math.min(1, v));
   }
 
-  apply(input: Frame, context: PipelineContext): Frame {
+  /** Traces the upstream output of every `frameStride`-th frame. */
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!this.enabled) return input;
 
-    const traj = context.object?.system?.trajectory;
-    if (!traj || typeof traj.length !== "number" || traj.length < 2) {
+    const len = context.object?.system?.trajectory.indexedLength ?? 0;
+    if (len < 2) {
       logger.warn("Generate trajectory lines: need trajectory with ≥2 frames");
       return input;
     }
 
     if (!input.has("atoms")) return input;
-    const atoms = input.get("atoms");
-    const n = atoms.nRows;
+    const n = input.get("atoms").nRows;
 
     let atomIndices: number[];
     if (this._onlySelection) {
@@ -142,32 +142,23 @@ export class TrajectoryLinesModifier extends BaseModifier {
       atomIndices = atomIndices.slice(0, this._maxAtoms);
     }
 
-    const frames: Array<{
-      x: ArrayLike<number>;
-      y: ArrayLike<number>;
-      z: ArrayLike<number>;
-    }> = [];
-    const len = traj.length;
-    for (let f = 0; f < len; f++) {
-      let fr: Frame | null = null;
-      try {
-        fr = traj.get(f) ?? null;
-      } catch {
-        fr = null;
-      }
-      if (!fr) continue;
+    // Copied out of each frame: the next evaluation may grow WASM memory and
+    // detach a view.
+    const frames: Array<{ x: Float64Array; y: Float64Array; z: Float64Array }> =
+      [];
+    for (let f = 0; f < len; f += this._frameStride) {
+      const fr = await context.upstreamAt(f);
       if (!fr.has("atoms")) continue;
-      const atomsBlock = fr.get("atoms");
-      const coords = viewAtomCoords(atomsBlock);
+      const coords = viewAtomCoords(fr.get("atoms"));
       if (!coords?.x || !coords.y || !coords.z) continue;
-      frames.push({ x: coords.x, y: coords.y, z: coords.z });
+      frames.push({
+        x: Float64Array.from(coords.x),
+        y: Float64Array.from(coords.y),
+        z: Float64Array.from(coords.z),
+      });
     }
 
-    const trajLines = buildTrajectoryLines(
-      frames,
-      atomIndices,
-      this._frameStride,
-    );
+    const trajLines = buildTrajectoryLines(frames, atomIndices, 1);
     const lines = trajLines.map((tl) => {
       const poly: Array<{ x: number; y: number; z: number }> = [];
       for (let i = 0; i < tl.path.length; i += 3) {

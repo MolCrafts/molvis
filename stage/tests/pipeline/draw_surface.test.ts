@@ -60,6 +60,7 @@ function context(
     postRenderEffects: [],
     outputs: Object.assign(new PipelineOutputs(), { surfaces: parts }),
     signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
     frameIndex: 0,
     object: { artist } as never,
     changeKind: "full",

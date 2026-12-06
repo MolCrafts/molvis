@@ -39,6 +39,11 @@ description: Maintain MolVis source ingestion, trajectory streaming, mrec reader
   worker (`compute/protocol.ts`; Molecular surface is the `surface` job,
   built by `algo/surface/molecular_surface_build.ts`) and pass the signal
   on.
+- A step that needs another frame reads `await context.upstreamAt(k)`: the
+  steps before it evaluated at k, never the raw trajectory. Analysis walks
+  `new PipelineTrajectory(object)`, and `evaluateSeries(object, key, frames)`
+  reads one published attribute per frame; both evaluate without presenting.
+  A selection producer publishes `<id>.count`.
 - Use `DType` from `stage/src/utils/dtype.ts` for column dispatch. Preserve
   concrete storage widths, domain IDs, and metadata rather than guessing types.
 - Keep derived transforms immutable. For WASM ownership, read

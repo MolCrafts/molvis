@@ -17,6 +17,7 @@ import {
   type FrameRange,
   type Molvis,
   type PairRepresentation,
+  PipelineTrajectory,
   RDF_ANALYSIS_ID,
   type RdfResult,
   type RdfTrajectoryResult,
@@ -573,7 +574,9 @@ export function RdfPanel({
     requestAnimationFrame(() => {
       void (async () => {
         try {
-          const trajectory = app.system.trajectory;
+          // What the pipeline computes, so the measurement sees the atoms
+          // the canvas shows.
+          const trajectory = new PipelineTrajectory(app.primary);
           const noHistogram =
             trajectoryLength === 0
               ? "Load a trajectory first."

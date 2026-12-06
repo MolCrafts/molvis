@@ -18,7 +18,7 @@ function frameAt(x: number): Frame {
 }
 
 describe("SmoothTrajectoryModifier", () => {
-  test("averages neighboring frames", () => {
+  test("averages neighboring frames", async () => {
     const frames = [frameAt(0), frameAt(3), frameAt(6)];
     const traj = new Trajectory(frames);
     const app = {
@@ -28,15 +28,21 @@ describe("SmoothTrajectoryModifier", () => {
     const mod = new SmoothTrajectoryModifier();
     mod.setWindowHalf(1);
     // center frame index 1: avg of 0,3,6 = 3
-    const out = mod.apply(frames[1], createDefaultContext(frames[1], app, 1));
+    const out = await mod.apply(
+      frames[1],
+      createDefaultContext(frames[1], app, 1),
+    );
     expect((out.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(3, 5);
   });
 
-  test("windowHalf 0 is pass-through", () => {
+  test("windowHalf 0 is pass-through", async () => {
     const f = frameAt(5);
     const mod = new SmoothTrajectoryModifier();
     mod.setWindowHalf(0);
-    const out = mod.apply(f, createDefaultContext(f, {} as MolecularObject, 0));
+    const out = await mod.apply(
+      f,
+      createDefaultContext(f, {} as MolecularObject, 0),
+    );
     expect((out.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(5, 6);
   });
 });

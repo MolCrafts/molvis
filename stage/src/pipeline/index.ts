@@ -74,6 +74,7 @@ export {
   PipelineEvents,
   type PipelineResult,
 } from "./pipeline";
+export { evaluateSeries, PipelineTrajectory } from "./pipeline_trajectory";
 export { PipelineCancelledError } from "./run_steps";
 export { Session } from "./session";
 export {

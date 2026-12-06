@@ -9,7 +9,7 @@ import { createDefaultContext } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("DisplacementVectorsModifier", () => {
-  test("without trajectory writes zero displacements", () => {
+  test("on its reference frame every displacement is zero", async () => {
     const frame = new Frame();
     const atoms = new Block();
     atoms.set("x", new Float64Array([1]));
@@ -18,9 +18,9 @@ describe("DisplacementVectorsModifier", () => {
     atoms.set("element", ["C"]);
     frame.set("atoms", atoms);
     const mod = new DisplacementVectorsModifier();
-    const out = mod.apply(
+    const out = await mod.apply(
       frame,
-      createDefaultContext(frame, {} as MolecularObject),
+      createDefaultContext(frame, {} as MolecularObject, 0),
     );
     expect(
       (out.get("atoms").view(DISPLACEMENT_X) as Float64Array)?.[0],

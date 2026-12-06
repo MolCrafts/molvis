@@ -33,6 +33,7 @@ function context(frameIndex: number): PipelineContext {
     postRenderEffects: [],
     outputs: new PipelineOutputs(),
     signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
     frameIndex,
     object: undefined as never,
     changeKind: "full",

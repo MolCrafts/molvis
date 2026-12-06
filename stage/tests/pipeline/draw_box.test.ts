@@ -31,6 +31,7 @@ function testContext(showBox = true): PipelineContext {
     postRenderEffects: [],
     outputs: new PipelineOutputs(),
     signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
     object,
     changeKind: "full",
   } as unknown as PipelineContext;

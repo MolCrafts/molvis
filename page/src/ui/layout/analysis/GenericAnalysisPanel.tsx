@@ -12,18 +12,17 @@ import {
   type AnalysisDefinition,
   type AnalysisParamValues,
   type AnalysisShapeResult,
-  computeClusterMaskProperties,
+  type AnalysisTrajectorySource,
   defaultAnalysisParams,
   ensureCenterOfMassModifier,
   ensureRadiusOfGyrationModifier,
   type FrameRange,
   isComAnalysisId,
   type Molvis,
-  readClusterMask,
+  PipelineTrajectory,
   runAnalysis,
   runAnalysisOnWorker,
   snapshotFramesForAnalysis,
-  type Trajectory,
   warmComputeWorker,
 } from "@molcrafts/molvis-stage";
 import { ErrorBar } from "@molcrafts/ui/react-error";
@@ -110,8 +109,10 @@ function fingerprint(
  * the pipeline — the chain that turns loaded frames into what the canvas draws:
  * a Cluster step, which labels every atom with the cluster it belongs to in a
  * `cluster_N` column (that integer-per-atom column is the "mask"), and the
- * Center of mass / Radius of gyration step that draws the result. The scene is
- * then rebuilt, and the table is computed from the mask on that very frame.
+ * Center of mass / Radius of gyration step that publishes its per-cluster table
+ * and draws the result. The scene is rebuilt, and the panel shows the table the
+ * step published for the current frame — the numbers behind the spheres on
+ * screen, under the step's own settings.
  *
  * Deliberately not a worker job even though a snapshot could carry it. A worker
  * would cluster its own copy of the frame a second time, so the panel's numbers
@@ -125,40 +126,30 @@ async function runPipelineRoute(
   analysisId: string,
   signal: AbortSignal,
 ): Promise<RunState> {
-  if (isComAnalysisId(analysisId)) {
-    ensureCenterOfMassModifier(app);
-  } else {
-    ensureRadiusOfGyrationModifier(app);
+  const step = isComAnalysisId(analysisId)
+    ? ensureCenterOfMassModifier(app)
+    : ensureRadiusOfGyrationModifier(app);
+  if ((await app.applyPipeline({ fullRebuild: true })) === null) {
+    return { status: "idle" };
   }
-  await app.applyPipeline({ fullRebuild: true });
-  if (signal.aborted) return { status: "idle" };
-  const frame = app.system.frame;
-  const resolved = frame ? readClusterMask(frame) : null;
-  if (!frame || !resolved) {
-    throw new Error("No cluster_N column — Cluster modifier did not run.");
-  }
-  const props = computeClusterMaskProperties(
-    frame,
-    resolved.mask,
-    { useMassColumn: true },
-    resolved.column,
+  const { outputs } = await app.modifierPipeline.evaluate(
+    app.primary.system.trajectory.currentIndex,
+    app.primary,
+    signal,
   );
-  if (!props) {
-    throw new Error("Could not compute cluster properties from mask.");
+  if (signal.aborted) return { status: "idle" };
+  const table = outputs.tables.get(step.id);
+  if (!table) {
+    throw new Error(
+      `${step.name} published no table — the Cluster step found no clusters on this frame.`,
+    );
   }
-  const payload = isComAnalysisId(analysisId)
-    ? {
-        centersOfMass: props.centersOfMass,
-        clusterMasses: props.clusterMasses,
-        numClusters: props.numClusters,
-        column: props.column,
-      }
-    : {
-        radiiOfGyration: props.radiiOfGyration,
-        centersOfMass: props.centersOfMass,
-        numClusters: props.numClusters,
-        column: props.column,
-      };
+  const payload: Record<string, unknown> = {
+    clusters: outputs.attributes.get(`${step.id}.clusters`),
+  };
+  for (const column of table.columns) {
+    payload[column.name] = Array.from(column.values);
+  }
   return {
     status: "done",
     payload,
@@ -192,7 +183,7 @@ async function runWorkerRoute({
 }: {
   analysisId: string;
   params: AnalysisParamValues;
-  trajectory: Trajectory;
+  trajectory: AnalysisTrajectorySource;
   frameRange: FrameRange;
   selection: AnalysisAtomSelection;
   signal: AbortSignal;
@@ -263,7 +254,7 @@ async function runMainRoute({
 }: {
   definition: AnalysisDefinition;
   params: AnalysisParamValues;
-  trajectory: Trajectory;
+  trajectory: AnalysisTrajectorySource;
   frameRange: FrameRange;
   selection: AnalysisAtomSelection;
   signal: AbortSignal;
@@ -384,7 +375,7 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
             ? await runWorkerRoute({
                 analysisId: definition.id,
                 params,
-                trajectory: app.system.trajectory,
+                trajectory: new PipelineTrajectory(app.primary, ac.signal),
                 frameRange,
                 selection,
                 signal: ac.signal,
@@ -393,7 +384,7 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
             : await runMainRoute({
                 definition,
                 params,
-                trajectory: app.system.trajectory,
+                trajectory: new PipelineTrajectory(app.primary, ac.signal),
                 frameRange,
                 selection,
                 signal: ac.signal,

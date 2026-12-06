@@ -92,6 +92,12 @@ The schema is the one contract for the step's parameters:
   result must be a parameter. A step that colours by the categorical theme
   lists `STYLE_CATEGORICAL` in `io.reads`; a selection producer is also
   rerun when the selections its `$name` references can read change.
+- A step that reads other frames (a smoothing window, a reference frame)
+  calls `await context.upstreamAt(k)`, which evaluates the steps before it at
+  frame k. Copy coordinate views out of a frame before the next `await`: an
+  evaluation can grow WASM memory and detach them.
+- A number published under `context.outputs.attributes` as `<step id>.<name>`
+  can be plotted over the timeline from the step's properties.
 
 Register it at startup:
 

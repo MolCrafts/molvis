@@ -26,7 +26,7 @@ import {
   isTopologyChanging,
 } from "./nato_ids";
 import type { PipelineOutputs } from "./outputs";
-import { runSteps } from "./run_steps";
+import { runSteps, type StepRun } from "./run_steps";
 import { Session } from "./session";
 import { revisionOf, StepCache } from "./step_cache";
 import type { FrameChangeKind, PipelineContext } from "./types";
@@ -76,6 +76,9 @@ export interface PipelineResult {
   readonly outputs: PipelineOutputs;
 }
 
+/** Which memo a composed head goes to. */
+type HeadUse = "present" | "evaluate";
+
 export const PipelineEvents = {
   ENTRY_ADDED: "entry-added" as const,
   ENTRY_REMOVED: "entry-removed" as const,
@@ -114,7 +117,13 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   /** The presenting run in flight; a newer {@link compute} aborts it. */
   private running: AbortController | null = null;
   /** The last composed head and what it was composed from. */
-  private lastHead: { key: string; frame: Frame } | null = null;
+  private _presentedOutputs: PipelineOutputs | null = null;
+
+  /** The last composed head, one for presenting and one for evaluating. */
+  private readonly lastHead: Record<
+    HeadUse,
+    { key: string; frame: Frame } | null
+  > = { present: null, evaluate: null };
   /** Last announced validation failure per modifier id (dedupes the event). */
   private announcedInvalid = new Map<string, string>();
   /**
@@ -566,8 +575,13 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    * Phase A: compose enabled sources at `frameIndex` and apply the wrap
    * gate. Callers that need to classify the transition before draws run
    * this once and pass the result into {@link compute} as `precomposed`.
+   * Evaluations keep their own memo (`use`), so walking other frames never
+   * evicts the presented head and its cached steps.
    */
-  async composeHead(frameIndex: number): Promise<Frame> {
+  async composeHead(
+    frameIndex: number,
+    use: HeadUse = "present",
+  ): Promise<Frame> {
     const sources: CompositionSource[] = [];
     for (const s of this.sources()) {
       if (!s.enabled) continue;
@@ -587,12 +601,13 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       frames.map(revisionOf),
       this._wrapEnabled,
     ]);
-    if (this.lastHead?.key === key) return this.lastHead.frame;
+    const last = this.lastHead[use];
+    if (last?.key === key) return last.frame;
     const frame = applyWrapIfEnabled(
       composeFrames(sources, frames),
       this._wrapEnabled,
     );
-    this.lastHead = { key, frame };
+    this.lastHead[use] = { key, frame };
     return frame;
   }
 
@@ -627,13 +642,21 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
           present: true,
           cache: this.stepCache,
           onValidated: this.onValidated,
+          before: null,
+          upstream: this.upstreamOf(object, controller.signal),
         },
       );
+      this._presentedOutputs = context.outputs;
       this.emit(PipelineEvents.COMPUTED, { frame, context });
       return frame;
     } finally {
       if (this.running === controller) this.running = null;
     }
+  }
+
+  /** What the last presented run published, or `null` before the first. */
+  get presentedOutputs(): PipelineOutputs | null {
+    return this._presentedOutputs;
   }
 
   /**
@@ -646,7 +669,17 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     object: MolecularObject,
     signal: AbortSignal = new AbortController().signal,
   ): Promise<PipelineResult> {
-    const head = await this.composeHead(frameIndex);
+    return this.evaluateBefore(frameIndex, object, signal, null);
+  }
+
+  /** {@link evaluate}, stopping before `before` when given. */
+  private async evaluateBefore(
+    frameIndex: number,
+    object: MolecularObject,
+    signal: AbortSignal,
+    before: Modifier | null,
+  ): Promise<PipelineResult> {
+    const head = await this.composeHead(frameIndex, "evaluate");
     const { frame, context } = await runSteps(this.modifiers(), head, object, {
       frameIndex,
       changeKind: "full",
@@ -654,8 +687,19 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       present: false,
       cache: this.evaluationCache,
       onValidated: this.onValidated,
+      before,
+      upstream: this.upstreamOf(object, signal),
     });
     return { frame, outputs: context.outputs };
+  }
+
+  /** How a step of a run on `object` reads its upstream at another frame. */
+  private upstreamOf(
+    object: MolecularObject,
+    signal: AbortSignal,
+  ): StepRun["upstream"] {
+    return async (frameIndex, before) =>
+      (await this.evaluateBefore(frameIndex, object, signal, before)).frame;
   }
 
   /** Abort the run in flight; it rejects with {@link PipelineCancelledError}. */

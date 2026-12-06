@@ -657,6 +657,10 @@ export {
   type StringParam,
   type Vector3Param,
 } from "./pipeline/param_schema";
+export {
+  evaluateSeries,
+  PipelineTrajectory,
+} from "./pipeline/pipeline_trajectory";
 export { PipelineCancelledError } from "./pipeline/run_steps";
 export { Session } from "./pipeline/session";
 export {

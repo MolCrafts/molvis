@@ -250,6 +250,14 @@ export interface PipelineContext {
   readonly signal: AbortSignal;
 
   /**
+   * What the steps before the running one produce at another frame: the
+   * input of a cross-frame step (smoothing, displacements, freezing). The
+   * pipeline evaluates it without presenting; outside a pipeline it is the
+   * object's trajectory frame.
+   */
+  upstreamAt: (frameIndex: number) => Promise<Frame>;
+
+  /**
    * Frame index in trajectory (if applicable).
    */
   frameIndex?: number;
@@ -284,6 +292,7 @@ export function createDefaultContext(
     postRenderEffects: [],
     outputs: new PipelineOutputs(),
     signal,
+    upstreamAt: (index) => object.system.trajectory.frame(index),
     frameIndex,
     object,
     changeKind,

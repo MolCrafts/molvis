@@ -1,4 +1,5 @@
 import type { Modifier, PipelineEntry } from "@molcrafts/molvis-stage";
+import { SchemaParamsPanel } from "@/ui/modes/view/modifiers/SchemaParamsPanel";
 import type { ModifierPanelComponent } from "../types";
 import { Emitter } from "./emitter";
 import { ContributionStore } from "./store";
@@ -78,6 +79,13 @@ export function resolveModifierPanel(
 
   for (const matcher of matchers) {
     if (matcher.match(modifier)) return matcher.component;
+  }
+  // Every other modifier gets the panel its declared schema describes.
+  if (
+    "schema" in modifier &&
+    Object.keys((modifier as Modifier).schema.params).length > 0
+  ) {
+    return SchemaParamsPanel as ModifierPanelComponent;
   }
   return null;
 }

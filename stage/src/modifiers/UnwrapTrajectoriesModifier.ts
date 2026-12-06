@@ -59,11 +59,14 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
     return this._moleculeAware;
   }
   set moleculeAware(v: boolean) {
-    this._moleculeAware = v;
+    this.setMoleculeAware(v);
   }
 
+  /** A different mode unwraps from scratch. */
   setMoleculeAware(v: boolean): void {
+    if (v === this._moleculeAware) return;
     this._moleculeAware = v;
+    this._state = null;
   }
 
   /** Reset unwrap state (e.g. after disable). */

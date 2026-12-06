@@ -344,7 +344,13 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 - [ ] 逐级缓存 `(上游 revision, 参数 hash, 帧号)` + 依赖驱动的增量失效。
 - [ ] compute 与 present 分离；重 compute 在 worker 中运行，可取消，最新请求优先。
 - [ ] `evaluate(frame=k)`：跨帧 modifier、时序面板、分析面板消费管线输出。
-- [ ] 由 schema 自动生成 modifier 属性面板；手写面板只保留确需定制的少数。
+- [x] 由 schema 自动生成 modifier 属性面板；手写面板只保留确需定制的少数。
+      ——`page/src/ui/modes/view/modifiers/SchemaParamsPanel.tsx` + `SchemaParamField.tsx` 按参数种类生成
+      表单（数值用 `NumericSetting`，列表可增删，记录分组，可空字段清空即 null），提交走 `setParams`，
+      `ParamError` 显示在面板内；`resolveModifierPanel` 对无手写面板的 modifier 回退到它
+      （`page/tests/plugins/modifier_panels.test.ts`）。删除仅为表单的 Compute property、Edit types、
+      Smooth/Unwrap trajectories、Freeze property 手写面板；其副作用（换模式重置 unwrap 状态）移入
+      modifier。保留的手写面板都有表单表达不了的行为（滑块预览、实时读数、配套操作）。
 - 验收：改末级 modifier 参数时上游不重算（测试断言调用次数）；表面计算期间 UI 保持 60 fps
   且可取消；所有内置 modifier 参数可保存、可 RPC 设置、可经 schema 校验。
 

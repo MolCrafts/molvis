@@ -14,7 +14,6 @@ import {
   ClusterModifier as CoreClusterModifier,
   ColorByPropertyModifier as CoreColorByPropertyModifier,
   ComputeBondsModifier as CoreComputeBondsModifier,
-  ComputePropertyModifier as CoreComputePropertyModifier,
   CoordinationPolyhedraModifier as CoreCoordinationPolyhedraModifier,
   DisplacementVectorsModifier as CoreDisplacementVectorsModifier,
   DrawAtomModifier as CoreDrawAtomModifier,
@@ -22,10 +21,8 @@ import {
   DrawBoxModifier as CoreDrawBoxModifier,
   DrawRibbonModifier as CoreDrawRibbonModifier,
   DrawSurfaceModifier as CoreDrawSurfaceModifier,
-  EditTypesModifier as CoreEditTypesModifier,
   ExpandSelectionModifier as CoreExpandSelectionModifier,
   ExpressionSelectionModifier as CoreExpressionSelectionModifier,
-  FreezePropertyModifier as CoreFreezePropertyModifier,
   HideSelectionModifier as CoreHideModifier,
   IsosurfaceModifier as CoreIsosurfaceModifier,
   MeshOverlayModifier as CoreMeshOverlayModifier,
@@ -37,12 +34,10 @@ import {
   SelectOverlappingModifier as CoreSelectOverlappingModifier,
   SelectTypeModifier as CoreSelectTypeModifier,
   SliceModifier as CoreSliceModifier,
-  SmoothTrajectoryModifier as CoreSmoothTrajectoryModifier,
   SolidLiquidModifier as CoreSolidLiquidModifier,
   SteinhardtOrderModifier as CoreSteinhardtOrderModifier,
   TrajectoryLinesModifier as CoreTrajectoryLinesModifier,
   TransparentSelectionModifier as CoreTransparentSelectionModifier,
-  UnwrapTrajectoriesModifier as CoreUnwrapTrajectoriesModifier,
   VectorFieldModifier as CoreVectorFieldModifier,
   VolumeCloudModifier as CoreVolumeCloudModifier,
   DataSource,
@@ -58,7 +53,6 @@ import { CenterOfMassModifier } from "@/ui/modes/view/modifiers/CenterOfMassModi
 import { ClusterModifier } from "@/ui/modes/view/modifiers/ClusterModifier";
 import { ColorByPropertyModifier } from "@/ui/modes/view/modifiers/ColorByPropertyModifier";
 import { ComputeBondsModifier } from "@/ui/modes/view/modifiers/ComputeBondsModifier";
-import { ComputePropertyModifier } from "@/ui/modes/view/modifiers/ComputePropertyModifier";
 import { CoordinationPolyhedraModifier } from "@/ui/modes/view/modifiers/CoordinationPolyhedraModifier";
 import { DataSourcePanel } from "@/ui/modes/view/modifiers/DataSourcePanel";
 import { DisplacementVectorsModifier } from "@/ui/modes/view/modifiers/DisplacementVectorsModifier";
@@ -67,10 +61,8 @@ import { DrawBondModifier } from "@/ui/modes/view/modifiers/DrawBondModifier";
 import { DrawBoxModifier } from "@/ui/modes/view/modifiers/DrawBoxModifier";
 import { DrawRibbonModifier } from "@/ui/modes/view/modifiers/DrawRibbonModifier";
 import { DrawSurfaceModifier } from "@/ui/modes/view/modifiers/DrawSurfaceModifier";
-import { EditTypesModifier } from "@/ui/modes/view/modifiers/EditTypesModifier";
 import { ExpandSelectionModifier } from "@/ui/modes/view/modifiers/ExpandSelectionModifier";
 import { ExpressionSelectionModifier } from "@/ui/modes/view/modifiers/ExpressionSelectionModifier";
-import { FreezePropertyModifier } from "@/ui/modes/view/modifiers/FreezePropertyModifier";
 import { HideSelectionModifier } from "@/ui/modes/view/modifiers/HideSelectionModifier";
 import { IsosurfaceModifier } from "@/ui/modes/view/modifiers/IsosurfaceModifier";
 import { MeshOverlayModifier } from "@/ui/modes/view/modifiers/MeshOverlayModifier";
@@ -83,12 +75,10 @@ import { SelectOverlappingModifier } from "@/ui/modes/view/modifiers/SelectOverl
 import { SelectTypeModifier } from "@/ui/modes/view/modifiers/SelectTypeModifier";
 import { SessionPanel } from "@/ui/modes/view/modifiers/SessionPanel";
 import { SliceModifier } from "@/ui/modes/view/modifiers/SliceModifier";
-import { SmoothTrajectoryModifier } from "@/ui/modes/view/modifiers/SmoothTrajectoryModifier";
 import { SolidLiquidModifier } from "@/ui/modes/view/modifiers/SolidLiquidModifier";
 import { SteinhardtOrderModifier } from "@/ui/modes/view/modifiers/SteinhardtOrderModifier";
 import { TrajectoryLinesModifier } from "@/ui/modes/view/modifiers/TrajectoryLinesModifier";
 import { TransparentSelectionModifier } from "@/ui/modes/view/modifiers/TransparentSelectionModifier";
-import { UnwrapTrajectoriesModifier } from "@/ui/modes/view/modifiers/UnwrapTrajectoriesModifier";
 import { VectorFieldModifier } from "@/ui/modes/view/modifiers/VectorFieldModifier";
 import { VolumeCloudModifier } from "@/ui/modes/view/modifiers/VolumeCloudModifier";
 import type { ModifierPanelComponent } from "../types";
@@ -173,34 +163,9 @@ export function registerBuiltinModifierPanels(): void {
       component: asPanel(BoundaryModifier),
     },
     {
-      id: "builtin:UnwrapTrajectories",
-      match: (m) => m instanceof CoreUnwrapTrajectoriesModifier,
-      component: asPanel(UnwrapTrajectoriesModifier),
-    },
-    {
-      id: "builtin:ComputeProperty",
-      match: (m) => m instanceof CoreComputePropertyModifier,
-      component: asPanel(ComputePropertyModifier),
-    },
-    {
-      id: "builtin:FreezeProperty",
-      match: (m) => m instanceof CoreFreezePropertyModifier,
-      component: asPanel(FreezePropertyModifier),
-    },
-    {
-      id: "builtin:EditTypes",
-      match: (m) => m instanceof CoreEditTypesModifier,
-      component: asPanel(EditTypesModifier),
-    },
-    {
       id: "builtin:DisplacementVectors",
       match: (m) => m instanceof CoreDisplacementVectorsModifier,
       component: asPanel(DisplacementVectorsModifier),
-    },
-    {
-      id: "builtin:SmoothTrajectory",
-      match: (m) => m instanceof CoreSmoothTrajectoryModifier,
-      component: asPanel(SmoothTrajectoryModifier),
     },
     {
       id: "builtin:ColorByProperty",

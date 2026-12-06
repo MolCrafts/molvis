@@ -66,7 +66,10 @@ describe("SelectModifier", () => {
     const modifier = new SelectModifier("sel", "element ==");
     const result = modifier.validate(frame, context);
     expect(result.valid).toBe(false);
-    expect(result.errors?.length).toBeGreaterThan(0);
+    // The message names the expression and where it fails.
+    expect(result.errors?.[0]).toMatch(
+      /^Expression "element ==": .* \(at \d+\.\.\d+\)$/,
+    );
   });
 
   test("invalid expression is rejected, never applied as select-all", () => {

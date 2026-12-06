@@ -840,7 +840,7 @@ export class RPCRouter {
    * - it sends one frame, not the run so far, so a stream costs O(N) bytes
    *   rather than O(N²);
    * - it does **not** force a full pipeline rebuild. Following the tail goes
-   *   through `seekFrame`, so `classifyFrameTransition` gets to decide, and a
+   *   through `seekFrame`, so `frameUpdateKind` gets to decide, and a
    *   step that only moved atoms is a buffer update rather than a scene
    *   rebuild;
    * - it does **not** re-fit the camera. A view that re-framed itself every

@@ -1,9 +1,6 @@
 import { Box, Cell, Frame, type Pbc } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
-import {
-  classifyFrameTransition,
-  resolvePlaybackChangeKind,
-} from "../../src/system/frame_diff";
+import { frameUpdateKind } from "../../src/system/trajectory";
 
 interface AtomSpec {
   x: number;
@@ -110,7 +107,7 @@ function cube(
   );
 }
 
-describe("classifyFrameTransition", () => {
+describe("frameUpdateKind", () => {
   it.each([
     "h",
     "origin",
@@ -123,16 +120,14 @@ describe("classifyFrameTransition", () => {
     next.box = cube(10);
     const sections = new Map([["atoms", 0]]);
     const updates = { previous: sections, next: sections };
-    expect(classifyFrameTransition(previous, next, updates).kind).toBe(
-      "position",
-    );
+    expect(frameUpdateKind(previous, next, updates).kind).toBe("position");
     next.box = {
       presence: undefined,
       pbc: cube(10, [0, 0, 0], [true, false, true]),
       h: cube(12),
       origin: cube(10, [1, 0, 0]),
     }[field];
-    expect(classifyFrameTransition(previous, next, updates).kind).toBe("full");
+    expect(frameUpdateKind(previous, next, updates).kind).toBe("full");
   });
 
   it("rebuilds when canonical species changes beside stale raw symbols", () => {
@@ -142,13 +137,7 @@ describe("classifyFrameTransition", () => {
     const next = buildFrame([
       { x: 1, y: 0, z: 0, element: "C", atomicNumber: 8 },
     ]);
-    expect(classifyFrameTransition(previous, next).kind).toBe("full");
-  });
-
-  it("returns full when previous frame is missing", () => {
-    const next = buildFrame([{ x: 0, y: 0, z: 0, element: "C" }]);
-    const decision = classifyFrameTransition(null, next);
-    expect(decision.kind).toBe("full");
+    expect(frameUpdateKind(previous, next).kind).toBe("full");
   });
 
   it("returns full when atom count changes", () => {
@@ -157,7 +146,7 @@ describe("classifyFrameTransition", () => {
       { x: 0, y: 0, z: 0, element: "C" },
       { x: 1, y: 0, z: 0, element: "H" },
     ]);
-    const decision = classifyFrameTransition(previous, next);
+    const decision = frameUpdateKind(previous, next);
     expect(decision.kind).toBe("full");
   });
 
@@ -170,7 +159,7 @@ describe("classifyFrameTransition", () => {
       { x: 0.2, y: 0, z: 0, element: "N" },
       { x: 1.2, y: 0, z: 0, element: "H" },
     ]);
-    const decision = classifyFrameTransition(previous, next);
+    const decision = frameUpdateKind(previous, next);
     expect(decision.kind).toBe("full");
   });
 
@@ -197,7 +186,7 @@ describe("classifyFrameTransition", () => {
         { i: 1, j: 2, order: 1 },
       ],
     );
-    const decision = classifyFrameTransition(previous, next);
+    const decision = frameUpdateKind(previous, next);
     expect(decision.kind).toBe("bond");
   });
 
@@ -221,7 +210,7 @@ describe("classifyFrameTransition", () => {
         { i: 0, j: 2, order: 1 },
       ],
     );
-    const decision = classifyFrameTransition(previous, next);
+    const decision = frameUpdateKind(previous, next);
     expect(decision.kind).toBe("full");
   });
 
@@ -236,7 +225,7 @@ describe("classifyFrameTransition", () => {
       { x: 0.1, y: 0, z: 0, type: 1 },
       { x: 1.1, y: 0, z: 0, type: 2 },
     ]);
-    const decision = classifyFrameTransition(previous, next);
+    const decision = frameUpdateKind(previous, next);
     expect(decision.kind).toBe("position");
   });
 
@@ -250,8 +239,8 @@ describe("classifyFrameTransition", () => {
       { x: 1.2, y: 0, z: 0, element: "H" },
     ]);
     // The element column is cached per-Frame; classifying twice must agree.
-    expect(classifyFrameTransition(previous, next).kind).toBe("position");
-    expect(classifyFrameTransition(previous, next).kind).toBe("position");
+    expect(frameUpdateKind(previous, next).kind).toBe("position");
+    expect(frameUpdateKind(previous, next).kind).toBe("position");
   });
 
   it("does not leak a cached element column across distinct frames", () => {
@@ -260,8 +249,8 @@ describe("classifyFrameTransition", () => {
     const a = buildFrame([{ x: 0, y: 0, z: 0, element: "C" }]);
     const b = buildFrame([{ x: 0.1, y: 0, z: 0, element: "C" }]);
     const c = buildFrame([{ x: 0.2, y: 0, z: 0, element: "N" }]);
-    expect(classifyFrameTransition(a, b).kind).toBe("position"); // C vs C
-    expect(classifyFrameTransition(b, c).kind).toBe("full"); // C vs N
+    expect(frameUpdateKind(a, b).kind).toBe("position"); // C vs C
+    expect(frameUpdateKind(b, c).kind).toBe("full"); // C vs N
   });
 
   it("returns position when only coordinates change", () => {
@@ -279,23 +268,8 @@ describe("classifyFrameTransition", () => {
       ],
       [{ i: 0, j: 1, order: 1 }],
     );
-    const decision = classifyFrameTransition(previous, next);
+    const decision = frameUpdateKind(previous, next);
     expect(decision.kind).toBe("position");
-  });
-
-  it("full-rebuilds playback only when the user enabled Create bonds", () => {
-    const previous = buildFrame([
-      { x: 0.2, y: 0, z: 0, element: "C" },
-      { x: 1.5, y: 0, z: 0, element: "C" },
-    ]);
-    const next = buildFrame([
-      { x: 0.3, y: 0, z: 0, element: "C" },
-      { x: 1.6, y: 0, z: 0, element: "C" },
-    ]);
-    const decision = classifyFrameTransition(previous, next);
-    expect(decision.kind).toBe("position");
-    expect(resolvePlaybackChangeKind(decision, false)).toBe("position");
-    expect(resolvePlaybackChangeKind(decision, true)).toBe("full");
   });
 
   it("classifies origin-sentinel occupancy changes as full, including reverse", () => {
@@ -315,16 +289,34 @@ describe("classifyFrameTransition", () => {
       { x: 0, y: 0, z: 0, element: "C" },
       { x: 0, y: 0, z: 0, element: "C" },
     ]);
-    const forward = classifyFrameTransition(f0, f1);
+    const forward = frameUpdateKind(f0, f1);
     expect(forward.kind).toBe("full");
-    expect(forward.reasons.join(" ")).toMatch(/Occupancy changed: 2 -> 4/);
-    const reverse = classifyFrameTransition(f1, f0);
+    expect(forward.reason).toMatch(/occupancy changed: 2 -> 4/);
+    const reverse = frameUpdateKind(f1, f0);
     expect(reverse.kind).toBe("full");
-    expect(reverse.reasons.join(" ")).toMatch(/Occupancy changed: 4 -> 2/);
+    expect(reverse.reason).toMatch(/occupancy changed: 4 -> 2/);
   });
 });
 
-describe("classifyFrameTransition with store section updates", () => {
+describe("frameUpdateKind occupancy", () => {
+  it("re-counts occupancy when a frame's coordinates are rewritten in place", () => {
+    // Three atoms parked at the origin: one placed atom.
+    const parked = (): AtomSpec[] => [
+      { x: 1.4, y: 0, z: 0, element: "C" },
+      { x: 0, y: 0, z: 0, element: "C" },
+      { x: 0, y: 0, z: 0, element: "C" },
+      { x: 0, y: 0, z: 0, element: "C" },
+    ];
+    const previous = buildFrame(parked());
+    const next = buildFrame(parked());
+    expect(frameUpdateKind(previous, next).kind).toBe("position");
+    // The same Frame now holds a second placed atom.
+    previous.get("atoms").set("x", Float64Array.of(1.4, 2.8, 0, 0));
+    expect(frameUpdateKind(previous, next).kind).toBe("full");
+  });
+});
+
+describe("frameUpdateKind with store section updates", () => {
   const water = (dx: number): AtomSpec[] => [
     { x: 0 + dx, y: 0, z: 0, element: "O" },
     { x: 1 + dx, y: 0, z: 0, element: "H" },
@@ -345,36 +337,36 @@ describe("classifyFrameTransition with store section updates", () => {
       water(1).map((a) => ({ ...a, element: "X" })),
       bonds,
     );
-    const decision = classifyFrameTransition(previous, next, {
+    const decision = frameUpdateKind(previous, next, {
       previous: updates(4, { bonds: 1 }),
       next: updates(5, { bonds: 1 }),
     });
     expect(decision.kind).toBe("position");
-    expect(decision.reasons[0]).toMatch(/Store index/);
+    expect(decision.reason).toMatch(/store index/);
   });
 
   it("rebuilds when a topology section's update id changed", () => {
     const previous = buildFrame(water(0), bonds);
     const next = buildFrame(water(1), bonds);
-    const decision = classifyFrameTransition(previous, next, {
+    const decision = frameUpdateKind(previous, next, {
       previous: updates(4, { bonds: 1 }),
       next: updates(5, { bonds: 2 }),
     });
     expect(decision.kind).toBe("full");
-    expect(decision.reasons[0]).toMatch(/bonds block updated \(1 -> 2\)/);
+    expect(decision.reason).toMatch(/bonds block updated \(1 -> 2\)/);
   });
 
   it("rebuilds when a section appears or disappears", () => {
     const previous = buildFrame(water(0), bonds);
     const next = buildFrame(water(1), bonds);
     expect(
-      classifyFrameTransition(previous, next, {
+      frameUpdateKind(previous, next, {
         previous: updates(0),
         next: updates(1, { angles: 0 }),
       }).kind,
     ).toBe("full");
     expect(
-      classifyFrameTransition(previous, next, {
+      frameUpdateKind(previous, next, {
         previous: updates(0, { angles: 0 }),
         next: updates(1),
       }).kind,
@@ -384,12 +376,12 @@ describe("classifyFrameTransition with store section updates", () => {
   it("still rebuilds on an atom-count change even with a quiet index", () => {
     const previous = buildFrame(water(0), bonds);
     const next = buildFrame(water(1).slice(0, 2), bonds);
-    const decision = classifyFrameTransition(previous, next, {
+    const decision = frameUpdateKind(previous, next, {
       previous: updates(4, { bonds: 1 }),
       next: updates(5, { bonds: 1 }),
     });
     expect(decision.kind).toBe("full");
-    expect(decision.reasons[0]).toMatch(/atom count changed/);
+    expect(decision.reason).toMatch(/atom count changed/);
   });
 
   it("falls back to value compares when either side has no index", () => {
@@ -398,11 +390,11 @@ describe("classifyFrameTransition with store section updates", () => {
       water(1).map((a) => ({ ...a, element: "X" })),
       bonds,
     );
-    const decision = classifyFrameTransition(previous, next, {
+    const decision = frameUpdateKind(previous, next, {
       previous: undefined,
       next: updates(5, { bonds: 1 }),
     });
     expect(decision.kind).toBe("full");
-    expect(decision.reasons[0]).toMatch(/species changed/);
+    expect(decision.reason).toMatch(/species changed/);
   });
 });

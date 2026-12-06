@@ -1,4 +1,4 @@
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { type Frame, Selection } from "@molcrafts/molvis-core/molrs";
 
 /**
  * Selection mask representing a subset of atoms/bonds.
@@ -43,6 +43,28 @@ export class SelectionMask {
    * Create a mask from one 0/1 flag per entry (nonzero = selected), as a
    * molrs selection returns it. The flags are copied.
    */
+  /**
+   * The atoms of `frame` that `expression` (molrs selection language)
+   * selects; `named` supplies the masks `$name` refers to.
+   *
+   * @throws molrs' `SelectError` (naming the expression and the offending
+   * range) when it does not parse or cannot be evaluated on `frame`.
+   */
+  static byExpression(
+    frame: Frame,
+    expression: string,
+    named: ReadonlyMap<string, SelectionMask> = new Map(),
+  ): SelectionMask {
+    const flags: Record<string, Uint8Array> = {};
+    for (const [name, mask] of named) flags[name] = mask.flags();
+    const selection = new Selection(expression);
+    try {
+      return SelectionMask.fromFlags(selection.mask(frame, flags));
+    } finally {
+      selection.free();
+    }
+  }
+
   static fromFlags(flags: Uint8Array): SelectionMask {
     const mask = new SelectionMask(flags.length, false);
     for (let i = 0; i < flags.length; i++) {

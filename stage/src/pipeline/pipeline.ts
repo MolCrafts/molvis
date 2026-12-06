@@ -2,12 +2,12 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import { applyWrapIfEnabled } from "../coords";
 import { EventEmitter } from "../events";
+import { logger } from "../utils/logger";
 import {
   type CompositionSource,
   composeSources,
-} from "../system/source_composition";
-import { logger } from "../utils/logger";
-import { DataSource } from "./data_source";
+  DataSource,
+} from "./data_source";
 import { DrawBoxModifier } from "./draw_box";
 import type { PipelineEntry } from "./entry";
 import { MeshOverlayModifier } from "./mesh_overlay";
@@ -87,7 +87,7 @@ export const PipelineEvents = {
  * phases.
  *
  * Phase A composes every enabled {@link DataSource} into a single frame
- * (`system/source_composition.ts`). A length-1 source plus an N-frame
+ * ({@link composeSources}). A length-1 source plus an N-frame
  * trajectory compose as topology + coordinates regardless of list order.
  * Same-kind overlapping columns still later-win. List position is otherwise
  * a display concern.

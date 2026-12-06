@@ -1,4 +1,4 @@
-import type { FrameUpdateKind } from "./system/frame_diff";
+import type { FrameUpdateKind } from "./system/trajectory";
 
 /**
  * Snapshot of structural selection state taken before a topology-changing frame

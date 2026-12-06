@@ -216,8 +216,11 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 - [x] WASM 绑定 `superpose`、`Depictor`、`SymOp/SpaceGroup`；删除对应 TS 实现。
       ——molpy `bff6999a`（绑定）+ `eacb66a2`（Depictor 根原子两键弯折修复）；sketch 的
-      `MoleculeLayout` 改由 `Depictor` 布局（`sketch/tests/geometry/molecule_layout.test.ts`），
-      `superposition.ts`/`svd3.ts`/`layout_refiner.ts` 已删除。
+      布局改由 `Depictor` 完成，`superposition.ts`/`svd3.ts`/`layout_refiner.ts` 已删除。
+      molrs `Depictor::complete`（全部原子已有有限 x/y 则原样保留，否则整体布局）+ WASM
+      `Depictor.complete`：`MoleculeLayout`（`molecule_layout.ts`）删除，sketch 改为
+      `MoleculeGraph.completeTopology` / `SketchBoard.loadTopology`，Python `sketch.load`
+      不再注入 placer（`sketch/tests/molecule_graph_topology.test.ts`）。
 - [x] molrs 选择引擎 + WASM/Python 绑定；molvis live 与 pipeline 两条选择路径都改用它；
       删除 `new Function` 求值；Python `selector.py` 改用它。
       ——molpy `ac663b66`（引擎+绑定）+ `b3378502`（无周期 `within` 剪枝，2 s→24 ms）：`molrs::core::{Selection, Formula, SelectError}`，WASM `Selection`/`Formula`，
@@ -227,6 +230,9 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `selectByExpression`（live，含编辑池）、Select/Expression Select（pipeline，`$名称`
       引用前序命名选区）、Compute property（`Formula`，失败即校验错误不再写 0）；
       `core/tests/selection_perf.test.ts` 验证 10⁶ 原子 < 200 ms。旧 JS 语法的已保存表达式不再兼容。
+      WASM `SelectError` 带 `expression` 与 `Expression "<文本>": … (at a..b)` 消息：
+      `selection/expression.ts` 删除，调用方直接用 `Selection`/`Formula`
+      （`SelectionMask.byExpression`，`stage/tests/selection/expression_selection.test.ts`）。
 - [x] molrs 层级视图 + WASM 绑定。
       ——molpy `5eba522e`：`molrs::core::Hierarchy`（残基 = `(chain, res_id, icode)`，链、分子
       `mol_id`，按首次出现排序，空 ID 不入组），WASM `Hierarchy`；`byres`/`bymol` 改经它分组。
@@ -240,10 +246,15 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `Changeset::apply` 返回编辑后的帧与精确还原它的逆变更集（删原子带走其键并重编号其余键；
       无 `id` 列的块用按行位置的 `RemoveRows`）。molvis：`SceneIndex.topology` 即 molrs
       `IdGraph`（编辑池位置写入的 `incident`/`endpoints` 经它；重注册同一键 ID 不再残留在旧原子上，
-      `stage/tests/scene_index.test.ts`），`topology.ts` 删除；`source_composition.ts` 的
-      `AtomIdAlignment` 改为 molrs `Alignment`；`frame_diff.ts` 的盒/原子数/物种/键比较改为
-      `frameChange`（存储段更新 ID 路径先经 `cellChange`），占位哨兵与段索引策略仍在 MolVis
-      （`stage/tests/system/frame_diff.test.ts` 改用真实 molrs 帧）。
+      `stage/tests/scene_index.test.ts`），`topology.ts` 删除。
+      帧变化：molrs `origin_placeholders`、`FrameChange::with_occupancy`（molpack 占位哨兵）
+      与 `between_revisions`（存储段更新 ID），WASM `frameChange(prev, next, occupancy)` /
+      `frameChangeByRevision`：`frame_diff.ts` 删除，`system/trajectory.ts` 的
+      `frameUpdateKind` 直接调用（`stage/tests/system/frame_update_kind.test.ts`）。
+      源组合：molrs `Block::overlay`、`with_trajectory`（按 id 对齐，逐帧列 `PER_FRAME_KEYS`
+      含镜像标志 ix/iy/iz）与 WASM `Frame.concat`/`frame.clone()`：`source_composition.ts`
+      删除，广播/时间轴/贡献块/报错策略并入 `pipeline/data_source.ts` 的 `composeSources` /
+      `extendFrames`（`stage/tests/pipeline/source_composition.test.ts`）。
 - [x] molrs 成键感知、DSSP、表面网格、全镜像配对；删除对应 TS 实现。
       ——成键感知（`perceive::BondPerception`：距离 / 共价半径 / 元素对窗口）、全镜像配对
       （`core::image_pairs`）与 VESTA 边界模式 2（`perceive::boundary_partners`）：
@@ -272,10 +283,8 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       回落到 vdW 包络（`stage/tests/modifiers/MolecularSurfaceModifier.test.ts`）。
 - 验收：上述 TS 文件全部删除；molvis 现有测试全绿；同一选择表达式在 Python 与浏览器
   返回相同掩码（跨绑定一致性测试）；`within 5 of (res_name LIG)` 在 10⁶ 原子上 < 200 ms。
-  ——第 2 节列出的算法实现文件均已删除。仍在的三个同名模块不再含被替换的算法，只是 MolVis
-  适配层：`selection/expression.ts`（molrs `Selection`/`Formula` 的释放与带表达式文本的错误）、
-  `system/frame_diff.ts`（`frameChange` 之上的占位哨兵与播放段策略）、
-  `sketch/src/geometry/molecule_layout.ts`（`Depictor` 之上的 sketch 拓扑校验与坐标转换）。
+  ——第 2 节与上述各项点名的 TS 文件全部删除，包括 `selection/expression.ts`、
+  `system/frame_diff.ts`、`system/source_composition.ts`、`sketch/src/geometry/molecule_layout.ts`。
 
 ### M2 场景对象模型
 

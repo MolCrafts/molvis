@@ -12,7 +12,7 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
  *
  * The rule is applied in three places — `atom_buffer.ts` (GPU instances),
  * bond perception (molrs `bondFrame` with `skipOriginSentinels`), and
- * `frame_diff.ts` (change classification). It is deliberately **not silent**: when it fires, the draw
+ * molrs `frameChange` (change classification, `frameUpdateKind`). It is deliberately **not silent**: when it fires, the draw
  * path (`representation_draw.ts`) emits a user-visible `status-message` naming
  * how many rows were hidden, so a non-molpack file that happens to stack atoms
  * on the origin does not lose them without warning.
@@ -56,10 +56,8 @@ export function shouldSkipOriginSentinels(
 }
 
 // The origin scan walks all three coordinate columns; during playback the same
-// immutable Frame is scanned up to 3–4× per step (as `prev` and `next` in
-// frame_diff, then again in the draw path). Memoize the occupied count weakly
-// on the Frame — mirrors `elementColumnCache` in frame_diff.ts. Entries are
-// collected when the Frame is GC'd / freed.
+// immutable Frame is scanned again by every draw. Memoize the occupied count
+// weakly on the Frame. Entries are collected when the Frame is GC'd / freed.
 const occupiedCountCache = new WeakMap<Frame, number>();
 
 /**

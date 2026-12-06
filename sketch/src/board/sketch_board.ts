@@ -77,7 +77,7 @@ import {
   normalizeSketchColor,
 } from "../style/custom_color";
 import { DEPICTION_TOKENS, depictionInk } from "../style/depiction-tokens";
-import type { Atom2D, Bond2D, MoleculeData } from "../types";
+import type { Atom2D, Bond2D, MoleculeData, SketchTopology } from "../types";
 import { type BondSnapSelection, snapMovedBond } from "./bond_snap";
 import { DEFAULT_BOND_SCREEN_PX, ViewportCoords } from "./coords";
 import { type BoardHit, HitTester } from "./hit_test";
@@ -931,6 +931,14 @@ export class SketchBoard {
 
   loadMoleculeData(data: MoleculeData): void {
     this.loadSketchDocument({ ...data, annotations: [] });
+  }
+
+  /**
+   * Load a document whose atoms may lack coordinates: then every atom is
+   * laid out ({@link MoleculeGraph.completeTopology}).
+   */
+  loadTopology(topology: SketchTopology): void {
+    this.loadMoleculeData(MoleculeGraph.completeTopology(topology));
   }
 
   /** Apply an external edit as one undoable document change. */

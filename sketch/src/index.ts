@@ -73,7 +73,6 @@ export {
   listFragmentCategories,
   listFragmentTemplates,
 } from "./geometry/fragment_templates";
-export { MoleculeLayout } from "./geometry/molecule_layout";
 export {
   buildRingTemplate,
   type RingGeometry,

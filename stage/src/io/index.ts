@@ -17,17 +17,15 @@ import {
   inferBondColumnMapping,
 } from "../pipeline/bond_column_remap";
 import {
+  type CompositionSource,
+  compatibleAugmentLengths,
   DataSource,
+  extendSourcesToTrajectory,
   FileDataSource,
   MemoryDataSource,
 } from "../pipeline/data_source";
 import { DrawBondModifier } from "../pipeline/draw_bond";
 import { MeshOverlayModifier } from "../pipeline/mesh_overlay";
-import {
-  type CompositionSource,
-  compatibleAugmentLengths,
-  extendSourcesToTrajectory,
-} from "../system/source_composition";
 import { type AsyncFrameProvider, Trajectory } from "../system/trajectory";
 import {
   CancellationError,

@@ -2,7 +2,6 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { beforeEach, describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import { SceneIndex } from "../../src/scene_index";
-import { ExpressionError } from "../../src/selection/expression";
 import { SelectionManager } from "../../src/selection_manager";
 
 function selected(manager: SelectionManager): number[] {
@@ -64,9 +63,22 @@ describe("live expression selection over an edit-pool scene", () => {
 
   test("a failing expression throws and keeps the previous selection", () => {
     selectionManager.selectByExpression("element C");
-    expect(() => selectionManager.selectByExpression("foo == 1")).toThrow(
-      ExpressionError,
-    );
+    let thrown: unknown;
+    try {
+      selectionManager.selectByExpression("foo == 1");
+    } catch (error) {
+      thrown = error;
+    }
+    // molrs' SelectError, naming the expression and the offending range.
+    const error = thrown as Error & {
+      expression: string;
+      start: number;
+      end: number;
+    };
+    expect(error.name).toBe("SelectError");
+    expect(error.expression).toBe("foo == 1");
+    expect(error.message.startsWith('Expression "foo == 1": ')).toBe(true);
+    expect([error.start, error.end]).toEqual([0, 3]);
     expect(selected(selectionManager)).toEqual([0]);
   });
 });

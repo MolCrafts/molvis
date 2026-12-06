@@ -31,7 +31,9 @@ Do not build host-side format scanners. Read [streaming contracts](references/st
 worker transfers, sidecars, and VS Code restrictions.
 
 The source map starts at `stage/src/io/index.ts`, `stage/src/io/reader.ts`,
-`stage/src/io/zarr.ts`, `stage/src/system/source_composition.ts`, and
+`stage/src/io/zarr.ts`, `stage/src/pipeline/data_source.ts` (source
+composition over molrs `Block.overlay` / `Block.withTrajectory` /
+`Frame.concat`), and
 `stage/src/transport/trajectory_worker/`. Reuse these paths instead of adding a
 parallel ingress or decoder.
 

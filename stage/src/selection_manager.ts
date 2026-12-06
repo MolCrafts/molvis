@@ -1,7 +1,7 @@
+import { type Frame, Selection } from "@molcrafts/molvis-core/molrs";
 import { EventEmitter } from "./events";
 import type { SceneIndex } from "./scene_index";
 import { materializeFrameFromScene } from "./scene_sync";
-import { selectAtomRows } from "./selection/expression";
 
 export type SelectionKey = string;
 
@@ -287,7 +287,7 @@ export class SelectionManager extends EventEmitter<SelectionEventMap> {
    *
    * @param expression - The expression (e.g. `within 5 of (res_name LIG)`)
    * @param op - The selection operation (default: "replace")
-   * @throws ExpressionError when molrs refuses the expression on the scene.
+   * @throws molrs' `SelectError` when it refuses the expression on the scene.
    */
   selectByExpression(
     expression: string,
@@ -314,7 +314,7 @@ export class SelectionManager extends EventEmitter<SelectionEventMap> {
       bonds.edits.size === 0 &&
       bonds.deleted.size === 0;
     if (pristine && atoms.frame) {
-      return Array.from(selectAtomRows(atoms.frame, expression));
+      return Array.from(rowsMatching(atoms.frame, expression));
     }
     const built = materializeFrameFromScene(this.sceneIndex, {
       sourceFrame: atoms.frame ?? undefined,
@@ -324,7 +324,7 @@ export class SelectionManager extends EventEmitter<SelectionEventMap> {
       const sceneIds = new Array<number>(built.atomIdToFrameIndex.size);
       for (const [id, row] of built.atomIdToFrameIndex) sceneIds[row] = id;
       return Array.from(
-        selectAtomRows(built.frame, expression),
+        rowsMatching(built.frame, expression),
         (row) => sceneIds[row],
       );
     } finally {
@@ -487,5 +487,15 @@ export class SelectionManager extends EventEmitter<SelectionEventMap> {
       const meta = this.metaForKey(value);
       if (meta?.type === "bond") yield meta.bondId;
     }
+  }
+}
+
+/** The rows of `frame`'s atoms `expression` selects, ascending. */
+function rowsMatching(frame: Frame, expression: string): Uint32Array {
+  const selection = new Selection(expression);
+  try {
+    return selection.indices(frame);
+  } finally {
+    selection.free();
   }
 }

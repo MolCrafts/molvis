@@ -56,7 +56,7 @@ export function buildAtomBuffers(
   styleManager: StyleManager,
   options?: AtomBufferOptions,
   /** Owning frame, when known — lets the origin-sentinel scan reuse the
-   *  per-frame memo shared with frame_diff / perceive. */
+   *  per-frame occupancy memo. */
   frame?: Frame,
 ): AtomBufferBuild {
   const atomCount = atomsBlock.nRows;

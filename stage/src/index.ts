@@ -576,9 +576,13 @@ export {
   RG_ANALYSIS_ID,
 } from "./pipeline/cluster_pipeline";
 export {
+  type CompositionSource,
+  composeSources,
   DATA_SOURCE_CATEGORY,
   DataSource,
   type DataSourceOptions,
+  extendFrames,
+  extendSourcesToTrajectory,
   FileDataSource,
   MemoryDataSource,
 } from "./pipeline/data_source";
@@ -700,14 +704,6 @@ export {
   SmilesIr,
   Trajectory,
 } from "./system/index";
-export {
-  type CompositionSource,
-  type CompositionValidationResult,
-  composeSources,
-  extendFrames,
-  extendSourcesToTrajectory,
-  validateSourceComposition,
-} from "./system/source_composition";
 export {
   buildStructureOutline,
   type StructureOutline,

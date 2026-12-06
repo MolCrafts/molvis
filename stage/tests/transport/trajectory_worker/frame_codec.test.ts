@@ -29,7 +29,7 @@ function atomsBlock(): FrameMessage["blocks"][number] {
     // canonical column is Int (every identifier is unsigned, every physical
     // quantity float), so a canonical key like `type_id` (UInt) would be
     // rejected on insert. `source_id` is the same i32 extension column
-    // source_composition writes.
+    // `extendFrames` writes.
     { name: "source_id", dtype: "i32", data: new Int32Array([-1, 0, 1]) },
     { name: "element", dtype: "string", data: ["C", "O", "H"] },
   ];

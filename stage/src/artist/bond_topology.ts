@@ -11,7 +11,7 @@ import { BondPlaneFrame } from "./bond_plane";
  *
  * Derived once per molrs `Block` handle ({@link BondTopology.of} memoizes on
  * the handle) and carried by the Artist from a full build to the
- * position-only refreshes that follow it — `classifyFrameTransition` only
+ * position-only refreshes that follow it — `frameUpdateKind` only
  * hands out `"position"` when the bond columns are element-wise identical,
  * so that carry-over is exact until the next full rebuild replaces it.
  */

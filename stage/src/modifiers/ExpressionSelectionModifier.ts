@@ -2,7 +2,6 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
-import { namedMasks, selectAtoms } from "../selection/expression";
 
 /**
  * Modifier that selects atoms by an expression in the molrs selection
@@ -48,8 +47,10 @@ export class ExpressionSelectionModifier extends BaseModifier {
   }
 
   private evaluate(input: Frame, context: PipelineContext): SelectionMask {
-    return SelectionMask.fromFlags(
-      selectAtoms(input, this.expression, namedMasks(context.selectionSet)),
+    return SelectionMask.byExpression(
+      input,
+      this.expression,
+      context.selectionSet,
     );
   }
 

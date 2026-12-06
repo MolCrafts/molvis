@@ -2,14 +2,14 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
-import { namedMasks, selectAtoms } from "../selection/expression";
 
 export type SelectModifierMode = "replace" | "add" | "remove" | "toggle";
 
 /**
  * Selection modifier that creates or updates a named selection.
  * Supports atom indices, expressions in the molrs selection language (via
- * {@link selectAtoms}; `$name` reads an earlier named selection), and bond IDs.
+ * {@link SelectionMask.byExpression}; `$name` reads an earlier named
+ * selection), and bond IDs.
  */
 export class SelectModifier extends BaseModifier {
   /** When false, the pipeline selection will not trigger visual highlighting. */
@@ -84,9 +84,7 @@ export class SelectModifier extends BaseModifier {
     expression: string,
     context: PipelineContext,
   ): SelectionMask {
-    return SelectionMask.fromFlags(
-      selectAtoms(input, expression, namedMasks(context.selectionSet)),
-    );
+    return SelectionMask.byExpression(input, expression, context.selectionSet);
   }
 
   validate(input: Frame, context: PipelineContext): ValidationResult {

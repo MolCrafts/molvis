@@ -6,7 +6,7 @@ import {
   compatibleAugmentLengths,
   composeSources,
   extendFrames,
-} from "../../src/system/source_composition";
+} from "../../src/pipeline/data_source";
 import { Trajectory } from "../../src/system/trajectory";
 
 function atoms(elements: string[], x0 = 0): Frame {
@@ -263,6 +263,46 @@ describe("composeSources augment", () => {
       { id: "traj", trajectory: traj },
       { id: "topo", trajectory: topology },
     ]);
+  });
+
+  it("takes the per-frame image flags from the trajectory, aligned by id", async () => {
+    const topo = atoms(["C", "O"]);
+    setAtomU32(topo, "id", [2, 1]);
+    topo.get("atoms").set("ix", Int32Array.of(0, 0));
+    const coords = atoms(["X", "X"]);
+    setAtomU32(coords, "id", [1, 2]);
+    coords.get("atoms").set("ix", Int32Array.of(-1, 3));
+    const out = await composeSources(
+      [
+        { id: "topo", trajectory: new Trajectory([topo]) },
+        { id: "traj", trajectory: new Trajectory([coords, coords]) },
+      ],
+      0,
+    );
+    expect(Array.from(out.get("atoms").copy("ix") as Int32Array)).toEqual([
+      3, -1,
+    ]);
+  });
+
+  it("composes a concatenated structure whose columns carry null masks", async () => {
+    // Two structures side by side: `charge` exists only on the first, so the
+    // joined column marks the second atom null. A trajectory then supplies
+    // the coordinates.
+    const first = atoms(["C"]);
+    setAtomF(first, "charge", [0.5]);
+    const structure = Frame.concat([first, atoms(["O"])]);
+    const coords = atoms(["X", "X"], 10);
+    const out = await composeSources(
+      [
+        { id: "structure", trajectory: new Trajectory([structure]) },
+        { id: "traj", trajectory: new Trajectory([coords, coords]) },
+      ],
+      0,
+    );
+    const block = out.get("atoms");
+    expect(Array.from(block.copy("x") as Float64Array)).toEqual([10, 11]);
+    expect([...(block.copy("element") as string[])]).toEqual(["C", "O"]);
+    expect(Array.from(block.validity("charge") ?? [])).toEqual([1, 0]);
   });
 
   it("scatters DCD coords onto LAMMPS data rows by atom id, not file order", async () => {

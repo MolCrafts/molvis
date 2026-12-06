@@ -1,8 +1,8 @@
 import { Depictor } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
-import { MoleculeLayout } from "../../src/geometry/molecule_layout";
-import { topologyFrame } from "../../src/topology_frame";
-import type { Bond2D, SketchTopology } from "../../src/types";
+import { MoleculeGraph } from "../src/molecule_graph";
+import { topologyFrame } from "../src/topology_frame";
+import type { Bond2D, SketchTopology } from "../src/types";
 
 type P = { x: number; y: number };
 
@@ -30,9 +30,9 @@ const PHENOL: SketchTopology = {
   ],
 };
 
-describe("MoleculeLayout", () => {
+describe("MoleculeGraph.completeTopology", () => {
   it("lays a topology out with molrs' Depictor", () => {
-    const placed = new MoleculeLayout(1).place(PHENOL);
+    const placed = MoleculeGraph.completeTopology(PHENOL, 1);
     const frame = topologyFrame(PHENOL);
     const flat = new Depictor(1).layout(frame);
     try {
@@ -51,25 +51,27 @@ describe("MoleculeLayout", () => {
   });
 
   it("draws a ring as a regular polygon of the bond length", () => {
-    const placed = new MoleculeLayout(2).place({
-      atoms: Array.from({ length: 6 }, () => ({ element: "C" })),
-      bonds: ring(6),
-    });
+    const placed = MoleculeGraph.completeTopology(
+      {
+        atoms: Array.from({ length: 6 }, () => ({ element: "C" })),
+        bonds: ring(6),
+      },
+      2,
+    );
     for (const b of ring(6)) {
       expect(dist(placed.atoms[b.i], placed.atoms[b.j])).toBeCloseTo(2, 6);
     }
   });
 
   it("carries every atom and bond property through", () => {
-    const placed = new MoleculeLayout().place(PHENOL);
+    const placed = MoleculeGraph.completeTopology(PHENOL);
     expect(placed.atoms[6]).toMatchObject({ element: "O", charge: -1 });
     expect(placed.bonds).toEqual(PHENOL.bonds);
     expect(placed.bonds).not.toBe(PHENOL.bonds);
   });
 
   it("keeps provided coordinates and lays out when any is missing", () => {
-    const layout = new MoleculeLayout();
-    const kept = layout.place({
+    const kept = MoleculeGraph.completeTopology({
       atoms: [
         { element: "C", x: 5, y: 5 },
         { element: "O", x: 6, y: 5, charge: -1 },
@@ -80,10 +82,13 @@ describe("MoleculeLayout", () => {
       { element: "C", x: 5, y: 5 },
       { element: "O", x: 6, y: 5, charge: -1 },
     ]);
-    const filled = layout.place({
-      atoms: [{ element: "C", x: 5, y: 5 }, { element: "O" }],
-      bonds: [{ i: 0, j: 1, order: 1 }],
-    });
+    const filled = MoleculeGraph.completeTopology(
+      {
+        atoms: [{ element: "C", x: 5, y: 5 }, { element: "O" }],
+        bonds: [{ i: 0, j: 1, order: 1 }],
+      },
+      1,
+    );
     expect(
       filled.atoms.every((a) => Number.isFinite(a.x) && Number.isFinite(a.y)),
     ).toBe(true);
@@ -93,11 +98,17 @@ describe("MoleculeLayout", () => {
   it("rejects bonds that do not fit the atom count and bad bond lengths", () => {
     const atoms = [{ element: "C" }, { element: "C" }];
     expect(() =>
-      new MoleculeLayout().place({ atoms, bonds: [{ i: 0, j: 2, order: 1 }] }),
-    ).toThrow(/invalid/);
+      MoleculeGraph.completeTopology({
+        atoms,
+        bonds: [{ i: 0, j: 2, order: 1 }],
+      }),
+    ).toThrow(/out of range/);
     expect(() =>
-      new MoleculeLayout().place({ atoms, bonds: [{ i: 1, j: 1, order: 1 }] }),
-    ).toThrow(/invalid/);
-    expect(() => new MoleculeLayout(0)).toThrow();
+      MoleculeGraph.completeTopology({
+        atoms,
+        bonds: [{ i: 1, j: 1, order: 1 }],
+      }),
+    ).toThrow(/distinct/);
+    expect(() => MoleculeGraph.completeTopology(PHENOL, 0)).toThrow();
   });
 });

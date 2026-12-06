@@ -60,12 +60,10 @@ import {
 import { type MolvisSetting, Settings } from "./settings";
 import { System } from "./system";
 import {
-  classifyFrameTransition,
-  type FrameTransitionDecision,
   type FrameUpdateKind,
-  resolvePlaybackChangeKind,
-} from "./system/frame_diff";
-import type { Trajectory } from "./system/trajectory";
+  frameUpdateKind,
+  type Trajectory,
+} from "./system/trajectory";
 import { GUIManager } from "./ui/manager";
 import { logger } from "./utils/logger";
 import { createRafCoalesce } from "./utils/raf_coalesce";
@@ -1360,7 +1358,7 @@ export class MolvisApp implements App {
    *
    * Routes through the modifier pipeline so the per-frame work (selection,
    * color, slice, hide, draw…) all executes against the new frame.
-   * `FrameDiff.classifyFrameTransition()` decides whether this is a
+   * molrs' frame change ({@link frameUpdateKind}) decides whether this is a
    * cheap position-only update or a full rebuild; the result is threaded
    * into `PipelineContext.changeKind` so the Draw modifiers can pick the
    * fast or slow path internally.
@@ -1378,20 +1376,12 @@ export class MolvisApp implements App {
     const composed = await this._modifierPipeline.composeHead(
       this._currentFrame,
     );
-    const atomCount = composed.has("atoms") ? composed.get("atoms").nRows : 0;
-    const bondCount = composed.has("bonds") ? composed.get("bonds").nRows : 0;
-
-    let decision: FrameTransitionDecision;
-    if (forceFull || !hasGpuState) {
-      decision = {
-        kind: "full",
-        reasons: [forceFull ? "Forced full rebuild" : "No GPU state yet"],
-        stats: { atomCount, bondCount },
-      };
-    } else {
+    let kind: FrameUpdateKind = "full";
+    const previous = this._lastRenderedFrame;
+    if (!forceFull && hasGpuState && previous) {
       const trajectory = this._system.trajectory;
       const multiSource = this._modifierPipeline.enabledSourceCount() > 1;
-      decision = classifyFrameTransition(this._lastRenderedFrame, composed, {
+      kind = frameUpdateKind(previous, composed, {
         previous:
           multiSource || this._lastRenderedIndex === null
             ? undefined
@@ -1399,13 +1389,15 @@ export class MolvisApp implements App {
         next: multiSource
           ? undefined
           : trajectory.sectionUpdates(this._currentFrame),
-      });
+      }).kind;
     }
 
+    // Create bonds re-perceives every frame, so any step is a full rebuild.
     const perceiveBonds = this._modifierPipeline
       .modifiers()
       .some((m) => m.enabled && m instanceof ComputeBondsModifier);
-    const changeKind = resolvePlaybackChangeKind(decision, perceiveBonds);
+    const changeKind =
+      kind === "position" && !perceiveBonds ? "position" : "full";
     const isPositionOnly = changeKind === "position";
     const selectionSnapshot = isPositionOnly
       ? null
@@ -1416,7 +1408,7 @@ export class MolvisApp implements App {
     if (!isPositionOnly && selectionSnapshot) {
       reconcileSelectionAfterStructuralUpdate(
         this._world.selectionManager,
-        decision.kind as Exclude<FrameUpdateKind, "position">,
+        kind === "position" ? "full" : kind,
         selectionSnapshot,
       );
     }

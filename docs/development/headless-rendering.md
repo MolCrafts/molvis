@@ -82,8 +82,8 @@ methods are `sketch.*` JSON-RPC requests, answered by
   ring and the descriptor.
 - **2D coordinates.** Flat `x`/`y` on the structure (no `z`, or `z` all zero)
   are drawn as given. Otherwise — no coordinates, or a 3D conformer — the page
-  lays the molecule out with molrs' `Depictor` (through `MoleculeLayout` in
-  `@molcrafts/molvis-sketch`): regular rings, fused/spiro ring systems, 120°
+  lays the molecule out with molrs' `Depictor` (through
+  `MoleculeGraph.completeTopology` in `@molcrafts/molvis-sketch`): regular rings, fused/spiro ring systems, 120°
   zig-zag chains, linear `sp` centres, fragments side by side — the same
   layout molpy's `Depictor` gives in Python.
 - `export_svg(path)` / `export_png(path)` write fitted, selection-free images.

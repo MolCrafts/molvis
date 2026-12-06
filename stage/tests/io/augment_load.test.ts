@@ -3,10 +3,10 @@ import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
 import { loadFileContent } from "../../src/io";
+import { composeSources } from "../../src/pipeline/data_source";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { SceneSession, type SceneSessionHost } from "../../src/scene_session";
 import { System } from "../../src/system";
-import { composeSources } from "../../src/system/source_composition";
 import { buildMultiDcd } from "../fixtures/dcd";
 
 /** Real System + pipeline + a thin SceneSession-backed host; stub the rest. */

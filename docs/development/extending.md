@@ -145,12 +145,13 @@ app.commandManager.undo();
 
 A single gotcha worth calling out: there are two ways to refresh the
 scene, and they do **different** things. You do not choose between them
-by picking a command — `classifyFrameTransition`
-(`system/frame_diff.ts`) compares the incoming frame against the last
+by picking a command — `frameUpdateKind` (`system/trajectory.ts`, molrs
+`frameChange`) compares the incoming frame against the last
 rendered one and threads the verdict through `PipelineContext.changeKind`,
 which the Draw modifiers read. The comparison itself (box, atom count,
-species, bonds) is molrs `frameChange`; MolVis adds the store's section
-update ids and molpack's origin-sentinel occupancy.
+species, bonds, molpack's origin-placeholder occupancy) is molrs
+`frameChange`, or `frameChangeByRevision` when the store's section update ids
+say which blocks changed.
 
 - **`changeKind: "full"`** — full rebuild. Clears `SceneIndex`, re-creates
   `ImpostorState` buffers, then renders from scratch. Chosen when the

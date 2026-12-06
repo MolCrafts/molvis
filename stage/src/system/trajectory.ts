@@ -1,4 +1,9 @@
-import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  type Box,
+  Frame,
+  frameChange,
+  frameChangeByRevision,
+} from "@molcrafts/molvis-core/molrs";
 import { logger } from "../utils/logger";
 
 /**
@@ -8,6 +13,47 @@ import { logger } from "../utils/logger";
  * comparing that block's values. A block absent at the frame is not a key.
  */
 export type SectionUpdates = ReadonlyMap<string, number>;
+
+/** How far a frame step reaches into the scene: coordinates, bonds, or all. */
+export type FrameUpdateKind = "position" | "bond" | "full";
+
+const UPDATE_KIND: Record<string, FrameUpdateKind> = {
+  positions: "position",
+  bonds: "bond",
+  full: "full",
+};
+
+/**
+ * molrs' verdict on the step from `previous` to `next` (`frameChange`, with
+ * molpack's origin placeholders counted as occupancy). When both frames come
+ * with the store's {@link SectionUpdates}, those decide which blocks changed
+ * (`frameChangeByRevision`) instead of comparing their values.
+ */
+export function frameUpdateKind(
+  previous: Frame,
+  next: Frame,
+  updates?: { previous?: SectionUpdates; next?: SectionUpdates },
+): { kind: FrameUpdateKind; reason: string } {
+  const before = updates?.previous;
+  const after = updates?.next;
+  const change =
+    before && after
+      ? frameChangeByRevision(
+          previous,
+          next,
+          [...before.keys()],
+          Float64Array.from(before.values()),
+          [...after.keys()],
+          Float64Array.from(after.values()),
+          true,
+        )
+      : frameChange(previous, next, true);
+  try {
+    return { kind: UPDATE_KIND[change.kind], reason: change.reason };
+  } finally {
+    change.free();
+  }
+}
 
 /**
  * Interface for lazy frame providers that load frames on demand.

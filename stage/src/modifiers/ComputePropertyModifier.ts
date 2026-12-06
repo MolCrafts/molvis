@@ -4,10 +4,9 @@
  * write a float column.
  */
 
-import { Frame } from "@molcrafts/molvis-core/molrs";
+import { Formula, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
-import { computeFormula } from "../selection/expression";
 
 export class ComputePropertyModifier extends BaseModifier {
   static readonly NAME = "Compute property";
@@ -52,12 +51,27 @@ export class ComputePropertyModifier extends BaseModifier {
     try {
       this.evaluated = {
         frame: input,
-        values: computeFormula(input, this._expression),
+        values: this.formulaValues(input),
       };
     } catch (e) {
       return { valid: false, errors: [(e as Error).message] };
     }
     return { valid: true };
+  }
+
+  /**
+   * One value per atom of `input`.
+   *
+   * @throws molrs' `SelectError` when the formula does not parse or cannot
+   * be evaluated on `input`.
+   */
+  private formulaValues(input: Frame): Float64Array {
+    const formula = new Formula(this._expression);
+    try {
+      return formula.values(input);
+    } finally {
+      formula.free();
+    }
   }
 
   apply(input: Frame, _context: PipelineContext): Frame {
@@ -66,7 +80,7 @@ export class ComputePropertyModifier extends BaseModifier {
     const out =
       this.evaluated?.frame === input
         ? this.evaluated.values
-        : computeFormula(input, this._expression);
+        : this.formulaValues(input);
     this.evaluated = null;
 
     const result = new Frame();

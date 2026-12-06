@@ -1,5 +1,5 @@
-import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
-import { frameToTrajectory, type Trajectory } from "../system/trajectory";
+import { Block, type Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { frameToTrajectory, Trajectory } from "../system/trajectory";
 import type { PipelineEntry } from "./entry";
 
 /**
@@ -16,7 +16,7 @@ export const DATA_SOURCE_CATEGORY = "Data Source";
  * Each DataSource OWNS its own {@link Trajectory} (never shared with another
  * source, never mutated in place by a common holder) and contributes it to the
  * source-composition step at the head of `ModifierPipeline.compute` (see
- * `system/source_composition.ts`).
+ * {@link composeSources}).
  *
  * A source is **not** a {@link Modifier} — it contributes data rather than
  * transforming it, so it has no `apply()`, no capabilities, no selection
@@ -296,5 +296,239 @@ export class MemoryDataSource extends DataSource {
     // Callers that shared this trajectory with System must reassign
     // system.trajectory *before* dispose (see MolvisApp.reset).
     this._trajectory.dispose();
+  }
+}
+
+/** One source's share of a composition: its trajectory and block filter. */
+export interface CompositionSource {
+  id: string;
+  /** Filename / display title used in compose errors. Falls back to `id`. */
+  label?: string;
+  trajectory: Trajectory;
+  contributedBlocks?: ReadonlyArray<string>;
+}
+
+/**
+ * Length-1 sources broadcast; a multi-frame source may stack onto them.
+ * Two multi-frame sources must share a length. Used by compose and by
+ * file-augment (LAMMPS data + DCD in either order).
+ */
+export function compatibleAugmentLengths(
+  existingCount: number | undefined,
+  incomingCount: number,
+): boolean {
+  if (incomingCount <= 1) return true;
+  if (existingCount === undefined || existingCount <= 1) return true;
+  return existingCount === incomingCount;
+}
+
+const EXTEND_HINT = "To concatenate two structures, use Extend trajectory…";
+
+/**
+ * The system the enabled sources make together at `frameIndex`
+ * (**timeline-aligned**: length-1 sources broadcast, every multi-frame source
+ * must span the whole timeline).
+ *
+ * Same-name blocks overlay column by column, later sources winning (molrs
+ * `Block.overlay`). An atoms block from a length-1 structure meeting one from
+ * a trajectory is joined by atom id instead (molrs `Block.withTrajectory`):
+ * coordinates, velocities, forces and image flags from the trajectory, every
+ * other column from the structure. The box and metadata of a time-varying
+ * source win over a broadcast one's.
+ *
+ * @throws Error naming the source when lengths, atom counts or row counts do
+ * not line up, or when molrs refuses the id alignment.
+ */
+export async function composeSources(
+  sources: readonly CompositionSource[],
+  frameIndex: number,
+): Promise<Frame> {
+  if (sources.length === 0) return new Frame();
+  const frames = await resolveFrames(sources, frameIndex);
+  if (sources.length === 1) return projectSource(sources[0], frames[0]);
+
+  const blocks = new Map<string, { block: Block; broadcast: boolean }>();
+  for (let i = 0; i < sources.length; i++) {
+    const broadcast = isBroadcastSource(sources[i]);
+    for (const name of contributedNames(sources[i], frames[i])) {
+      const block = frames[i].get(name);
+      if (block.nRows === 0) continue;
+      const below = blocks.get(name);
+      if (!below) {
+        blocks.set(name, { block, broadcast });
+        continue;
+      }
+      checkRows(sources[i], name, block, below.block);
+      blocks.set(name, {
+        block: overlay(name, below, { block, broadcast }),
+        broadcast: below.broadcast && broadcast,
+      });
+    }
+  }
+
+  const result = new Frame();
+  for (const [name, { block }] of blocks) result.set(name, block);
+  const broadcastFrames = frames.filter((_, i) =>
+    isBroadcastSource(sources[i]),
+  );
+  const varyingFrames = frames.filter((_, i) => !isBroadcastSource(sources[i]));
+  // The box: the first time-varying source's, else the first broadcast one's.
+  for (const frame of [...varyingFrames, ...broadcastFrames]) {
+    const box = frame.box;
+    if (box === undefined) continue;
+    result.box = box;
+    break;
+  }
+  // Metadata: time-varying over broadcast; the later source within a group.
+  for (const frame of [...broadcastFrames, ...varyingFrames]) {
+    copyMetadata(result, frame);
+  }
+  return result;
+}
+
+/**
+ * The structures of `frames` side by side as one frame (molrs
+ * `Frame.concat`: every block joined, bond endpoints rebased, a column only
+ * some parts have filled and marked null elsewhere), with a `source_id` atom
+ * column naming the part each atom came from. Box from the first part;
+ * metadata from the first part that has the key.
+ *
+ * @throws Error when a part has no atoms or no coordinates, or when molrs
+ * refuses to join a column (a dtype or per-row shape clash).
+ */
+export function extendFrames(frames: readonly Frame[]): Frame {
+  const counts = frames.map((frame, index) => {
+    const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
+    const missing = ["x", "y", "z"].find((key) => !atoms?.has(key));
+    if (missing !== undefined) {
+      throw new Error(
+        `Loader extend: source ${index} has no atom column '${missing}' and cannot be concatenated`,
+      );
+    }
+    return atoms?.nRows ?? 0;
+  });
+  const result = Frame.concat([...frames]);
+  const sourceIds = Int32Array.from(
+    counts.flatMap((count, index) => Array<number>(count).fill(index)),
+  );
+  if (frames.length > 0) result.get("atoms").set(SOURCE_ID, sourceIds);
+  for (const frame of [...frames].reverse()) copyMetadata(result, frame);
+  return result;
+}
+
+/** {@link extendFrames} at every index of the sources' common timeline. */
+export async function extendSourcesToTrajectory(
+  sources: readonly CompositionSource[],
+): Promise<Trajectory> {
+  if (sources.length === 0) return new Trajectory([new Frame()]);
+  const frames: Frame[] = [];
+  for (let index = 0; index < timelineLength(sources); index++) {
+    frames.push(extendFrames(await resolveFrames(sources, index)));
+  }
+  return new Trajectory(frames);
+}
+
+const SOURCE_ID = "source_id";
+
+function overlay(
+  name: string,
+  below: { block: Block; broadcast: boolean },
+  top: { block: Block; broadcast: boolean },
+): Block {
+  if (name === "atoms" && below.broadcast !== top.broadcast) {
+    // LAMMPS `write_data` keeps file order while DCD/XTC/TRR write in id
+    // order: joining by row would put bonds on the wrong atoms.
+    return below.broadcast
+      ? Block.withTrajectory(below.block, top.block)
+      : Block.withTrajectory(top.block, below.block);
+  }
+  return below.block.overlay(top.block);
+}
+
+function checkRows(
+  source: CompositionSource,
+  name: string,
+  block: Block,
+  below: Block,
+): void {
+  if (block.nRows === below.nRows) return;
+  const what =
+    name === "atoms"
+      ? `contributes ${block.nRows} atoms but the composed system has ${below.nRows}; augment sources must share atom count`
+      : `block '${name}' has ${block.nRows} rows but the composed block has ${below.nRows}; same-name augment blocks must align row-for-row`;
+  throw new Error(
+    `Source composition: source '${sourceLabel(source)}' ${what}. ${EXTEND_HINT}`,
+  );
+}
+
+function sourcePlayableLength(source: CompositionSource): number {
+  const known = source.trajectory.length;
+  return typeof known === "number" ? known : source.trajectory.indexedLength;
+}
+
+function isBroadcastSource(source: CompositionSource): boolean {
+  return sourcePlayableLength(source) <= 1;
+}
+
+function sourceLabel(source: CompositionSource): string {
+  const label = source.label?.trim();
+  return label && label.length > 0 ? label : source.id;
+}
+
+function timelineLength(sources: readonly CompositionSource[]): number {
+  return sources.reduce(
+    (max, source) => Math.max(max, source.trajectory.indexedLength),
+    0,
+  );
+}
+
+/** Each source's frame at `frameIndex`; unequal multi-frame lengths throw. */
+async function resolveFrames(
+  sources: readonly CompositionSource[],
+  frameIndex: number,
+): Promise<Frame[]> {
+  const maxLength = timelineLength(sources);
+  return Promise.all(
+    sources.map((source) => {
+      const length = sourcePlayableLength(source);
+      if (length <= 1) return source.trajectory.frame(0);
+      if (length === maxLength) return source.trajectory.frame(frameIndex);
+      throw new Error(
+        `Source composition: source '${sourceLabel(source)}' has ${length} frames but the timeline has ${maxLength}; only length-1 broadcast sources or length-${maxLength} sources can be combined`,
+      );
+    }),
+  );
+}
+
+function contributedNames(source: CompositionSource, frame: Frame): string[] {
+  const declared = source.contributedBlocks;
+  if (declared === undefined || declared.length === 0) return frame.keys();
+  return declared.filter((name) => frame.has(name));
+}
+
+/**
+ * A single source *is* the composed system. Without a contributed-block
+ * filter the provider's own handle is returned — no per-frame clone of every
+ * block, column and box. Downstream modifiers are copy-on-write (they
+ * `set` into a fresh Frame before writing), so the cached provider
+ * frame is never mutated; see `.agents/skills/molvis-data-flow/references/molrs-handles.md`.
+ */
+function projectSource(source: CompositionSource, frame: Frame): Frame {
+  if (!source.contributedBlocks?.length) return frame;
+  const result = new Frame();
+  for (const name of contributedNames(source, frame)) {
+    const block = frame.get(name);
+    if (block.nRows > 0) result.set(name, block);
+  }
+  const box = frame.box;
+  if (box !== undefined) result.box = box;
+  copyMetadata(result, frame);
+  return result;
+}
+
+function copyMetadata(target: Frame, source: Frame): void {
+  for (const key of source.metaKeys()) {
+    const value = source.getMeta(key);
+    if (value !== undefined) target.setMeta(key, value);
   }
 }

@@ -2,6 +2,7 @@ import type { MolvisApp } from "../../app";
 import type { Modifier } from "../../pipeline/modifier";
 import { ModifierRegistry } from "../../pipeline/modifier_registry";
 import { ParamError, type ParamSpec } from "../../pipeline/param_schema";
+import { SetModifierParamsCommand } from "../../pipeline/pipeline_edit";
 import type { CommandSpec } from "../registry";
 import { serializeEntry } from "./entries";
 
@@ -100,13 +101,15 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
       );
       if (!entry) throw new ParamError([`name: unknown modifier '${name}'`]);
       const modifier = entry.factory();
-      app.modifierPipeline.addModifier(modifier);
-      const scope = p.selection_scope_id as string | null;
-      if (scope !== null) setSelectionScope(app, modifier.id, scope);
-      const owner = p.source_owner_id as string | null;
-      if (owner !== null) setSourceOwner(app, modifier.id, owner);
-      modifier.enabled = p.enabled as boolean;
-      await app.applyPipeline({ fullRebuild: true });
+      await app.editPipeline(async (pipeline) => {
+        pipeline.addModifier(modifier);
+        const scope = p.selection_scope_id as string | null;
+        if (scope !== null) setSelectionScope(app, modifier.id, scope);
+        const owner = p.source_owner_id as string | null;
+        if (owner !== null) setSourceOwner(app, modifier.id, owner);
+        modifier.enabled = p.enabled as boolean;
+        await app.applyPipeline({ fullRebuild: true });
+      });
       return { id: modifier.id, modifier: serializeEntry(modifier) };
     },
   },
@@ -118,11 +121,14 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
     params: { id: ENTRY_ID },
     run: async (app, p) => {
       const id = p.id as string;
-      const removed = app.modifierPipeline.removeEntry(id);
-      if (removed.length === 0) {
-        throw new ParamError([`id: no modifier '${id}'`]);
-      }
-      await app.applyPipeline({ fullRebuild: true });
+      let removed: readonly { id: string }[] = [];
+      await app.editPipeline(async (pipeline) => {
+        removed = pipeline.removeEntry(id);
+        if (removed.length === 0) {
+          throw new ParamError([`id: no modifier '${id}'`]);
+        }
+        await app.applyPipeline({ fullRebuild: true });
+      });
       return { removed_ids: removed.map((m) => m.id) };
     },
   },
@@ -144,12 +150,14 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
     run: async (app, p) => {
       const id = p.id as string;
       const newIndex = p.new_index as number;
-      if (!app.modifierPipeline.reorderEntry(id, newIndex)) {
-        throw new ParamError([
-          `new_index: cannot move '${id}' to ${newIndex} — out of range, unknown id or breaks cell order`,
-        ]);
-      }
-      await app.applyPipeline({ fullRebuild: true });
+      await app.editPipeline(async (pipeline) => {
+        if (!pipeline.reorderEntry(id, newIndex)) {
+          throw new ParamError([
+            `new_index: cannot move '${id}' to ${newIndex} — out of range, unknown id or breaks cell order`,
+          ]);
+        }
+        await app.applyPipeline({ fullRebuild: true });
+      });
       return { success: true };
     },
   },
@@ -170,8 +178,10 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
       const id = p.id as string;
       const entry = app.modifierPipeline.getEntries().find((e) => e.id === id);
       if (!entry) throw new ParamError([`id: no modifier '${id}'`]);
-      entry.enabled = p.enabled as boolean;
-      await app.applyPipeline({ fullRebuild: true });
+      await app.editPipeline(async () => {
+        entry.enabled = p.enabled as boolean;
+        await app.applyPipeline({ fullRebuild: true });
+      });
       return { success: true };
     },
   },
@@ -196,8 +206,13 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
     },
     run: async (app, p) => {
       const modifier = findModifier(app, p.id as string);
-      modifier.setParams(p.params);
-      await app.applyPipeline({ fullRebuild: true });
+      await app.commandManager.execute(
+        new SetModifierParamsCommand(
+          modifier,
+          p.params as Record<string, unknown>,
+          () => app.applyPipeline({ fullRebuild: true }),
+        ),
+      );
       // A modifier that reports on its last run (a surface's grid, its pores)
       // hands that back with the parameters it accepted.
       const report =
@@ -221,12 +236,14 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
       selection_scope_id: { ...SELECTION_SCOPE_ID, required: true },
     },
     run: async (app, p) => {
-      setSelectionScope(
-        app,
-        p.id as string,
-        p.selection_scope_id as string | null,
-      );
-      await app.applyPipeline({ fullRebuild: true });
+      await app.editPipeline(async () => {
+        setSelectionScope(
+          app,
+          p.id as string,
+          p.selection_scope_id as string | null,
+        );
+        await app.applyPipeline({ fullRebuild: true });
+      });
       return { success: true };
     },
   },
@@ -239,8 +256,10 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
       source_owner_id: { ...SOURCE_OWNER_ID, required: true },
     },
     run: async (app, p) => {
-      setSourceOwner(app, p.id as string, p.source_owner_id as string | null);
-      await app.applyPipeline({ fullRebuild: true });
+      await app.editPipeline(async () => {
+        setSourceOwner(app, p.id as string, p.source_owner_id as string | null);
+        await app.applyPipeline({ fullRebuild: true });
+      });
       return { success: true };
     },
   },
@@ -256,6 +275,8 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
       // `clear()` sees a pipeline without it, and close it on a later task,
       // once the reply is on the wire.
       const pipeline = app.modifierPipeline;
+      // A reset, like a load: the history ends (before clear() frees sources).
+      app.commandManager.clearHistory();
       const session = pipeline.session();
       if (session) {
         pipeline.detachSession();

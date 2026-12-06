@@ -116,7 +116,7 @@ async function applyGlobalStyle(app: MolvisApp, p: ParamValues): Promise<void> {
       outlineEnabled: p.outline as boolean,
     };
   }
-  await new SetVisualStyleCommand(app, change).do();
+  await app.commandManager.execute(new SetVisualStyleCommand(app, change));
 }
 
 export const VIEW_COMMANDS: readonly CommandSpec[] = [
@@ -166,7 +166,9 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
       const representation = findRepresentation(
         p.representation as RepresentationId,
       );
-      await new SetVisualStyleCommand(app, { representation }).do();
+      await app.commandManager.execute(
+        new SetVisualStyleCommand(app, { representation }),
+      );
       return { success: true, representation };
     },
   },
@@ -212,7 +214,7 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
         min: 0,
       },
     },
-    run: (app, p) => {
+    run: async (app, p) => {
       const { target, ...fields } = p;
       const input = Object.fromEntries(
         Object.entries(fields).filter(([, value]) => value !== null),
@@ -223,7 +225,11 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
         target as MaterialTarget,
         material,
       );
-      return { success: true, target, material: command.do() };
+      return {
+        success: true,
+        target,
+        material: await app.commandManager.execute(command),
+      };
     },
   },
   {

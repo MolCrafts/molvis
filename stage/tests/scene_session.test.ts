@@ -20,9 +20,9 @@ function hostStub(): {
   const pipeline = new ModifierPipeline();
   const host: SceneSessionHost = {
     artist: { clear: () => {} } as SceneSessionHost["artist"],
-    commandManager: {
-      clearHistory: () => {},
-    } as SceneSessionHost["commandManager"],
+    commandManager: new CommandManager({
+      events: { emit() {} },
+    }) as unknown as SceneSessionHost["commandManager"],
     pipeline,
     system,
     isRunning: () => false,

@@ -50,155 +50,124 @@ function buildOverlay(app: MolvisApp, spec: OverlaySpec): Overlay {
   }
 }
 
+/** The spec that rebuilds `overlay`, or `null` for a kind add cannot build. */
+function specOf(overlay: Overlay): OverlaySpec | null {
+  const kinds = ["arrow3d", "arrow2d", "text_label", "vector_field"];
+  const props = (overlay as unknown as { props?: object }).props;
+  return kinds.includes(overlay.type) && props
+    ? ({ type: overlay.type, ...props } as OverlaySpec)
+    : null;
+}
+
+/** Build `spec`, add it to the scene and announce it. */
+function addBuilt(app: MolvisApp, spec: OverlaySpec): Overlay {
+  const overlay = buildOverlay(app, spec);
+  app.overlayManager.add(overlay);
+  // Snap onto the anchor atom (if any) synchronously — see MarkAtomCommand.
+  app.syncAnchoredOverlay(overlay);
+  app.events.emit("overlay-added", { overlay });
+  return overlay;
+}
+
+function removeOverlay(app: MolvisApp, id: string): void {
+  app.overlayManager.remove(id);
+  app.events.emit("overlay-removed", { id });
+}
+
 // ── AddOverlayCommand ─────────────────────────────────────────────────────────
 
 /**
- * Add an overlay. Undo removes it.
+ * Add an overlay. Undo removes it; redo builds it again from the spec.
  * By name: `overlay.add` with `{ type: "arrow3d", from: [...], to: [...] }`.
  */
 export class AddOverlayCommand extends Command<Overlay> {
-  private readonly _spec: OverlaySpec;
   private _added: Overlay | null = null;
 
-  constructor(app: MolvisApp, args: OverlaySpec) {
+  constructor(
+    app: MolvisApp,
+    private readonly _spec: OverlaySpec,
+  ) {
     super(app);
-    this._spec = args;
   }
 
   do(): Overlay {
-    const overlay = buildOverlay(this.app, this._spec);
-    this._added = overlay;
-    this.app.overlayManager.add(overlay);
-    // Snap onto the anchor atom (if any) synchronously — see MarkAtomCommand.
-    this.app.syncAnchoredOverlay(overlay);
-    this.app.events.emit("overlay-added", { overlay });
-    return overlay;
+    this._added = addBuilt(this.app, this._spec);
+    return this._added;
   }
 
-  undo(): RemoveOverlayCommand {
-    if (!this._added) {
-      throw new Error("Cannot undo add_overlay before the overlay is created");
-    }
-    return new RemoveOverlayCommand(this.app, {
-      id: this._added.id,
-      _snapshot: this._added,
-    });
+  undo(): void {
+    if (this._added) removeOverlay(this.app, this._added.id);
   }
 }
 
 // ── RemoveOverlayCommand ──────────────────────────────────────────────────────
 
 /**
- * Remove an overlay by id. Undo re-adds the overlay.
+ * Remove an overlay by id. Removal disposes it, so undo builds it again from
+ * its type and props (an overlay kind add cannot build stays removed).
  * By name: `overlay.remove` with `{ id: "arrow3d_1" }`.
  */
 export class RemoveOverlayCommand extends Command<void> {
-  private readonly _id: string;
-  private _snapshot: Overlay | null;
+  private _id: string;
+  private _spec: OverlaySpec | null = null;
 
-  constructor(
-    app: MolvisApp,
-    args: { id: string; _snapshot?: Overlay | null },
-  ) {
+  constructor(app: MolvisApp, args: { id: string }) {
     super(app);
     this._id = args.id;
-    this._snapshot = args._snapshot ?? null;
   }
 
   do(): void {
-    if (!this._snapshot) {
-      this._snapshot = this.app.overlayManager.get(this._id) ?? null;
-    }
-    this.app.overlayManager.remove(this._id);
-    this.app.events.emit("overlay-removed", { id: this._id });
+    const overlay = this.app.overlayManager.get(this._id);
+    if (overlay) this._spec = specOf(overlay);
+    removeOverlay(this.app, this._id);
   }
 
-  undo(): AddOverlaySnapshotCommand {
-    if (!this._snapshot) {
-      throw new Error(
-        "Cannot undo remove_overlay without a saved overlay snapshot",
-      );
-    }
-    return new AddOverlaySnapshotCommand(this.app, this._snapshot);
-  }
-}
-
-// ── AddOverlaySnapshotCommand (internal, for redo) ────────────────────────────
-
-/**
- * Re-adds an already-constructed overlay object (used by undo of Remove).
- * Not exposed as an RPC command.
- */
-export class AddOverlaySnapshotCommand extends Command<Overlay> {
-  constructor(
-    app: MolvisApp,
-    private readonly _overlay: Overlay,
-  ) {
-    super(app);
-  }
-
-  do(): Overlay {
-    this.app.overlayManager.add(this._overlay);
-    this.app.syncAnchoredOverlay(this._overlay);
-    this.app.events.emit("overlay-added", { overlay: this._overlay });
-    return this._overlay;
-  }
-
-  undo(): RemoveOverlayCommand {
-    return new RemoveOverlayCommand(this.app, {
-      id: this._overlay.id,
-      _snapshot: this._overlay,
-    });
+  undo(): void {
+    if (this._spec) this._id = addBuilt(this.app, this._spec).id;
   }
 }
 
 // ── UpdateOverlayCommand ──────────────────────────────────────────────────────
 
 /**
- * Update props on an existing overlay. Undo restores previous props.
+ * Update props on an existing overlay. Undo restores the previous props.
  * By name: `overlay.update` with `{ id: "arrow3d_1", patch: { color: "#00ff00" } }`.
  */
 export class UpdateOverlayCommand extends Command<void> {
-  private readonly _id: string;
-  private readonly _patch: Record<string, unknown>;
   private _prevProps: Record<string, unknown> | null = null;
 
   constructor(
     app: MolvisApp,
-    args: {
-      id: string;
-      patch: Record<string, unknown>;
-      _prevProps?: Record<string, unknown>;
-    },
+    private readonly _args: { id: string; patch: Record<string, unknown> },
   ) {
     super(app);
-    this._id = args.id;
-    this._patch = args.patch;
-    this._prevProps = args._prevProps ?? null;
   }
 
   do(): void {
-    const overlay = this.app.overlayManager.get(this._id);
-    if (!overlay) return;
-    // Save current props for undo (only for overlay types that expose props)
-    const typed = overlay as unknown as { props?: Record<string, unknown> };
-    if (typed.props && !this._prevProps) {
-      this._prevProps = { ...typed.props };
-    }
-    const updatable = overlay as unknown as {
+    const props = this.patch(this._args.patch);
+    this._prevProps ??= props;
+  }
+
+  undo(): void {
+    if (this._prevProps) this.patch(this._prevProps);
+  }
+
+  /** Apply `patch`; returns the props it had before (if it exposes them). */
+  private patch(
+    patch: Record<string, unknown>,
+  ): Record<string, unknown> | null {
+    const overlay = this.app.overlayManager.get(this._args.id);
+    if (!overlay) return null;
+    const typed = overlay as unknown as {
+      props?: Record<string, unknown>;
       update(patch: Record<string, unknown>): void;
     };
-    updatable.update(this._patch);
+    const before = typed.props ? { ...typed.props } : null;
+    typed.update(patch);
     // If the patch changed an atom anchor, resync immediately so the
     // overlay snaps to the new atom rather than waiting on a render.
     this.app.syncAnchoredOverlay(overlay);
     this.app.events.emit("overlay-changed", { overlay });
-  }
-
-  undo(): UpdateOverlayCommand {
-    return new UpdateOverlayCommand(this.app, {
-      id: this._id,
-      patch: this._prevProps ?? {},
-    });
+    return before;
   }
 }

@@ -69,3 +69,10 @@ def test_send_cmd_checks_before_sending(scene_with_fake_transport) -> None:
     with pytest.raises(CommandCallError):
         scene.send_cmd("scene.teleport", {})
     assert sent == []
+
+
+def test_undo_and_redo_go_over_rpc(scene_with_fake_transport) -> None:
+    scene, sent = scene_with_fake_transport
+    scene.undo()
+    scene.redo()
+    assert sent == ["history.undo", "history.redo"]

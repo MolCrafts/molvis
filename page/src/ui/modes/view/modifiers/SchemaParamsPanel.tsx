@@ -8,6 +8,7 @@ import {
   type Modifier,
   type Molvis,
   ParamError,
+  SetModifierParamsCommand,
 } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useState } from "react";
@@ -48,7 +49,7 @@ export const SchemaParamsPanel: React.FC<Props> = ({
 }) => {
   const styles = useStyles();
   const [problem, setProblem] = useState<string | null>(null);
-  const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
+  const { runEdit, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
     PIPELINE_COPY,
@@ -56,17 +57,24 @@ export const SchemaParamsPanel: React.FC<Props> = ({
   const params = modifier.params();
   const fields = Object.entries(modifier.schema.params);
 
-  const commit = (key: string, value: unknown) => {
-    try {
-      modifier.setParams({ [key]: value });
-    } catch (error) {
-      if (!(error instanceof ParamError)) throw error;
-      setProblem(error.problems.join("\n"));
-      return;
-    }
-    setProblem(null);
-    applyPipeline({ fullRebuild: true });
-  };
+  // One undo step per edit; a drag of one field merges into one.
+  const commit = (key: string, value: unknown) =>
+    runEdit(async (app) => {
+      // A run superseded by the next edit is not a failure of this one.
+      const step = new SetModifierParamsCommand(
+        modifier,
+        { [key]: value },
+        () => app.applyPipeline({ fullRebuild: true }),
+      );
+      try {
+        await app.commandManager.execute(step);
+      } catch (error) {
+        if (!(error instanceof ParamError)) throw error;
+        setProblem(error.problems.join("\n"));
+        return;
+      }
+      setProblem(null);
+    });
 
   if (fields.length === 0) return null;
   return (

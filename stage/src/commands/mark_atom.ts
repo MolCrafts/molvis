@@ -7,8 +7,8 @@
  * domain-level command pair so callers think in terms of "mark this atom",
  * not "add an overlay of type mark_atom".
  *
- * Undo symmetry: mark_atom ↔ unmark_atom. The overlay instance is carried
- * as a snapshot across the pair so redo reinstates the exact same object.
+ * Undo symmetry: mark_atom ↔ unmark_atom. Removal disposes a mark, so an
+ * undone unmark builds it again from its props (under a new id).
  */
 
 import type { MolvisApp } from "../app";
@@ -92,14 +92,10 @@ export class MarkAtomCommand extends Command<MarkAtomOverlay> {
     return overlay;
   }
 
-  undo(): UnmarkAtomCommand {
-    if (!this._added) {
-      throw new Error("Cannot undo mark_atom before the mark is created");
-    }
-    return new UnmarkAtomCommand(this.app, {
-      id: this._added.id,
-      _snapshot: this._added,
-    });
+  undo(): void {
+    if (!this._added) return;
+    this.app.overlayManager.remove(this._added.id);
+    this.app.events.emit("overlay-removed", { id: this._added.id });
   }
 }
 
@@ -113,60 +109,27 @@ export class MarkAtomCommand extends Command<MarkAtomOverlay> {
  * use it defensively without a prior existence check.
  */
 export class UnmarkAtomCommand extends Command<void> {
-  private readonly _id: string;
-  private _snapshot: MarkAtomOverlay | null;
+  private _id: string;
+  private _props: MarkAtomProps | null = null;
 
-  constructor(
-    app: MolvisApp,
-    args: { id: string; _snapshot?: MarkAtomOverlay | null },
-  ) {
+  constructor(app: MolvisApp, args: { id: string }) {
     super(app);
     this._id = args.id;
-    this._snapshot = args._snapshot ?? null;
   }
 
   do(): void {
-    if (!this._snapshot) {
-      const existing = this.app.overlayManager.get(this._id);
-      if (existing instanceof MarkAtomOverlay) this._snapshot = existing;
+    const existing = this.app.overlayManager.get(this._id);
+    // Removal disposes the mark; its props rebuild it on undo.
+    if (existing instanceof MarkAtomOverlay) {
+      this._props = existing.props as MarkAtomProps;
     }
     this.app.overlayManager.remove(this._id);
     this.app.events.emit("overlay-removed", { id: this._id });
   }
 
-  undo(): RemarkAtomCommand {
-    if (!this._snapshot) {
-      throw new Error("Cannot undo unmark_atom without a saved mark snapshot");
+  undo(): void {
+    if (this._props) {
+      this._id = new MarkAtomCommand(this.app, this._props).do().id;
     }
-    return new RemarkAtomCommand(this.app, this._snapshot);
-  }
-}
-
-// ── Internal: re-add a previously removed mark (for redo of unmark) ──────────
-
-/**
- * Re-adds an already-constructed MarkAtomOverlay object.
- * Not RPC-exposed — only reachable via UnmarkAtomCommand.undo().
- */
-export class RemarkAtomCommand extends Command<MarkAtomOverlay> {
-  constructor(
-    app: MolvisApp,
-    private readonly _overlay: MarkAtomOverlay,
-  ) {
-    super(app);
-  }
-
-  do(): MarkAtomOverlay {
-    this.app.overlayManager.add(this._overlay);
-    this.app.syncAnchoredOverlay(this._overlay);
-    this.app.events.emit("overlay-added", { overlay: this._overlay });
-    return this._overlay;
-  }
-
-  undo(): UnmarkAtomCommand {
-    return new UnmarkAtomCommand(this.app, {
-      id: this._overlay.id,
-      _snapshot: this._overlay,
-    });
   }
 }

@@ -11,6 +11,7 @@ import {
 } from "./data_source";
 import type { PipelineEntry } from "./entry";
 import { executionOrder } from "./execution_order";
+import { applyWiring, captureLayout, type PipelineLayout } from "./layout";
 import { MeshOverlayModifier } from "./mesh_overlay";
 import {
   type GeometryProducer,
@@ -65,6 +66,8 @@ export interface PipelineEventMap {
     newSourceOwnerId: string | null;
   };
   "pipeline-cleared": Record<string, never>;
+  /** An undo or redo put a recorded list back (see `restoreLayout`). */
+  "layout-restored": Record<string, never>;
   computed: { frame: Frame; context: PipelineContext };
   /** A modifier failed validation and was skipped. Fires once per distinct
    *  failure, not on every recompute. */
@@ -87,6 +90,7 @@ export const PipelineEvents = {
   MODIFIER_SCOPE_CHANGED: "modifier-scope-changed" as const,
   MODIFIER_OWNER_CHANGED: "modifier-owner-changed" as const,
   PIPELINE_CLEARED: "pipeline-cleared" as const,
+  LAYOUT_RESTORED: "layout-restored" as const,
   COMPUTED: "computed" as const,
   MODIFIER_INVALID: "modifier-invalid" as const,
 };
@@ -302,20 +306,8 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       const index = this.entries.findIndex((e) => e.id === entry.id);
       if (index >= 0) {
         this.entries.splice(index, 1);
-        this.stepCache.forget(entry.id);
-        this.evaluationCache.forget(entry.id);
+        this.detach(entry, index);
         removed.push(entry);
-        // Tear down side-effects (camera observers, overlays, …) before
-        // the instance is dropped from the pipeline.
-        try {
-          entry.onRemoved?.();
-        } catch {
-          /* teardown must not block remove */
-        }
-        this.emit(PipelineEvents.ENTRY_REMOVED, {
-          entry,
-          index,
-        });
       }
     }
 
@@ -336,6 +328,46 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     }
 
     return removed;
+  }
+
+  /** Forget a step that left the list and tear down its side effects. */
+  private detach(entry: PipelineEntry, index: number): void {
+    this.stepCache.forget(entry.id);
+    this.evaluationCache.forget(entry.id);
+    // Camera observers, overlays, … go before the instance leaves.
+    try {
+      entry.onRemoved?.();
+    } catch {
+      /* teardown must not block remove */
+    }
+    this.emit(PipelineEvents.ENTRY_REMOVED, { entry, index });
+  }
+
+  /** The list and each entry's wiring, for {@link restoreLayout}. */
+  layout(): PipelineLayout {
+    return captureLayout(this.entries);
+  }
+
+  /**
+   * Put the list back as `layout` recorded it: entries not in it leave (as
+   * {@link removeEntry} takes them, sources not disposed), entries missing
+   * come back as themselves, and every wiring is reset. Undo and redo of a
+   * pipeline edit.
+   */
+  restoreLayout(layout: PipelineLayout): void {
+    const kept = new Set(layout.entries);
+    const previous = new Set(this.entries);
+    this.entries.forEach((entry, index) => {
+      if (!kept.has(entry)) this.detach(entry, index);
+    });
+    this.entries = [...layout.entries];
+    applyWiring(layout);
+    this.entries.forEach((entry, index) => {
+      if (!previous.has(entry)) {
+        this.emit(PipelineEvents.ENTRY_ADDED, { entry, index });
+      }
+    });
+    this.emit(PipelineEvents.LAYOUT_RESTORED, {} as Record<string, never>);
   }
 
   /**

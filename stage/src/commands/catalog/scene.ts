@@ -322,10 +322,10 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
         required: true,
       },
     },
-    run: (app, p, buffers) => {
+    run: async (app, p, buffers) => {
       const box = decodeBox(p.box, buffers, "scene.draw_box box");
       try {
-        new SetSceneBoxCommand(app, box).do();
+        await app.commandManager.execute(new SetSceneBoxCommand(app, box));
       } finally {
         box.free();
       }
@@ -408,13 +408,15 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
         required: true,
       },
     },
-    run: (app, p) => {
-      new SetAttributeCommand(app, {
-        type: p.type as "atom" | "bond",
-        ids: p.ids as number[],
-        key: p.key as string,
-        value: p.value,
-      }).do();
+    run: async (app, p) => {
+      await app.commandManager.execute(
+        new SetAttributeCommand(app, {
+          type: p.type as "atom" | "bond",
+          ids: p.ids as number[],
+          key: p.key as string,
+          value: p.value,
+        }),
+      );
       return { success: true };
     },
   },

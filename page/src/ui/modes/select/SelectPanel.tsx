@@ -349,11 +349,13 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     p.on("entry-added", refreshSelectionItems);
     p.on("entry-removed", refreshSelectionItems);
     p.on("entry-reordered", refreshSelectionItems);
+    p.on("layout-restored", refreshSelectionItems);
     return () => {
       p.off("computed", refreshSelectionItems);
       p.off("entry-added", refreshSelectionItems);
       p.off("entry-removed", refreshSelectionItems);
       p.off("entry-reordered", refreshSelectionItems);
+      p.off("layout-restored", refreshSelectionItems);
     };
   }, [app, refreshSelectionItems]);
 
@@ -388,8 +390,16 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
       if (overFullIndex < 0) return;
 
       setSelectionItems((current) => arrayMove(current, oldIndex, newIndex));
-      app.modifierPipeline.reorderEntry(String(fromId), overFullIndex);
-      void run(() => app.applyPipeline({ fullRebuild: true }), REORDER_COPY);
+      void run(
+        () =>
+          app.editPipeline(async (pipeline) => {
+            if (!pipeline.reorderEntry(String(fromId), overFullIndex)) {
+              return false;
+            }
+            await app.applyPipeline({ fullRebuild: true });
+          }),
+        REORDER_COPY,
+      );
     },
     [app, running, selectionItems, run],
   );
@@ -403,17 +413,17 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     expressionTrigger.current?.focus();
     setExpressionOpen(false);
     setExpression("");
-    void run(async () => {
-      if (
-        !app.modifierPipeline
-          .modifiers()
-          .some((item) => item.id === modifier.id)
-      ) {
-        app.modifierPipeline.addModifier(modifier);
-      }
-      app.activateSelection(modifier.id);
-      await app.applyPipeline({ fullRebuild: true });
-    }, EXPRESSION_COPY).then((result) => {
+    void run(
+      () =>
+        app.editPipeline(async (pipeline) => {
+          if (!pipeline.modifiers().some((item) => item.id === modifier.id)) {
+            pipeline.addModifier(modifier);
+          }
+          app.activateSelection(modifier.id);
+          await app.applyPipeline({ fullRebuild: true });
+        }),
+      EXPRESSION_COPY,
+    ).then((result) => {
       if (!result.ok) setExpression((draft) => draft || expression);
     });
   }, [app, expression, run, running]);

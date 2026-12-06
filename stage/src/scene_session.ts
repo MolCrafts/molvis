@@ -14,7 +14,12 @@ import {
   ensurePrimaryDataSource,
   primaryDataSource,
 } from "./pipeline/empty_scene";
+import type { PipelineLayout } from "./pipeline/layout";
 import { ModifierCapability } from "./pipeline/modifier";
+import {
+  type PipelineEdit,
+  PipelineEditCommand,
+} from "./pipeline/pipeline_edit";
 import type { FrameChangeKind } from "./pipeline/types";
 import type { SceneIndex } from "./scene_index";
 import { materializeFrameFromScene } from "./scene_sync";
@@ -286,6 +291,10 @@ export class SceneSession {
    *   broadcast.
    */
   async addDataSource(ds: DataSource): Promise<void> {
+    await this.editPipeline(() => this.attachSource(ds));
+  }
+
+  private async attachSource(ds: DataSource): Promise<void> {
     const revision = this.revision;
     this.host.pipeline.addSource(ds);
 
@@ -335,8 +344,9 @@ export class SceneSession {
   /**
    * Remove a {@link DataSource} from the pipeline. Cascades through
    * children (Draw modifiers nested under this DS) via the existing
-   * {@link ModifierPipeline.removeModifier} semantics. Disposes the DS's WASM
-   * resources. Removing a FileDataSource:
+   * {@link ModifierPipeline.removeModifier} semantics. An undo step: the DS
+   * is disposed once no step can bring it back (see `pipeline_edit`), except
+   * the last source, whose removal resets the scene. Removing a FileDataSource:
    * - If another FileDataSource remains, System adopts its
    *   trajectory; the system's frame count tracks that new primary.
    * - If none remain, System collapses to a single empty frame so
@@ -348,6 +358,11 @@ export class SceneSession {
    * non-DS modifiers (Select / Hide / Color / Draws / etc.).
    */
   async removeDataSource(id: string): Promise<void> {
+    await this.editPipeline(() => this.detachSource(id));
+  }
+
+  /** Remove source `id`; `false` when that reset the scene (no undo). */
+  private async detachSource(id: string): Promise<boolean> {
     const revision = this.revision;
     const target = this.host.pipeline
       .sources()
@@ -376,7 +391,7 @@ export class SceneSession {
       if (this.host.isRunning()) {
         await this.host.applyPipeline({ fullRebuild: true });
       }
-      return;
+      return false;
     }
 
     if (needsSystemReassign) {
@@ -389,15 +404,12 @@ export class SceneSession {
         revision !== this.revision ||
         !this.host.pipeline.sources().includes(target)
       )
-        return;
+        return true;
       this.host.setFrameIndex(this.host.system.trajectory.currentIndex);
       this.host.clearLastRenderedFrame();
     }
 
-    const removed = this.host.pipeline.removeEntry(id);
-    for (const m of removed) {
-      if (m instanceof DataSource) m.dispose();
-    }
+    this.host.pipeline.removeEntry(id);
 
     // Wipe GPU state before re-running so buffers from the removed source
     // cannot survive when composition no longer contributes those atoms.
@@ -406,5 +418,68 @@ export class SceneSession {
     if (this.host.isRunning()) {
       await this.host.applyPipeline({ fullRebuild: true });
     }
+    return true;
+  }
+
+  /**
+   * Run `edit` as one undo step on the history (see {@link PipelineEditCommand}).
+   * `edit` changes the list and re-runs the pipeline itself.
+   */
+  editPipeline(edit: PipelineEdit): Promise<void> {
+    const step = new PipelineEditCommand(this, async (pipeline) => {
+      const revision = this.revision;
+      const result = await edit(pipeline);
+      // A scene replaced or reset meanwhile ended the history: no undo.
+      return revision === this.revision ? result : false;
+    });
+    return Promise.resolve(this.host.commandManager.execute(step));
+  }
+
+  get pipeline(): ModifierPipeline {
+    return this.host.pipeline;
+  }
+
+  /**
+   * Put back a recorded pipeline list (undo / redo of a pipeline edit). When
+   * the sources changed, System follows them as a load would: it keeps a
+   * trajectory a source still owns, else takes the first file source (or
+   * the first source), and the longest file source owns the timeline.
+   */
+  async restoreLayout(layout: PipelineLayout): Promise<void> {
+    const pipeline = this.host.pipeline;
+    const sourcesBefore = pipeline.sources();
+    pipeline.restoreLayout(layout);
+    const sources = pipeline.sources();
+    const changed =
+      sources.length !== sourcesBefore.length ||
+      sources.some((s, i) => s !== sourcesBefore[i]);
+    if (changed) {
+      await this.followSources(sources);
+      this.host.artist.clear();
+    }
+    if (this.host.isRunning()) {
+      await this.host.applyPipeline({ fullRebuild: true });
+    }
+  }
+
+  private async followSources(sources: readonly DataSource[]): Promise<void> {
+    const system = this.host.system;
+    const files = sources.filter(
+      (s): s is FileDataSource => s instanceof FileDataSource,
+    );
+    const owned = sources.some((s) => s.trajectory === system.trajectory);
+    let next: DataSource | undefined = owned
+      ? undefined
+      : (files[0] ?? sources[0]);
+    const length = (next?.trajectory ?? system.trajectory).indexedLength;
+    const longest = files.reduce<FileDataSource | undefined>(
+      (best, s) => (s.frameCount > (best?.frameCount ?? length) ? s : best),
+      undefined,
+    );
+    next = longest ?? next;
+    if (!next || next.trajectory === system.trajectory) return;
+    await system.setTrajectory(next.trajectory);
+    this.host.setFrameIndex(system.trajectory.currentIndex);
+    this.host.clearLastRenderedFrame();
   }
 }

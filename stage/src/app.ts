@@ -48,6 +48,7 @@ import type { PipelineEntry } from "./pipeline/entry";
 import { type Modifier, ModifierCapability } from "./pipeline/modifier";
 import { registerDefaultModifiers } from "./pipeline/modifier_registry";
 import { generateNatoId, isSelectionProducer } from "./pipeline/nato_ids";
+import type { PipelineEdit } from "./pipeline/pipeline_edit";
 import { Session } from "./pipeline/session";
 import type { FrameChangeKind } from "./pipeline/types";
 import { SelectionMask } from "./pipeline/types";
@@ -1509,6 +1510,17 @@ export class MolvisApp implements App {
     if (entry.enabled === enabled) {
       return this.system.frame ?? null;
     }
+    let frame: Frame | null = null;
+    await this.editPipeline(async () => {
+      frame = await this.switchEntry(entry, enabled);
+    });
+    return frame;
+  }
+
+  private async switchEntry(
+    entry: PipelineEntry,
+    enabled: boolean,
+  ): Promise<Frame | null> {
     entry.enabled = enabled;
 
     // A session gate is the flag itself. It has no capabilities and no mesh.
@@ -1622,6 +1634,15 @@ export class MolvisApp implements App {
    */
   public async removeDataSource(id: string): Promise<void> {
     await this._sceneSession.removeDataSource(id);
+  }
+
+  /**
+   * Change the pipeline list as one undo step: `edit` adds, removes,
+   * reorders or rewires entries and re-runs the pipeline; undo puts the list
+   * back. See {@link SceneSession.editPipeline}.
+   */
+  public editPipeline(edit: PipelineEdit): Promise<void> {
+    return this._sceneSession.editPipeline(edit);
   }
 
   /**

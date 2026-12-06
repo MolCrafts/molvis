@@ -348,7 +348,7 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
       },
       name: optionalString("Name", "Display name"),
     },
-    run: (app, p) => {
+    run: async (app, p) => {
       const props = {
         anchorAtomId: p.anchorAtomId as number,
         shape:
@@ -357,7 +357,10 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
           p.label === null ? null : nested(MARK_LABEL_FIELDS, p.label, "label"),
         ...(p.name === null ? {} : { name: p.name as string }),
       } as MarkAtomProps;
-      return { id: new MarkAtomCommand(app, props).do().id };
+      return {
+        id: (await app.commandManager.execute(new MarkAtomCommand(app, props)))
+          .id,
+      };
     },
   },
   {
@@ -365,8 +368,10 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
     title: "Unmark atom",
     description: "Remove a mark by id; an unknown id does nothing",
     params: { id: OVERLAY_ID },
-    run: (app, p) => {
-      new UnmarkAtomCommand(app, { id: overlayId(p) }).do();
+    run: async (app, p) => {
+      await app.commandManager.execute(
+        new UnmarkAtomCommand(app, { id: overlayId(p) }),
+      );
       return { success: true };
     },
   },
@@ -376,14 +381,18 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
     description:
       "Draw an arrow, a text label or a vector field over the scene; answers with its id",
     params: OVERLAY_ADD_FIELDS,
-    run: (app, p) => {
+    run: async (app, p) => {
       const type = p.type as OverlayType;
       const spec = { type, ...overlayProps(type, p) };
       return {
-        id: new AddOverlayCommand(
-          app,
-          spec as ConstructorParameters<typeof AddOverlayCommand>[1],
-        ).do().id,
+        id: (
+          await app.commandManager.execute(
+            new AddOverlayCommand(
+              app,
+              spec as ConstructorParameters<typeof AddOverlayCommand>[1],
+            ),
+          )
+        ).id,
       };
     },
   },
@@ -403,7 +412,7 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
         required: true,
       },
     },
-    run: (app, p) => {
+    run: async (app, p) => {
       const id = overlayId(p);
       if (!isRecord(p.patch)) {
         throw new ParamError(["patch: must be an object"]);
@@ -413,7 +422,9 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
       if (typeof (overlay as { update?: unknown }).update !== "function") {
         throw new ParamError([`id: overlay '${id}' cannot be updated`]);
       }
-      new UpdateOverlayCommand(app, { id, patch: p.patch }).do();
+      await app.commandManager.execute(
+        new UpdateOverlayCommand(app, { id, patch: p.patch }),
+      );
       return { success: true };
     },
   },
@@ -422,8 +433,10 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
     title: "Remove overlay",
     description: "Remove an overlay by id; an unknown id does nothing",
     params: { id: OVERLAY_ID },
-    run: (app, p) => {
-      new RemoveOverlayCommand(app, { id: overlayId(p) }).do();
+    run: async (app, p) => {
+      await app.commandManager.execute(
+        new RemoveOverlayCommand(app, { id: overlayId(p) }),
+      );
       return { success: true };
     },
   },

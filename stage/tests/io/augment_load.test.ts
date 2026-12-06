@@ -1,3 +1,4 @@
+import { CommandManager } from "@molcrafts/molvis-core/command";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
@@ -20,9 +21,9 @@ function fakeApp(): {
   const pipeline = new ModifierPipeline();
   const host: SceneSessionHost = {
     artist: { clear: () => {} } as SceneSessionHost["artist"],
-    commandManager: {
-      clearHistory: () => {},
-    } as SceneSessionHost["commandManager"],
+    commandManager: new CommandManager({
+      events: { emit() {} },
+    }) as unknown as SceneSessionHost["commandManager"],
     pipeline,
     system,
     isRunning: () => true,

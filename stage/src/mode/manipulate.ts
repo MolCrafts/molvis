@@ -5,6 +5,7 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import type { MolvisApp as Molvis } from "../app";
+import { MoveAtomsCommand } from "../commands/move_atoms";
 import { EditPoolPositions, ScenePaintTick } from "../edit_pool_positions";
 import { TransformGizmo } from "../gizmo/transform_gizmo";
 import { ContextMenuController } from "../ui/menus/controller";
@@ -130,6 +131,8 @@ class ManipulateMode extends BaseMode {
   private restQuaternion = Quaternion.Identity();
   private applyingGizmo = false;
   private gizmoDragActive = false;
+  /** Atom positions when the current drag began (its undo). */
+  private dragStart = new Map<number, Vec3>();
 
   /**
    * Position writer and upload tick, bound once on attach (same lesson as the
@@ -350,6 +353,7 @@ class ManipulateMode extends BaseMode {
     // Snapshot atom positions at drag start; zero the pivot orientation so
     // the rotation gizmo reports a pure delta from this gesture.
     this.captureRestFromSelection();
+    this.dragStart = new Map(this.restPositions);
     if (this.restPivot) {
       this.gizmo?.setPose(this.restPivot, Quaternion.Identity());
     }
@@ -394,8 +398,19 @@ class ManipulateMode extends BaseMode {
 
   private onGizmoDragEnd(): void {
     this.gizmoDragActive = false;
+    const start = this.dragStart;
+    this.dragStart = new Map();
     // Bake current world positions as the new rest so Euler panel restarts at 0.
     this.captureRestFromSelection();
+    // The whole drag is one undo step.
+    void this.app.commandManager.execute(
+      new MoveAtomsCommand(
+        this.positions,
+        this.paintTick,
+        start,
+        new Map(this.restPositions),
+      ),
+    );
     this.restQuaternion = Quaternion.Identity();
     if (this.restPivot) {
       this.gizmo?.setPose(this.restPivot, Quaternion.Identity());

@@ -1,3 +1,4 @@
+import { CommandManager } from "@molcrafts/molvis-core/command";
 import { describe, expect, it } from "@rstest/core";
 import "../../setup_wasm";
 import type { MolvisApp } from "../../../src/app";
@@ -17,6 +18,7 @@ function appWith(slice: SliceModifier) {
   let applied = 0;
   const app = {
     modifierPipeline: { modifiers: () => [slice], session: () => undefined },
+    commandManager: new CommandManager({ events: { emit() {} } }),
     applyPipeline: async () => {
       applied += 1;
       return null;

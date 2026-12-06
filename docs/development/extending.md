@@ -150,7 +150,12 @@ Two pieces, kept apart:
 
 - A `Command<T>` class (`do()` / `undo()`) is an undoable user edit. Run it
   through `app.commandManager.execute(new SomeCommand(app, args))` to put it
-  on the undo stack.
+  on the undo stack. `undo()` must itself reverse the edit (returning an
+  inverse command does nothing). Optional members: `mergeWith(next)` folds a
+  following step into this one, `isEmpty()` keeps a no-op out of the history,
+  and `discard()` frees what the step kept alive once it leaves the history.
+  A change to the pipeline list goes through `app.editPipeline(edit)`, which
+  records the list before and after.
 - The registry `commands` holds everything a caller can do by name — over
   RPC, through `app.execute`, from a plugin. Each entry is a `CommandSpec`:
   a dotted name (`group.verb`), a title, a description, a params schema with

@@ -1,3 +1,4 @@
+import { CommandManager } from "@molcrafts/molvis-core/command";
 import { describe, expect, it } from "@rstest/core";
 import type { MolvisApp } from "../src/app";
 import { Material, type MaterialStyle } from "../src/artist/material";
@@ -36,6 +37,7 @@ function mockStyleApp(overrides: Record<string, unknown> = {}) {
 
   const app = {
     frame: undefined as unknown,
+    commandManager: new CommandManager({ events: { emit() {} } }),
     world: { renderOnce() {} },
     settings: {
       getEffects: () => effects,

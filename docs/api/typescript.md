@@ -380,9 +380,20 @@ when it has one; `commandForKey(commands, event)` and
 
 ```typescript
 await app.commandManager.execute(new SetVisualStyleCommand(app, change));
-app.commandManager.undo();
-app.commandManager.redo();
+await app.editPipeline(async (pipeline) => {
+  pipeline.addModifier(new SliceModifier());
+  await app.applyPipeline({ fullRebuild: true });
+});
+await app.execute("history.undo"); // or app.commandManager.undo()
 ```
+
+One history holds every scene edit: canvas edits and drags, pipeline steps
+added, removed, reordered, switched or rewired (`app.editPipeline`), param
+changes (`SetModifierParamsCommand`), data sources in and out, and the
+scene-changing RPC methods. It keeps the last 100 steps; a run of param edits
+to the same fields of one step merges into one undo. Loading a scene,
+committing it or clearing the pipeline ends the history. Over RPC:
+`history.undo` / `history.redo` (Python: `stage.undo()` / `stage.redo()`).
 
 ### Registering a new command
 

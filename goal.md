@@ -409,8 +409,19 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `molvis.commands.registry` 由该文件生成 `COMMANDS` 与 `check_call`，`Molvis.send_cmd` 发送前拒绝未知方法、
       未知参数与缺失的必填参数（`CommandCallError`）。删除 `commands/catalog.py`（`FrontendCommands`）与
       `test_wire_parity.py` 中正则扫描 TS 源码的 `TestRpcCatalogParity`（`python/tests/test_command_registry.py`）。
-- [ ] 所有改变场景的命令（含管线增删/重排、数据源、拖拽结束、RPC 调用）进入同一有界、
+- [x] 所有改变场景的命令（含管线增删/重排、数据源、拖拽结束、RPC 调用）进入同一有界、
       可合并的撤销栈；撤销/重做可经 RPC 调用。
+      ——core `CommandManager` 有上限（默认 100 步，超出丢弃最旧并调用 `discard()`），步可 `mergeWith` 合并
+      （仅合并紧接着执行的一步，撤销/重做后关闭），`isEmpty()` 的空步不入栈。管线列表的编辑经
+      `app.editPipeline(edit)`（`PipelineEditCommand` 记录前后 `PipelineLayout`，撤销恢复原对象与连线）：增删、
+      重排、启用、作用域、归属、数据源增删（移除的数据源被引用期间不释放，`followSources` 让 System 跟随）；
+      参数修改为 `SetModifierParamsCommand`，同一步同字段的连续修改合并为一步。manipulate 拖拽结束记为
+      `MoveAtomsCommand`。RPC 的 `pipeline.*`、`scene.add/remove_data_source`、`scene.draw_box`、
+      `scene.set_attribute`、`view.set_style/representation/material`、`overlay.*` 均入栈；修正 overlay/mark/attribute
+      命令只返回逆命令、不执行的 `undo()`；删除未用的 `MoveSelectionCommand`。页面管线面板、选择面板、参数面板、
+      父级选择均入栈。Python 新增 `stage.undo()`/`stage.redo()`（`history.undo/redo`）
+      （`core/tests/command.test.ts`、`stage/tests/pipeline/pipeline_history.test.ts`、
+      `stage/tests/commands/move_atoms.test.ts`）。
 - [ ] 补齐 RPC：文件加载、格式导出、分析运行、测量、编辑/构建、插件命令。
 - [ ] 事件流覆盖对象、管线、数据源、相机、撤销栈；支持订阅过滤。
 - 验收：一个由 UI 完成的完整工作流可被录制为命令序列并在 headless 中重放得到相同截图；

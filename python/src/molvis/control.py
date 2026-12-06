@@ -495,6 +495,19 @@ class ControlMixin:
         """Frame the scene. Same as ``self.camera.fit(view)``."""
         return self.camera.fit(view)
 
+    def undo(self) -> bool:
+        """Undo the last scene edit (any source: canvas, panel or Python).
+
+        Returns whether there was one to undo.
+        """
+        reply = self.send_cmd("history.undo", {}, wait_for_response=True)
+        return bool(reply.get("undone")) if isinstance(reply, dict) else False
+
+    def redo(self) -> bool:
+        """Apply the last undone scene edit again; whether there was one."""
+        reply = self.send_cmd("history.redo", {}, wait_for_response=True)
+        return bool(reply.get("redone")) if isinstance(reply, dict) else False
+
     def seek_frame(self, index: int) -> Any:
         """Move the trajectory to *index* (0-based) and redraw. Returns ``self``."""
         self.send_cmd(

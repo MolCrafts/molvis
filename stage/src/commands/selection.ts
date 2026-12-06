@@ -1,4 +1,4 @@
-import { Matrix, type Mesh, type Scene, Vector3 } from "@babylonjs/core";
+import type { Mesh, Scene } from "@babylonjs/core";
 import { toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import * as keys from "@molcrafts/molvis-core/keys";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
@@ -6,11 +6,10 @@ import { Frame as MolrsFrame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import type { SceneIndex } from "../scene_index";
 import { materializeFrameFromScene } from "../scene_sync";
-import type { SelectedEntity } from "../selection_manager";
 import { gatherRows } from "../system/block_rows";
 import { Command } from "./base";
 
-function getThinInstanceMatrixBuffer(mesh: Mesh): Float32Array | null {
+function _getThinInstanceMatrixBuffer(mesh: Mesh): Float32Array | null {
   const storage = (
     mesh as unknown as {
       _thinInstanceDataStorage?: { matrixData?: Float32Array };
@@ -20,7 +19,7 @@ function getThinInstanceMatrixBuffer(mesh: Mesh): Float32Array | null {
   return buffer instanceof Float32Array ? buffer : null;
 }
 
-function findThinInstanceMesh(
+function _findThinInstanceMesh(
   scene: Scene,
   sceneIndex: SceneIndex,
   type: "atom" | "bond",
@@ -33,197 +32,6 @@ function findThinInstanceMesh(
       return meta?.type === type;
     }) as Mesh | null) ?? null
   );
-}
-
-/**
- * Command to move selected atoms and bonds.
- * Stores original positions for undo support.
- */
-export class MoveSelectionCommand extends Command<void> {
-  private selectedEntities: SelectedEntity[];
-  private delta: Vector3;
-  private originalPositions: Map<string, Vector3> = new Map();
-
-  constructor(
-    app: MolvisApp,
-    args: {
-      selectedEntities: SelectedEntity[];
-      delta: Vector3;
-    },
-  ) {
-    super(app);
-    this.selectedEntities = args.selectedEntities;
-    this.delta = args.delta;
-  }
-
-  do(): void {
-    const scene = this.app.world.scene;
-
-    // Store original positions and move atoms
-    for (const entity of this.selectedEntities) {
-      if (entity.type !== "atom") continue;
-
-      const mesh = scene.getMeshByUniqueId(entity.meshId) as Mesh;
-      const matrices = mesh ? getThinInstanceMatrixBuffer(mesh) : null;
-      if (!matrices) continue;
-      const offset = entity.instanceIndex * 16;
-
-      // Store original position
-      const key = `${entity.meshId}:${entity.instanceIndex}`;
-      this.originalPositions.set(
-        key,
-        new Vector3(
-          matrices[offset + 12],
-          matrices[offset + 13],
-          matrices[offset + 14],
-        ),
-      );
-
-      // Apply delta
-      matrices[offset + 12] += this.delta.x;
-      matrices[offset + 13] += this.delta.y;
-      matrices[offset + 14] += this.delta.z;
-
-      const pool = this.app.world.sceneIndex.meshRegistry.getPoolForMesh(
-        entity.meshId,
-      );
-      if (pool) pool.uploadBuffer("matrix");
-      else mesh.thinInstanceBufferUpdated("matrix");
-    }
-
-    // Update connected bonds
-    this.updateConnectedBonds();
-  }
-
-  undo(): Command {
-    const scene = this.app.world.scene;
-
-    // Restore original positions
-    for (const entity of this.selectedEntities) {
-      if (entity.type !== "atom") continue;
-
-      const mesh = scene.getMeshByUniqueId(entity.meshId) as Mesh;
-      const matrices = mesh ? getThinInstanceMatrixBuffer(mesh) : null;
-      if (!matrices) continue;
-
-      const key = `${entity.meshId}:${entity.instanceIndex}`;
-      const originalPos = this.originalPositions.get(key);
-      if (!originalPos) continue;
-
-      const offset = entity.instanceIndex * 16;
-
-      matrices[offset + 12] = originalPos.x;
-      matrices[offset + 13] = originalPos.y;
-      matrices[offset + 14] = originalPos.z;
-
-      const pool = this.app.world.sceneIndex.meshRegistry.getPoolForMesh(
-        entity.meshId,
-      );
-      if (pool) pool.uploadBuffer("matrix");
-      else mesh.thinInstanceBufferUpdated("matrix");
-    }
-
-    // Update connected bonds
-    this.updateConnectedBonds();
-
-    return this;
-  }
-
-  /**
-   * Update bond positions based on current atom positions.
-   * Bonds are represented as cylinders between two atoms.
-   */
-  private updateConnectedBonds(): void {
-    const scene = this.app.world.scene;
-
-    const atomMesh = findThinInstanceMesh(
-      scene,
-      this.app.world.sceneIndex,
-      "atom",
-    );
-    if (!atomMesh) return;
-
-    const atomMatrices = getThinInstanceMatrixBuffer(atomMesh);
-    if (!atomMatrices) return;
-
-    const bondMeshes = scene.meshes.filter((mesh) => {
-      const asMesh = mesh as Mesh;
-      if (!asMesh.hasThinInstances) return false;
-      const meta = this.app.world.sceneIndex.getMeta(mesh.uniqueId, 0);
-      return meta?.type === "bond";
-    }) as Mesh[];
-
-    for (const bondMesh of bondMeshes) {
-      const matrices = getThinInstanceMatrixBuffer(bondMesh);
-      if (!matrices) continue;
-
-      const bondCount = Math.floor(matrices.length / 16);
-      for (let bondIdx = 0; bondIdx < bondCount; bondIdx++) {
-        const meta = this.app.world.sceneIndex.getMeta(
-          bondMesh.uniqueId,
-          bondIdx,
-        );
-        if (meta?.type !== "bond") continue;
-
-        const offset1 = meta.atomId1 * 16;
-        const offset2 = meta.atomId2 * 16;
-        if (
-          offset1 + 14 >= atomMatrices.length ||
-          offset2 + 14 >= atomMatrices.length
-        ) {
-          continue;
-        }
-
-        const pos1 = new Vector3(
-          atomMatrices[offset1 + 12],
-          atomMatrices[offset1 + 13],
-          atomMatrices[offset1 + 14],
-        );
-
-        const pos2 = new Vector3(
-          atomMatrices[offset2 + 12],
-          atomMatrices[offset2 + 13],
-          atomMatrices[offset2 + 14],
-        );
-
-        const bondCenter = Vector3.Center(pos1, pos2);
-        const bondVector = pos2.subtract(pos1);
-        const bondLength = bondVector.length();
-
-        const bondOffset = bondIdx * 16;
-
-        const up = new Vector3(0, 1, 0);
-        const axis = Vector3.Cross(up, bondVector.normalize());
-        const angle = Math.acos(Vector3.Dot(up, bondVector.normalize()));
-
-        const rotationMatrix =
-          axis.length() > 0.001
-            ? Matrix.RotationAxis(axis.normalize(), angle)
-            : Matrix.Identity();
-
-        const scaleMatrix = Matrix.Scaling(1, bondLength, 1);
-        const translationMatrix = Matrix.Translation(
-          bondCenter.x,
-          bondCenter.y,
-          bondCenter.z,
-        );
-
-        const finalMatrix = scaleMatrix
-          .multiply(rotationMatrix)
-          .multiply(translationMatrix);
-
-        for (let i = 0; i < 16; i++) {
-          matrices[bondOffset + i] = finalMatrix.m[i];
-        }
-      }
-
-      const bondPool = this.app.world.sceneIndex.meshRegistry.getPoolForMesh(
-        bondMesh.uniqueId,
-      );
-      if (bondPool) bondPool.uploadBuffer("matrix");
-      else bondMesh.thinInstanceBufferUpdated("matrix");
-    }
-  }
 }
 
 /**

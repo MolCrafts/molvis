@@ -31,14 +31,9 @@ import {
   DrawBondCommand,
 } from "./draw";
 import { ExportFrameCommand, NewFrameCommand } from "./frame";
-import {
-  MarkAtomCommand,
-  RemarkAtomCommand,
-  UnmarkAtomCommand,
-} from "./mark_atom";
+import { MarkAtomCommand, UnmarkAtomCommand } from "./mark_atom";
 import {
   AddOverlayCommand,
-  AddOverlaySnapshotCommand,
   RemoveOverlayCommand,
   UpdateOverlayCommand,
 } from "./overlays";
@@ -52,7 +47,6 @@ export type { CameraAnimateArgs } from "./camera";
 // Re-export for downstream consumers.
 export {
   AddOverlayCommand,
-  AddOverlaySnapshotCommand,
   CameraAnimateCommand,
   ClearSceneCommand,
   DeleteAtomCommand,
@@ -63,7 +57,6 @@ export {
   getSelectedCommand,
   MarkAtomCommand,
   NewFrameCommand,
-  RemarkAtomCommand,
   RemoveOverlayCommand,
   SelectAtomByIdCommand,
   SetAttributeCommand,

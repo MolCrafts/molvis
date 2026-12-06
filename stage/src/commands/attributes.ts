@@ -54,14 +54,10 @@ export class SetAttributeCommand extends Command<void> {
     this.executed = true;
   }
 
-  undo(): Command {
-    // Return inverse command
-    // The inverse sets the attribute to `previousValues` map.
-    return new SetAttributeCommand(this.app, {
-      type: this.type,
-      ids: this.ids,
-      key: this.key,
-      value: this.previousValues,
-    });
+  undo(): void {
+    const sceneIndex = this.app.world.sceneIndex;
+    for (const [id, previous] of this.previousValues) {
+      sceneIndex.setAttribute(this.type, id, this.key, previous);
+    }
   }
 }

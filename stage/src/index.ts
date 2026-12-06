@@ -670,6 +670,10 @@ export {
   type Vector3Param,
 } from "./pipeline/param_schema";
 export {
+  type PipelineEdit,
+  SetModifierParamsCommand,
+} from "./pipeline/pipeline_edit";
+export {
   evaluateSeries,
   PipelineTrajectory,
 } from "./pipeline/pipeline_trajectory";

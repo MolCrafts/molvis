@@ -51,6 +51,7 @@ function makeHost(registeredAtomColor: Float32Array): {
   const host: RepresentationDrawHost = {
     services: { styleManager } as unknown as RepresentationDrawHost["services"],
     sceneIndex,
+    representation: styleManager.getRepresentation(),
     atomMesh: null as unknown as Mesh,
     bondMesh: { uniqueId: BOND_MESH_ID } as unknown as Mesh,
     labelRenderer: null as unknown as LabelRenderer,

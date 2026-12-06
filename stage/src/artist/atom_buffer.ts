@@ -11,6 +11,7 @@ import { viewAtomCoords } from "../io/atom_coords";
 import { encodePickingColorInto } from "../picker";
 import { isMetalElement } from "../system/elements";
 import { buildCategoricalColorLookup, type LinearRGB } from "./palette";
+import type { RepresentationStyle } from "./representation";
 import type { StyleManager } from "./style_manager";
 
 export interface AtomBufferOptions {
@@ -23,6 +24,8 @@ export interface AtomBufferOptions {
    */
   radiusScale?: number;
   visible?: boolean[];
+  /** The representation to draw; the style manager's global one if omitted. */
+  representation?: RepresentationStyle;
 }
 
 interface CachedAtomStyle {
@@ -99,7 +102,8 @@ export function buildAtomBuffers(
   const customRadii = options?.radii;
   const radiusScale = options?.radiusScale ?? 1.0;
   const visibleArr = options?.visible;
-  const representation = styleManager.getRepresentation();
+  const representation =
+    options?.representation ?? styleManager.getRepresentation();
   // Judged on every build: a frame's coordinates may be rewritten in place.
   const unplaced = unplacedAtoms(xCoords, yCoords, zCoords);
   const dropUnplaced = unplaced.includes(1);
@@ -116,6 +120,7 @@ export function buildAtomBuffers(
       typeColorLookup,
       styleManager,
       styleCache,
+      representation,
     );
 
     const radius = (customRadii?.[i] ?? style.radius) * radiusScale;
@@ -290,12 +295,13 @@ function resolveAtomStyle(
   typeColorLookup: Map<string, LinearRGB> | null,
   styleManager: StyleManager,
   cache: Map<string, CachedAtomStyle>,
+  representation?: RepresentationStyle,
 ): CachedAtomStyle {
   if (elementsColumn) {
     const element = elementsColumn[index];
     let cached = cache.get(element);
     if (!cached) {
-      const s = styleManager.getAtomStyle(element);
+      const s = styleManager.getAtomStyle(element, representation);
       const c = Color3.FromHexString(s.color).toLinearSpace();
       cached = { r: c.r, g: c.g, b: c.b, a: s.alpha ?? 1.0, radius: s.radius };
       cache.set(element, cached);
@@ -307,7 +313,7 @@ function resolveAtomStyle(
   const key = `TYPE:${type}`;
   let cached = cache.get(key);
   if (!cached) {
-    const s = styleManager.getTypeStyle(type);
+    const s = styleManager.getTypeStyle(type, representation);
     const datasetColor = typeColorLookup?.get(type);
     const fallback = Color3.FromHexString(s.color).toLinearSpace();
     cached = {

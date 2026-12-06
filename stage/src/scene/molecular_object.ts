@@ -1,6 +1,7 @@
 import { type Camera, type Scene, TransformNode } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { Artist } from "../artist";
+import { Artist, type ArtistOwner } from "../artist";
+import type { RepresentationStyle } from "../artist/representation";
 import type { StyleManager } from "../artist/style_manager";
 import type { EventEmitter, MolvisEventMap } from "../events";
 import { Highlighter } from "../highlighter";
@@ -13,6 +14,8 @@ import { SceneIndex } from "../scene_index";
 import { SelectionManager } from "../selection_manager";
 import type { Settings } from "../settings";
 import { System } from "../system";
+import { LayerDrawing } from "./layer_drawing";
+import { RepresentationLayers } from "./representation_layers";
 
 /**
  * What every object in one canvas shares: the Babylon scene and camera, the
@@ -55,7 +58,7 @@ export interface ObjectRender {
  * the object, disabling it hides the object, and two objects never write
  * into each other's layers.
  */
-export class MolecularObject {
+export class MolecularObject implements ArtistOwner {
   readonly root: TransformNode;
   readonly system: System;
   readonly pipeline: ModifierPipeline;
@@ -65,6 +68,9 @@ export class MolecularObject {
   readonly selection: SelectionManager;
   /** Tints this object's layers for its selection and hover preview. */
   readonly highlighter: Highlighter;
+  /** Extra drawings of selected atoms, over the pipeline's default one. */
+  readonly layers = new RepresentationLayers();
+  private readonly drawings = new Map<string, LayerDrawing>();
 
   constructor(
     readonly id: string,
@@ -82,6 +88,16 @@ export class MolecularObject {
     this.selection.on("selection-change", (state) =>
       this.highlighter.highlightSelection(state),
     );
+  }
+
+  /** The default drawing's representation: the scene's global one. */
+  representation(): RepresentationStyle {
+    return this.services.styleManager.getRepresentation();
+  }
+
+  /** The meshes a representation layer drew, after a {@link render}. */
+  layerDrawing(id: string): LayerDrawing | undefined {
+    return this.drawings.get(id);
   }
 
   get visible(): boolean {
@@ -155,13 +171,34 @@ export class MolecularObject {
       // Fresh impostor colors are on the GPU: tint the selection over them.
       this.highlighter.invalidateAndRebuild();
     }
+    await this.drawLayers(frame);
     if (context === null) {
       throw new Error(`Object ${this.id}: the pipeline produced no context`);
     }
     return { frame, context };
   }
 
+  /** Bring the layer drawings in line with {@link layers} over `frame`. */
+  private async drawLayers(frame: Frame): Promise<void> {
+    const live = new Set(this.layers.list().map((layer) => layer.id));
+    for (const [id, drawing] of this.drawings) {
+      if (live.has(id)) continue;
+      drawing.dispose();
+      this.drawings.delete(id);
+    }
+    for (const layer of this.layers.list()) {
+      let drawing = this.drawings.get(layer.id);
+      if (!drawing) {
+        drawing = new LayerDrawing(this, layer);
+        this.drawings.set(layer.id, drawing);
+      }
+      await drawing.draw(frame, layer);
+    }
+  }
+
   dispose(): void {
+    for (const drawing of this.drawings.values()) drawing.dispose();
+    this.drawings.clear();
     this.highlighter.dispose();
     this.artist.dispose();
     this.pipeline.clear();

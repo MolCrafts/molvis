@@ -27,10 +27,13 @@ import { buildBondBuffers } from "./bond_buffer";
 import { BondTopology } from "./bond_topology";
 import { type LabelRenderer, skeletalLabelFontSize } from "./label_renderer";
 import type { ImpostorTarget } from "./material_spec";
+import type { RepresentationStyle } from "./representation";
 
 export interface RepresentationDrawHost {
   services: SceneServices;
   sceneIndex: SceneIndex;
+  /** The representation this draw paints. */
+  representation: RepresentationStyle;
   atomMesh: Mesh;
   bondMesh: Mesh;
   labelRenderer: LabelRenderer;
@@ -111,11 +114,10 @@ export async function drawAtomsRepresentation(
     }),
   );
 
-  const built = buildAtomBuffers(
-    atomsBlock,
-    host.services.styleManager,
-    options,
-  );
+  const built = buildAtomBuffers(atomsBlock, host.services.styleManager, {
+    ...options,
+    representation: host.representation,
+  });
 
   announceUnplacedDrop(
     host.services.events,
@@ -153,11 +155,14 @@ export async function drawBondsRepresentation(
   );
 
   const sceneIndex = host.sceneIndex;
-  const representation = host.services.styleManager.getRepresentation();
+  const representation = host.representation;
   const hiddenHydrogens = representation.hideCarbonHydrogens
     ? carbonBoundHydrogens(atomsBlock, bondsBlock)
     : new Set<number>();
-  const bondStyle = host.services.styleManager.getBondStyle(1);
+  const bondStyle = host.services.styleManager.getBondStyle(
+    1,
+    host.representation,
+  );
   const bondColor = Color3.FromHexString(bondStyle.color).toLinearSpace();
 
   // When atoms carry property / cluster color overrides, force split bond
@@ -176,7 +181,9 @@ export async function drawBondsRepresentation(
 
   const visible = options?.visible;
   const bondResult = buildBondBuffers(bondsBlock, atomsBlock, atomColor, {
-    radius: options?.radii ?? host.services.styleManager.getBondStyle(1).radius,
+    radius:
+      options?.radii ??
+      host.services.styleManager.getBondStyle(1, host.representation).radius,
     visible: visible ? (i: number) => visible[i] : undefined,
     visibleBond: (_bondIndex, i, j) =>
       !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
@@ -207,7 +214,7 @@ function syncRepresentationLabels(
   frame: Frame,
   atomsBlock: Block,
 ): void {
-  const representation = host.services.styleManager.getRepresentation();
+  const representation = host.representation;
   if (representation.labels !== "skeletal") {
     host.labelRenderer.clearLabels();
     return;

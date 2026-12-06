@@ -290,29 +290,42 @@ export class StyleManager {
     return this.currentTheme;
   }
 
-  public getAtomStyle(element: string): AtomStyle {
+  /**
+   * An element's colour and radius. The radius follows `representation`
+   * — the global one unless a representation layer draws its own.
+   */
+  public getAtomStyle(
+    element: string,
+    representation: RepresentationStyle = this._representation,
+  ): AtomStyle {
     const normalized = normalizeElement(element);
     const style = this.currentTheme.getAtomStyle(normalized);
     return {
       ...style,
       color: this.elementColors[normalized] ?? style.color,
-      radius: this.resolveAtomRadius(style.radius, normalized),
+      radius: this.resolveAtomRadius(style.radius, representation, normalized),
     };
   }
 
-  public getTypeStyle(type: string): AtomStyle {
+  public getTypeStyle(
+    type: string,
+    representation: RepresentationStyle = this._representation,
+  ): AtomStyle {
     const style = this.currentTheme.getTypeStyle(type);
     return {
       ...style,
-      radius: this.resolveAtomRadius(style.radius),
+      radius: this.resolveAtomRadius(style.radius, representation),
     };
   }
 
-  public getBondStyle(order: number): BondStyle {
+  public getBondStyle(
+    order: number,
+    representation: RepresentationStyle = this._representation,
+  ): BondStyle {
     const style = this.currentTheme.getBondStyle(order);
     return {
       ...style,
-      radius: style.radius * this._representation.bondRadiusScale,
+      radius: style.radius * representation.bondRadiusScale,
     };
   }
 
@@ -330,8 +343,11 @@ export class StyleManager {
     return mat;
   }
 
-  private resolveAtomRadius(themeRadius: number, element?: string): number {
-    const representation = this._representation;
+  private resolveAtomRadius(
+    themeRadius: number,
+    representation: RepresentationStyle,
+    element?: string,
+  ): number {
     const tubeJoint =
       representation.atomVisibility === "tube-joints" ||
       (representation.atomVisibility === "metal-tube-joints" &&

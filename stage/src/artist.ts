@@ -5,6 +5,7 @@ import {
   Quaternion,
   type Scene,
   type ShaderMaterial,
+  type TransformNode,
   Vector3,
 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
@@ -34,6 +35,7 @@ import {
   getImpostorMaterialSpec,
   type ImpostorTarget,
 } from "./artist/material_spec";
+import type { RepresentationStyle } from "./artist/representation";
 import {
   drawAtomsRepresentation,
   drawBondsRepresentation,
@@ -54,8 +56,9 @@ import {
 import { findSliceModifier, updateVisualGuide } from "./artist/visual_guide";
 import { createWarmupMesh } from "./artist/warmup";
 import type { AtomMeta, BondMeta } from "./entity_source";
-import type { MolecularObject } from "./scene/molecular_object";
-import type { ImpostorState } from "./scene_index";
+import type { ModifierPipeline } from "./pipeline/pipeline";
+import type { SceneServices } from "./scene/molecular_object";
+import type { ImpostorState, SceneIndex } from "./scene_index";
 import { registerImpostorShaders } from "./shaders/impostor";
 import { isMetalElement } from "./system/elements";
 import {
@@ -243,9 +246,23 @@ function copyAndFree(wa: {
  * - visual_guide: slice modifier wireframe
  * - warmup: shader pre-compilation
  */
+/**
+ * What an {@link Artist} paints for: the shared services, the SceneIndex its
+ * layers register in, the node its meshes hang under, the pipeline (for the
+ * slice guide) and the representation it draws. A `MolecularObject` is one;
+ * each representation layer's drawing is another.
+ */
+export interface ArtistOwner {
+  readonly services: SceneServices;
+  readonly sceneIndex: SceneIndex;
+  readonly root: TransformNode;
+  readonly pipeline: ModifierPipeline;
+  representation(): RepresentationStyle;
+}
+
 export class Artist {
-  /** The object whose layers this artist paints. */
-  private readonly object: MolecularObject;
+  /** The owner whose layers this artist paints. */
+  private readonly object: ArtistOwner;
   /** The simulation-box wireframe this artist built, if any. */
   private _boxMesh: Mesh | null = null;
   private _globalOpacity = 1.0;
@@ -310,9 +327,7 @@ export class Artist {
     sticksOf: (bondIndex: number) => number;
     placements: 1 | 2;
   } {
-    const multiple =
-      this.object.services.styleManager.getRepresentation().bondOrderMode ===
-      "multiple";
+    const multiple = this.object.representation().bondOrderMode === "multiple";
     const orderCol = resolveBondOrders(bondsBlock);
     const logicalCount = bondsBlock.nRows;
     const sticksOf = (bondIndex: number) =>
@@ -406,15 +421,12 @@ export class Artist {
   private readonly onEffectsChange = (effects: {
     outlineEnabled: boolean;
   }): void => {
-    if (
-      this.object.services.styleManager.getRepresentation().labels ===
-      "skeletal"
-    ) {
+    if (this.object.representation().labels === "skeletal") {
       this.labelRenderer.setOutlineWidth(effects.outlineEnabled ? 4 : 2);
     }
   };
 
-  constructor(object: MolecularObject) {
+  constructor(object: ArtistOwner) {
     registerImpostorShaders();
     this.object = object;
     const scene = this.object.services.world.scene;
@@ -580,6 +592,7 @@ export class Artist {
     return {
       services: this.object.services,
       sceneIndex: this.object.sceneIndex,
+      representation: this.object.representation(),
       atomMesh: this.atomMesh,
       bondMesh: this.bondMesh,
       labelRenderer: this.labelRenderer,
@@ -835,7 +848,7 @@ export class Artist {
       z,
       bondState,
       computeBondMIDisplacements(frame, atomsBlock, bondsBlock, topology),
-      this.object.services.styleManager.getRepresentation().bondOrderMode,
+      this.object.representation().bondOrderMode,
       topology,
     );
   }
@@ -848,7 +861,10 @@ export class Artist {
   ): Promise<{ atomId: number; meshId: number }> {
     const atomId = options.atomId ?? this.object.sceneIndex.getNextAtomId();
     const element = options.element;
-    const style = this.object.services.styleManager.getAtomStyle(element);
+    const style = this.object.services.styleManager.getAtomStyle(
+      element,
+      this.object.representation(),
+    );
     const radius = options.radius || style.radius;
     const scale = radius * 2;
 
@@ -874,8 +890,7 @@ export class Artist {
       "instanceColor",
       new Float32Array([c.r, c.g, c.b, style.alpha ?? 1.0]),
     );
-    const atomVisibility =
-      this.object.services.styleManager.getRepresentation().atomVisibility;
+    const atomVisibility = this.object.representation().atomVisibility;
     const representationVisible =
       atomVisibility === "all" ||
       atomVisibility === "tube-joints" ||
@@ -886,10 +901,7 @@ export class Artist {
       new Float32Array([
         representationVisible ? 1 : 0,
         0,
-        this.object.services.styleManager.getRepresentation().labels ===
-        "skeletal"
-          ? 1
-          : 0,
+        this.object.representation().labels === "skeletal" ? 1 : 0,
         0,
       ]),
     );
@@ -923,8 +935,7 @@ export class Artist {
     options: DrawBondOptions = {},
   ): Promise<{ bondId: number; meshId: number }> {
     const bondId = options.bondId ?? this.object.sceneIndex.getNextBondId();
-    const representation =
-      this.object.services.styleManager.getRepresentation();
+    const representation = this.object.representation();
     // molrs columns win; `order` is edit-UI Lewis shorthand only.
     let bondType: number;
     let bondNumber: number;
@@ -942,14 +953,20 @@ export class Artist {
         : 1;
     const bondRadius =
       options.radius ||
-      this.object.services.styleManager.getBondStyle(sticks).radius;
+      this.object.services.styleManager.getBondStyle(
+        sticks,
+        this.object.representation(),
+      ).radius;
 
     const atomId1 = options.atomId1 ?? 0;
     const atomId2 = options.atomId2 ?? 0;
     let c0 = this.getAtomColor(atomId1);
     let c1 = this.getAtomColor(atomId2);
     if (this.object.services.styleManager.getBondColorMode() === "theme") {
-      const style = this.object.services.styleManager.getBondStyle(sticks);
+      const style = this.object.services.styleManager.getBondStyle(
+        sticks,
+        this.object.representation(),
+      );
       const c = Color3.FromHexString(style.color).toLinearSpace();
       c0 = new Float32Array([c.r, c.g, c.b, style.alpha ?? 1]);
       c1 = c0;
@@ -1261,7 +1278,10 @@ export class Artist {
               base0 = this.getAtomColor(meta.atomId1);
               base1 = this.getAtomColor(meta.atomId2);
             } else {
-              const bs = this.object.services.styleManager.getBondStyle(1);
+              const bs = this.object.services.styleManager.getBondStyle(
+                1,
+                this.object.representation(),
+              );
               const c = Color3.FromHexString(bs.color).toLinearSpace();
               const flat = new Float32Array([c.r, c.g, c.b, bs.alpha ?? 1]);
               base0 = flat;
@@ -1295,7 +1315,10 @@ export class Artist {
             col0 = this.getAtomColor(meta.atomId1);
             col1 = this.getAtomColor(meta.atomId2);
           } else {
-            const bs = this.object.services.styleManager.getBondStyle(1);
+            const bs = this.object.services.styleManager.getBondStyle(
+              1,
+              this.object.representation(),
+            );
             const c = Color3.FromHexString(bs.color).toLinearSpace();
             const flat = new Float32Array([c.r, c.g, c.b, bs.alpha ?? 1]);
             col0 = flat;
@@ -1379,7 +1402,7 @@ export class Artist {
     atomCount: number;
     bondCount: number;
   }): ImpostorTarget[] {
-    const repr = this.object.services.styleManager.getRepresentation();
+    const repr = this.object.representation();
     const targets: ImpostorTarget[] = [];
 
     if (
@@ -1396,7 +1419,7 @@ export class Artist {
   }
 
   public applySceneIndexToMeshes(): void {
-    const repr = this.object.services.styleManager.getRepresentation();
+    const repr = this.object.representation();
     this.applyStateToMesh(
       this.object.sceneIndex.meshRegistry.getAtomState(),
       this.atomMesh,
@@ -1529,6 +1552,9 @@ export class Artist {
   private getAtomRadius(atomId: number): number {
     const meta = this.object.sceneIndex.metaRegistry.atoms.getMeta(atomId);
     const element = meta ? meta.element : "C";
-    return this.object.services.styleManager.getAtomStyle(element).radius;
+    return this.object.services.styleManager.getAtomStyle(
+      element,
+      this.object.representation(),
+    ).radius;
   }
 }

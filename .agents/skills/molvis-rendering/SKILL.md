@@ -50,6 +50,15 @@ the `TransformNode` every one of its layers hangs under. Objects share only
   matrices or look them up by global name (the Artist holds `boxMesh`).
 - Positions inside a layer are object-local; screen projection uses the
   root's world matrix.
+- Representation is a draw parameter, not only global state: an Artist
+  draws `owner.representation()`, and `StyleManager.getAtomStyle` /
+  `getTypeStyle` / `getBondStyle` take the representation to size by.
+- `object.layers` (`RepresentationLayers`) are extra drawings over the
+  pipeline's default one: `{ selection, representation, style, visible }`.
+  Each draws through its own `LayerDrawing` (own SceneIndex and Artist,
+  meshes under `object.root`) from `frame.subset("atoms", rows)`, so an atom
+  several layers select is drawn once per layer. Layers are display-only:
+  picking, selection and edits stay on the default drawing.
 
 ## Update versus rebuild
 

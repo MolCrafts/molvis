@@ -301,8 +301,13 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `PickLayers` 为每个可见对象的原子/键层编号，命中带 `object`；Select 模式作用于命中对象，
       其余模式只作用于主对象（`stage/tests/scene/object_selection.test.ts`、`tests/picker.test.ts`）。
       稳定原子 id 跨编辑保持留给本里程碑第 5 项。
-- [ ] 表示改为对象内的**表示层列表**：`{ selection, representation, style }`，同一原子可被多层绘制；
+- [x] 表示改为对象内的**表示层列表**：`{ selection, representation, style }`，同一原子可被多层绘制；
       默认单层保持现有行为。
+      ——`object.layers`（`stage/src/scene/representation_layers.ts`）叠加在管线默认绘制之上；
+      每层经 `LayerDrawing`（独立 SceneIndex + Artist，网格挂在对象 `root` 下）由
+      molrs `Frame.subset`（molpy `8ae1fb98` WASM 绑定）取选中原子与其间键绘制。表示改为绘制参数：
+      `ArtistOwner.representation()`、`StyleManager.getAtomStyle(element, representation)`。
+      层仅用于显示，拾取/选区/编辑仍在默认绘制上（`stage/tests/scene/representation_layers.test.ts`）。
 - [ ] 命名选区作为对象/场景级一等实体（创建、重命名、引用、持久化）。
 - [ ] Hide/Delete/commit 不再改变用户可见身份；选区跨编辑、跨帧保持。
 - 验收：分别加载蛋白与配体为两个对象，蛋白 cartoon + 配体 ball-and-stick + 口袋表面同屏，

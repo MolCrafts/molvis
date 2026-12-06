@@ -38,7 +38,15 @@ description: Maintain MolVis source ingestion, trajectory streaming, mrec reader
   cell) and with its own step cache. Heavy steps run on the shared compute
   worker (`compute/protocol.ts`; Molecular surface is the `surface` job,
   built by `algo/surface/molecular_surface_build.ts`) and pass the signal
-  on.
+  on. Full atom and bond draws of 100 000 rows or more are the
+  `atom-instances` / `bond-instances` jobs: the main thread resolves styles
+  per species and copies coordinates out of WASM memory, and the worker runs
+  the same plain-array kernels as small draws (`artist/atom_instances.ts`,
+  `artist/bond_instances.ts`) and transfers the buffers back. Kernels the
+  worker imports stay free of `compute/runtime` and of the `@babylonjs/core`
+  root (use `@babylonjs/core/Maths/math.vector`). The stage-viewer CDN bundle
+  ships both workers as separate lib items at the dist paths the spawn
+  module names, because rslib does not fold `new Worker(new URL(...))`.
 - A step that needs another frame reads `await context.upstreamAt(k)`: the
   steps before it evaluated at k, never the raw trajectory. Analysis walks
   `new PipelineTrajectory(object)`, and `evaluateSeries(object, key, frames)`

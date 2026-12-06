@@ -29,6 +29,9 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
   a matrix buffer). `ImpostorState` keeps an eighth of headroom over the
   frame, and its GPU buffers persist at that capacity: `uploadBuffer`
   updates them in place and recreates one only after its array grew.
+  Full builds come from `buildAtomInstances` / `buildBondInstances`, which
+  hand large layers to the compute worker; position-only frames rewrite and
+  upload just `instanceData` (atoms) or `instanceData0/1` (bonds).
 - Highlight edits upload only the changed instances (`instanceRuns` +
   `uploadInstanceRuns` in `artist/instance_runs.ts`: contiguous runs via
   `thinInstancePartialBufferUpdate`, one spanning range past 32 runs).

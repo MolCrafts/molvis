@@ -1,5 +1,5 @@
 import { Vector3 } from "@babylonjs/core";
-import { buildSubBondInstanceBuffers } from "./artist/bond_buffer";
+import { buildSubBondInstanceBuffers } from "./artist/bond_instances";
 import type { AtomMeta, BondMeta } from "./entity_source";
 import { displayBondOrder } from "./utils/bond_order";
 

@@ -20,10 +20,10 @@ import type { SceneIndex } from "../scene_index";
 import { normalizeElement } from "../system/elements";
 import {
   type AtomBufferOptions,
-  buildAtomBuffers,
   buildAtomColorOnly,
+  buildAtomInstances,
 } from "./atom_buffer";
-import { buildBondBuffers } from "./bond_buffer";
+import { buildBondInstances } from "./bond_buffer";
 import { BondTopology } from "./bond_topology";
 import { type LabelRenderer, skeletalLabelFontSize } from "./label_renderer";
 import type { ImpostorTarget } from "./material_spec";
@@ -114,10 +114,14 @@ export async function drawAtomsRepresentation(
     }),
   );
 
-  const built = buildAtomBuffers(atomsBlock, host.services.styleManager, {
-    ...options,
-    representation: host.representation,
-  });
+  const built = await buildAtomInstances(
+    atomsBlock,
+    host.services.styleManager,
+    {
+      ...options,
+      representation: host.representation,
+    },
+  );
 
   announceUnplacedDrop(
     host.services.events,
@@ -180,22 +184,27 @@ export async function drawBondsRepresentation(
     : host.services.styleManager.getBondColorMode();
 
   const visible = options?.visible;
-  const bondResult = buildBondBuffers(bondsBlock, atomsBlock, atomColor, {
-    radius:
-      options?.radii ??
-      host.services.styleManager.getBondStyle(1, host.representation).radius,
-    visible: visible ? (i: number) => visible[i] : undefined,
-    visibleBond: (_bondIndex, i, j) =>
-      !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
-    orderMode: representation.bondOrderMode,
-    colorMode: bondColorMode,
-    bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
-    miDisplacements: host.computeBondMIDisplacements(
-      frame,
-      atomsBlock,
-      bondsBlock,
-    ),
-  });
+  const bondResult = await buildBondInstances(
+    bondsBlock,
+    atomsBlock,
+    atomColor,
+    {
+      radius:
+        options?.radii ??
+        host.services.styleManager.getBondStyle(1, host.representation).radius,
+      visible: visible ? (i: number) => visible[i] : undefined,
+      visibleBond: (_bondIndex, i, j) =>
+        !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
+      orderMode: representation.bondOrderMode,
+      colorMode: bondColorMode,
+      bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
+      miDisplacements: host.computeBondMIDisplacements(
+        frame,
+        atomsBlock,
+        bondsBlock,
+      ),
+    },
+  );
   if (!bondResult) return;
 
   sceneIndex.registerBondFrame({

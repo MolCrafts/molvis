@@ -15,6 +15,14 @@
 import { installWorkloadHandler } from "@molcrafts/molvis-core/workload";
 import { buildMolecularSurface } from "../algo/surface/molecular_surface_build";
 import { runAnalysisJob } from "../analysis/job_runner";
+import {
+  atomInstanceTransfer,
+  fillAtomInstances,
+} from "../artist/atom_instances";
+import {
+  bondInstanceTransfer,
+  fillBondInstances,
+} from "../artist/bond_instances";
 import { runOptimizeJob } from "../optimize/job_runner";
 import { optimizeResultTransferList } from "../optimize/protocol";
 import type { ComputeJob, ComputeProgress, ComputeResult } from "./protocol";
@@ -94,6 +102,23 @@ export function installComputeWorker(): void {
             kind: "surface",
             result: buildMolecularSurface(job.payload),
           },
+        };
+      }
+
+      if (job.kind === "atom-instances") {
+        // Fresh arrays the worker owns: transferred, never copied.
+        const result = fillAtomInstances(job.payload);
+        return {
+          result: { kind: "atom-instances", result },
+          transfer: atomInstanceTransfer(result),
+        };
+      }
+
+      if (job.kind === "bond-instances") {
+        const result = fillBondInstances(job.payload);
+        return {
+          result: { kind: "bond-instances", result },
+          transfer: bondInstanceTransfer(result),
         };
       }
 

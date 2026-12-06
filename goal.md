@@ -498,7 +498,19 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 - [ ] 基准套件（10⁵ / 10⁶ / 10⁷ 原子：加载、首帧、旋转 fps、轨迹播放 fps、内存）进 CI 并
       记录趋势。
-- [ ] 实例数据改为 SoA、去掉未使用矩阵、在 worker 中直接生成；持久 GPU buffer + 子区更新。
+- [x] 实例数据改为 SoA、去掉未使用矩阵、在 worker 中直接生成；持久 GPU buffer + 子区更新。
+      ——impostor 着色器从不读实例矩阵，于是删掉了每实例 16 float 的 `matrix` 缓冲，绘制数改由
+      `mesh.forcedInstanceCount` 给出：原子每实例 12 float（`instanceData` 中心+半径、`instanceColor`、
+      `instanceStyle`，原 32），键 20 float（原 40），各属性各占一个缓冲（SoA）。`ImpostorState` 容量只留 1/8
+      余量（原翻倍），GPU 缓冲按该容量常驻，`uploadBuffer` 经 `thinInstancePartialBufferUpdate` 原地更新，数组
+      增长时才重建；轨迹播放只改写并上传位置缓冲，高亮只上传变化的实例段。≥10⁵ 行的原子/键全量构建交给
+      compute worker（`atom-instances` / `bond-instances` 作业）：主线程按物种解析一次样式、把坐标拷出 WASM
+      内存，worker 跑与小帧相同的纯数组内核（`artist/atom_instances.ts`、`artist/bond_instances.ts`），缓冲以
+      transfer 交回。顺带修复：stage-viewer CDN 包此前根本不含 trajectory/compute worker（rslib 不折叠
+      `new Worker(new URL(...))`，运行时 404），现作为独立 lib 产物输出；默认 viewer 在 `start()` 真正绘制后再
+      `fit`，大结构不再停在半径 5 的初始相机。测试 `impostor_upload.test.ts`、`artist/atom_instances.test.ts`、
+      `artist/bond_instances.test.ts`；另以 headless Chromium 草稿脚本验证 12.5 万原子 + 12.25 万键经 worker
+      绘制、32 位拾取命中原子与键、选择高亮可上可撤。
 - [x] 32-bit 拾取；高亮只更新变化的实例。
       ——拾取 texel 现为一个 32 位 id：`PickLayers` 每次给各可见对象的原子/键 mesh 分配连续 id 区间（`base`、
       `count`），着色器在 `#define PICKING` 下写 `base + gl_InstanceID + 1`（base 以两个精确的 16 位 float

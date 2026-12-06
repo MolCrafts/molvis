@@ -19,11 +19,13 @@ import {
   refreshAtomPositions,
 } from "./artist/atom_buffer";
 import {
-  buildSubBondInstanceBuffers,
   refreshBondPositions,
   reservedPlacementCount,
-  subBondCount,
 } from "./artist/bond_buffer";
+import {
+  buildSubBondInstanceBuffers,
+  subBondCount,
+} from "./artist/bond_instances";
 import { BondTopology } from "./artist/bond_topology";
 import { LabelRenderer } from "./artist/label_renderer";
 import {

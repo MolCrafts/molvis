@@ -1,8 +1,8 @@
 /**
  * Shared compute-worker job envelope.
  *
- * One Dedicated Worker hosts all heavy molrs workloads (optimize, analysis,
- * molecular surfaces).
+ * One Dedicated Worker hosts all heavy workloads (optimize, analysis,
+ * molecular surfaces, large atom and bond instance buffers).
  * Domain payloads stay in their own modules; this file only discriminates job
  * kinds.
  */
@@ -16,6 +16,14 @@ import type {
   AnalysisJobProgress,
   AnalysisJobResult,
 } from "../analysis/worker_protocol";
+import type {
+  AtomInstanceInput,
+  AtomInstanceOutput,
+} from "../artist/atom_instances";
+import type {
+  BondInstanceInput,
+  BondInstanceOutput,
+} from "../artist/bond_instances";
 import type {
   OptimizeJobPayload,
   OptimizeJobResult,
@@ -31,13 +39,17 @@ import type {
 export type ComputeJob =
   | { kind: "optimize"; payload: OptimizeJobPayload }
   | { kind: "analysis"; payload: AnalysisJobPayload }
-  | { kind: "surface"; payload: SurfaceJob };
+  | { kind: "surface"; payload: SurfaceJob }
+  | { kind: "atom-instances"; payload: AtomInstanceInput }
+  | { kind: "bond-instances"; payload: BondInstanceInput };
 
 /** What a finished job answers with; `kind` echoes the job's own. */
 export type ComputeResult =
   | { kind: "optimize"; result: OptimizeJobResult }
   | { kind: "analysis"; result: AnalysisJobResult }
-  | { kind: "surface"; result: SurfaceBuild };
+  | { kind: "surface"; result: SurfaceBuild }
+  | { kind: "atom-instances"; result: AtomInstanceOutput }
+  | { kind: "bond-instances"; result: BondInstanceOutput };
 
 /** Anything a running job streams back before it finishes. */
 export type ComputeProgress =

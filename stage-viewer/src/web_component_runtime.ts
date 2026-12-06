@@ -127,6 +127,9 @@ export async function mountMolvisViewer(
     await app.applyVisualPreset(options.representation);
     if (options.background) app.setBackgroundColor(options.background);
     await app.start();
+    // The load's own fit ran before start drew anything; frame what is
+    // drawn now, as the shared-engine viewer does.
+    app.world.fit({ viewDirection: "iso" });
     app.setMode(options.mode);
   } catch (error) {
     app.destroy();

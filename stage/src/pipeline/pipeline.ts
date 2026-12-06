@@ -26,6 +26,7 @@ import {
   isTopologyChanging,
 } from "./nato_ids";
 import type { PipelineOutputs } from "./outputs";
+import { firstIndexWith, insertIndexFor, keepsCellOrder } from "./placement";
 import { runSteps, type StepRun } from "./run_steps";
 import { Session } from "./session";
 import { revisionOf, StepCache } from "./step_cache";
@@ -159,7 +160,9 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    */
   addSource(source: DataSource): void {
     this.assignId(source);
-    const index = this.firstDrawIndex() ?? this.entries.length;
+    const index =
+      firstIndexWith(this.entries, ModifierCapability.Draws) ??
+      this.entries.length;
     this.entries.splice(index, 0, source);
     this.emit(PipelineEvents.ENTRY_ADDED, { entry: source, index });
   }
@@ -221,43 +224,6 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     this.emit(PipelineEvents.ENTRY_ADDED, { entry: draw, index });
   }
 
-  /** Index of the first `Draws`-capability modifier, or `null` if there is none. */
-  private firstDrawIndex(): number | null {
-    return this.firstIndexWith(ModifierCapability.Draws);
-  }
-
-  /**
-   * The order around an `EndsPeriodicCell` step (Boundary) holds: every
-   * `NeedsPeriodicCell` step sits before the first one, and every
-   * `PerceivesBonds` step after the last one.
-   */
-  private keepsCellOrder(): boolean {
-    const cap = ModifierCapability;
-    const ends = this.firstIndexWith(cap.EndsPeriodicCell);
-    if (ends === null) return true;
-    const lastEnds = this.lastIndexWith(cap.EndsPeriodicCell) ?? ends;
-    const lastReader = this.lastIndexWith(cap.NeedsPeriodicCell);
-    const firstBonds = this.firstIndexWith(cap.PerceivesBonds);
-    return (
-      (lastReader === null || lastReader < ends) &&
-      (firstBonds === null || firstBonds > lastEnds)
-    );
-  }
-
-  /** Index of the first modifier with `capability`, or `null` if there is none. */
-  private firstIndexWith(capability: ModifierCapability): number | null {
-    const i = this.entries.findIndex((e) => hasCapability(e, capability));
-    return i === -1 ? null : i;
-  }
-
-  /** Index of the last modifier with `capability`, or `null` if there is none. */
-  private lastIndexWith(capability: ModifierCapability): number | null {
-    for (let i = this.entries.length - 1; i >= 0; i--) {
-      if (hasCapability(this.entries[i], capability)) return i;
-    }
-    return null;
-  }
-
   /**
    * Add a modifier to the pipeline.
    *
@@ -283,37 +249,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   addModifier(modifier: Modifier, options?: AddModifierOptions): void {
     this.assignId(modifier);
 
-    const isTransform = modifier.capabilities.has(
-      ModifierCapability.TransformsData,
-    );
-    const isDraw = modifier.capabilities.has(ModifierCapability.Draws);
-    const isProducer = modifier.capabilities.has(
-      ModifierCapability.ProducesGeometry,
-    );
-
-    let insertIndex = this.entries.length;
-    if ((isTransform || isProducer) && !isDraw) {
-      const firstDraw = this.firstDrawIndex();
-      if (firstDraw !== null) insertIndex = firstDraw;
-    }
-    // A step that reads the periodic cell goes before the step that ends
-    // it (Replicate before Boundary), or it would tile the finite cluster.
-    if (modifier.capabilities.has(ModifierCapability.NeedsPeriodicCell)) {
-      const ends = this.firstIndexWith(ModifierCapability.EndsPeriodicCell);
-      if (ends !== null && ends < insertIndex) insertIndex = ends;
-    }
-    // Boundary goes before the step that perceives bonds, and that step
-    // after Boundary: Boundary cannot carry a bonds block.
-    if (modifier.capabilities.has(ModifierCapability.EndsPeriodicCell)) {
-      const bonds = this.firstIndexWith(ModifierCapability.PerceivesBonds);
-      if (bonds !== null && bonds < insertIndex) insertIndex = bonds;
-      const reader = this.lastIndexWith(ModifierCapability.NeedsPeriodicCell);
-      if (reader !== null && reader >= insertIndex) insertIndex = reader + 1;
-    }
-    if (modifier.capabilities.has(ModifierCapability.PerceivesBonds)) {
-      const ends = this.lastIndexWith(ModifierCapability.EndsPeriodicCell);
-      if (ends !== null && ends >= insertIndex) insertIndex = ends + 1;
-    }
+    const insertIndex = insertIndexFor(this.entries, modifier);
     this.entries.splice(insertIndex, 0, modifier);
     this.emit(PipelineEvents.ENTRY_ADDED, {
       entry: modifier,
@@ -555,10 +491,10 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
 
     // A list already out of order (see addModifier) stays draggable, so the
     // user can mend it; a list in order is never broken by a drag.
-    const ordered = this.keepsCellOrder();
+    const ordered = keepsCellOrder(this.entries);
     const [entry] = this.entries.splice(oldIndex, 1);
     this.entries.splice(newIndex, 0, entry);
-    if (ordered && !this.keepsCellOrder()) {
+    if (ordered && !keepsCellOrder(this.entries)) {
       this.entries.splice(newIndex, 1);
       this.entries.splice(oldIndex, 0, entry);
       return false;
@@ -780,16 +716,4 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     this.announcedInvalid.clear();
     this.emit(PipelineEvents.PIPELINE_CLEARED, {} as Record<string, never>);
   }
-}
-
-/** Whether `entry` is a modifier (not a source or the session) with `capability`. */
-function hasCapability(
-  entry: PipelineEntry,
-  capability: ModifierCapability,
-): boolean {
-  return (
-    !(entry instanceof DataSource) &&
-    !(entry instanceof Session) &&
-    (entry as Modifier).capabilities.has(capability)
-  );
 }

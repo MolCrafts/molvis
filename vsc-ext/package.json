@@ -605,7 +605,7 @@
         "molvis.plugins": {
           "type": "array",
           "default": [],
-          "markdownDescription": "Reserved for a future Stage plugin capability. Not loaded by current Quick look / Stage / Sketch surfaces.",
+          "markdownDescription": "Plugin sources every MolVis page panel (Page, Quick look, custom editors) loads, beside the plugins installed from the page's Settings: `owner/repo` or `owner/repo@tag` (GitHub Release assets), or an `https://` URL for a locally served build. Read when a panel opens or reloads.",
           "items": {
             "type": "string",
             "minLength": 1

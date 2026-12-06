@@ -24,4 +24,16 @@ suite("renderMountInject", () => {
       /Object\.assign\(window\.__MOLVIS_VSCODE_INIT__ \|\| \{\}/,
     );
   });
+
+  test("seeds the plugin sources from molvis.plugins", () => {
+    // The page restores these next to its Settings installs, as the web
+    // page does for ?plugins= and Jupyter for plugins=[…].
+    const html = renderMountInject("N0NCE", {
+      plugins: ["acme/rings@v1", "https://localhost:8000"],
+    });
+    assert.match(
+      html,
+      /"plugins":\["acme\/rings@v1","https:\/\/localhost:8000"\]/,
+    );
+  });
 });

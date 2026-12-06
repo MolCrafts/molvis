@@ -466,7 +466,12 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       （all-in-one），加载器把取回的文件原样作为 blob 导入；违反约定时导入错误会指明两条规则。已用真实 rspack
       构建一个玩具插件验证：产物无裸导入，默认与具名导入都解析到宿主模块（`page/tests/plugins/loader.test.ts`）。
       注意：以旧 SDK 构建的插件（含裸导入）需用新 `@molcrafts/molvis-plugin` 重新构建。
-- [ ] VS Code 宿主加载插件，与 Web、Jupyter 行为一致。
+- [x] VS Code 宿主加载插件，与 Web、Jupyter 行为一致。
+      ——`molvis.plugins` 不再是保留项：`getPageHtml` 读取该设置并经 `__MOLVIS_VSCODE_INIT__.mount.plugins` 注入，
+      `bootstrapPage` 把它交给 `mountMolvisApp`，与 Web 的 `?plugins=`、Jupyter 的 `plugins=[…]` 走同一条
+      `MountOpts.plugins → pluginManager.restore` 路径（与 Settings 安装项合并）；Page、Quick look 与自定义编辑器
+      都加载。webview CSP 已允许 https 取回与 blob 导入。设置在面板打开或 Reload View 时读取；配置文档与设置说明
+      已更新（`vsc-ext/tests/extension/mountInject.test.ts`）。
 - [ ] 远程 modifier：Python 回调经现有二进制 Frame 通道参与管线求值（带缓存与超时）。
 - [ ] Python 侧扩展经 pip entry point 发现。
 - 验收：一个第三方插件同时新增一种文件格式、一种表示和一个 modifier，在三宿主中均可用；

@@ -67,8 +67,6 @@ import {
   DEFAULT_GAUSSIAN_PARAMS,
   DEFAULT_SOLVENT_PARAMS,
   type GaussianSurfaceParams,
-  isMeshAlgorithm,
-  type MeshAlgorithm,
   MOLECULAR_SURFACE_SCHEMA,
   type SolventSurfaceParams,
   type SurfaceAlgorithm,

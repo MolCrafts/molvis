@@ -305,7 +305,7 @@ describe("buildFrameFromScene", () => {
 
 describe("commit atom identity", () => {
   /** Survivors 0 and 2 of a three-atom source, plus canvas atom 3. */
-  function editedScene(sourceFrame: Frame): SceneIndex {
+  function editedScene(): SceneIndex {
     const atoms = new AtomSource();
     for (const id of [0, 2, 3]) {
       atoms.setEdit(id, {
@@ -328,7 +328,7 @@ describe("commit atom identity", () => {
       [0, 0, 0],
       [1, 1, 1],
     );
-    const out = materializeFrameFromScene(editedScene(sourceFrame), {
+    const out = materializeFrameFromScene(editedScene(), {
       sourceFrame,
     }).frame;
     expect(ids(out)).toEqual([0, 2, 3]);
@@ -341,7 +341,7 @@ describe("commit atom identity", () => {
       [1, 1, 1],
     );
     sourceFrame.get("atoms").set("id", toDomainUint([10, 11, 12]));
-    const out = materializeFrameFromScene(editedScene(sourceFrame), {
+    const out = materializeFrameFromScene(editedScene(), {
       sourceFrame,
     }).frame;
     expect(ids(out)).toEqual([10, 12, 13]);

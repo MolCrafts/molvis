@@ -71,10 +71,10 @@ export {
 // Pipeline execution
 export {
   ModifierPipeline,
-  PipelineCancelledError,
   PipelineEvents,
   type PipelineResult,
 } from "./pipeline";
+export { PipelineCancelledError } from "./run_steps";
 export { Session } from "./session";
 export {
   StreamDataSource,

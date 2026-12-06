@@ -1,5 +1,5 @@
 import type { DataSource } from "../pipeline/data_source";
-import { PipelineCancelledError } from "../pipeline/pipeline";
+import { PipelineCancelledError } from "../pipeline/run_steps";
 import { MolecularObject, type SceneServices } from "./molecular_object";
 
 /** One atom of one object: the scene-wide identity of an atom. */

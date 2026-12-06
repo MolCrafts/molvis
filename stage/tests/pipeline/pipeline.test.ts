@@ -1,8 +1,9 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
+import { executionOrder } from "../../src/pipeline/execution_order";
 import type { Modifier } from "../../src/pipeline/modifier";
 import { ModifierCapability } from "../../src/pipeline/modifier";
-import { executionOrder, ModifierPipeline } from "../../src/pipeline/pipeline";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
 
 function makeTestModifier(
   id: string,

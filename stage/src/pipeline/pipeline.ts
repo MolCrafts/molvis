@@ -9,8 +9,8 @@ import {
   DataSource,
   sourceFramesAt,
 } from "./data_source";
-import { DrawBoxModifier } from "./draw_box";
 import type { PipelineEntry } from "./entry";
+import { executionOrder } from "./execution_order";
 import { MeshOverlayModifier } from "./mesh_overlay";
 import {
   type GeometryProducer,
@@ -26,14 +26,10 @@ import {
   isTopologyChanging,
 } from "./nato_ids";
 import type { PipelineOutputs } from "./outputs";
+import { runSteps } from "./run_steps";
 import { Session } from "./session";
-import { revisionOf, STYLE_CATEGORICAL, StepCache } from "./step_cache";
-import {
-  createDefaultContext,
-  type FrameChangeKind,
-  type PipelineContext,
-  SelectionMask,
-} from "./types";
+import { revisionOf, StepCache } from "./step_cache";
+import type { FrameChangeKind, PipelineContext } from "./types";
 
 export interface AddModifierOptions {
   /**
@@ -72,14 +68,6 @@ export interface PipelineEventMap {
   /** A modifier failed validation and was skipped. Fires once per distinct
    *  failure, not on every recompute. */
   "modifier-invalid": { modifierId: string; name: string; errors: string[] };
-}
-
-/** A pipeline run was superseded by a newer one or cancelled. */
-export class PipelineCancelledError extends Error {
-  constructor() {
-    super("Pipeline run cancelled");
-    this.name = "PipelineCancelledError";
-  }
 }
 
 /** One frame's evaluation: the frame and everything else it produced. */
@@ -628,13 +616,19 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     this.running = controller;
     try {
       const head = precomposed ?? (await this.composeHead(frameIndex));
-      const { frame, context } = await this.runSteps(head, object, {
-        frameIndex,
-        changeKind,
-        signal: controller.signal,
-        present: true,
-        cache: this.stepCache,
-      });
+      const { frame, context } = await runSteps(
+        this.modifiers(),
+        head,
+        object,
+        {
+          frameIndex,
+          changeKind,
+          signal: controller.signal,
+          present: true,
+          cache: this.stepCache,
+          onValidated: this.onValidated,
+        },
+      );
       this.emit(PipelineEvents.COMPUTED, { frame, context });
       return frame;
     } finally {
@@ -653,12 +647,13 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     signal: AbortSignal = new AbortController().signal,
   ): Promise<PipelineResult> {
     const head = await this.composeHead(frameIndex);
-    const { frame, context } = await this.runSteps(head, object, {
+    const { frame, context } = await runSteps(this.modifiers(), head, object, {
       frameIndex,
       changeKind: "full",
       signal,
       present: false,
       cache: this.evaluationCache,
+      onValidated: this.onValidated,
     });
     return { frame, outputs: context.outputs };
   }
@@ -668,122 +663,15 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     this.running?.abort();
   }
 
-  /**
-   * Apply every enabled step to `head`. With `present` false a draw step is
-   * skipped, except that a box provider still writes its cell.
-   */
-  private async runSteps(
-    head: Frame,
-    object: MolecularObject,
-    run: {
-      frameIndex: number;
-      changeKind: FrameChangeKind;
-      signal: AbortSignal;
-      present: boolean;
-      cache: StepCache;
-    },
-  ): Promise<{ frame: Frame; context: PipelineContext }> {
-    const { frameIndex, signal, cache } = run;
-    let frame = head;
-    const context = createDefaultContext(
-      frame,
-      object,
-      frameIndex,
-      run.changeKind,
-      signal,
-    );
-    const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
-    const atomCount = atomsBlock?.nRows ?? 0;
-
-    for (const modifier of executionOrder(this.modifiers())) {
-      if (!modifier.enabled) continue;
-      if (signal.aborted) throw new PipelineCancelledError();
-      if (!run.present && modifier.capabilities.has(ModifierCapability.Draws)) {
-        if (isFrameBoxProvider(modifier)) {
-          frame = (modifier as DrawBoxModifier).withFrameBox(frame);
-        }
-        continue;
-      }
-
-      let scope: SelectionMask | null = null;
-      if (modifier.selectionScopeId !== null) {
-        const scopedMask = context.outputs.selections.get(
-          modifier.selectionScopeId,
-        );
-        if (scopedMask === undefined) {
-          // The scope produced no mask this pass (disabled, or refused by
-          // its own validate). Running on whatever selection the previous
-          // modifier left would act on the wrong atoms — usually all of them.
-          logger.warn(
-            `Modifier ${modifier.name} skipped: its selection scope ${modifier.selectionScopeId} produced no selection`,
-          );
-          continue;
-        }
-        scope = scopedMask;
-        context.currentSelection = scopedMask;
-      } else {
-        context.currentSelection = SelectionMask.all(atomCount);
-      }
-
-      // A draw paints every pass; any other step is reused while what it
-      // reads is unchanged (see StepCache).
-      const key = modifier.capabilities.has(ModifierCapability.Draws)
-        ? null
-        : cache.key(
-            modifier,
-            frame,
-            scope,
-            frameIndex,
-            isSelectionProducer(modifier)
-              ? {
-                  revision: object.selections.revision,
-                  published: context.outputs.selections,
-                }
-              : null,
-            modifier.schema.io.reads.includes(STYLE_CATEGORICAL)
-              ? object.services.styleManager.getCategoricalStrategy()
-              : null,
-          );
-      const reused = key === null ? undefined : cache.lookup(modifier.id, key);
-      if (reused) {
-        frame = cache.replay(reused, context);
-      } else {
-        const validation = modifier.validate(frame, context);
-        if (!validation.valid) {
-          cache.forget(modifier.id);
-          this.announceInvalid(modifier, validation.errors ?? []);
-          continue;
-        }
-        this.announcedInvalid.delete(modifier.id);
-
-        const before = key === null ? null : cache.snapshot(context);
-        let output: Frame;
-        try {
-          // `await` covers both sync (Frame) and async (Promise<Frame>)
-          // returns — see Modifier.apply doc. Draw modifiers rely on this
-          // to flush shader-compile awaits before applySceneIndexToMeshes.
-          output = await modifier.apply(frame, context);
-        } catch (error) {
-          if (signal.aborted) throw new PipelineCancelledError();
-          throw error;
-        }
-        // A step that finished after its run was superseded hands back a
-        // result nobody will present; keep it out of the cache too.
-        if (signal.aborted) throw new PipelineCancelledError();
-        frame = output;
-        if (key !== null && before !== null) {
-          cache.record(modifier.id, key, frame, context, before);
-        }
-      }
-
-      if (isSelectionProducer(modifier)) {
-        context.outputs.selections.set(modifier.id, context.currentSelection);
-      }
+  /** Announce a failed validation once per distinct failure. */
+  private readonly onValidated = (
+    modifier: Modifier,
+    errors: string[] | null,
+  ): void => {
+    if (errors === null) {
+      this.announcedInvalid.delete(modifier.id);
+      return;
     }
-    return { frame, context };
-  }
-
-  private announceInvalid(modifier: Modifier, errors: string[]): void {
     const key = errors.join("\n");
     if (this.announcedInvalid.get(modifier.id) === key) return;
     this.announcedInvalid.set(modifier.id, key);
@@ -793,7 +681,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       name: modifier.name,
       errors,
     });
-  }
+  };
 
   /**
    * Clear every entry from the pipeline. Disposes each {@link DataSource} so
@@ -850,117 +738,6 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   }
 }
 
-/**
- * Stable execution order for pipeline modifiers.
- *
- * Two forces drive ordering:
- *
- * 1. **Capability bands** (for unrelated modifiers, preserves the legacy
- *    semantics): box providers → pure transforms → selection producers →
- *    selection-consuming transforms → draws / dual-capability.
- * 2. **Selection-scope dependencies**: a modifier whose
- *    `selectionScopeId` references a producer must run after that producer.
- *    This is the only execution dependency between modifiers (see
- *    {@link ModifierPipeline.setSelectionScope}).
- *
- * The result is a stable topological sort over `selectionScopeId` edges.
- * When several unrelated modifiers are runnable, the lowest band wins and
- * within a band the original list order is preserved.
- */
-export function executionOrder(
-  modifiers: readonly Modifier[],
-): readonly Modifier[] {
-  const byId = new Map<string, Modifier>();
-  for (const m of modifiers) byId.set(m.id, m);
-
-  const indegree = new Map<string, number>();
-  const dependents = new Map<string, string[]>();
-  for (const m of modifiers) {
-    indegree.set(m.id, 0);
-    dependents.set(m.id, []);
-  }
-  for (const m of modifiers) {
-    const scope = m.selectionScopeId;
-    if (scope !== null && byId.has(scope)) {
-      indegree.set(m.id, (indegree.get(m.id) ?? 0) + 1);
-      dependents.get(scope)?.push(m.id);
-    }
-  }
-
-  const remaining = new Set(modifiers.map((m) => m.id));
-  const ordered: Modifier[] = [];
-
-  while (remaining.size > 0) {
-    let next: Modifier | null = null;
-    let nextIndex = -1;
-    for (let i = 0; i < modifiers.length; i++) {
-      const m = modifiers[i];
-      if (!remaining.has(m.id) || (indegree.get(m.id) ?? 0) > 0) continue;
-      if (
-        next === null ||
-        bandPriority(m) < bandPriority(next) ||
-        (bandPriority(m) === bandPriority(next) && i < nextIndex)
-      ) {
-        next = m;
-        nextIndex = i;
-      }
-    }
-    if (next === null) {
-      // Invalid cyclic scope graph — fall back to list order for the rest so
-      // no modifier is silently dropped.
-      for (const m of modifiers) {
-        if (remaining.has(m.id)) ordered.push(m);
-      }
-      break;
-    }
-    ordered.push(next);
-    remaining.delete(next.id);
-    for (const dep of dependents.get(next.id) ?? []) {
-      indegree.set(dep, (indegree.get(dep) ?? 0) - 1);
-    }
-  }
-
-  return ordered;
-}
-
-function bandPriority(m: Modifier): number {
-  if (isFrameBoxProvider(m)) return 0;
-  const caps = m.capabilities;
-  const transforms = caps.has(ModifierCapability.TransformsData);
-  const draws = caps.has(ModifierCapability.Draws);
-  const consumes = caps.has(ModifierCapability.ConsumesSelection);
-  const produces = caps.has(ModifierCapability.ProducesSelection);
-
-  // Pure geometry/topology transforms run before any selection is computed so
-  // producers index the frame the user actually sees.
-  if (transforms && !draws && !consumes && !produces) return 1;
-  // Producers that only emit a mask (Expression, Type, Mask, Overlapping).
-  if (produces && !consumes && !draws) return 2;
-  // Derived producers (Select add/remove/toggle, Invert, Expand) consume an
-  // upstream mask before emitting their own; scope edges order them after it.
-  if (produces && consumes && !draws && !transforms) return 3;
-  // A geometry producer scoped to a selection (a surface of the selected
-  // atoms) runs right after selections and before any frame rewrite: its
-  // mask indexes the frame the selection saw, and a Hide or Delete would
-  // both shift those indices and drop the atoms it was asked to use.
-  if (
-    caps.has(ModifierCapability.ProducesGeometry) &&
-    consumes &&
-    !draws &&
-    m.selectionScopeId !== null
-  ) {
-    return 3.5;
-  }
-  // Consumers that rewrite the frame (Hide, Delete, Transparent, …) must see
-  // the producer's mask but still run before draws.
-  if (consumes && transforms && !draws) return 4;
-  // Geometry producers compute from the finished frame, so they run after
-  // every edit to it — and before the draws that paint what they produced.
-  if (caps.has(ModifierCapability.ProducesGeometry) && !draws) return 5;
-  // Draws and dual-capability modifiers render last.
-  return 6;
-}
-
 /** Whether `entry` is a modifier (not a source or the session) with `capability`. */
 function hasCapability(
   entry: PipelineEntry,
@@ -970,11 +747,5 @@ function hasCapability(
     !(entry instanceof DataSource) &&
     !(entry instanceof Session) &&
     (entry as Modifier).capabilities.has(capability)
-  );
-}
-
-function isFrameBoxProvider(modifier: Modifier): boolean {
-  return (
-    modifier instanceof DrawBoxModifier && modifier.providesFrameBox === true
   );
 }

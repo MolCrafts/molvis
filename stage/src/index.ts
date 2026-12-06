@@ -549,7 +549,6 @@ export type {
 export { VectorFieldOverlay } from "./overlays/vector_field";
 export {
   ModifierPipeline,
-  PipelineCancelledError,
   PipelineEvents,
   type PipelineResult,
 } from "./pipeline";
@@ -658,6 +657,7 @@ export {
   type StringParam,
   type Vector3Param,
 } from "./pipeline/param_schema";
+export { PipelineCancelledError } from "./pipeline/run_steps";
 export { Session } from "./pipeline/session";
 export {
   StreamDataSource,

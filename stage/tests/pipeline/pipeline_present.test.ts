@@ -6,7 +6,7 @@ import { MolecularSurfaceModifier } from "../../src/modifiers/MolecularSurfaceMo
 import { FileDataSource } from "../../src/pipeline/data_source";
 import { BaseModifier, ModifierCapability } from "../../src/pipeline/modifier";
 import type { ModifierSchema } from "../../src/pipeline/param_schema";
-import { PipelineCancelledError } from "../../src/pipeline/pipeline";
+import { PipelineCancelledError } from "../../src/pipeline/run_steps";
 import type { PipelineContext } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
 import { MolecularScene } from "../../src/scene/molecular_scene";

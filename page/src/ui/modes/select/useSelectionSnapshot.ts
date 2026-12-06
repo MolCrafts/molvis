@@ -34,7 +34,7 @@ export function useSelectionSnapshot(app: Molvis | null): SelectionSnapshot {
       return;
     }
 
-    const manager = app.world.selectionManager;
+    const manager = app.primary.selection;
     if (!manager) {
       return;
     }

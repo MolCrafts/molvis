@@ -32,7 +32,7 @@ export class EventForwarder {
     this.started = true;
 
     this.unsubscribers.push(
-      this.app.world.selectionManager.on("selection-change", () => {
+      this.app.primary.selection.on("selection-change", () => {
         this.pushSelectionChanged();
       }),
     );
@@ -74,7 +74,7 @@ export class EventForwarder {
 
   private pushSelectionChanged(): void {
     try {
-      const meta = this.app.world.selectionManager.getSelectedMeta();
+      const meta = this.app.primary.selection.getSelectedMeta();
       this.bridge.sendEvent("event.selection_changed", {
         atom_ids: meta.atoms.atomId,
         bond_ids: meta.bonds.bondId,
@@ -86,7 +86,7 @@ export class EventForwarder {
 
   private pushHelloState(): void {
     try {
-      const meta = this.app.world.selectionManager.getSelectedMeta();
+      const meta = this.app.primary.selection.getSelectedMeta();
       this.bridge.sendEvent("event.hello_state", {
         selection: {
           atom_ids: meta.atoms.atomId,

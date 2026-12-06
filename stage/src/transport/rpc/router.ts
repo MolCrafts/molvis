@@ -1074,7 +1074,7 @@ export class RPCRouter {
     // The reply is what Python unblocks on. Finish the manual region first,
     // then report the live set so `stage.selection` is not still empty.
     await this.app.writeLiveSelectionToActive();
-    const meta = this.app.world.selectionManager.getSelectedMeta();
+    const meta = this.app.primary.selection.getSelectedMeta();
     return {
       success: true,
       atom_ids: meta.atoms.atomId,
@@ -1083,7 +1083,7 @@ export class RPCRouter {
   };
 
   private handleSelectionClear: RPCHandler = () => {
-    this.app.world.selectionManager.clearSelection();
+    this.app.primary.selection.clearSelection();
     void this.app.clearActiveSelectionContent();
     return { success: true };
   };
@@ -1099,13 +1099,13 @@ export class RPCRouter {
       op === "add" || op === "remove" || op === "toggle" || op === "replace"
         ? op
         : "replace";
-    this.app.world.selectionManager.selectByExpression(expression, mode);
+    this.app.primary.selection.selectByExpression(expression, mode);
     void this.app.writeLiveSelectionToActive();
     return { success: true };
   };
 
   private handleStateGet: RPCHandler = () => {
-    const meta = this.app.world.selectionManager.getSelectedMeta();
+    const meta = this.app.primary.selection.getSelectedMeta();
     return {
       selection: {
         atom_ids: meta.atoms.atomId,

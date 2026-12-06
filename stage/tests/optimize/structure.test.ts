@@ -484,10 +484,8 @@ class StubAppKit {
       this.infoTexts.push(text);
     });
     this.app = {
-      world: {
-        sceneIndex: this.sceneIndex,
-        highlighter: this.highlighter,
-      },
+      world: { sceneIndex: this.sceneIndex },
+      primary: { highlighter: this.highlighter },
       artist: this.artist,
       styleManager: this.styleManager,
       commandManager: this.commandManager,

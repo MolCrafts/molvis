@@ -8,7 +8,7 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { viewAtomCoords } from "../io/atom_coords";
-import { encodePickingColorInto, PICK_TARGET } from "../picker";
+import { encodePickingColorInto } from "../picker";
 import { isMetalElement } from "../system/elements";
 import { buildCategoricalColorLookup, type LinearRGB } from "./palette";
 import type { StyleManager } from "./style_manager";
@@ -154,7 +154,7 @@ export function buildAtomBuffers(
     }
 
     // Picking color (zero-allocation write)
-    encodePickingColorInto(PICK_TARGET.atom, written, atomPick, idx4);
+    encodePickingColorInto(written, atomPick, idx4);
 
     atomStyle[idx4] =
       representation.atomVisibility === "all" ||

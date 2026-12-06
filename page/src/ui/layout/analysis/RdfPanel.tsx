@@ -409,7 +409,7 @@ export function RdfPanel({
     const unsub1 = app.modifierPipeline.on("computed", update);
     const unsub2 = app.modifierPipeline.on("entry-added", update);
     const unsub3 = app.modifierPipeline.on("entry-removed", update);
-    const unsub4 = app.world.selectionManager.on("selection-change", update);
+    const unsub4 = app.primary.selection.on("selection-change", update);
     const unsub5 = app.events.on("frame-change", update);
     update();
     return () => {

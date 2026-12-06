@@ -2,10 +2,12 @@ import type { AbstractMesh } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
 import { CommonMenuItems } from "../../src/mode/menu_items";
 import type { SceneHit } from "../../src/mode/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function atomHit(atomId: number, element: string): SceneHit {
   return {
     type: "atom",
+    object: {} as MolecularObject,
     mesh: {} as AbstractMesh,
     metadata: {
       type: "atom",

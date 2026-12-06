@@ -11,7 +11,7 @@ import {
   type EntityType,
   MetaRegistry,
 } from "./entity_source";
-import { encodePickingColor, PICK_TARGET, type PickTarget } from "./picker";
+import { encodePickingColor } from "./picker";
 import { makeSelectionKey } from "./selection_manager";
 
 // ============ Registration Options ============
@@ -82,8 +82,6 @@ export class ImpostorState {
 
   constructor(
     public mesh: Mesh,
-    /** Which impostor layer this state encodes into picking colors. */
-    public readonly pickTarget: PickTarget,
     bufferDefs: Array<{ name: string; stride: number }>,
     initialCapacity = 64,
   ) {
@@ -138,7 +136,7 @@ export class ImpostorState {
       const pickBuf = this.buffers.get("instancePickingColor");
       if (pickBuf) {
         for (let i = 0; i < frameCount; i++) {
-          const pCol = encodePickingColor(this.pickTarget, i);
+          const pCol = encodePickingColor(i);
           const offset = i * 4;
           pickBuf.data.set(pCol, offset);
         }
@@ -482,7 +480,7 @@ export class ImpostorState {
   private writePickingColor(_editIndex: number, absIndex: number): void {
     const pickBuf = this.buffers.get("instancePickingColor");
     if (!pickBuf) return;
-    const pCol = encodePickingColor(this.pickTarget, absIndex);
+    const pCol = encodePickingColor(absIndex);
     pickBuf.data.set(pCol, absIndex * 4);
   }
 
@@ -544,20 +542,12 @@ export class MeshRegistry {
 
   registerAtomLayer(mesh: Mesh): void {
     if (this.atoms && this.atoms.mesh === mesh) return;
-    this.atoms = new ImpostorState(
-      mesh,
-      PICK_TARGET.atom,
-      ATOM_IMPOSTOR_SPEC.bufferDefs,
-    );
+    this.atoms = new ImpostorState(mesh, ATOM_IMPOSTOR_SPEC.bufferDefs);
   }
 
   registerBondLayer(mesh: Mesh): void {
     if (this.bonds && this.bonds.mesh === mesh) return;
-    this.bonds = new ImpostorState(
-      mesh,
-      PICK_TARGET.bond,
-      BOND_IMPOSTOR_SPEC.bufferDefs,
-    );
+    this.bonds = new ImpostorState(mesh, BOND_IMPOSTOR_SPEC.bufferDefs);
   }
 
   registerBox(_mesh: Mesh): void {

@@ -68,6 +68,7 @@ precision highp float;
 // Uniforms
 uniform mat4 projection;
 uniform float uPickingEnabled; // 1.0 = Picking Mode
+uniform float uPickLayer; // picking layer number, 1..255
 
 // Lighting Uniforms (MUST be view-space, normalized)
 uniform vec3 lightDir;
@@ -144,7 +145,7 @@ void main() {
     // Picking Mode Output
     if (uPickingEnabled > 0.5) {
         if (vStyle.x < 0.5 && vStyle.z < 0.5) discard;
-        gl_FragColor = vPickingColor;
+        gl_FragColor = vec4(uPickLayer / 255.0, vPickingColor.gba);
         return;
     }
 
@@ -306,6 +307,7 @@ varying vec3 vPosView;
 
 uniform mat4 projection;
 uniform float uPickingEnabled; // 1.0 = Picking
+uniform float uPickLayer; // picking layer number, 1..255
 
 // Lighting Uniforms (MUST be view-space, normalized)
 uniform vec3 lightDir;
@@ -441,7 +443,7 @@ void main() {
 
     // Picking Mode Output
     if (uPickingEnabled > 0.5) {
-        gl_FragColor = vPickingColor;
+        gl_FragColor = vec4(uPickLayer / 255.0, vPickingColor.gba);
         return;
     }
 

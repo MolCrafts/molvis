@@ -312,7 +312,7 @@ export class MolvisApp implements App {
         this.renderActiveTrajectoryFrame(forceFull),
       applyPipeline: (opts) => this.applyPipeline(opts),
       sceneIndex: this._world.sceneIndex,
-      selectionManager: this._world.selectionManager,
+      selectionManager: this.primary.selection,
       commitSceneBox: () => commitSceneBox(this),
     });
 
@@ -877,7 +877,7 @@ export class MolvisApp implements App {
 
   /** Live selected atom count (SelectionManager). */
   public get pendingAtomCount(): number {
-    return this._world.selectionManager.getSelectedAtomIds().size;
+    return this.primary.selection.getSelectedAtomIds().size;
   }
 
   /** Active selection-producer id, or null when no list row is active. */
@@ -909,7 +909,7 @@ export class MolvisApp implements App {
     if (id) {
       this.syncHighlightFromActive();
     } else {
-      this._world.selectionManager.apply({ type: "clear" });
+      this.primary.selection.apply({ type: "clear" });
     }
     this.events.emit("active-selection-change", { id });
   }
@@ -942,7 +942,7 @@ export class MolvisApp implements App {
    * Explicit {@link activateSelection}(null) clears highlight.
    */
   syncHighlightFromActive(frame?: Frame | null): void {
-    const sm = this._world.selectionManager;
+    const sm = this.primary.selection;
     const id = this._activeSelectionId;
     if (!id) return;
 
@@ -1009,7 +1009,7 @@ export class MolvisApp implements App {
       if (mod instanceof SelectModifier && mod.isManual) {
         return id;
       }
-      const sm = this._world.selectionManager;
+      const sm = this.primary.selection;
       let atoms = [...sm.getSelectedAtomIds()].sort((a, b) => a - b);
       const bonds = [...sm.getSelectedBondIds()].sort((a, b) => a - b);
       if (atoms.length === 0 && bonds.length === 0) {
@@ -1050,7 +1050,7 @@ export class MolvisApp implements App {
       return;
     }
 
-    const sm = this._world.selectionManager;
+    const sm = this.primary.selection;
     const atoms = [...sm.getSelectedAtomIds()].sort((a, b) => a - b);
     const bonds = [...sm.getSelectedBondIds()].sort((a, b) => a - b);
     mod.setManualSelection(atoms, bonds);
@@ -1082,7 +1082,7 @@ export class MolvisApp implements App {
   async clearActiveSelectionContent(): Promise<void> {
     const id = this._activeSelectionId;
     if (!id) {
-      this._world.selectionManager.apply({ type: "clear" });
+      this.primary.selection.apply({ type: "clear" });
       return;
     }
     const mod = this.primary.pipeline.modifiers().find((m) => m.id === id);
@@ -1099,7 +1099,7 @@ export class MolvisApp implements App {
       await this.applyPipeline({ fullRebuild: true });
       return;
     }
-    this._world.selectionManager.apply({ type: "clear" });
+    this.primary.selection.apply({ type: "clear" });
   }
 
   /**
@@ -1107,7 +1107,7 @@ export class MolvisApp implements App {
    * (highlight / mask). Used by the Esc ladder.
    */
   activeSelectionIsNonEmpty(): boolean {
-    const sm = this._world.selectionManager;
+    const sm = this.primary.selection;
     if (sm.getSelectedAtomIds().size > 0 || sm.getSelectedBondIds().size > 0) {
       return true;
     }
@@ -1173,7 +1173,7 @@ export class MolvisApp implements App {
    */
   async escapeActiveSelection(): Promise<"cleared" | "removed" | "noop"> {
     if (!this._activeSelectionId) {
-      const sm = this._world.selectionManager;
+      const sm = this.primary.selection;
       if (
         sm.getSelectedAtomIds().size > 0 ||
         sm.getSelectedBondIds().size > 0
@@ -1202,7 +1202,7 @@ export class MolvisApp implements App {
 
   /** Live selected bond count (SelectionManager). */
   public get pendingBondCount(): number {
-    return this._world.selectionManager.getSelectedBondIds().size;
+    return this.primary.selection.getSelectedBondIds().size;
   }
 
   public setTheme(theme: Theme): void {
@@ -1404,13 +1404,13 @@ export class MolvisApp implements App {
     const isPositionOnly = changeKind === "position";
     const selectionSnapshot = isPositionOnly
       ? null
-      : captureStructuralSelectionSnapshot(this._world.selectionManager);
+      : captureStructuralSelectionSnapshot(this.primary.selection);
 
     await this.applyPipeline({ changeKind, composed });
 
     if (!isPositionOnly && selectionSnapshot) {
       reconcileSelectionAfterStructuralUpdate(
-        this._world.selectionManager,
+        this.primary.selection,
         kind === "position" ? "full" : kind,
         selectionSnapshot,
       );
@@ -1448,8 +1448,8 @@ export class MolvisApp implements App {
     this._lastRenderedIndex = null;
     this._lastSelectionSet = new Map();
 
-    this._world.selectionManager.clearSelection();
-    this._world.highlighter.clearAll();
+    this.primary.selection.clearSelection();
+    this.primary.highlighter.clearAll();
     this.overlayManager.clear();
     this.artist.clear();
     this.commandManager.clearHistory();
@@ -1548,10 +1548,6 @@ export class MolvisApp implements App {
     const changeKind: FrameChangeKind =
       MolvisApp.resolvePipelineChangeKind(options);
 
-    if (changeKind === "full") {
-      this._world.highlighter.discardSavedOriginals();
-    }
-
     // Compose at the System playhead. `_currentFrame` is a cache of that
     // index for UI; if a seek updated the trajectory without going through
     // `MolvisApp.seekFrame`, using the cache would keep drawing frame 0
@@ -1568,14 +1564,10 @@ export class MolvisApp implements App {
       changeKind,
     });
 
-    // Fresh impostor colors are on the GPU. Re-project the active region
-    // into SM (expression re-eval may have changed the mask), then rebuild
-    // the highlight overlay from those clean buffers.
-    if (changeKind === "full") {
-      if (this._activeSelectionId) {
-        this.syncHighlightFromActive(computed);
-      }
-      this._world.highlighter.invalidateAndRebuild();
+    // The object rebuilt its highlight over the fresh buffers; re-project
+    // the active region (expression re-eval may have changed the mask).
+    if (changeKind === "full" && this._activeSelectionId) {
+      this.syncHighlightFromActive(computed);
     }
 
     // Execute post-render effects registered by modifiers during apply().

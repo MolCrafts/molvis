@@ -1,6 +1,7 @@
 import { Matrix, type PointerInfo, Vector3 } from "@babylonjs/core";
 import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import type { MolvisApp as Molvis } from "../app";
+import type { MolecularObject } from "../scene/molecular_object";
 import { type Point2D, simplifyPolyline } from "../selection/fence";
 import {
   type FenceWorldPoint,
@@ -8,6 +9,7 @@ import {
   fenceBondWorldPoints,
   selectIdsInPolygon,
 } from "../selection/fence_query";
+import type { SelectionOp } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
@@ -38,48 +40,40 @@ class SelectModeContextMenu extends ContextMenuController {
       const atomId = hit.metadata.atomId;
       items.push(
         CommonMenuItems.button("Select", () => {
-          this.app.world.selectionManager.apply({
+          selectInObject(this.app, hit.object, {
             type: "replace",
             atoms: [atomId],
           });
-          void this.app.writeLiveSelectionToActive();
         }),
         CommonMenuItems.button("Add", () => {
-          this.app.world.selectionManager.apply({
+          selectInObject(this.app, hit.object, {
             type: "add",
             atoms: [atomId],
           });
-          void this.app.writeLiveSelectionToActive();
         }),
       );
     } else if (hit?.type === "bond") {
       const bondId = hit.metadata.bondId;
       items.push(
         CommonMenuItems.button("Select", () => {
-          this.app.world.selectionManager.apply({
+          selectInObject(this.app, hit.object, {
             type: "replace",
             bonds: [bondId],
           });
-          void this.app.writeLiveSelectionToActive();
         }),
         CommonMenuItems.button("Add", () => {
-          this.app.world.selectionManager.apply({
+          selectInObject(this.app, hit.object, {
             type: "add",
             bonds: [bondId],
           });
-          void this.app.writeLiveSelectionToActive();
         }),
       );
     } else if (hit?.type === "ribbon") {
       items.push(
         CommonMenuItems.button("Select residue", () => {
-          const atoms = atomIdsForResidue(this.app, hit.chainId, hit.resSeq);
+          const atoms = atomIdsForResidue(hit.object, hit.chainId, hit.resSeq);
           if (atoms.length === 0) return;
-          this.app.world.selectionManager.apply({
-            type: "replace",
-            atoms,
-          });
-          void this.app.writeLiveSelectionToActive();
+          selectInObject(this.app, hit.object, { type: "replace", atoms });
         }),
       );
     }
@@ -91,18 +85,45 @@ class SelectModeContextMenu extends ContextMenuController {
 }
 
 /**
+ * Apply a pick's selection op to the object that owns the picked atoms.
+ * A replace is exclusive: every other object clears.
+ * The active named region belongs to the primary object, so the primary's
+ * live set is written back into it.
+ */
+function selectInObject(
+  app: Molvis,
+  owner: MolecularObject,
+  op: SelectionOp,
+): void {
+  if (op.type === "replace") {
+    for (const object of app.objects.objects) {
+      if (object !== owner) object.selection.apply({ type: "clear" });
+    }
+  }
+  owner.selection.apply(op);
+  void app.writeLiveSelectionToActive();
+}
+
+/** Clear the selection of every object. */
+function clearAllObjects(app: Molvis): void {
+  for (const object of app.objects.objects) {
+    object.selection.apply({ type: "clear" });
+  }
+}
+
+/**
  * Atom ids of the residue a ribbon pick names. Residue columns live on the
- * trajectory Frame; identity is still canvas — only ids that exist on
- * SceneIndex are returned (no silent frame-only ghosts).
+ * object's trajectory Frame; identity is still canvas — only ids that exist
+ * on its SceneIndex are returned (no silent frame-only ghosts).
  */
 function atomIdsForResidue(
-  app: Molvis,
+  object: MolecularObject,
   chainId: string,
   resSeq: number,
 ): number[] {
-  const frame = app.system.frame;
+  const frame = object.system.frame;
   if (!frame) return [];
-  const sceneAtoms = app.world.sceneIndex.metaRegistry.atoms;
+  const sceneAtoms = object.sceneIndex.metaRegistry.atoms;
   return residueAtomRows(frame, chainId, resSeq).filter(
     (id) => sceneAtoms.getMeta(id) != null,
   );
@@ -117,6 +138,10 @@ function atomIdsForResidue(
  * pipeline list, highlight, and consumer scope stay one truth.
  */
 class SelectMode extends BaseMode {
+  protected override get actsOnAllObjects(): boolean {
+    return true;
+  }
+
   private _fenceActive = false;
   private _fenceDrawing = false;
   private _fencePath: Point2D[] = [];
@@ -137,11 +162,11 @@ class SelectMode extends BaseMode {
 
   /** Live selection size (API alias — not a separate “pending” set). */
   get pendingAtomCount(): number {
-    return this.app.world.selectionManager.getSelectedAtomIds().size;
+    return this.app.primary.selection.getSelectedAtomIds().size;
   }
 
   get pendingBondCount(): number {
-    return this.app.world.selectionManager.getSelectedBondIds().size;
+    return this.app.primary.selection.getSelectedBondIds().size;
   }
 
   /**
@@ -174,7 +199,7 @@ class SelectMode extends BaseMode {
 
   override start(): void {
     super.start();
-    this.app.world.highlighter.invalidateAndRebuild();
+    this.app.primary.highlighter.invalidateAndRebuild();
   }
 
   override finish(): void {
@@ -183,7 +208,7 @@ class SelectMode extends BaseMode {
     }
     // Drop hover preview only — keep the live selection so View / Manipulate
     // inherit the same set (Select → View must not look like a deselect).
-    this.app.world.highlighter.highlightPreview([]);
+    this.app.primary.highlighter.highlightPreview([]);
     this.disposeFenceOverlay();
     super.finish();
   }
@@ -206,7 +231,6 @@ class SelectMode extends BaseMode {
 
     // Click = active region (replace); Ctrl+click = multi-toggle.
     const isCtrl = isCtrlOrMeta(pointerInfo.event);
-    const sm = this.app.world.selectionManager;
     const hit = await this.pickHit();
 
     if (
@@ -214,40 +238,32 @@ class SelectMode extends BaseMode {
       (hit.type !== "atom" && hit.type !== "bond" && hit.type !== "ribbon")
     ) {
       if (!isCtrl) {
-        sm.apply({ type: "clear" });
+        clearAllObjects(this.app);
         this.commitLiveToActive();
       }
       return;
     }
 
+    const kind = isCtrl ? "toggle" : "replace";
     if (hit.type === "ribbon") {
-      const residueAtoms = atomIdsForResidue(this.app, hit.chainId, hit.resSeq);
-      if (residueAtoms.length === 0) return;
-      if (isCtrl) {
-        sm.apply({ type: "toggle", atoms: residueAtoms });
-      } else {
-        sm.apply({ type: "replace", atoms: residueAtoms });
-      }
-      this.commitLiveToActive();
+      const atoms = atomIdsForResidue(hit.object, hit.chainId, hit.resSeq);
+      if (atoms.length === 0) return;
+      selectInObject(this.app, hit.object, { type: kind, atoms });
       return;
     }
 
     const meta = hit.metadata;
-
     if (meta.type === "atom") {
-      if (isCtrl) {
-        sm.apply({ type: "toggle", atoms: [meta.atomId] });
-      } else {
-        sm.apply({ type: "replace", atoms: [meta.atomId] });
-      }
-    } else if (meta.type === "bond") {
-      if (isCtrl) {
-        sm.apply({ type: "toggle", bonds: [meta.bondId] });
-      } else {
-        sm.apply({ type: "replace", bonds: [meta.bondId] });
-      }
+      selectInObject(this.app, hit.object, {
+        type: kind,
+        atoms: [meta.atomId],
+      });
+    } else {
+      selectInObject(this.app, hit.object, {
+        type: kind,
+        bonds: [meta.bondId],
+      });
     }
-    this.commitLiveToActive();
   }
 
   override async _on_pointer_move(pointerInfo: PointerInfo): Promise<void> {
@@ -277,7 +293,7 @@ class SelectMode extends BaseMode {
     if (!atomState) return;
     const atoms = [...atomState.allLogicalIds()];
     if (atoms.length === 0) return;
-    this.app.world.selectionManager.apply({ type: "replace", atoms });
+    this.app.primary.selection.apply({ type: "replace", atoms });
     void this.app.writeLiveSelectionToActive();
   }
 
@@ -326,7 +342,7 @@ class SelectMode extends BaseMode {
 
     const isShift = pointerInfo.event.shiftKey;
     const isCtrl = isCtrlOrMeta(pointerInfo.event);
-    const sm = this.app.world.selectionManager;
+    const sm = this.app.primary.selection;
 
     // no-modifier = replace, Shift = extend, Ctrl = remove
     if (isCtrl) {

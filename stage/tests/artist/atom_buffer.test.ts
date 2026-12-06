@@ -12,7 +12,7 @@ import {
 } from "../../src/artist/representation";
 import type { StyleManager } from "../../src/artist/style_manager";
 import type { AtomStyle } from "../../src/artist/theme";
-import { encodePickingColor, PICK_TARGET } from "../../src/picker";
+import { encodePickingColor } from "../../src/picker";
 
 function makeTypeOnlyBlock(types: string[]): Block {
   const atoms = new Block();
@@ -139,10 +139,7 @@ describe("buildAtomBuffers", () => {
     const colors = built.buffers.get("instancePickingColor")!;
     expect(Array.from(colors)).toEqual(
       Array.from(
-        new Float32Array([
-          ...encodePickingColor(PICK_TARGET.atom, 0),
-          ...encodePickingColor(PICK_TARGET.atom, 1),
-        ]),
+        new Float32Array([...encodePickingColor(0), ...encodePickingColor(1)]),
       ),
     );
   });

@@ -153,7 +153,7 @@ class MeasureMode extends BaseMode {
         reading.label?.overlay.updateScreenPositions(reading.label.segment);
     });
     this.selectionBuffer = [];
-    this.app.world.highlighter.highlightPreview([]);
+    this.app.primary.highlighter.highlightPreview([]);
   }
 
   public override finish(): void {
@@ -321,14 +321,14 @@ class MeasureMode extends BaseMode {
   }
 
   private syncMeasurePreview(): void {
-    this.app.world.highlighter.highlightPreview(
+    this.app.primary.highlighter.highlightPreview(
       this.selectionBuffer.map((item) => item.key),
     );
   }
 
   private clearSelectionBuffer(): void {
     this.selectionBuffer = [];
-    this.app.world.highlighter.highlightPreview([]);
+    this.app.primary.highlighter.highlightPreview([]);
     this.app.syncHighlightFromActive();
   }
 
@@ -342,9 +342,9 @@ class MeasureMode extends BaseMode {
           hit.mesh.uniqueId,
           thinIndex >= 0 ? thinIndex : undefined,
         );
-        this.app.world.highlighter.highlightPreview([key]);
+        this.app.primary.highlighter.highlightPreview([key]);
       } else {
-        this.app.world.highlighter.highlightPreview([]);
+        this.app.primary.highlighter.highlightPreview([]);
       }
     }
   }

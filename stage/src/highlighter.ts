@@ -1,5 +1,5 @@
 import { Color3, Color4, type Mesh, type Scene } from "@babylonjs/core";
-import type { MolvisApp } from "./app";
+import type { MolecularObject } from "./scene/molecular_object";
 import { parseSelectionKey, type SelectionState } from "./selection_manager";
 
 /**
@@ -35,11 +35,12 @@ export class Highlighter {
   private pendingColorMeshes = new Set<Mesh>();
   private pendingStyleMeshes = new Set<Mesh>();
 
-  private app: MolvisApp;
+  /** The object whose impostor layers this highlighter tints. */
+  private readonly object: MolecularObject;
 
-  constructor(app: MolvisApp, scene: Scene) {
-    this.app = app;
-    this.scene = scene;
+  constructor(object: MolecularObject) {
+    this.object = object;
+    this.scene = object.services.world.scene;
   }
 
   /**
@@ -121,7 +122,7 @@ export class Highlighter {
     const selectionColorHex =
       overrideHex && overrideHex.length > 0
         ? overrideHex
-        : this.app.styleManager.getTheme().selectionColor;
+        : this.object.services.styleManager.getTheme().selectionColor;
     if (selectionColorHex.length > 7) {
       const c4 = Color4.FromHexString(selectionColorHex);
       return [c4.r ** 2.2, c4.g ** 2.2, c4.b ** 2.2, 1.0];
@@ -133,7 +134,7 @@ export class Highlighter {
   private isPreviewKeySelected(key: string): boolean {
     const ref = parseSelectionKey(key);
     if (!ref) return false;
-    const meta = this.app.world.sceneIndex.getMeta(ref.meshId, ref.subIndex);
+    const meta = this.object.sceneIndex.getMeta(ref.meshId, ref.subIndex);
     if (meta?.type === "atom")
       return this.lastSelectionState.atoms.has(meta.atomId);
     if (meta?.type === "bond")
@@ -142,27 +143,23 @@ export class Highlighter {
   }
 
   private highlightAtom(atomId: number, color: number[]): void {
-    const key = this.app.world.sceneIndex.getSelectionKeyForAtom(atomId);
+    const key = this.object.sceneIndex.getSelectionKeyForAtom(atomId);
     if (key) this.applyHighlight(key, color);
   }
 
   private highlightBond(bondId: number, color: number[]): void {
-    for (const key of this.app.world.sceneIndex.getSelectionKeysForBond(
-      bondId,
-    )) {
+    for (const key of this.object.sceneIndex.getSelectionKeysForBond(bondId)) {
       this.applyHighlight(key, color);
     }
   }
 
   private restoreAtom(atomId: number): void {
-    const key = this.app.world.sceneIndex.getSelectionKeyForAtom(atomId);
+    const key = this.object.sceneIndex.getSelectionKeyForAtom(atomId);
     if (key) this.restoreHighlight(key);
   }
 
   private restoreBond(bondId: number): void {
-    for (const key of this.app.world.sceneIndex.getSelectionKeysForBond(
-      bondId,
-    )) {
+    for (const key of this.object.sceneIndex.getSelectionKeysForBond(bondId)) {
       this.restoreHighlight(key);
     }
   }
@@ -336,7 +333,7 @@ export class Highlighter {
       revision: 0,
       highlightColor: null,
     };
-    this.highlightSelection(this.app.world.selectionManager.getState());
+    this.highlightSelection(this.object.selection.getState());
   }
 
   /**

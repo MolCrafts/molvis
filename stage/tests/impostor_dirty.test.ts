@@ -1,11 +1,10 @@
 import type { Mesh } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
-import { PICK_TARGET } from "../src/picker";
 import { ImpostorState } from "../src/scene_index";
 
 // The dirty-tracking API does not touch the mesh, so a bare stub suffices.
 function makeState(): ImpostorState {
-  return new ImpostorState({} as Mesh, PICK_TARGET.atom, [
+  return new ImpostorState({} as Mesh, [
     { name: "matrix", stride: 16 },
     { name: "instanceData", stride: 4 },
     { name: "instanceColor", stride: 4 },

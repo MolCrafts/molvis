@@ -1,7 +1,7 @@
 import type { Scene } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
-import type { MolvisApp } from "../src/app";
 import { Highlighter } from "../src/highlighter";
+import type { MolecularObject } from "../src/scene/molecular_object";
 import type { SelectionState } from "../src/selection_manager";
 
 // Structural fakes only: no Babylon scene, no SceneIndex, no MolvisApp. The
@@ -53,19 +53,19 @@ function makeHighlighter(mesh: FakeMesh): Highlighter {
   const scene = {
     getMeshByUniqueId: (id: number) => (id === mesh.uniqueId ? mesh : null),
   } as unknown as Scene;
-  const app = {
-    styleManager: { getTheme: () => ({ selectionColor: "#ff0000" }) },
-    world: {
-      sceneIndex: {
-        getSelectionKeyForAtom: (atomId: number) =>
-          `${mesh.uniqueId}:${atomId}`,
-        getSelectionKeysForBond: () => [],
-        getMeta: () => undefined,
-      },
-      selectionManager: { getState: () => selection([]) },
+  const object = {
+    services: {
+      world: { scene },
+      styleManager: { getTheme: () => ({ selectionColor: "#ff0000" }) },
     },
-  } as unknown as MolvisApp;
-  return new Highlighter(app, scene);
+    sceneIndex: {
+      getSelectionKeyForAtom: (atomId: number) => `${mesh.uniqueId}:${atomId}`,
+      getSelectionKeysForBond: () => [],
+      getMeta: () => undefined,
+    },
+    selection: { getState: () => selection([]) },
+  } as unknown as MolecularObject;
+  return new Highlighter(object);
 }
 
 describe("Highlighter", () => {

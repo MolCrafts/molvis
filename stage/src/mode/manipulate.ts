@@ -148,7 +148,7 @@ class ManipulateMode extends BaseMode {
     this.paintTick = new ScenePaintTick(
       app.artist,
       app.world.sceneIndex,
-      app.world.highlighter,
+      app.primary.highlighter,
     );
   }
 
@@ -162,7 +162,7 @@ class ManipulateMode extends BaseMode {
     this.captureRestFromSelection();
     this.syncGizmoToSelection();
 
-    this.unsubSelection = this.app.world.selectionManager.on(
+    this.unsubSelection = this.app.primary.selection.on(
       "selection-change",
       () => {
         if (this.gizmoDragActive || this.applyingGizmo) return;
@@ -226,9 +226,9 @@ class ManipulateMode extends BaseMode {
   // ── Selection helpers ───────────────────────────────────────────
 
   private selectedAtomIds(): number[] {
-    const ids = new Set(this.app.world.selectionManager.getSelectedAtomIds());
+    const ids = new Set(this.app.primary.selection.getSelectedAtomIds());
     // Bonds alone still imply their endpoints (fence/select bond workflow).
-    for (const bondId of this.app.world.selectionManager.getSelectedBondIds()) {
+    for (const bondId of this.app.primary.selection.getSelectedBondIds()) {
       const ends = this.world.sceneIndex.topology.endpoints(bondId);
       if (ends) {
         ids.add(ends[0]);
@@ -428,7 +428,7 @@ class ManipulateMode extends BaseMode {
   private selectAtom(mesh: AbstractMesh, thinIndex: number): void {
     const meta = this.world.sceneIndex.getMeta(mesh.uniqueId, thinIndex);
     if (meta?.type !== "atom") return;
-    this.app.world.selectionManager.apply({
+    this.app.primary.selection.apply({
       type: "replace",
       atoms: [meta.atomId],
     });
@@ -437,7 +437,7 @@ class ManipulateMode extends BaseMode {
   private selectBond(mesh: AbstractMesh, thinIndex: number): void {
     const meta = this.world.sceneIndex.getMeta(mesh.uniqueId, thinIndex);
     if (meta?.type !== "bond") return;
-    this.app.world.selectionManager.apply({
+    this.app.primary.selection.apply({
       type: "replace",
       bonds: [meta.bondId],
     });
@@ -466,7 +466,7 @@ class ManipulateMode extends BaseMode {
       if (meta?.type !== "atom") return;
 
       // Keep multi-selection when clicking an already-selected atom (Blender).
-      const alreadySelected = this.app.world.selectionManager
+      const alreadySelected = this.app.primary.selection
         .getSelectedAtomIds()
         .has(meta.atomId);
       if (!alreadySelected) {

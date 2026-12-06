@@ -1,6 +1,12 @@
 import type { DataSource } from "../pipeline/data_source";
 import { MolecularObject, type SceneServices } from "./molecular_object";
 
+/** One atom of one object: the scene-wide identity of an atom. */
+export interface AtomRef {
+  readonly objectId: string;
+  readonly atomId: number;
+}
+
 /**
  * The objects drawn into one canvas, in insertion order. Each object owns
  * its sources, pipeline branch, layers and transform; the scene owns their
@@ -42,6 +48,38 @@ export class MolecularScene {
     await object.addSource(source);
     await object.render();
     return object;
+  }
+
+  /** Selected atoms of every object, by object then ascending atom id. */
+  selectedAtoms(): AtomRef[] {
+    const refs: AtomRef[] = [];
+    for (const object of this.byId.values()) {
+      const ids = [...object.selection.getSelectedAtomIds()].sort(
+        (a, b) => a - b,
+      );
+      for (const atomId of ids) refs.push({ objectId: object.id, atomId });
+    }
+    return refs;
+  }
+
+  /**
+   * Replace the selection with `refs`: each object selects exactly its own
+   * atoms and every other object clears. Throws on an unknown object.
+   */
+  select(refs: Iterable<AtomRef>): void {
+    const byObject = new Map<MolecularObject, number[]>();
+    for (const { objectId, atomId } of refs) {
+      const object = this.byId.get(objectId);
+      if (!object) throw new Error(`No object ${objectId} in the scene`);
+      const ids = byObject.get(object) ?? [];
+      ids.push(atomId);
+      byObject.set(object, ids);
+    }
+    for (const object of this.byId.values()) {
+      const atoms = byObject.get(object);
+      if (atoms) object.selection.apply({ type: "replace", atoms });
+      else object.selection.apply({ type: "clear" });
+    }
   }
 
   /** Dispose an object's layers and drop it. `false` if it is not here. */

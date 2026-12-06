@@ -305,7 +305,7 @@ export function attachStageHost(
               )
             : undefined);
         if (!rows || rows.length === 0) return true;
-        app.world.selectionManager.replaceAtomsByIds(rows);
+        app.primary.selection.replaceAtomsByIds(rows);
         return true;
       }
       default:

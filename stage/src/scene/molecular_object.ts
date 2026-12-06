@@ -3,12 +3,14 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { Artist } from "../artist";
 import type { StyleManager } from "../artist/style_manager";
 import type { EventEmitter, MolvisEventMap } from "../events";
+import { Highlighter } from "../highlighter";
 import type { OverlayManager } from "../overlays/overlay_manager";
 import { applyAutoAttach } from "../pipeline/auto_attach";
 import type { DataSource } from "../pipeline/data_source";
 import { ModifierPipeline, PipelineEvents } from "../pipeline/pipeline";
 import type { FrameChangeKind, PipelineContext } from "../pipeline/types";
 import { SceneIndex } from "../scene_index";
+import { SelectionManager } from "../selection_manager";
 import type { Settings } from "../settings";
 import { System } from "../system";
 
@@ -59,6 +61,10 @@ export class MolecularObject {
   readonly pipeline: ModifierPipeline;
   readonly sceneIndex: SceneIndex;
   readonly artist: Artist;
+  /** Selected atoms and bonds, by this object's atom and bond ids. */
+  readonly selection: SelectionManager;
+  /** Tints this object's layers for its selection and hover preview. */
+  readonly highlighter: Highlighter;
 
   constructor(
     readonly id: string,
@@ -71,6 +77,11 @@ export class MolecularObject {
     this.pipeline = parts.pipeline ?? new ModifierPipeline();
     this.sceneIndex = parts.sceneIndex ?? new SceneIndex();
     this.artist = new Artist(this);
+    this.selection = new SelectionManager(this.sceneIndex);
+    this.highlighter = new Highlighter(this);
+    this.selection.on("selection-change", (state) =>
+      this.highlighter.highlightSelection(state),
+    );
   }
 
   get visible(): boolean {
@@ -102,6 +113,8 @@ export class MolecularObject {
     composed?: Frame,
   ): Promise<ObjectRender> {
     if (changeKind === "full") {
+      // The rebuild replaces every color buffer the saved originals index.
+      this.highlighter.discardSavedOriginals();
       // The pass owns the topology's lifetime, not the layers: Draw order is
       // the pipeline's (Bonds auto-attaches ahead of Particles), so a layer
       // that reset it would wipe whichever half registered first.
@@ -138,6 +151,10 @@ export class MolecularObject {
     if (meta.atoms.edits.size === 0 && meta.bonds.edits.size === 0) {
       this.sceneIndex.markAllSaved();
     }
+    if (changeKind === "full") {
+      // Fresh impostor colors are on the GPU: tint the selection over them.
+      this.highlighter.invalidateAndRebuild();
+    }
     if (context === null) {
       throw new Error(`Object ${this.id}: the pipeline produced no context`);
     }
@@ -145,6 +162,7 @@ export class MolecularObject {
   }
 
   dispose(): void {
+    this.highlighter.dispose();
     this.artist.dispose();
     this.pipeline.clear();
     this.root.dispose();

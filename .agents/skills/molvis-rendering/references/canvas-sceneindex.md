@@ -10,6 +10,19 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
 | Pipeline | Composed Frame and `selectionSet` masks | Select/Hide/Color/Delete modifiers, analysis |
 | Reverse lookup/export | Scene ID → Frame row, or materialized scene | Residue columns, selected export, saving edits |
 
+## Objects, picking and selection
+
+- Every `MolecularObject` has its own SceneIndex, SelectionManager and
+  Highlighter; an atom's scene-wide identity is `AtomRef { objectId, atomId }`.
+  `MolecularScene.select` / `selectedAtoms` speak `AtomRef`s.
+- A picking texel is an 8-bit layer number (shader uniform `uPickLayer`) over
+  a 24-bit render instance (instance buffer). `PickLayers` numbers every
+  visible object's atom and bond layer per pass, so a hit carries its
+  `object`. Ribbon hits resolve the object from the mesh's ancestor `root`.
+- Select mode acts on the hit's object (a replace clears the others); Edit,
+  Manipulate, Measure and View treat hits on non-primary objects as empty.
+  The active named region belongs to the primary object.
+
 ## Selection and export
 
 - Canvas pick/fence updates live SelectionManager immediately and persists

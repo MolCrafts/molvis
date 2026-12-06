@@ -298,7 +298,7 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     }
     const selSet = app.selectionSet;
     const active = app.activeSelectionId;
-    const liveCount = app.world.selectionManager.getSelectedAtomIds().size;
+    const liveCount = app.primary.selection.getSelectedAtomIds().size;
     const items: SelectionItem[] = [];
     for (const mod of app.modifierPipeline.modifiers()) {
       if (!isSelectionProducer(mod)) continue;
@@ -331,7 +331,7 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
       setActiveId(id);
       refreshSelectionItems();
     });
-    const unsubLive = app.world.selectionManager.on(
+    const unsubLive = app.primary.selection.on(
       "selection-change",
       refreshSelectionItems,
     );

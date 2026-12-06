@@ -611,10 +611,8 @@ class Kit {
     this.sceneIndex.topology.addBond(0, 0, 1);
     this.sceneIndex.topology.addBond(1, 1, 2);
     this.app = {
-      world: {
-        sceneIndex: this.sceneIndex,
-        highlighter: this.highlighter,
-      },
+      world: { sceneIndex: this.sceneIndex },
+      primary: { highlighter: this.highlighter },
       artist: this.artist,
       styleManager: this.styleManager,
       commandManager: this.commandManager,

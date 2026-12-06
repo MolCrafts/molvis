@@ -57,7 +57,8 @@ describe("getSelectedCommand", () => {
 
     const app = {
       frame: head,
-      world: { sceneIndex, selectionManager: sm },
+      world: { sceneIndex },
+      primary: { selection: sm },
     } as unknown as MolvisApp;
 
     const { frame } = getSelectedCommand(app);
@@ -85,7 +86,8 @@ describe("getSelectedCommand", () => {
 
     const app = {
       frame: null,
-      world: { sceneIndex, selectionManager: sm },
+      world: { sceneIndex },
+      primary: { selection: sm },
     } as unknown as MolvisApp;
 
     expect(() => getSelectedCommand(app)).toThrow(/not on the canvas/);

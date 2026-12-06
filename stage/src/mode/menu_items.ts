@@ -74,7 +74,7 @@ export class CommonMenuItems {
   }
 
   static hasSelection(app: MolvisApp): boolean {
-    const sel = app.world.selectionManager;
+    const sel = app.primary.selection;
     return (
       sel.getSelectedAtomIds().size > 0 || sel.getSelectedBondIds().size > 0
     );

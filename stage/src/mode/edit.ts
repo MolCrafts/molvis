@@ -76,7 +76,7 @@ class EditModeContextMenu extends ContextMenuController {
         CommonMenuItems.button(
           "Delete",
           () => {
-            this.app.world.highlighter.clearAll();
+            this.app.primary.highlighter.clearAll();
             void this.app.commandManager.execute(
               new DeleteAtomCommand(this.app, atomId),
             );
@@ -90,7 +90,7 @@ class EditModeContextMenu extends ContextMenuController {
         CommonMenuItems.button(
           "Delete",
           () => {
-            this.app.world.highlighter.clearAll();
+            this.app.primary.highlighter.clearAll();
             void this.app.commandManager.execute(
               new DeleteBondCommand(this.app, bondId),
             );
@@ -245,7 +245,7 @@ class EditMode extends BaseMode {
   override start(): void {
     super.start();
     this.app.world.sceneIndex.promoteFrameToEditPool();
-    this.app.world.highlighter.invalidateAndRebuild();
+    this.app.primary.highlighter.invalidateAndRebuild();
   }
 
   override async _on_pointer_down(pointerInfo: PointerInfo) {
@@ -616,7 +616,7 @@ class EditMode extends BaseMode {
   private async deleteEntityUnderPointer(): Promise<void> {
     const hit = await this.pickHit();
     if (!hit) return;
-    this.app.world.highlighter.clearAll();
+    this.app.primary.highlighter.clearAll();
     if (hit.type === "atom") {
       await this.app.commandManager.execute(
         new DeleteAtomCommand(this.app, hit.metadata.atomId),

@@ -240,7 +240,7 @@ export class MoveSelectionCommand extends Command<void> {
  */
 export function getSelectedCommand(app: MolvisApp): { frame: Frame } {
   const selected = new MolrsFrame();
-  const sm = app.world.selectionManager;
+  const sm = app.primary.selection;
   const selectedAtomIds = [...sm.getSelectedAtomIds()].sort((a, b) => a - b);
   const selectedBondIds = [...sm.getSelectedBondIds()].sort((a, b) => a - b);
   if (selectedAtomIds.length === 0 && selectedBondIds.length === 0) {
@@ -376,7 +376,7 @@ export class SelectAtomByIdCommand extends Command<void> {
   }
 
   do(): void {
-    const sm = this.app.world.selectionManager;
+    const sm = this.app.primary.selection;
     // Backup current selection (only atoms supported for now in this command)
     this.prevSelection = Array.from(sm.getSelectedAtomIds());
 
@@ -386,7 +386,7 @@ export class SelectAtomByIdCommand extends Command<void> {
   }
 
   undo(): Command {
-    const sm = this.app.world.selectionManager;
+    const sm = this.app.primary.selection;
     sm.clearSelection();
     sm.selectAtomsByIds(this.prevSelection);
     return this;

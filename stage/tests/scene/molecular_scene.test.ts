@@ -1,41 +1,8 @@
-import { ArcRotateCamera, NullEngine, Scene, Vector3 } from "@babylonjs/core";
-import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import { StyleManager } from "../../src/artist/style_manager";
-import { EventEmitter, type MolvisEventMap } from "../../src/events";
-import { OverlayManager } from "../../src/overlays/overlay_manager";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
-import type { SceneServices } from "../../src/scene/molecular_object";
 import { MolecularScene } from "../../src/scene/molecular_scene";
-import { DEFAULT_SETTING } from "../../src/settings";
-
-function services(): SceneServices {
-  const scene = new Scene(new NullEngine());
-  const camera = new ArcRotateCamera("cam", 0, 1, 20, Vector3.Zero(), scene);
-  return {
-    world: { scene, camera, renderOnce() {} },
-    styleManager: new StyleManager(scene),
-    events: new EventEmitter<MolvisEventMap>(),
-    overlayManager: new OverlayManager(scene),
-    settings: {
-      getLighting: () => DEFAULT_SETTING.lighting,
-      getEffects: () => DEFAULT_SETTING.effects,
-    },
-    config: { useRightHandedSystem: false },
-  };
-}
-
-function atom(): Frame {
-  const frame = new Frame();
-  const atoms = new Block();
-  atoms.set("element", ["O"]);
-  atoms.set("x", new Float64Array([0]));
-  atoms.set("y", new Float64Array([0]));
-  atoms.set("z", new Float64Array([0]));
-  frame.set("atoms", atoms);
-  return frame;
-}
+import { chain, services } from "./scene_fixture";
 
 describe("MolecularScene", () => {
   it("creates objects with distinct ids in insertion order", () => {
@@ -49,13 +16,19 @@ describe("MolecularScene", () => {
 
   it("loads a source into a new object and draws it", async () => {
     const scene = new MolecularScene(services());
-    const ligand = await scene.load("ligand", new MemoryDataSource(atom()));
+    const ligand = await scene.load(
+      "ligand",
+      new MemoryDataSource(chain(1, "O")),
+    );
     expect(ligand.sceneIndex.meshRegistry.getAtomState()?.frameOffset).toBe(1);
   });
 
   it("removing an object disposes its layers and forgets it", async () => {
     const scene = new MolecularScene(services());
-    const ligand = await scene.load("ligand", new MemoryDataSource(atom()));
+    const ligand = await scene.load(
+      "ligand",
+      new MemoryDataSource(chain(1, "O")),
+    );
     const mesh = ligand.artist.atomMesh;
     expect(scene.remove(ligand.id)).toBe(true);
     expect(scene.get(ligand.id)).toBeUndefined();

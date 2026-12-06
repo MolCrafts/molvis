@@ -59,7 +59,7 @@ export interface LivePaintTick {
  * ```ts
  * const live = new OptimizeLivePaint(
  *   new EditPoolPositions(app.world.sceneIndex, app.styleManager),
- *   new ScenePaintTick(app.artist, app.world.sceneIndex, app.world.highlighter),
+ *   new ScenePaintTick(app.artist, app.world.sceneIndex, app.primary.highlighter),
  *   working.elements.length,
  * );
  * await runOptimizeOnWorker(job, { onCoords: (beat) => live.paint(beat) });

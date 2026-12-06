@@ -307,7 +307,7 @@ export class StageOptimizeResultCommand extends Command<void> {
     return new ScenePaintTick(
       this.app.artist,
       this.app.world.sceneIndex,
-      this.app.world.highlighter,
+      this.app.primary.highlighter,
     );
   }
 }

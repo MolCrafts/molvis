@@ -28,12 +28,10 @@ import {
 import { computeObb } from "./camera/obb";
 import { AxisHelper } from "./gizmo/axis_helper";
 import { GridGround } from "./grid";
-import { Highlighter } from "./highlighter";
 import { shouldDrawBox } from "./io/box_presence";
 import type { ModeManager } from "./mode";
 import { Picker } from "./picker";
 import { SceneIndex } from "./scene_index";
-import { SelectionManager } from "./selection_manager";
 import { TargetIndicator } from "./target_indicator";
 import { logger } from "./utils/logger";
 import { ViewportSettings } from "./viewport_settings";
@@ -85,8 +83,6 @@ export class World {
 
   // New unified selection system
   public sceneIndex: SceneIndex;
-  public selectionManager: SelectionManager;
-  public highlighter: Highlighter;
   public picker: Picker;
 
   private renderOrientation = false;
@@ -185,12 +181,7 @@ export class World {
     dirLight.intensity = 0.48;
     dirLight.specular = new Color3(0.6, 0.6, 0.6);
     this.sceneIndex = new SceneIndex();
-    this.selectionManager = new SelectionManager(this.sceneIndex);
-    this.highlighter = new Highlighter(app, scene);
-    this.picker = new Picker(app, scene);
-    this.selectionManager.on("selection-change", (state) =>
-      this.highlighter.highlightSelection(state),
-    );
+    this.picker = new Picker(() => app.objects.objects, scene);
 
     this._scene = scene;
     this._camera = camera;

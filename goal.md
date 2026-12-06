@@ -295,7 +295,12 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `MolecularScene`（`molecular_scene.ts`）管理对象生命周期，`app.primary` 即原单场景。
       `PipelineContext.app` 删除，改为 `context.object`；`applyVisibility(object, …)`
       （`stage/tests/scene/molecular_object.test.ts`、`molecular_scene.test.ts`）。
-- [ ] SceneIndex、拾取、选区、高亮以 `(objectId, stableAtomId)` 为键。
+- [x] SceneIndex、拾取、选区、高亮以 `(objectId, stableAtomId)` 为键。
+      ——每个对象自带 SceneIndex/SelectionManager/Highlighter；`AtomRef { objectId, atomId }`
+      与 `MolecularScene.select/selectedAtoms`。拾取改为 8-bit 图层（`uPickLayer`）+ 24-bit 实例，
+      `PickLayers` 为每个可见对象的原子/键层编号，命中带 `object`；Select 模式作用于命中对象，
+      其余模式只作用于主对象（`stage/tests/scene/object_selection.test.ts`、`tests/picker.test.ts`）。
+      稳定原子 id 跨编辑保持留给本里程碑第 5 项。
 - [ ] 表示改为对象内的**表示层列表**：`{ selection, representation, style }`，同一原子可被多层绘制；
       默认单层保持现有行为。
 - [ ] 命名选区作为对象/场景级一等实体（创建、重命名、引用、持久化）。

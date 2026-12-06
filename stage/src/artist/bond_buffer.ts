@@ -1,6 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
 import type { Block } from "@molcrafts/molvis-core/molrs";
-import { encodePickingColorInto, PICK_TARGET } from "../picker";
+import { encodePickingColorInto } from "../picker";
 import type { AtomCoords } from "./bond_plane";
 import { BondTopology } from "./bond_topology";
 import type { BondColorMode, BondOrderMode } from "./representation";
@@ -456,7 +456,7 @@ export function buildBondBuffers(
             bondCol1[idx4 + 3] = atomColor[color1Off + 3] * alpha;
           }
 
-          encodePickingColorInto(PICK_TARGET.bond, renderIdx, bondPick, idx4);
+          encodePickingColorInto(renderIdx, bondPick, idx4);
           instanceMap[renderIdx] = b;
           renderIdx++;
         }

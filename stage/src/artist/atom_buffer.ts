@@ -16,6 +16,7 @@ import {
   type AtomInstanceOutput,
   fillAtomInstances,
 } from "./atom_instances";
+import { CHUNK_INSTANCES } from "./impostor_chunks";
 import { buildCategoricalColorLookup, type LinearRGB } from "./palette";
 import type { RepresentationStyle } from "./representation";
 import type { StyleManager } from "./style_manager";
@@ -45,7 +46,8 @@ interface CachedAtomStyle {
 /** Atom instance buffers ready for `SceneIndex.registerAtomFrame`. */
 export interface AtomBufferBuild {
   buffers: Map<string, Float32Array>;
-  /** Render instance → original atom row when unplaced atoms were dropped. */
+  /** Render instance → original atom row when unplaced atoms were dropped
+   *  or a chunked layer orders its instances in space. */
   instanceMap?: Uint32Array;
 }
 
@@ -213,6 +215,8 @@ function atomInstanceInput(
         ? { r: overrideR, g: overrideG, b: overrideB }
         : undefined,
     unplaced: unplaced.includes(1) ? Uint8Array.from(unplaced) : undefined,
+    // A layer drawn in chunks culls them only if they are compact in space.
+    spatialOrder: atomCount > CHUNK_INSTANCES,
   };
 }
 

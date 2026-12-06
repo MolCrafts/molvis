@@ -103,6 +103,84 @@ function water(n: number): Block {
   return atoms;
 }
 
+describe("fillAtomInstances spatial order", () => {
+  /** Rows alternate between two clusters 1000 Å apart along each axis. */
+  function twoClusters(count: number): AtomInstanceInput {
+    const x = new Float64Array(count);
+    const y = new Float64Array(count);
+    const z = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      const far = (i % 2) * 1000;
+      x[i] = far + (i % 7);
+      y[i] = far + (i % 5);
+      z[i] = far + (i % 3);
+    }
+    return input({ x, y, z, species: new Uint32Array(count) });
+  }
+
+  it("draws nearby atoms in neighbouring slots", () => {
+    const out = fillAtomInstances({ ...twoClusters(64), spatialOrder: true });
+    const map = out.instanceMap ?? new Uint32Array();
+    // Every row once.
+    expect([...map].sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 64 }, (_, i) => i),
+    );
+    // Slot s holds row map[s].
+    for (let slot = 0; slot < 64; slot++) {
+      expect(out.instanceData[slot * 4]).toBe(
+        (map[slot] % 2) * 1000 + (map[slot] % 7),
+      );
+    }
+    // One cluster fills the first half, the other the second.
+    const firstHalf = new Set([...map.subarray(0, 32)].map((row) => row % 2));
+    expect(firstHalf.size).toBe(1);
+  });
+
+  it("keeps each run of slots compact on a lattice in row order", () => {
+    const side = 32;
+    const count = side ** 3;
+    const x = new Float64Array(count);
+    const y = new Float64Array(count);
+    const z = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      x[i] = i % side;
+      y[i] = Math.floor(i / side) % side;
+      z[i] = Math.floor(i / side ** 2);
+    }
+    const out = fillAtomInstances({
+      ...input({ x, y, z, species: new Uint32Array(count) }),
+      spatialOrder: true,
+    });
+    // An eighth of the slots spans an eighth of the box, not a slab of it.
+    const run = count / 8;
+    for (let start = 0; start < count; start += run) {
+      const extent = [0, 1, 2].map((a) => {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let slot = start; slot < start + run; slot++) {
+          const v = out.instanceData[slot * 4 + a];
+          lo = Math.min(lo, v);
+          hi = Math.max(hi, v);
+        }
+        return hi - lo;
+      });
+      expect(extent).toEqual([side / 2 - 1, side / 2 - 1, side / 2 - 1]);
+    }
+  });
+
+  it("keeps dropping unplaced atoms", () => {
+    const unplaced = new Uint8Array(64);
+    unplaced[5] = 1;
+    const out = fillAtomInstances({
+      ...twoClusters(64),
+      unplaced,
+      spatialOrder: true,
+    });
+    expect(out.instanceMap?.length).toBe(63);
+    expect([...(out.instanceMap ?? [])]).not.toContain(5);
+  });
+});
+
 describe("buildAtomInstances", () => {
   afterEach(() => setComputeRuntimeForTests(null));
 

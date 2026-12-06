@@ -32,6 +32,20 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
   Full builds come from `buildAtomInstances` / `buildBondInstances`, which
   hand large layers to the compute worker; position-only frames rewrite and
   upload just `instanceData` (atoms) or `instanceData0/1` (bonds).
+- A layer above `CHUNK_INSTANCES` (16 384) draws through
+  `ImpostorChunks` (`artist/impostor_chunks.ts`): the layer mesh keeps its
+  buffers but gets layer mask 0, and child meshes, one per slot range, read
+  those same GPU buffers at an offset, each with its own bounds, so Babylon
+  frustum-culls them. Chunks are drawn front to back (a fractional
+  `alphaIndex` above the layer's), and one whose atoms project under
+  `FAR_LOD_PIXELS` draws with the `*_far` material (`#define FAR_LOD`: no
+  `gl_FragDepth`, outline or specular). Atom slots of such a layer follow a
+  Morton order (`spatialOrder` in `fillAtomInstances`), so slot ≠ row: always
+  go through `getIndex` / `getIdByIndex`, never index a buffer by row.
+  `ImpostorState` keeps a one-to-one frame map as a typed inverse, never as
+  per-atom `Map`s. The picker renders the chunks with base = layer base +
+  chunk offset, written to the bound effect on bind (`bindPickUniforms`) —
+  a stored `setFloat` would reach the next mesh.
 - Highlight edits upload only the changed instances (`instanceRuns` +
   `uploadInstanceRuns` in `artist/instance_runs.ts`: contiguous runs via
   `thinInstancePartialBufferUpdate`, one spanning range past 32 runs).

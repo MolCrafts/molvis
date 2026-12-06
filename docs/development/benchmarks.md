@@ -47,9 +47,12 @@ Apple M4 (24 GB) in Chromium with ANGLE on Metal, `MOLVIS_BENCH_GPU=1`,
 
 | Atoms | Load (ms) | First frame (ms) | Rotation (fps) | Playback (fps) | Memory (MB) |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 000 | 98 | 99 | 58.3 | 60.0 | 111 |
-| 1 000 000 | 431 | 431 | 60.0 | 22.6 | 232 |
-| 10 000 000 | 4 581 | 4 583 | 33.0 | 1.7 | 1 131 |
+| 100 000 | 107 | 108 | 60.0 | 60.0 | 112 |
+| 1 000 000 | 463 | 464 | 60.0 | 21.9 | 241 |
+| 10 000 000 | 5 512 | 5 517 | 27.7 | 1.0 | 1 214 |
 
-Rotation stops at the display's 60 Hz. Re-measure after changes to
+Rotation stops at the display's 60 Hz. The benchmark frames the whole
+lattice, where every spatial chunk is in view; zoomed in on a corner of the
+10⁷-atom lattice, culling and the distant LOD take a fixed view from about
+12 to about 20 fps. Runs on one machine vary by about 10 %. Re-measure after changes to
 loading, the pipeline or the impostor buffers, and update this table.

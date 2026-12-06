@@ -27,10 +27,12 @@ import {
   subBondCount,
 } from "./artist/bond_instances";
 import { BondTopology } from "./artist/bond_topology";
+import { ImpostorChunks } from "./artist/impostor_chunks";
 import { LabelRenderer } from "./artist/label_renderer";
 import {
   compileShaderMaterial,
   createImpostorMaterial,
+  farMaterialName,
   syncImpostorMaterialUniforms,
 } from "./artist/material_factory";
 import {
@@ -298,8 +300,8 @@ export class Artist {
   }
 
   /**
-   * Set opacity for specific atom indices.
-   * Modifies instanceColor alpha in-place for the given atoms.
+   * Set opacity for specific atoms (frame rows or edit ids).
+   * Modifies instanceColor alpha in-place in each atom's render slot.
    */
   setAtomOpacity(indices: Iterable<number>, opacity: number): void {
     const clamped = Math.max(0.02, Math.min(1.0, opacity));
@@ -309,11 +311,9 @@ export class Artist {
     const colorDesc = atomState.buffers.get("instanceColor");
     if (!colorDesc) return;
 
-    const total = atomState.frameOffset + atomState.count;
-    for (const idx of indices) {
-      if (idx >= 0 && idx < total) {
-        colorDesc.data[idx * 4 + 3] = clamped;
-      }
+    for (const id of indices) {
+      const slot = atomState.getIndex(id);
+      if (slot !== undefined) colorDesc.data[slot * 4 + 3] = clamped;
     }
     atomState.uploadBuffer("instanceColor");
   }
@@ -1218,14 +1218,7 @@ export class Artist {
       if (colorDesc) {
         const total = atomState.getTotalCount();
         for (let abs = 0; abs < total; abs++) {
-          let atomId: number;
-          if (abs < atomState.frameOffset) {
-            // Frame segment is identity-mapped for atoms.
-            atomId = abs;
-          } else {
-            atomId =
-              atomState.indexToId.get(abs - atomState.frameOffset) ?? abs;
-          }
+          const atomId = atomState.getIdByIndex(abs) ?? abs;
           const meta = atomsMeta.getMeta(atomId);
           const element = meta?.element || "C";
           const style = this.object.services.styleManager.getAtomStyle(element);
@@ -1341,11 +1334,11 @@ export class Artist {
     materialName: string,
     scene: Scene,
   ): Mesh {
+    const target = materialName.includes("atom") ? "atom" : "bond";
     let material = scene.getMaterialByName(
       materialName,
     ) as ShaderMaterial | null;
     if (!material) {
-      const target = materialName.includes("atom") ? "atom" : "bond";
       material = createImpostorMaterial(target, scene, this.object.services);
     }
 
@@ -1383,6 +1376,16 @@ export class Artist {
     // 1 puts atoms after the cloud (alphaIndex=0) but before any
     // mesh that defaults to MAX_VALUE — surface, ribbon, halo, etc.
     mesh.alphaIndex = 1;
+    // Large layers draw through spatial chunks (culling, distant LOD).
+    new ImpostorChunks(mesh, target, () => {
+      const far = scene.getMaterialByName(farMaterialName(target));
+      return (
+        far ??
+        createImpostorMaterial(target, scene, this.object.services, {
+          far: true,
+        })
+      );
+    });
     return mesh;
   }
 
@@ -1452,7 +1455,10 @@ export class Artist {
       // No matrix buffer: the impostor shaders never read one, so the draw
       // count is forced rather than derived from it, and the host meshes opt
       // out of culling (alwaysSelectAsActiveMesh), which needs no bounds.
+      // Above a chunk's worth of instances the chunks draw instead, each
+      // culled by its own bounds.
       mesh.forcedInstanceCount = totalCount;
+      ImpostorChunks.of(mesh)?.sync(state.buffers, totalCount);
       state.markUploaded();
     }
 
@@ -1470,9 +1476,11 @@ export class Artist {
     const instanceColorDesc = atomState.buffers.get("instanceColor");
     if (!instanceColorDesc) return;
 
+    // The mask is per atom row; slots may follow another order.
     const totalCount = atomState.frameOffset + atomState.count;
-    for (let i = 0; i < totalCount; i++) {
-      instanceColorDesc.data[i * 4 + 3] = visMask[i] ? 1.0 : 0.0;
+    for (let slot = 0; slot < totalCount; slot++) {
+      const row = atomState.getIdByIndex(slot) ?? slot;
+      instanceColorDesc.data[slot * 4 + 3] = visMask[row] ? 1.0 : 0.0;
     }
     atomState.uploadBuffer("instanceColor");
 

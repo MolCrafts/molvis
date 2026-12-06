@@ -529,7 +529,22 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `thinInstancePartialBufferUpdate` 只上传这些段（超过 32 段时上传一个覆盖段；GPU 尚无缓冲时整体上传）。
       测试 `picker.test.ts`、`highlighter.test.ts`、`scene/object_selection.test.ts`；另以 WebGL2 草稿脚本验证
       四个着色器程序可编译链接、base 超过 2³¹ 时读回 id 精确。
-- [ ] 空间分块 + 剔除 + 远距 LOD。
+- [x] 空间分块 + 剔除 + 远距 LOD。
+      ——超过 `CHUNK_INSTANCES`（16384）实例的原子/键层改由 `ImpostorChunks`（`artist/impostor_chunks.ts`）
+      绘制：层 mesh 保留缓冲但 layerMask 置 0，按槽位区间生成子 mesh，以 `createVertexBuffer` 偏移视图共享同一
+      GPU 缓冲（零拷贝），各自带包围盒交给 Babylon 视锥剔除，随层一起启停与销毁。每帧按距离给块分配层内小数
+      `alphaIndex` 实现由近到远绘制；投影半径小于 `FAR_LOD_PIXELS` 的块换用 `*_far` 材质（`#define FAR_LOD`：
+      不写 `gl_FragDepth`、无描边与高光，四边形前移到球面前端）。为使块在空间上紧凑，大原子层的槽位按 Morton
+      序排列（`fillAtomInstances` 的 `spatialOrder`，计数排序 O(n)），`ImpostorState` 对一一映射改存 Int32Array
+      逆表而非每原子 Map。picker 渲染各块，base = 层 base + 块偏移。修复途中暴露并修复三个既有缺陷：拾取 base
+      经 `setFloat` 写入时滞后一次绑定（多对象或多块共用拾取材质时命中前一个 mesh 的 id），现由
+      `bindPickUniforms` 直接写入已绑定 effect；拾取纹理未设清屏色，黑色不透明背景被解码为 id 255、点空白会选中
+      原子；`setAtomOpacity`、切片可见性、主题重着色把槽位当行号（原子被压缩或重排后错位），现经
+      `getIndex`/`getIdByIndex`。实测（M4 GPU）：10⁷ 原子缩放到角落时 611 块中约 125–213 块活跃，固定视角
+      ≈12 → ≈20 fps；全景旋转与 10⁶ 指标持平，10⁷ 播放 1.5 → 1.0 fps、内存 +76 MB（槽位映射与 Morton 取数的代价）。
+      headless 验证 12.5 万原子：拾取 15 点全部回投到点击像素 1 px 内，高亮经块正确显示，远近 LOD 画面一致。
+      测试 `artist/impostor_chunks.test.ts`、`artist/atom_instances.test.ts`、`impostor_index_maps.test.ts`、
+      `artist/slot_rows.test.ts`、`picker.test.ts`。
 - [ ] 渐进累积渲染（AO、软阴影、超采样）+ 分块超大截图；修正 impostor 的 SSAO 深度来源。
 - [x] headless 在有 GPU 时使用 GPU。
       ——`python/src/molvis/headless.py` 不再强制 `--use-angle=swiftshader`：默认 `gpu="auto"` 用完整 Chromium 的

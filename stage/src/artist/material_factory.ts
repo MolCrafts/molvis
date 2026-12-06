@@ -32,11 +32,12 @@ export function createImpostorMaterial(
   target: ImpostorTarget,
   scene: Scene,
   app: ImpostorMaterialHost,
+  options: { far?: boolean } = {},
 ): ShaderMaterial {
   const spec = getImpostorMaterialSpec(target);
 
   const material = new ShaderMaterial(
-    spec.materialName,
+    options.far ? farMaterialName(target) : spec.materialName,
     scene,
     {
       vertex: spec.shaderName,
@@ -46,6 +47,7 @@ export function createImpostorMaterial(
       attributes: spec.attributes,
       uniforms: spec.uniforms,
       needAlphaBlending: true,
+      defines: options.far ? ["#define FAR_LOD"] : [],
     },
   );
 
@@ -61,6 +63,14 @@ export function createImpostorMaterial(
   });
 
   return material;
+}
+
+/**
+ * The distant-LOD variant's name: same uniforms and buffers, no per-pixel
+ * depth, outline or specular (see `FAR_LOD` in the impostor shaders).
+ */
+export function farMaterialName(target: ImpostorTarget): string {
+  return `${getImpostorMaterialSpec(target).materialName}_far`;
 }
 
 export function syncImpostorMaterialUniforms(

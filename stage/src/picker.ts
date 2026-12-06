@@ -1,11 +1,13 @@
 import {
   type AbstractMesh,
   type Camera,
+  Color4,
   Constants,
   RenderTargetTexture,
   type Scene,
   ShaderMaterial,
 } from "@babylonjs/core";
+import { ImpostorChunks } from "./artist/impostor_chunks";
 import { isRibbonMeshMeta } from "./artist/ribbon/ribbon_renderer";
 import type { EntityMeta } from "./entity_source";
 import type { SceneHit } from "./mode/types";
@@ -258,6 +260,9 @@ class IdPassPickerBackend implements PickerBackend {
         true, // generateDepthBuffer (Required for correct depth testing)
         false, // generateStencilBuffer
       );
+      // Id 0 = no hit. Left unset, the pass clears to the scene background,
+      // and an opaque black one reads as id 255: a hit on the first layer.
+      this.pickingTexture.clearColor = new Color4(0, 0, 0, 0);
     }
     return true;
   }
@@ -290,17 +295,11 @@ class IdPassPickerBackend implements PickerBackend {
       this.atomPickingMaterial.alphaMode = Constants.ALPHA_DISABLE;
       this.atomPickingMaterial.disableDepthWrite = false;
 
-      this.atomPickingMaterial.onBindObservable.add((mesh) => {
-        const [hi, lo] = splitPickBase(this.baseOf.get(mesh) ?? 0);
-        this.atomPickingMaterial?.setFloat("uPickBaseHi", hi);
-        this.atomPickingMaterial?.setFloat("uPickBaseLo", lo);
-        this.atomPickingMaterial?.setMatrix("view", this.scene.getViewMatrix());
-        this.atomPickingMaterial?.setMatrix(
-          "projection",
-          this.scene.getProjectionMatrix(),
-        );
-        this.atomPickingMaterial?.setFloat("uPickingEnabled", 1.0);
-      });
+      bindPickUniforms(
+        this.atomPickingMaterial,
+        this.scene,
+        (mesh) => this.baseOf.get(mesh) ?? 0,
+      );
     }
 
     if (!this.bondPickingMaterial) {
@@ -332,17 +331,11 @@ class IdPassPickerBackend implements PickerBackend {
       this.bondPickingMaterial.alphaMode = Constants.ALPHA_DISABLE;
       this.bondPickingMaterial.disableDepthWrite = false;
 
-      this.bondPickingMaterial.onBindObservable.add((mesh) => {
-        const [hi, lo] = splitPickBase(this.baseOf.get(mesh) ?? 0);
-        this.bondPickingMaterial?.setFloat("uPickBaseHi", hi);
-        this.bondPickingMaterial?.setFloat("uPickBaseLo", lo);
-        this.bondPickingMaterial?.setMatrix("view", this.scene.getViewMatrix());
-        this.bondPickingMaterial?.setMatrix(
-          "projection",
-          this.scene.getProjectionMatrix(),
-        );
-        this.bondPickingMaterial?.setFloat("uPickingEnabled", 1.0);
-      });
+      bindPickUniforms(
+        this.bondPickingMaterial,
+        this.scene,
+        (mesh) => this.baseOf.get(mesh) ?? 0,
+      );
     }
   }
 
@@ -364,9 +357,14 @@ class IdPassPickerBackend implements PickerBackend {
           ? this.atomPickingMaterial
           : this.bondPickingMaterial;
       if (!material) continue;
-      texture.renderList.push(mesh);
-      texture.setMaterialForRendering(mesh, material);
-      this.baseOf.set(mesh, base);
+      // A chunked layer draws through its chunks; instance i of a chunk is
+      // layer slot offset + i.
+      const parts = ImpostorChunks.of(mesh)?.parts() ?? [];
+      for (const part of parts.length > 0 ? parts : [{ mesh, offset: 0 }]) {
+        texture.renderList.push(part.mesh);
+        texture.setMaterialForRendering(part.mesh, material);
+        this.baseOf.set(part.mesh, base + part.offset);
+      }
     }
 
     this.pickingTexture.render(false, false);
@@ -467,6 +465,31 @@ export function decodePickId(rgba: ArrayLike<number>): number | null {
  * A layer's base id as the two 16-bit halves the shader rebuilds it from;
  * a float uniform holds each half exactly.
  */
+/**
+ * Give each mesh the picking material draws its own id base. The values go
+ * straight to the bound effect: Babylon notifies `onBindObservable` after it
+ * uploaded the material's stored uniforms, and skips that upload when the
+ * same material draws the next mesh — a stored `setFloat` would reach the
+ * mesh after, so every chunk or object but the first would pick as its
+ * predecessor.
+ */
+export function bindPickUniforms(
+  material: ShaderMaterial,
+  scene: Scene,
+  baseOf: (mesh: AbstractMesh) => number,
+): void {
+  material.onBindObservable.add((mesh) => {
+    const effect = material.getEffect();
+    if (!effect) return;
+    const [hi, lo] = splitPickBase(baseOf(mesh));
+    effect.setFloat("uPickBaseHi", hi);
+    effect.setFloat("uPickBaseLo", lo);
+    effect.setMatrix("view", scene.getViewMatrix());
+    effect.setMatrix("projection", scene.getProjectionMatrix());
+    effect.setFloat("uPickingEnabled", 1.0);
+  });
+}
+
 export function splitPickBase(base: number): [hi: number, lo: number] {
   return [Math.floor(base / 65_536), base % 65_536];
 }

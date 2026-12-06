@@ -1,10 +1,24 @@
-import { Effect } from "@babylonjs/core";
+import {
+  type AbstractMesh,
+  Color4,
+  Effect,
+  MeshBuilder,
+  NullEngine,
+  Scene,
+  ShaderMaterial,
+} from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
 import {
   ATOM_IMPOSTOR_SPEC,
   BOND_IMPOSTOR_SPEC,
 } from "../src/artist/material_spec";
-import { decodePickId, MAX_PICK_ID, splitPickBase } from "../src/picker";
+import {
+  bindPickUniforms,
+  decodePickId,
+  MAX_PICK_ID,
+  Picker,
+  splitPickBase,
+} from "../src/picker";
 import { registerImpostorShaders } from "../src/shaders/impostor";
 
 /**
@@ -59,5 +73,53 @@ describe("32-bit pick ids", () => {
     for (const spec of [ATOM_IMPOSTOR_SPEC, BOND_IMPOSTOR_SPEC]) {
       expect(JSON.stringify(spec)).not.toContain("instancePickingColor");
     }
+  });
+});
+
+describe("pick bases on a shared picking material", () => {
+  it("reach the bound effect for the mesh being drawn, not the next one", () => {
+    const scene = new Scene(new NullEngine());
+    const material = new ShaderMaterial("pick", scene, "x", {});
+    const set = new Map<string, number>();
+    const effect = {
+      setFloat: (name: string, value: number) => set.set(name, value),
+      setMatrix: () => undefined,
+    };
+    material.getEffect = () => effect as unknown as Effect;
+    const first = MeshBuilder.CreatePlane("chunk0", {}, scene);
+    const second = MeshBuilder.CreatePlane("chunk1", {}, scene);
+    const bases = new Map<AbstractMesh, number>([
+      [first, 5],
+      [second, 70_000],
+    ]);
+    bindPickUniforms(material, scene, (mesh) => bases.get(mesh) ?? 0);
+
+    // Babylon notifies after it uploaded the material's stored uniforms, and
+    // skips that upload when the same material draws the next mesh.
+    material.onBindObservable.notifyObservers(first);
+    expect([set.get("uPickBaseHi"), set.get("uPickBaseLo")]).toEqual(
+      splitPickBase(5),
+    );
+    material.onBindObservable.notifyObservers(second);
+    expect([set.get("uPickBaseHi"), set.get("uPickBaseLo")]).toEqual(
+      splitPickBase(70_000),
+    );
+    expect(set.get("uPickingEnabled")).toBe(1);
+  });
+});
+
+describe("the picking pass background", () => {
+  it("clears to no hit, not to the scene's opaque background", async () => {
+    const scene = new Scene(new NullEngine());
+    // Black and opaque, the viewer default: as a texel, id 255.
+    scene.clearColor = new Color4(0, 0, 0, 1);
+    await new Picker(() => [], scene).pick(1, 1);
+    const texture = scene.textures.find((t) => t.name === "pickingTexture");
+    const clear = (texture as { clearColor?: Color4 } | undefined)?.clearColor;
+    expect(clear).toBeDefined();
+    const texel = [clear?.r, clear?.g, clear?.b, clear?.a].map((v) =>
+      Math.round((v ?? 1) * 255),
+    );
+    expect(decodePickId(texel)).toBeNull();
   });
 });

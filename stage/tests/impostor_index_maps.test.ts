@@ -138,4 +138,39 @@ describe("ImpostorState compressed frame mapping", () => {
     expect(s.getIndex(2)).toBe(0);
     expect(s.getIndex(9)).toBe(1);
   });
+
+  describe("one-to-one mapping (a spatial or compacted atom order)", () => {
+    const order = new Uint32Array([2, 0, 3]); // row 1 dropped
+
+    it("resolves both ways without per-atom maps", () => {
+      const s = makeState();
+      s.setFrameData(NO_BUFFERS, 3, order);
+      expect([0, 1, 2].map((slot) => s.getIdByIndex(slot))).toEqual([2, 0, 3]);
+      expect([0, 1, 2, 3].map((row) => s.getIndex(row))).toEqual([
+        1,
+        undefined,
+        0,
+        2,
+      ]);
+      expect(s.renderIndicesForLogicalId(3)).toEqual([2]);
+      expect(s.renderIndicesForLogicalId(1)).toEqual([]);
+      // A 10^7-atom frame must not cost 10^7 Map entries.
+      expect(s.frameIdToIndex.size).toBe(0);
+      expect(s.logicalToAllIndices.size).toBe(0);
+    });
+
+    it("lists its slots and promotes them into edit space", () => {
+      const s = makeState();
+      s.setFrameData(NO_BUFFERS, 3, order);
+      expect([...s.frameLogicalIds()].sort((a, b) => a[0] - b[0])).toEqual([
+        [0, 1],
+        [2, 0],
+        [3, 2],
+      ]);
+      s.promoteFrameSegmentToEdits();
+      expect(s.getIndex(3)).toBe(2);
+      expect(s.getIdByIndex(0)).toBe(2);
+      expect(s.getIndex(1)).toBeUndefined();
+    });
+  });
 });

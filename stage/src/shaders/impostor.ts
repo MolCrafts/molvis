@@ -62,6 +62,11 @@ const SPHERE_VERTEX = `
         // The Quad is axis aligned in View Space (facing camera -Z)
         vec3 posView = centerView + offset;
         
+        #ifdef FAR_LOD
+        // No per-pixel depth here: put the quad at the front of its sphere
+        // or stick, so neighbours occlude it as their surfaces would.
+        posView += normalize(-centerView) * outerRadius;
+        #endif
         gl_Position = projection * vec4(posView, 1.0);
         
         vUV = uv;
@@ -129,9 +134,13 @@ void main() {
     float radialDistance = length(radial);
     if (radialDistance > vOuterRadius) discard;
     float aa = max(fwidth(radialDistance), vSphereRadius * 0.002);
+    #ifdef FAR_LOD
+    float outlineMask = 0.0;
+    #else
     float outlineMask = outlineWidth > 0.001
         ? smoothstep(vSphereRadius - aa, vSphereRadius + aa, radialDistance)
         : 0.0;
+    #endif
     float hitRadius = outlineMask > 0.5 ? vOuterRadius : vSphereRadius;
     float normalizedR2 = dot(radial, radial) / (hitRadius * hitRadius);
     float z = sqrt(max(0.0, 1.0 - normalizedR2));
@@ -155,10 +164,14 @@ void main() {
     float ndcZ = clipZ / clipW;
     float depth = (ndcZ + 1.0) * 0.5;
 
+    // The far LOD keeps the quad's depth: without a per-pixel depth write
+    // the GPU can reject hidden fragments before shading them.
+    #ifndef FAR_LOD
     #ifdef GL_EXT_frag_depth
     gl_FragDepthEXT = depth;
     #else
     gl_FragDepth = depth;
+    #endif
     #endif
 
     // Picking Mode Output
@@ -183,9 +196,13 @@ void main() {
 
     // Blinn-Phong specular (more stable than reflect)
     vec3 H = normalize(L + V);
+    #ifdef FAR_LOD
+    float spec = 0.0;
+    #else
     float spec = materialSpecularPower > 0.0
         ? pow(max(dot(normal, H), 0.0), materialSpecularPower) * materialSpecular
         : materialSpecular;
+    #endif
 
     vec3 finalColor;
     if (materialShadingMode < 0.5) {
@@ -306,6 +323,11 @@ const BOND_VERTEX = `
             + right * (position.x * outerRadius * 2.0)
             + dirView * (position.y * (bondLen + outerRadius * 2.0));
 
+        #ifdef FAR_LOD
+        // No per-pixel depth here: put the quad at the front of its sphere
+        // or stick, so neighbours occlude it as their surfaces would.
+        posView += normalize(-centerView) * outerRadius;
+        #endif
         gl_Position = projection * vec4(posView, 1.0);
 
         vUV = uv;
@@ -460,7 +482,11 @@ void main() {
     bool innerHit = intersectFiniteCylinder(D, A, vRadius, innerT, innerNormal, innerS);
     if (uPickingEnabled > 0.5 && !innerHit) discard;
 
+    #ifdef FAR_LOD
+    bool outlineOnly = false;
+    #else
     bool outlineOnly = outlineWidth > 0.001 && !innerHit;
+    #endif
     float bestT = innerHit ? innerT : outerT;
     vec3 bestNormal = innerHit ? innerNormal : outerNormal;
     float bestS = innerHit ? innerS : outerS;
@@ -473,10 +499,14 @@ void main() {
     float ndcZ = clipZ / clipW;
     float depth = (ndcZ + 1.0) * 0.5;
 
+    // The far LOD keeps the quad's depth: without a per-pixel depth write
+    // the GPU can reject hidden fragments before shading them.
+    #ifndef FAR_LOD
     #ifdef GL_EXT_frag_depth
     gl_FragDepthEXT = depth;
     #else
     gl_FragDepth = depth;
+    #endif
     #endif
 
     // Picking Mode Output
@@ -495,9 +525,13 @@ void main() {
 
     // Blinn-Phong specular
     vec3 H = normalize(L + V);
+    #ifdef FAR_LOD
+    float spec = 0.0;
+    #else
     float spec = materialSpecularPower > 0.0
         ? pow(max(dot(normal, H), 0.0), materialSpecularPower) * materialSpecular
         : materialSpecular;
+    #endif
 
     vec4 vColor = (s < vSplit) ? vColor0 : vColor1;
     vec3 finalColor;

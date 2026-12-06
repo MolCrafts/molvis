@@ -496,8 +496,17 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M6 渲染规模与质量
 
-- [ ] 基准套件（10⁵ / 10⁶ / 10⁷ 原子：加载、首帧、旋转 fps、轨迹播放 fps、内存）进 CI 并
+- [x] 基准套件（10⁵ / 10⁶ / 10⁷ 原子：加载、首帧、旋转 fps、轨迹播放 fps、内存）进 CI 并
       记录趋势。
+      ——`npm run bench`（`stage-viewer/bench/`）：Playwright 打开 stage-viewer CDN 包，经公开命令
+      `scene.set_trajectory` 载入合成晶格轨迹（与 Python 控制器同一路径），量加载、首帧、相机环绕 fps、逐帧
+      播放 fps，以及跨源隔离下 `measureUserAgentSpecificMemory` 给出的整页内存（含 WASM 堆与 worker）。
+      nightly 工作流新增 `nightly / bench` 任务（托管机无 GPU，用 SwiftShader），历史经 Actions cache
+      跨次保存，`bench/history.ts` 追加并生成与上一次对比的表格写入 job summary，结果上传为产物。参考硬件
+      （Apple M4，`MOLVIS_BENCH_GPU=1`）实测写入 `docs/development/benchmarks.md`：10⁶ 原子旋转 60 fps、
+      播放 22.6 fps；10⁷ 原子 4.6 s 载入、旋转 33 fps。基准首次运行即抓出一处真实缺陷：原子坐标以 WASM
+      视图传回 `unplacedAtoms`，WASM 内存增长使视图失效；现先拷贝坐标与颜色覆盖列。历史逻辑测试
+      `stage-viewer/tests/bench_history.test.ts`。
 - [x] 实例数据改为 SoA、去掉未使用矩阵、在 worker 中直接生成；持久 GPU buffer + 子区更新。
       ——impostor 着色器从不读实例矩阵，于是删掉了每实例 16 float 的 `matrix` 缓冲，绘制数改由
       `mesh.forcedInstanceCount` 给出：原子每实例 12 float（`instanceData` 中心+半径、`instanceColor`、

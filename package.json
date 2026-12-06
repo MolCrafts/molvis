@@ -92,9 +92,10 @@
     "test:page": "npm run test -w page",
     "test:plugin": "npm run test -w @molcrafts/molvis-plugin",
     "test:sketch-viewer": "npm run test -w @molcrafts/molvis-sketch-viewer",
+    "test:stage-viewer": "npm run test -w @molcrafts/molvis-stage-viewer",
     "test:python": "cd python && MOLVIS_SKIP_UI_BUILD=1 uv run --extra dev python -m pytest tests",
     "test:vsc-ext": "npm run test:unit -w vsc-ext",
-    "test:js": "npm run test:core && npm run test:stage && npm run test:sketch && npm run test:sketch-viewer && npm run test:plugin && npm run test:page",
+    "test:js": "npm run test:core && npm run test:stage && npm run test:sketch && npm run test:sketch-viewer && npm run test:stage-viewer && npm run test:plugin && npm run test:page",
     "test": "npm run test:js && npm run test:python && npm run test:vsc-ext",
     "test:watch": "npm run test:watch -w @molcrafts/molvis-stage",
     "release:stage:check": "npm run release:check -w @molcrafts/molvis-stage",
@@ -111,7 +112,8 @@
     "check:commit": "molci run workflows && npm run lint && npm run check:python-lint && npm run check:molrs-gateway && npm run check:versions && uv lock --check --project python && npm run check:ui",
     "check:push": "npm run build && npm run typecheck && npm run check:pack && npm run check:page-public-path",
     "check:ui": "molcrafts-ui-conformance page/ui-conformance.json plugin/ui-conformance.json sketch-viewer/ui-conformance.json vsc-ext/ui-conformance.json sketch/ui-conformance.json stage/ui-conformance.json",
-    "test:browser": "playwright test --config page/playwright.config.ts"
+    "test:browser": "playwright test --config page/playwright.config.ts",
+    "bench": "npm run bench -w @molcrafts/molvis-stage-viewer"
   },
   "dependencies": {
     "@molcrafts/molvis-plugin": "0.4.0",

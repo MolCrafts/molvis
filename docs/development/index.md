@@ -19,6 +19,8 @@ instead.
   (modifiers, modes, analysis, commands, settings, RPC).
 - [**Headless rendering**](headless-rendering.md) — scripted snapshots,
   turntables, and trajectory animations.
+- [**Render benchmarks**](benchmarks.md) — load, frame rates and memory
+  at 10⁵–10⁷ atoms, the nightly trend and the reference numbers.
 - [**OVITO parity**](ovito-parity.md) — modifier placement and the shipped
   OVITO-shaped pipeline catalog.
 - [**PCA tool**](pca-tool.md) — project per-frame properties to a 2-D scatter.

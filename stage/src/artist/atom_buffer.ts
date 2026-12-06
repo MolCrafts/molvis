@@ -87,19 +87,13 @@ export async function buildAtomInstances(
 ): Promise<AtomBufferBuild> {
   const input = atomInstanceInput(atomsBlock, styleManager, options);
   if (input.x.length < threshold) return toBuild(fillAtomInstances(input));
-  // The coordinates view WASM memory: copy them, or the post would clone
-  // (and the transfer detach) the whole heap.
-  const payload = {
-    ...input,
-    x: input.x.slice(),
-    y: input.y.slice(),
-    z: input.z.slice(),
-  };
+  // The input owns every array it holds (see atomInstanceInput), so the
+  // coordinates move to the worker instead of being copied again.
   const ticket = getComputeRuntime().submit(
-    { kind: "atom-instances", payload } satisfies ComputeJob,
+    { kind: "atom-instances", payload: input } satisfies ComputeJob,
     {
       cancelMode: "reject",
-      transfer: [payload.x.buffer, payload.y.buffer, payload.z.buffer],
+      transfer: [input.x.buffer, input.y.buffer, input.z.buffer],
     },
   );
   const reply = await ticket.result;
@@ -130,8 +124,12 @@ function atomInstanceInput(
   options?: AtomBufferOptions,
 ): AtomInstanceInput {
   const atomCount = atomsBlock.nRows;
-  const coords = viewAtomCoords(atomsBlock);
-  if (!coords) throw new Error("No coordinates column");
+  const view = viewAtomCoords(atomsBlock);
+  if (!view) throw new Error("No coordinates column");
+  // Copied before any other WASM call: one that grows WASM memory (reading
+  // species, or unplacedAtoms copying x in) detaches every view taken
+  // before it. The copies are also what a worker build transfers.
+  const coords = { x: view.x.slice(), y: view.y.slice(), z: view.z.slice() };
 
   // Canonical: `element` is String. Secondary: `type` / `type_id` via
   // {@link readAtomTypeKeys} (LAMMPS data/dump write the ordinal as
@@ -186,9 +184,9 @@ function atomInstanceInput(
     speciesOf[i] = row;
   }
 
-  const overrideR = viewColumn(atomsBlock, COLOR_OVERRIDE_R);
-  const overrideG = viewColumn(atomsBlock, COLOR_OVERRIDE_G);
-  const overrideB = viewColumn(atomsBlock, COLOR_OVERRIDE_B);
+  const overrideR = copyColumn(atomsBlock, COLOR_OVERRIDE_R);
+  const overrideG = copyColumn(atomsBlock, COLOR_OVERRIDE_G);
+  const overrideB = copyColumn(atomsBlock, COLOR_OVERRIDE_B);
   // Judged on every build: a frame's coordinates may be rewritten in place.
   const unplaced = unplacedAtoms(coords.x, coords.y, coords.z);
   const radii = options?.radii;
@@ -218,8 +216,9 @@ function atomInstanceInput(
   };
 }
 
-function viewColumn(block: Block, key: string): Float64Array | undefined {
-  return block.has(key) ? (block.view(key) as Float64Array) : undefined;
+/** An owned copy of a column: a view would detach when WASM memory grows. */
+function copyColumn(block: Block, key: string): Float64Array | undefined {
+  return block.has(key) ? (block.copy(key) as Float64Array) : undefined;
 }
 
 /**

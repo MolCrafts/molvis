@@ -2,6 +2,7 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { BALL_AND_STICK } from "../../src/artist/representation";
+import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import type { MolecularObject } from "../../src/scene/molecular_object";
 import { MolecularScene } from "../../src/scene/molecular_scene";
@@ -123,9 +124,11 @@ describe("named selections", () => {
       selection: "$oxygens",
       representation: BALL_AND_STICK,
     });
+    const step = new ExpressionSelectionModifier("step", "$oxygens");
+    object.pipeline.addModifier(step);
     const { context } = await object.render();
 
-    expect(context.selectionSet.get("oxygens")?.getIndices()).toEqual([0, 2]);
+    expect(context.selectionSet.get(step.id)?.getIndices()).toEqual([0, 2]);
     expect(
       object.layerDrawing(layer.id)?.artist.atomMesh.thinInstanceCount,
     ).toBe(2);

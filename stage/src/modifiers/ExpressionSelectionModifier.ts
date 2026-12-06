@@ -50,7 +50,7 @@ export class ExpressionSelectionModifier extends BaseModifier {
     return SelectionMask.byExpression(
       input,
       this.expression,
-      context.selectionSet,
+      context.object.selections.namesFor(input, context.selectionSet),
     );
   }
 

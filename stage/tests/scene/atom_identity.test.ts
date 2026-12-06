@@ -11,8 +11,10 @@ import {
   rowsOfIdentities,
 } from "../../src/pipeline/atom_identity";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
+import { createDefaultContext } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
 import { MolecularScene } from "../../src/scene/molecular_scene";
+import { NamedSelections } from "../../src/scene/named_selections";
 import { services } from "./scene_fixture";
 
 /** O C O C along x; with `ids`, an `id` column. */
@@ -90,6 +92,27 @@ describe("atom identity", () => {
     });
     await dropFirstCarbon(object, DeleteSelectedModifier);
     expect(elementsOf(object, layer.id)).toEqual(["O", "O"]);
+  });
+
+  it("resolves $name on the frame a pipeline step sees, rows shifted", () => {
+    const object = {
+      selections: new NamedSelections(),
+    } as unknown as MolecularObject;
+    object.selections.create("oxygens", { kind: "atoms", atoms: [0, 2] });
+    // The frame after the first carbon (identity 1) was dropped upstream.
+    const shifted = new Frame();
+    const atoms = new Block();
+    atoms.set("element", ["O", "O", "C"]);
+    atoms.set("x", new Float64Array([0, 2, 3]));
+    atoms.set("y", new Float64Array(3));
+    atoms.set("z", new Float64Array(3));
+    atoms.set("id", toDomainUint([0, 2, 3]));
+    shifted.set("atoms", atoms);
+    const context = createDefaultContext(shifted, object);
+    const step = new ExpressionSelectionModifier("step", "$oxygens");
+    expect(step.validate(shifted, context).valid).toBe(true);
+    step.apply(shifted, context);
+    expect(context.currentSelection.getIndices()).toEqual([0, 1]);
   });
 
   it("names the current selection by the atoms' identity", async () => {

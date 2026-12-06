@@ -141,6 +141,21 @@ export class NamedSelections {
     return masks;
   }
 
+  /**
+   * What `$name` means to an expression a pipeline step evaluates on
+   * `frame`: these selections over that very frame (rows an upstream
+   * delete shifted included), then the masks the pass's own steps produced,
+   * which win on a shared name.
+   */
+  namesFor(
+    frame: Frame,
+    pass: ReadonlyMap<string, SelectionMask>,
+  ): Map<string, SelectionMask> {
+    const names = this.masks(frame);
+    for (const [name, mask] of pass) names.set(name, mask);
+    return names;
+  }
+
   /** The JSON-safe form a project stores. */
   toSaved(): NamedSelection[] {
     return this.entries.map((s) => ({ ...s }));

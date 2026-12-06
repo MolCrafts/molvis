@@ -23,9 +23,10 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
   Manipulate, Measure and View treat hits on non-primary objects as empty.
   The active named region belongs to the primary object.
 - `object.selections` (`NamedSelections`) are the object's named selections:
-  an expression (molrs language, may use `$earlier_name`) or a fixed atom-id
-  list. They seed every pipeline pass's `selectionSet` and resolve `$name`
-  in layer selections. `object.renameSelection` follows every reference;
+  an expression (molrs language, may use `$earlier_name`) or a fixed list
+  of atom identities. Expression steps (`namesFor`) and layers resolve
+  `$name` on the frame they evaluate, so rows shifted upstream still name
+  the same atoms; a pass's own producer masks win on a shared name. `object.renameSelection` follows every reference;
   removing a referenced selection throws. Projects save the primary's list
   as `selections`.
 

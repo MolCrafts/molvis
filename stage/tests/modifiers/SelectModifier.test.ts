@@ -7,6 +7,7 @@ import {
 } from "../../src/modifiers/SelectModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
+import { NamedSelections } from "../../src/scene/named_selections";
 
 function hchFrame(): Frame {
   const frame = new Frame();
@@ -20,7 +21,9 @@ function hchFrame(): Frame {
 }
 
 describe("SelectModifier", () => {
-  const mockApp = {} as MolecularObject;
+  const mockApp = {
+    selections: new NamedSelections(),
+  } as unknown as MolecularObject;
 
   test("expression element C selects only carbon", () => {
     const frame = hchFrame();
@@ -113,7 +116,9 @@ describe("SelectModifier", () => {
 });
 
 describe("ClearSelectionModifier", () => {
-  const mockApp = {} as MolecularObject;
+  const mockApp = {
+    selections: new NamedSelections(),
+  } as unknown as MolecularObject;
 
   test("writes empty mask not all (OVITO clear)", () => {
     const frame = hchFrame();

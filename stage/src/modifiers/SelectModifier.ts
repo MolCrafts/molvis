@@ -84,7 +84,11 @@ export class SelectModifier extends BaseModifier {
     expression: string,
     context: PipelineContext,
   ): SelectionMask {
-    return SelectionMask.byExpression(input, expression, context.selectionSet);
+    return SelectionMask.byExpression(
+      input,
+      expression,
+      context.object.selections.namesFor(input, context.selectionSet),
+    );
   }
 
   validate(input: Frame, context: PipelineContext): ValidationResult {

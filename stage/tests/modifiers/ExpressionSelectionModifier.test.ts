@@ -4,10 +4,13 @@ import "../setup_wasm";
 import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
+import { NamedSelections } from "../../src/scene/named_selections";
 
 describe("ExpressionSelectionModifier", () => {
   // Mock app
-  const mockApp = {} as MolecularObject;
+  const mockApp = {
+    selections: new NamedSelections(),
+  } as unknown as MolecularObject;
 
   test("Should support selection by element", () => {
     // Setup Frame

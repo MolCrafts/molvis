@@ -422,7 +422,16 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       父级选择均入栈。Python 新增 `stage.undo()`/`stage.redo()`（`history.undo/redo`）
       （`core/tests/command.test.ts`、`stage/tests/pipeline/pipeline_history.test.ts`、
       `stage/tests/commands/move_atoms.test.ts`）。
-- [ ] 补齐 RPC：文件加载、格式导出、分析运行、测量、编辑/构建、插件命令。
+- [x] 补齐 RPC：文件加载、格式导出、分析运行、测量、编辑/构建、插件命令。
+      ——`scene.load_file`（文本或 buffer 0，replace/augment/extend，走 `loadFileContent`）与 `scene.export`
+      （任一可写格式，文本或二进制回复；与页面/VS Code 导出一样带 `sourceFrame`，保留盒子与额外列——页面和
+      VS Code 原先丢失它们，一并修正）；`analysis.list`/`analysis.run`（页面同一注册表、默认参数与可用性检查，
+      在求值后的管线上运行，支持帧范围与选择表达式）；`measure.distance/angle/dihedral`（几何移入
+      `stage/src/coords/measure.ts`，与 Measure 模式共用，最小镜像复用 `micDisplacements`；二面角符号改为 IUPAC
+      约定，并修正 Measure 模式每次位移都泄漏一份 box 的问题）；`edit.delete_atoms/delete_bonds/set_element/
+      set_bond_order`（每次调用一个撤销步）。插件命令以 `plugin.<id>.<name>` 经 RPC 可达，Python 对 `plugin.*`
+      放行。未做：插件注册的分析只在页面注册表中，`analysis.*` 看不到（`stage/tests/commands/rpc_coverage.test.ts`、
+      `io_commands`、`analysis_commands`、`measure_edit_commands` 测试）。
 - [ ] 事件流覆盖对象、管线、数据源、相机、撤销栈；支持订阅过滤。
 - 验收：一个由 UI 完成的完整工作流可被录制为命令序列并在 headless 中重放得到相同截图；
   Python 中不再出现裸字符串方法名。

@@ -11,8 +11,13 @@ import {
   StandardMaterial,
   Vector3,
 } from "@babylonjs/core";
-import { NDArray } from "@molcrafts/molvis-core/molrs";
+import type { Box } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp as Molvis } from "../app";
+import {
+  measureAngle,
+  measureDihedral,
+  measureDisplacement,
+} from "../coords/measure";
 import { TextLabelOverlay } from "../overlays/text_label";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
@@ -260,61 +265,36 @@ class MeasureMode extends BaseMode {
     return new Vector3(fallback.x, fallback.y, fallback.z);
   }
 
-  /**
-   * Displacement `b - a` honouring the frame's simulation box when present.
-   * Uses WASM `Box.delta(..., minimum_image = true)` so triclinic cells and
-   * partial-PBC flags match the bond renderer. Without a box (or on failure)
-   * falls back to the raw Euclidean vector between the display positions.
-   */
-  private measureDisplacement(a: Vector3, b: Vector3): Vector3 {
-    const box = this.app.system.frame.box;
-    if (!box) return b.subtract(a);
-
-    const aBuf = new Float64Array([a.x, a.y, a.z]);
-    const bBuf = new Float64Array([b.x, b.y, b.z]);
-    const shape = new Uint32Array([1, 3]);
-    const aArr = NDArray.from(aBuf, shape);
-    const bArr = NDArray.from(bBuf, shape);
-    try {
-      const delta = box.delta(aArr, bArr, true);
-      try {
-        const d = delta.toTypedArray();
-        return new Vector3(d[0], d[1], d[2]);
-      } finally {
-        delta.free();
-      }
-    } catch {
-      return b.subtract(a);
-    } finally {
-      aArr.free();
-      bArr.free();
-    }
-  }
-
   private processBuffer() {
     const n = this.selectionBuffer.length;
     if (n < 2) return;
 
-    // Always measure distance between last two
-    const last = this.selectionBuffer[n - 1];
-    const secondLast = this.selectionBuffer[n - 2];
-    this.createDistanceMeasurement(secondLast, last);
+    // `frame.box` hands out an owned copy; one serves every leg of this click.
+    const box = this.app.system.frame.box;
+    try {
+      // Always measure distance between last two
+      const last = this.selectionBuffer[n - 1];
+      const secondLast = this.selectionBuffer[n - 2];
+      this.createDistanceMeasurement(box, secondLast, last);
 
-    // Measure Angle if >= 3 (A-B-C)
-    if (n >= 3) {
-      const c = this.selectionBuffer[n - 1];
-      const b = this.selectionBuffer[n - 2];
-      const a = this.selectionBuffer[n - 3];
-      this.createAngleMeasurement(a, b, c);
-    }
+      // Measure Angle if >= 3 (A-B-C)
+      if (n >= 3) {
+        const c = this.selectionBuffer[n - 1];
+        const b = this.selectionBuffer[n - 2];
+        const a = this.selectionBuffer[n - 3];
+        this.createAngleMeasurement(box, a, b, c);
+      }
 
-    // Measure Dihedral if >= 4 (A-B-C-D)
-    if (n >= 4) {
-      const d = this.selectionBuffer[n - 1];
-      const c = this.selectionBuffer[n - 2];
-      const b = this.selectionBuffer[n - 3];
-      const a = this.selectionBuffer[n - 4];
-      this.createDihedralMeasurement(a, b, c, d);
+      // Measure Dihedral if >= 4 (A-B-C-D)
+      if (n >= 4) {
+        const d = this.selectionBuffer[n - 1];
+        const c = this.selectionBuffer[n - 2];
+        const b = this.selectionBuffer[n - 3];
+        const a = this.selectionBuffer[n - 4];
+        this.createDihedralMeasurement(box, a, b, c, d);
+      }
+    } finally {
+      box?.free();
     }
 
     this.app.events.emit("measurements-change", undefined);
@@ -351,11 +331,15 @@ class MeasureMode extends BaseMode {
 
   // --- Measurement Creation ---
 
-  private createDistanceMeasurement(start: BufferItem, end: BufferItem): void {
+  private createDistanceMeasurement(
+    box: Box | undefined,
+    start: BufferItem,
+    end: BufferItem,
+  ): void {
     // Measure along the minimum-image displacement when a simbox is present
     // (matches bond rendering). The line is drawn from the displayed start
     // atom to `start + delta`, which is the image of `end` used for the value.
-    const delta = this.measureDisplacement(start.position, end.position);
+    const delta = measureDisplacement(box, start.position, end.position);
     const distance = delta.length();
     const id = `measure_${Date.now()}_dist`;
 
@@ -391,18 +375,13 @@ class MeasureMode extends BaseMode {
   }
 
   private createAngleMeasurement(
+    box: Box | undefined,
     a: BufferItem,
     b: BufferItem,
     c: BufferItem,
   ): void {
-    // Vectors from the vertex, MI-aware so angles across periodic boundaries
-    // match the same convention as distance. Visuals are owned by the
-    // intervening distance measurements (A–B, B–C).
-    const vBA = this.measureDisplacement(b.position, a.position).normalize();
-    const vBC = this.measureDisplacement(b.position, c.position).normalize();
-
-    const dot = Vector3.Dot(vBA, vBC);
-    const angleRad = Math.acos(Math.max(-1, Math.min(1, dot)));
+    // Visuals are owned by the intervening distance measurements (A–B, B–C).
+    const angleRad = measureAngle(box, a.position, b.position, c.position);
 
     const id = `measure_${Date.now()}_ang`;
 
@@ -418,27 +397,20 @@ class MeasureMode extends BaseMode {
   }
 
   private createDihedralMeasurement(
+    box: Box | undefined,
     a: BufferItem,
     b: BufferItem,
     c: BufferItem,
     d: BufferItem,
   ): void {
-    // Chain of MI displacements so each bond leg is the short image.
-    const b1 = this.measureDisplacement(a.position, b.position);
-    const b2 = this.measureDisplacement(b.position, c.position);
-    const b3 = this.measureDisplacement(c.position, d.position);
-
-    const b2Norm = b2.length();
-    if (b2Norm < 1e-6) return;
-
-    const n1 = Vector3.Cross(b1, b2).normalize();
-    const n2 = Vector3.Cross(b2, b3).normalize();
-    const m1 = Vector3.Cross(n1, b2.scale(1 / b2Norm)).normalize();
-
-    const x = Vector3.Dot(n1, n2);
-    const y = Vector3.Dot(m1, n2);
-
-    const angleRad = Math.atan2(y, x);
+    const angleRad = measureDihedral(
+      box,
+      a.position,
+      b.position,
+      c.position,
+      d.position,
+    );
+    if (angleRad === null) return;
 
     const id = `measure_${Date.now()}_dihedral`;
 

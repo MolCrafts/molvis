@@ -1,6 +1,75 @@
 {
   "commands": [
     {
+      "name": "analysis.list",
+      "title": "List analyses",
+      "description": "Every catalog analysis with its params, result kind and whether the current frame can run it",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "analysis.run",
+      "title": "Run analysis",
+      "description": "Run a catalog analysis over the evaluated pipeline frames; a selection restricts the atoms a trajectory analysis follows",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Analysis",
+            "description": "Catalog id from analysis.list"
+          },
+          "params": {
+            "format": "analysis-params",
+            "title": "Params",
+            "description": "The analysis's own params by key; omitted keys keep their defaults",
+            "default": {}
+          },
+          "frames": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "title": "Start",
+                "description": "First frame; null is frame 0",
+                "default": null
+              },
+              "end": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "title": "End",
+                "description": "Last frame, inclusive; null is the last frame",
+                "default": null
+              },
+              "stride": {
+                "type": "integer",
+                "minimum": 1,
+                "title": "Stride",
+                "description": "Visit every n-th frame from start",
+                "default": 1
+              }
+            },
+            "additionalProperties": false,
+            "title": "Frames",
+            "description": "Frame range to visit; unset bounds cover the whole trajectory"
+          },
+          "selection": {
+            "type": "string",
+            "format": "molrs-selection",
+            "title": "Selection",
+            "description": "Atoms a trajectory analysis follows (and a void-mask analysis marks), picked on the first visited frame and tracked by atom id; empty is every atom",
+            "default": ""
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "camera.animate",
       "title": "Turntable preview",
       "description": "Orbit the scene in real time through the animation camera",
@@ -269,6 +338,103 @@
       }
     },
     {
+      "name": "edit.delete_atoms",
+      "title": "Delete atoms",
+      "description": "Delete atoms and every bond attached to them",
+      "params": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "Scene atom ids"
+          }
+        },
+        "required": ["ids"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "edit.delete_bonds",
+      "title": "Delete bonds",
+      "description": "Delete bonds, keeping their atoms",
+      "params": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Bonds",
+            "description": "Scene bond ids"
+          }
+        },
+        "required": ["ids"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "edit.set_bond_order",
+      "title": "Set bond order",
+      "description": "Make bonds single, double or triple",
+      "params": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Bonds",
+            "description": "Scene bond ids"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "title": "Order",
+            "description": "Lewis bond order: 1, 2 or 3"
+          }
+        },
+        "required": ["ids", "order"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "edit.set_element",
+      "title": "Set element",
+      "description": "Change atoms' element, keeping their ids and bonds",
+      "params": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "Scene atom ids"
+          },
+          "element": {
+            "type": "string",
+            "format": "element",
+            "title": "Element",
+            "description": "Element symbol"
+          }
+        },
+        "required": ["ids", "element"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "history.redo",
       "title": "Redo",
       "description": "Apply the last undone edit again",
@@ -289,6 +455,69 @@
         "additionalProperties": false
       },
       "shortcut": "Mod+Z"
+    },
+    {
+      "name": "measure.angle",
+      "title": "Measure angle",
+      "description": "Angle i–j–k at the middle atom j, in degrees within [0, 180]",
+      "params": {
+        "type": "object",
+        "properties": {
+          "atoms": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "3 scene atom ids, in measurement order"
+          }
+        },
+        "required": ["atoms"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "measure.dihedral",
+      "title": "Measure dihedral",
+      "description": "Dihedral i–j–k–l about the j–k axis, in degrees within (-180, 180], signed as Measure mode shows it",
+      "params": {
+        "type": "object",
+        "properties": {
+          "atoms": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "4 scene atom ids, in measurement order"
+          }
+        },
+        "required": ["atoms"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "measure.distance",
+      "title": "Measure distance",
+      "description": "Distance between two atoms, in Å",
+      "params": {
+        "type": "object",
+        "properties": {
+          "atoms": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "2 scene atom ids, in measurement order"
+          }
+        },
+        "required": ["atoms"],
+        "additionalProperties": false
+      }
     },
     {
       "name": "overlay.add",
@@ -1066,6 +1295,36 @@
       }
     },
     {
+      "name": "scene.export",
+      "title": "Export scene",
+      "description": "Write the staged scene in a file format: text formats as text, binary ones as buffer 0",
+      "params": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "pdb",
+              "xyz",
+              "cif",
+              "lammps",
+              "lammps-dump",
+              "dcd",
+              "cube",
+              "gro",
+              "mol2",
+              "poscar",
+              "trr",
+              "xtc"
+            ],
+            "title": "Format"
+          }
+        },
+        "required": ["format"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "scene.export_frame",
       "title": "Export frame",
       "description": "The staged scene as a wire frame, every block and column with it",
@@ -1082,6 +1341,42 @@
       "params": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.load_file",
+      "title": "Load file",
+      "description": "Load a structure or trajectory file, as text or as bytes in buffer 0, the way a drop does",
+      "params": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "description": "File name; its extension picks the format"
+          },
+          "format": {
+            "type": ["string", "null"],
+            "title": "Format",
+            "description": "Reader format; null infers it from filename",
+            "default": null
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["replace", "augment", "extend"],
+            "title": "Mode",
+            "description": "replace clears the scene, augment adds a source, extend concatenates",
+            "default": "replace"
+          },
+          "text": {
+            "type": ["string", "null"],
+            "title": "Text",
+            "description": "File text; null when the content is buffer 0",
+            "default": null
+          }
+        },
+        "required": ["filename"],
         "additionalProperties": false
       }
     },

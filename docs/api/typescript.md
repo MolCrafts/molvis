@@ -371,8 +371,14 @@ await app.execute("camera.fit", { view: "+z" });
 Every command takes a params object checked against its schema. Send
 `rpc.describe` (or call `commands.describeAll()`) for the full list with each
 command's params as JSON Schema; the groups are `scene.*`, `selection.*`,
-`pipeline.*`, `view.*`, `camera.*`, `overlay.*`, `history.*`, `snapshot.*`,
-`state.*` and `rpc.*`. A command's description carries its key `shortcut`
+`pipeline.*`, `view.*`, `camera.*`, `overlay.*`, `history.*`, `analysis.*`,
+`measure.*`, `edit.*`, `snapshot.*`, `state.*` and `rpc.*`. Files go in with
+`scene.load_file` (text, or bytes as buffer 0) and out with `scene.export`
+(any writable format); `analysis.list` / `analysis.run` run the analyses the
+page offers over the evaluated pipeline; `measure.distance|angle|dihedral`
+measure as Measure mode does (dihedrals signed as IUPAC does); `edit.*`
+deletes atoms and bonds and sets elements and bond orders, each call one undo
+step. Plugin commands are reached by their `plugin.<id>.<name>` names. A command's description carries its key `shortcut`
 when it has one; `commandForKey(commands, event)` and
 `paletteCommands(commands, app)` give the page's keymap and palette.
 

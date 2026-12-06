@@ -184,8 +184,8 @@ await app.execute("camera.spin", { angle: Math.PI / 2 });
 ```
 
 The built-in commands live in `stage/src/commands/catalog/`, one module per
-group (`scene`, `selection`, `pipeline`, `view`, `camera`, `overlay`,
-`history`). A command that fails on the caller's input throws `ParamError`,
+group (`scene`, `io`, `selection`, `pipeline`, `view`, `camera`, `overlay`,
+`history`, `analysis`, `measure`, `edit`). A command that fails on the caller's input throws `ParamError`,
 which RPC answers as invalid params.
 
 Three optional fields put a command on the page's surfaces, so nothing is

@@ -152,9 +152,12 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     if (!app || isExporting || !filename.trim()) return;
     void runExport(
       () => {
+        // The loaded frame carries the box and the columns the scene does
+        // not stage (charges, residues); export keeps them.
         const payload = exportFrame(app.world.sceneIndex, {
           format,
           filename,
+          sourceFrame: app.frame ?? undefined,
         });
 
         if (!payload.content) {

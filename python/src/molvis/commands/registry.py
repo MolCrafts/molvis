@@ -60,8 +60,18 @@ def _load() -> dict[str, CommandSchema]:
 COMMANDS: Mapping[str, CommandSchema] = _load()
 
 
+#: Plugin commands register at runtime and check their own params.
+PLUGIN_PREFIX = "plugin."
+
+
 def check_call(method: str, params: Mapping[str, Any]) -> None:
-    """Raise :class:`CommandCallError` unless *method* takes *params*."""
+    """Raise :class:`CommandCallError` unless *method* takes *params*.
+
+    A ``plugin.*`` method passes: a plugin registers it when it loads, so
+    no generated binding can list it.
+    """
+    if method.startswith(PLUGIN_PREFIX):
+        return
     command = COMMANDS.get(method)
     if command is None:
         raise CommandCallError(

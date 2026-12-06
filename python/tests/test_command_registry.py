@@ -57,6 +57,10 @@ def test_unknown_method_is_refused() -> None:
         check_call("scene.teleport", {})
 
 
+def test_plugin_commands_pass_unchecked() -> None:
+    check_call("plugin.demo.echo", {"anything": 1})
+
+
 def test_unknown_and_missing_params_are_refused() -> None:
     with pytest.raises(CommandCallError, match="speed: unknown parameter"):
         check_call("scene.seek_frame", {"index": 0, "speed": 2})

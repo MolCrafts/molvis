@@ -339,6 +339,7 @@ export function attachStageHost(
       const result = exportFrame(app.world.sceneIndex, {
         format,
         filename: suggestedName,
+        sourceFrame: app.frame ?? undefined,
       });
       const blob = new Blob([result.content as BlobPart], {
         type: result.mime,

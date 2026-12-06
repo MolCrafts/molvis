@@ -11,7 +11,6 @@ import {
   type EntityType,
   MetaRegistry,
 } from "./entity_source";
-import { encodePickingColor } from "./picker";
 import { makeSelectionKey } from "./selection_manager";
 
 // ============ Registration Options ============
@@ -116,8 +115,6 @@ export class ImpostorState {
       }
     }
 
-    const hasPreBuiltPicking = buffers.has("instancePickingColor");
-
     for (const [name, data] of buffers) {
       const desc = this.buffers.get(name);
       if (desc) {
@@ -126,20 +123,6 @@ export class ImpostorState {
             ? data
             : data.subarray(0, desc.data.length),
         );
-      }
-    }
-
-    // Every picking color carries a render slot. The owning state resolves it
-    // to a logical ID, including compressed frames and multi-order bonds.
-    // Reuse prebuilt colors to avoid encoding them a second time.
-    if (!hasPreBuiltPicking) {
-      const pickBuf = this.buffers.get("instancePickingColor");
-      if (pickBuf) {
-        for (let i = 0; i < frameCount; i++) {
-          const pCol = encodePickingColor(i);
-          const offset = i * 4;
-          pickBuf.data.set(pCol, offset);
-        }
       }
     }
 
@@ -273,7 +256,6 @@ export class ImpostorState {
     }
 
     for (let s = 0; s < subCount; s++) {
-      this.writePickingColor(firstEditIndex + s, firstAbsIndex + s);
       this.indexToId.set(firstEditIndex + s, id);
     }
     this.idToIndex.set(id, firstEditIndex);
@@ -391,12 +373,6 @@ export class ImpostorState {
           oldAbs.map((a) => a - subCount),
         );
       }
-
-      // Picking colors encode absIndex — rewrite for the moved block.
-      const newAbsBase = this.frameOffset + newEditIdx;
-      for (let s = 0; s < otherSubCount; s++) {
-        this.writePickingColor(newEditIdx + s, newAbsBase + s);
-      }
     }
 
     this.count -= subCount;
@@ -475,13 +451,6 @@ export class ImpostorState {
       desc.data = newData;
     }
     this.capacity = newCapacity;
-  }
-
-  private writePickingColor(_editIndex: number, absIndex: number): void {
-    const pickBuf = this.buffers.get("instancePickingColor");
-    if (!pickBuf) return;
-    const pCol = encodePickingColor(absIndex);
-    pickBuf.data.set(pCol, absIndex * 4);
   }
 
   /**

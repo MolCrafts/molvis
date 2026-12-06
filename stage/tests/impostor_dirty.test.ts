@@ -8,7 +8,7 @@ function makeState(): ImpostorState {
     { name: "matrix", stride: 16 },
     { name: "instanceData", stride: 4 },
     { name: "instanceColor", stride: 4 },
-    { name: "instancePickingColor", stride: 4 },
+    { name: "instanceStyle", stride: 4 },
   ]);
 }
 
@@ -27,7 +27,7 @@ describe("ImpostorState dirty tracking", () => {
     expect(s.isBufferDirty("instanceData")).toBe(true);
     // Unchanged buffers must NOT be re-uploaded — this is the optimization.
     expect(s.isBufferDirty("instanceColor")).toBe(false);
-    expect(s.isBufferDirty("instancePickingColor")).toBe(false);
+    expect(s.isBufferDirty("instanceStyle")).toBe(false);
   });
 
   it("markAllDirty flags every buffer", () => {
@@ -35,7 +35,7 @@ describe("ImpostorState dirty tracking", () => {
     s.markAllDirty();
     expect(s.isAllDirty).toBe(true);
     expect(s.isBufferDirty("instanceColor")).toBe(true);
-    expect(s.isBufferDirty("instancePickingColor")).toBe(true);
+    expect(s.isBufferDirty("instanceStyle")).toBe(true);
   });
 
   it("a pending full upload wins over a partial mark", () => {

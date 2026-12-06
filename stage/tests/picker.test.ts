@@ -1,65 +1,63 @@
+import { Effect } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
 import {
-  decodePickingColor,
-  encodePickingColor,
-  MAX_PICK_INSTANCE,
-} from "../src/picker";
+  ATOM_IMPOSTOR_SPEC,
+  BOND_IMPOSTOR_SPEC,
+} from "../src/artist/material_spec";
+import { decodePickId, MAX_PICK_ID, splitPickBase } from "../src/picker";
+import { registerImpostorShaders } from "../src/shaders/impostor";
 
-/** Mirror the RGBA8 render target: each normalized channel lands as a byte. */
-function toBytes(rgba: readonly number[]): Uint8Array {
-  return Uint8Array.from(rgba, (c) => Math.round(c * 255));
+/**
+ * The picking shader writes `base + gl_InstanceID + 1` as four bytes, most
+ * significant first. This mirrors it.
+ */
+function rendered(id: number): Uint8Array {
+  return Uint8Array.of(
+    id >>> 24,
+    (id >>> 16) & 255,
+    (id >>> 8) & 255,
+    id & 255,
+  );
 }
 
-/** The picking shader writes the mesh's layer into the first channel. */
-function rendered(layer: number, instance: number): Uint8Array {
-  const bytes = toBytes(encodePickingColor(instance));
-  bytes[0] = layer;
-  return bytes;
-}
-
-describe("picking color encoding", () => {
-  it("distinguishes instances past one million atoms", () => {
-    const beyond = 1_048_576 + 5;
-    expect(decodePickingColor(rendered(1, beyond))).toEqual({
-      layer: 1,
-      instance: beyond,
-    });
-    expect(decodePickingColor(rendered(1, 5))).toEqual({
-      layer: 1,
-      instance: 5,
-    });
-  });
-
-  it("keeps layers apart at the same instance", () => {
-    expect(decodePickingColor(rendered(2, 0))).toEqual({
-      layer: 2,
-      instance: 0,
-    });
-    expect(decodePickingColor(rendered(255, 0))).toEqual({
-      layer: 255,
-      instance: 0,
-    });
-  });
-
-  it("leaves the layer channel to the shader", () => {
-    expect(encodePickingColor(MAX_PICK_INSTANCE)[0]).toBe(0);
-  });
-
-  it("round-trips the largest encodable instance", () => {
-    expect(MAX_PICK_INSTANCE).toBe(2 ** 24 - 1);
-    expect(decodePickingColor(rendered(3, MAX_PICK_INSTANCE))).toEqual({
-      layer: 3,
-      instance: MAX_PICK_INSTANCE,
-    });
-  });
-
-  it("rejects an instance it cannot encode instead of aliasing it", () => {
-    expect(() => encodePickingColor(MAX_PICK_INSTANCE + 1)).toThrow(RangeError);
-    expect(() => encodePickingColor(-1)).toThrow(RangeError);
+describe("32-bit pick ids", () => {
+  it("round-trips ids across the whole 32-bit range", () => {
+    for (const id of [
+      1,
+      255,
+      2 ** 24 - 1,
+      2 ** 24,
+      2 ** 24 + 7,
+      3e9,
+      MAX_PICK_ID,
+    ]) {
+      expect(decodePickId(rendered(id))).toBe(id);
+    }
+    expect(MAX_PICK_ID).toBe(2 ** 32 - 1);
   });
 
   it("decodes the cleared background as no hit", () => {
-    expect(decodePickingColor(new Uint8Array([0, 0, 0, 0]))).toBeNull();
-    expect(decodePickingColor(new Uint8Array([0, 0, 0, 7]))).toBeNull();
+    expect(decodePickId(new Uint8Array(4))).toBeNull();
+  });
+
+  it("passes a base to the shader as two exact 16-bit halves", () => {
+    for (const base of [0, 65_535, 65_536, 2 ** 24 + 3, MAX_PICK_ID - 1]) {
+      const [hi, lo] = splitPickBase(base);
+      expect(hi * 65_536 + lo).toBe(base);
+      expect(hi).toBeLessThan(65_536);
+      expect(lo).toBeLessThan(65_536);
+    }
+  });
+
+  it("derives the id from the draw, not a per-instance buffer", () => {
+    registerImpostorShaders();
+    for (const shader of ["sphereImpostor", "bondImpostor"]) {
+      const vertex = Effect.ShadersStore[`${shader}VertexShader`];
+      expect(vertex).toContain("gl_InstanceID");
+      expect(vertex).not.toContain("instancePickingColor");
+    }
+    for (const spec of [ATOM_IMPOSTOR_SPEC, BOND_IMPOSTOR_SPEC]) {
+      expect(JSON.stringify(spec)).not.toContain("instancePickingColor");
+    }
   });
 });

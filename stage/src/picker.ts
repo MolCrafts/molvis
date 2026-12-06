@@ -54,13 +54,12 @@ function pickRibbonAt(
 }
 
 /**
- * Picking IDs fill one RGBA8 texel: the first byte is the mesh's picking
- * layer (written by the shader from `uPickLayer`, see {@link PickLayers}),
- * the other three a 24-bit render-instance index baked into the instance
- * buffer. Layer 0 is reserved so a cleared texel always means "no hit".
+ * Picking ids fill one RGBA8 texel as a 32-bit integer. The shader writes
+ * `base + gl_InstanceID + 1`: each mesh in the pass owns an id range from
+ * {@link PickLayers}, and the draw itself supplies the render instance, so no
+ * per-instance buffer carries it. Id 0 is the cleared background.
  */
-const PICK_INSTANCE_BITS = 24;
-export const MAX_PICK_INSTANCE = 2 ** PICK_INSTANCE_BITS - 1;
+export const MAX_PICK_ID = 2 ** 32 - 1;
 
 export interface NormalizedPickPoint {
   x: number;
@@ -124,8 +123,8 @@ class IdPassPickerBackend implements PickerBackend {
   private readonly objects: () => readonly MolecularObject[];
   private scene: Scene;
   private readonly layers = new PickLayers();
-  /** Layer number of each mesh in the current pass, read on bind. */
-  private layerOf = new Map<AbstractMesh, number>();
+  /** Base id of each mesh in the current pass, read on bind. */
+  private baseOf = new Map<AbstractMesh, number>();
   private pickingTexture: RenderTargetTexture | null = null;
   private _pickingEnabled = false;
   private _pickInProgress = false;
@@ -193,11 +192,11 @@ class IdPassPickerBackend implements PickerBackend {
         buffer.byteLength,
       );
 
-      const decoded = decodePickingColor(data);
-      if (!decoded) return { type: "empty" };
-      const thinId = decoded.instance;
-      const layer = this.layers.resolve(decoded.layer);
-      if (!layer) return { type: "empty" };
+      const id = decodePickId(data);
+      if (id === null) return { type: "empty" };
+      const picked = this.layers.resolve(id);
+      if (!picked) return { type: "empty" };
+      const { layer, instance: thinId } = picked;
       const { object, mesh } = layer;
 
       const meta =
@@ -276,9 +275,15 @@ class IdPassPickerBackend implements PickerBackend {
             "instanceData",
             "instanceColor",
             "instanceStyle",
-            "instancePickingColor",
           ],
-          uniforms: ["view", "projection", "uPickingEnabled", "uPickLayer"],
+          uniforms: [
+            "view",
+            "projection",
+            "uPickingEnabled",
+            "uPickBaseHi",
+            "uPickBaseLo",
+          ],
+          defines: ["#define PICKING"],
         },
       );
       this.atomPickingMaterial.backFaceCulling = false;
@@ -286,10 +291,9 @@ class IdPassPickerBackend implements PickerBackend {
       this.atomPickingMaterial.disableDepthWrite = false;
 
       this.atomPickingMaterial.onBindObservable.add((mesh) => {
-        this.atomPickingMaterial?.setFloat(
-          "uPickLayer",
-          this.layerOf.get(mesh) ?? 0,
-        );
+        const [hi, lo] = splitPickBase(this.baseOf.get(mesh) ?? 0);
+        this.atomPickingMaterial?.setFloat("uPickBaseHi", hi);
+        this.atomPickingMaterial?.setFloat("uPickBaseLo", lo);
         this.atomPickingMaterial?.setMatrix("view", this.scene.getViewMatrix());
         this.atomPickingMaterial?.setMatrix(
           "projection",
@@ -313,9 +317,15 @@ class IdPassPickerBackend implements PickerBackend {
             "instanceColor0",
             "instanceColor1",
             "instanceSplit",
-            "instancePickingColor",
           ],
-          uniforms: ["view", "projection", "uPickingEnabled", "uPickLayer"],
+          uniforms: [
+            "view",
+            "projection",
+            "uPickingEnabled",
+            "uPickBaseHi",
+            "uPickBaseLo",
+          ],
+          defines: ["#define PICKING"],
         },
       );
       this.bondPickingMaterial.backFaceCulling = false;
@@ -323,10 +333,9 @@ class IdPassPickerBackend implements PickerBackend {
       this.bondPickingMaterial.disableDepthWrite = false;
 
       this.bondPickingMaterial.onBindObservable.add((mesh) => {
-        this.bondPickingMaterial?.setFloat(
-          "uPickLayer",
-          this.layerOf.get(mesh) ?? 0,
-        );
+        const [hi, lo] = splitPickBase(this.baseOf.get(mesh) ?? 0);
+        this.bondPickingMaterial?.setFloat("uPickBaseHi", hi);
+        this.bondPickingMaterial?.setFloat("uPickBaseLo", lo);
         this.bondPickingMaterial?.setMatrix("view", this.scene.getViewMatrix());
         this.bondPickingMaterial?.setMatrix(
           "projection",
@@ -348,8 +357,8 @@ class IdPassPickerBackend implements PickerBackend {
 
     const texture = this.pickingTexture;
     texture.renderList = [];
-    this.layerOf = new Map();
-    for (const { layer, target, mesh } of this.layers.assign(this.objects())) {
+    this.baseOf = new Map();
+    for (const { base, target, mesh } of this.layers.assign(this.objects())) {
       const material =
         target === PICK_TARGET.atom
           ? this.atomPickingMaterial
@@ -357,7 +366,7 @@ class IdPassPickerBackend implements PickerBackend {
       if (!material) continue;
       texture.renderList.push(mesh);
       texture.setMaterialForRendering(mesh, material);
-      this.layerOf.set(mesh, layer);
+      this.baseOf.set(mesh, base);
     }
 
     this.pickingTexture.render(false, false);
@@ -444,48 +453,20 @@ export class Picker {
   }
 }
 
-function checkPickInstance(instance: number): void {
-  if (
-    !Number.isInteger(instance) ||
-    instance < 0 ||
-    instance > MAX_PICK_INSTANCE
-  ) {
-    throw new RangeError(
-      `Picking instance ${instance} is outside 0..${MAX_PICK_INSTANCE}`,
-    );
-  }
-}
-
-/** Encode a render instance as a normalized RGBA color (layer byte 0). */
-export function encodePickingColor(
-  instance: number,
-): [number, number, number, number] {
-  const out = new Float32Array(4);
-  encodePickingColorInto(instance, out, 0);
-  return [out[0], out[1], out[2], out[3]];
+/**
+ * Decode one RGBA8 picking texel: the shader writes the 32-bit pick id most
+ * significant byte first. `null` for the cleared background (id 0).
+ */
+export function decodePickId(rgba: ArrayLike<number>): number | null {
+  const id =
+    ((rgba[0] << 24) | (rgba[1] << 16) | (rgba[2] << 8) | rgba[3]) >>> 0;
+  return id === 0 ? null : id;
 }
 
 /**
- * Write a render instance's picking color into `out` at `offset`.
- * Zero-allocation variant for hot buffer-building loops.
+ * A layer's base id as the two 16-bit halves the shader rebuilds it from;
+ * a float uniform holds each half exactly.
  */
-export function encodePickingColorInto(
-  instance: number,
-  out: Float32Array,
-  offset: number,
-): void {
-  checkPickInstance(instance);
-  out[offset] = 0;
-  out[offset + 1] = ((instance >>> 16) & 0xff) / 255.0;
-  out[offset + 2] = ((instance >>> 8) & 0xff) / 255.0;
-  out[offset + 3] = (instance & 0xff) / 255.0;
-}
-
-/** Decode one RGBA8 picking texel; `null` for the background (layer 0). */
-export function decodePickingColor(
-  rgba: ArrayLike<number>,
-): { layer: number; instance: number } | null {
-  const layer = rgba[0];
-  if (layer === 0) return null;
-  return { layer, instance: (rgba[1] << 16) | (rgba[2] << 8) | rgba[3] };
+export function splitPickBase(base: number): [hi: number, lo: number] {
+  return [Math.floor(base / 65_536), base % 65_536];
 }

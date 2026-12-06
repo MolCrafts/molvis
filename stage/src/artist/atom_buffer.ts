@@ -8,7 +8,6 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { viewAtomCoords } from "../io/atom_coords";
-import { encodePickingColorInto } from "../picker";
 import { isMetalElement } from "../system/elements";
 import { buildCategoricalColorLookup, type LinearRGB } from "./palette";
 import type { RepresentationStyle } from "./representation";
@@ -89,7 +88,6 @@ export function buildAtomBuffers(
   const atomColor = new Float32Array(atomCount * 4);
   // x = normally visible, y = reveal highlight, z = pick while hidden.
   const atomStyle = new Float32Array(atomCount * 4);
-  const atomPick = new Float32Array(atomCount * 4);
 
   const styleCache = new Map<string, CachedAtomStyle>();
   const typeColorLookup =
@@ -158,9 +156,6 @@ export function buildAtomBuffers(
       atomColor[idx4 + 3] = visible ? style.a : 0.2;
     }
 
-    // Picking color (zero-allocation write)
-    encodePickingColorInto(written, atomPick, idx4);
-
     atomStyle[idx4] =
       representation.atomVisibility === "all" ||
       representation.atomVisibility === "tube-joints" ||
@@ -180,7 +175,6 @@ export function buildAtomBuffers(
   buffers.set("instanceData", atomData.subarray(0, written * 4));
   buffers.set("instanceColor", atomColor.subarray(0, written * 4));
   buffers.set("instanceStyle", atomStyle.subarray(0, written * 4));
-  buffers.set("instancePickingColor", atomPick.subarray(0, written * 4));
   return {
     buffers,
     instanceMap: instanceMap?.subarray(0, written),

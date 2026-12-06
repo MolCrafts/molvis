@@ -499,7 +499,15 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 - [ ] 基准套件（10⁵ / 10⁶ / 10⁷ 原子：加载、首帧、旋转 fps、轨迹播放 fps、内存）进 CI 并
       记录趋势。
 - [ ] 实例数据改为 SoA、去掉未使用矩阵、在 worker 中直接生成；持久 GPU buffer + 子区更新。
-- [ ] 32-bit 拾取；高亮只更新变化的实例。
+- [x] 32-bit 拾取；高亮只更新变化的实例。
+      ——拾取 texel 现为一个 32 位 id：`PickLayers` 每次给各可见对象的原子/键 mesh 分配连续 id 区间（`base`、
+      `count`），着色器在 `#define PICKING` 下写 `base + gl_InstanceID + 1`（base 以两个精确的 16 位 float
+      uniform 传入），`decodePickId` 解码、`resolve` 二分找到层与实例；单次拾取可区分约 42.9 亿个实例
+      （原为 8 位层 × 24 位实例）。渲染槽位即 draw 的实例序号，于是删除了所有 `instancePickingColor`
+      实例缓冲（每实例省 16 字节）。高亮按 mesh 记录变化的实例，`instanceRuns` 合并为连续段，经
+      `thinInstancePartialBufferUpdate` 只上传这些段（超过 32 段时上传一个覆盖段；GPU 尚无缓冲时整体上传）。
+      测试 `picker.test.ts`、`highlighter.test.ts`、`scene/object_selection.test.ts`；另以 WebGL2 草稿脚本验证
+      四个着色器程序可编译链接、base 超过 2³¹ 时读回 id 精确。
 - [ ] 空间分块 + 剔除 + 远距 LOD。
 - [ ] 渐进累积渲染（AO、软阴影、超采样）+ 分块超大截图；修正 impostor 的 SSAO 深度来源。
 - [x] headless 在有 GPU 时使用 GPU。

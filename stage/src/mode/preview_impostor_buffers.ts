@@ -28,7 +28,6 @@ export class PreviewAtomBuffers {
   readonly instanceColor = new Float32Array(4);
   /** visible, reveal, pick-hidden, reserved. Visible stays on. */
   readonly instanceStyle = new Float32Array([1, 0, 0, 0]);
-  readonly instancePickingColor = new Float32Array(4);
 
   write(
     position: PreviewVec,
@@ -76,7 +75,6 @@ export class PreviewBondBuffers {
   readonly instanceColor1 = new Float32Array(4);
   /** Split at the midpoint: s < 0 takes color0 (the start atom). */
   readonly instanceSplit = new Float32Array(4);
-  readonly instancePickingColor = new Float32Array(4);
 
   /**
    * @returns false when the endpoints coincide. The caller hides the bond

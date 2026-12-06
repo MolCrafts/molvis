@@ -1,4 +1,5 @@
 import { Color3, Color4, type Mesh, type Scene } from "@babylonjs/core";
+import { instanceRuns, uploadInstanceRuns } from "./artist/instance_runs";
 import type { MolecularObject } from "./scene/molecular_object";
 import { parseSelectionKey, type SelectionState } from "./selection_manager";
 
@@ -29,11 +30,11 @@ export class Highlighter {
     highlightColor: null,
   };
   private previewKeys: Set<string> = new Set();
-  // Meshes whose CPU-side buffers changed since the last flush. Every edit in
-  // a highlight pass lands in these sets and is uploaded once per mesh per
-  // buffer by `flushPendingBuffers` — never one GPU upload per atom.
-  private pendingColorMeshes = new Set<Mesh>();
-  private pendingStyleMeshes = new Set<Mesh>();
+  // Instances whose CPU-side colors / style changed since the last flush, by
+  // mesh. `flushPendingBuffers` uploads just those instances, in contiguous
+  // runs — never the whole buffer, never one GPU call per atom.
+  private pendingColor = new Map<Mesh, Set<number>>();
+  private pendingStyle = new Map<Mesh, Set<number>>();
 
   /** The object whose impostor layers this highlighter tints. */
   private readonly object: MolecularObject;
@@ -201,23 +202,32 @@ export class Highlighter {
       buffer[offset + 1] = color.g;
       buffer[offset + 2] = color.b;
     }
-    this.pendingColorMeshes.add(mesh);
+    markPending(this.pendingColor, mesh, thinIndex);
     this.setHiddenAtomReveal(mesh, thinIndex, 0);
     this.thinOriginalColors.delete(key);
   }
 
   private flushPendingBuffers(): void {
-    for (const mesh of this.pendingColorMeshes) {
+    for (const [mesh, instances] of this.pendingColor) {
+      const runs = instanceRuns(instances);
       for (const { name, data } of this.getThinInstanceColorBuffers(mesh)) {
-        mesh.thinInstanceSetBuffer(name, data, 4, false);
+        uploadInstanceRuns(mesh, name, data, 4, runs);
       }
     }
-    this.pendingColorMeshes.clear();
-    for (const mesh of this.pendingStyleMeshes) {
+    this.pendingColor.clear();
+    for (const [mesh, instances] of this.pendingStyle) {
       const style = this.getThinInstanceStyleBuffer(mesh);
-      if (style) mesh.thinInstanceSetBuffer("instanceStyle", style, 4, false);
+      if (style) {
+        uploadInstanceRuns(
+          mesh,
+          "instanceStyle",
+          style,
+          4,
+          instanceRuns(instances),
+        );
+      }
     }
-    this.pendingStyleMeshes.clear();
+    this.pendingStyle.clear();
   }
 
   /**
@@ -258,7 +268,7 @@ export class Highlighter {
       data[offset + 2] = color[2];
       // Keep data[offset + 3] unchanged
     }
-    this.pendingColorMeshes.add(mesh);
+    markPending(this.pendingColor, mesh, thinIndex);
     this.setHiddenAtomReveal(mesh, thinIndex, 1);
   }
 
@@ -292,7 +302,7 @@ export class Highlighter {
         // Do NOT restore alpha — it is managed by the pipeline
         // (TransparentSelectionModifier, SliceModifier, globalOpacity).
       }
-      this.pendingColorMeshes.add(mesh);
+      markPending(this.pendingColor, mesh, thinIndex);
       this.setHiddenAtomReveal(mesh, thinIndex, 0);
     }
     this.flushPendingBuffers();
@@ -391,6 +401,19 @@ export class Highlighter {
     const style = this.getThinInstanceStyleBuffer(mesh);
     if (!style) return;
     style[thinIndex * 4 + 1] = reveal;
-    this.pendingStyleMeshes.add(mesh);
+    markPending(this.pendingStyle, mesh, thinIndex);
   }
+}
+
+function markPending(
+  pending: Map<Mesh, Set<number>>,
+  mesh: Mesh,
+  instance: number,
+): void {
+  let instances = pending.get(mesh);
+  if (!instances) {
+    instances = new Set();
+    pending.set(mesh, instances);
+  }
+  instances.add(instance);
 }

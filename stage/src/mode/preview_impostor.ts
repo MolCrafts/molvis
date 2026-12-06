@@ -146,7 +146,6 @@ export class PreviewManager {
     this.flush(mesh, "instanceData", buffers.instanceData, 4);
     this.flush(mesh, "instanceColor", buffers.instanceColor, 4);
     this.flush(mesh, "instanceStyle", buffers.instanceStyle, 4);
-    this.flush(mesh, "instancePickingColor", buffers.instancePickingColor, 4);
   }
 
   private flushBond(mesh: Mesh): void {
@@ -157,7 +156,6 @@ export class PreviewManager {
     this.flush(mesh, "instanceColor0", buffers.instanceColor0, 4);
     this.flush(mesh, "instanceColor1", buffers.instanceColor1, 4);
     this.flush(mesh, "instanceSplit", buffers.instanceSplit, 4);
-    this.flush(mesh, "instancePickingColor", buffers.instancePickingColor, 4);
   }
 
   /**

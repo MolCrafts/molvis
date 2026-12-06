@@ -10,7 +10,6 @@ const SPHERE_VERTEX = `
     attribute vec4 instanceData; // x, y, z, radius
     attribute vec4 instanceColor;        // r, g, b, a
     attribute vec4 instanceStyle;        // visible, reveal highlight, pick-hidden, reserved
-    attribute vec4 instancePickingColor; // r, g, b, a (Encoded ID)
 
     // Uniforms
     uniform mat4 worldViewProjection;
@@ -23,6 +22,23 @@ const SPHERE_VERTEX = `
     varying vec4 vColor;
     varying vec4 vStyle;
     varying vec4 vPickingColor;
+
+    #ifdef PICKING
+    // Pick id = layer base (two exact 16-bit halves) + draw instance + 1,
+    // written most significant byte first; 0 stays the cleared background.
+    uniform float uPickBaseHi;
+    uniform float uPickBaseLo;
+    vec4 pickColor() {
+        uint id = ((uint(uPickBaseHi) << 16u) | uint(uPickBaseLo))
+            + uint(gl_InstanceID) + 1u;
+        return vec4(
+            float(id >> 24u),
+            float((id >> 16u) & 255u),
+            float((id >> 8u) & 255u),
+            float(id & 255u)
+        ) / 255.0;
+    }
+    #endif
     varying vec3 vSphereCenter; // View space
     varying float vSphereRadius;
     varying float vOuterRadius;
@@ -51,7 +67,11 @@ const SPHERE_VERTEX = `
         vUV = uv;
         vColor = instanceColor;
         vStyle = instanceStyle;
-        vPickingColor = instancePickingColor;
+        #ifdef PICKING
+        vPickingColor = pickColor();
+        #else
+        vPickingColor = vec4(0.0);
+        #endif
         vSphereCenter = centerView;
         vSphereRadius = radius;
         vOuterRadius = outerRadius;
@@ -68,7 +88,6 @@ precision highp float;
 // Uniforms
 uniform mat4 projection;
 uniform float uPickingEnabled; // 1.0 = Picking Mode
-uniform float uPickLayer; // picking layer number, 1..255
 
 // Lighting Uniforms (MUST be view-space, normalized)
 uniform vec3 lightDir;
@@ -145,7 +164,7 @@ void main() {
     // Picking Mode Output
     if (uPickingEnabled > 0.5) {
         if (vStyle.x < 0.5 && vStyle.z < 0.5) discard;
-        gl_FragColor = vec4(uPickLayer / 255.0, vPickingColor.gba);
+        gl_FragColor = vPickingColor;
         return;
     }
 
@@ -208,7 +227,6 @@ const BOND_VERTEX = `
     attribute vec4 instanceColor0; // r, g, b, a
     attribute vec4 instanceColor1; // r, g, b, a
     attribute vec4 instanceSplit;  // split offset (x)
-    attribute vec4 instancePickingColor; // r, g, b, a
 
     // Uniforms
     uniform mat4 view;
@@ -220,6 +238,23 @@ const BOND_VERTEX = `
     varying vec4 vColor0;
     varying vec4 vColor1;
     varying vec4 vPickingColor;
+
+    #ifdef PICKING
+    // Pick id = layer base (two exact 16-bit halves) + draw instance + 1,
+    // written most significant byte first; 0 stays the cleared background.
+    uniform float uPickBaseHi;
+    uniform float uPickBaseLo;
+    vec4 pickColor() {
+        uint id = ((uint(uPickBaseHi) << 16u) | uint(uPickBaseLo))
+            + uint(gl_InstanceID) + 1u;
+        return vec4(
+            float(id >> 24u),
+            float((id >> 16u) & 255u),
+            float((id >> 8u) & 255u),
+            float(id & 255u)
+        ) / 255.0;
+    }
+    #endif
     varying float vSplit;
     varying vec3 vCenterView;
     varying vec3 vDirView;
@@ -276,7 +311,11 @@ const BOND_VERTEX = `
         vUV = uv;
         vColor0 = instanceColor0;
         vColor1 = instanceColor1;
-        vPickingColor = instancePickingColor;
+        #ifdef PICKING
+        vPickingColor = pickColor();
+        #else
+        vPickingColor = vec4(0.0);
+        #endif
         vSplit = instanceSplit.x;
         vCenterView = centerView;
         vDirView = dirView;
@@ -307,7 +346,6 @@ varying vec3 vPosView;
 
 uniform mat4 projection;
 uniform float uPickingEnabled; // 1.0 = Picking
-uniform float uPickLayer; // picking layer number, 1..255
 
 // Lighting Uniforms (MUST be view-space, normalized)
 uniform vec3 lightDir;
@@ -443,7 +481,7 @@ void main() {
 
     // Picking Mode Output
     if (uPickingEnabled > 0.5) {
-        gl_FragColor = vec4(uPickLayer / 255.0, vPickingColor.gba);
+        gl_FragColor = vPickingColor;
         return;
     }
 

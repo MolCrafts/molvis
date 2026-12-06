@@ -15,7 +15,6 @@ import {
 } from "../../src/artist/representation";
 import type { StyleManager } from "../../src/artist/style_manager";
 import type { AtomStyle } from "../../src/artist/theme";
-import { encodePickingColor } from "../../src/picker";
 
 function makeTypeOnlyBlock(types: string[]): Block {
   const atoms = new Block();
@@ -139,12 +138,8 @@ describe("buildAtomBuffers", () => {
     atoms.set("element", ["C", "C", "C", "C", "C", "C"]);
     const built = buildAtomBuffers(atoms, makeStyleManager());
     expect(built.instanceMap).toEqual(Uint32Array.of(2, 4));
-    const colors = built.buffers.get("instancePickingColor")!;
-    expect(Array.from(colors)).toEqual(
-      Array.from(
-        new Float32Array([...encodePickingColor(0), ...encodePickingColor(1)]),
-      ),
-    );
+    // The pick id is the render slot, which the shader reads from the draw.
+    expect(built.buffers.has("instancePickingColor")).toBe(false);
   });
 });
 

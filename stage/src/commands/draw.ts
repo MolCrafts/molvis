@@ -218,7 +218,6 @@ export class DeleteAtomCommand extends Command<void> {
       "instanceData",
       "instanceColor",
       "instanceStyle",
-      "instancePickingColor",
     ]) {
       const data = atomState.read(this.atomId, bufName);
       if (data) this.savedAtomData[bufName] = new Float32Array(data);
@@ -251,7 +250,6 @@ export class DeleteAtomCommand extends Command<void> {
           "instanceColor0",
           "instanceColor1",
           "instanceSplit",
-          "instancePickingColor",
         ]) {
           const data = bondState.readAll(bondId, bufName);
           if (data) bondData[bufName] = new Float32Array(data);
@@ -398,7 +396,6 @@ export class DeleteBondCommand extends Command<void> {
       "instanceColor0",
       "instanceColor1",
       "instanceSplit",
-      "instancePickingColor",
     ]) {
       // readAll captures every sub-instance for multi-order bonds.
       const data = bondState.readAll(this.bondId, bufName);

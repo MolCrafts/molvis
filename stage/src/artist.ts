@@ -905,7 +905,6 @@ export class Artist {
         0,
       ]),
     );
-    values.set("instancePickingColor", new Float32Array(4));
 
     await this.ensureShadersForVisibleGeometry(
       this.collectVisibleTargets({
@@ -998,8 +997,6 @@ export class Artist {
     );
 
     const values = new Map<string, Float32Array>(subBuffers);
-    // Picking color is filled by ImpostorState.writePickingColor per sub-slot.
-    values.set("instancePickingColor", new Float32Array(4 * subCount));
 
     await this.ensureShadersForVisibleGeometry(
       this.collectVisibleTargets({

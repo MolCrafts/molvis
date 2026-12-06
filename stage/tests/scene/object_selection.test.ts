@@ -67,26 +67,35 @@ describe("selection keyed by object and atom", () => {
 });
 
 describe("pick layers", () => {
-  it("gives every object's atom and bond layer its own number", async () => {
+  it("gives every object's atom and bond layer its own id range", async () => {
     const { scene, protein, ligand } = await twoObjects();
     const layers = new PickLayers();
     const assigned = layers.assign(scene.objects);
 
-    const numbers = assigned.map((l) => l.layer);
-    expect(new Set(numbers).size).toBe(numbers.length);
-    expect(numbers.every((n) => n >= 1 && n <= 255)).toBe(true);
+    // Ranges are contiguous and disjoint: each starts where the last ends.
+    let next = 0;
+    for (const layer of assigned) {
+      expect(layer.base).toBe(next);
+      expect(layer.count).toBe(layer.mesh.thinInstanceCount);
+      next += layer.count;
+    }
 
     const ligandAtoms = assigned.find(
       (l) => l.object === ligand && l.target === PICK_TARGET.atom,
     );
-    expect(ligandAtoms?.mesh).toBe(ligand.artist.atomMesh);
-    expect(layers.resolve(ligandAtoms?.layer ?? 0)?.object).toBe(ligand);
+    if (!ligandAtoms) throw new Error("no ligand atom layer");
+    expect(ligandAtoms.mesh).toBe(ligand.artist.atomMesh);
+    // The shader writes base + instance + 1; 0 is the cleared background.
+    const hit = layers.resolve(ligandAtoms.base + 1 + 1);
+    expect(hit?.layer).toBe(ligandAtoms);
+    expect(hit?.instance).toBe(1);
     expect(
       assigned.some(
         (l) => l.object === protein && l.target === PICK_TARGET.bond,
       ),
     ).toBe(true);
     expect(layers.resolve(0)).toBeUndefined();
+    expect(layers.resolve(next + 1)).toBeUndefined();
   });
 
   it("skips hidden objects", async () => {

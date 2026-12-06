@@ -361,12 +361,10 @@ describe("buildBondBuffers with bond order", () => {
     const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 2 }]);
     const atomColor = makeAtomColor(2);
     const result = buildBondBuffers(bonds, atoms, atomColor);
-    const pick = getBuffer(result, "instancePickingColor");
-    // Logical identity is resolved through the returned instance map.
-    expect(pick[0]).toBe(pick[4]);
-    expect(pick[1]).toBe(pick[5]);
-    expect(pick[2]).toBe(pick[6]);
-    expect(pick[3]).not.toBe(pick[7]);
+    // Each sub-instance is its own render slot (the shader's pick id); the
+    // instance map resolves both slots to the one logical bond.
+    expect(result!.instanceCount).toBe(2);
+    expect(result!.buffers.has("instancePickingColor")).toBe(false);
     expect(Array.from(result!.instanceMap)).toEqual([0, 0]);
   });
 

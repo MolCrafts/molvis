@@ -15,10 +15,16 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
 - Every `MolecularObject` has its own SceneIndex, SelectionManager and
   Highlighter; an atom's scene-wide identity is `AtomRef { objectId, atomId }`.
   `MolecularScene.select` / `selectedAtoms` speak `AtomRef`s.
-- A picking texel is an 8-bit layer number (shader uniform `uPickLayer`) over
-  a 24-bit render instance (instance buffer). `PickLayers` numbers every
-  visible object's atom and bond layer per pass, so a hit carries its
-  `object`. Ribbon hits resolve the object from the mesh's ancestor `root`.
+- A picking texel is one 32-bit id, `base + gl_InstanceID + 1` (0 = no hit):
+  `PickLayers` gives every visible object's atom and bond mesh a contiguous
+  id range per pass (`base` reaches the shader as two 16-bit float uniforms,
+  `uPickBaseHi/Lo`, under `#define PICKING`), so a hit carries its `object`,
+  mesh and render slot. No instance buffer carries pick ids: a render slot
+  is the draw's instance index. Ribbon hits resolve the object from the
+  mesh's ancestor `root`.
+- Highlight edits upload only the changed instances (`instanceRuns` +
+  `uploadInstanceRuns` in `artist/instance_runs.ts`: contiguous runs via
+  `thinInstancePartialBufferUpdate`, one spanning range past 32 runs).
 - Select mode acts on the hit's object (a replace clears the others); Edit,
   Manipulate, Measure and View treat hits on non-primary objects as empty.
   The active named region belongs to the primary object.

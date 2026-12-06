@@ -272,7 +272,7 @@ describe("frameUpdateKind", () => {
     expect(decision.kind).toBe("position");
   });
 
-  it("classifies origin-sentinel occupancy changes as full, including reverse", () => {
+  it("classifies unplaced-atom occupancy changes as full, including reverse", () => {
     const f0 = buildFrame([
       { x: 1.4, y: 0, z: 0, element: "C" },
       { x: 2.8, y: 0, z: 0, element: "C" },

@@ -247,7 +247,8 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       无 `id` 列的块用按行位置的 `RemoveRows`）。molvis：`SceneIndex.topology` 即 molrs
       `IdGraph`（编辑池位置写入的 `incident`/`endpoints` 经它；重注册同一键 ID 不再残留在旧原子上，
       `stage/tests/scene_index.test.ts`），`topology.ts` 删除。
-      帧变化：molrs `origin_placeholders`、`FrameChange::with_occupancy`（molpack 占位哨兵）
+      帧变化：molrs `unplaced_atoms`（WASM `unplacedAtoms`，绘制也用它；`occupancy.ts` 删除）、
+      `FrameChange::with_occupancy`（molpack 未放置原子）
       与 `between_revisions`（存储段更新 ID），WASM `frameChange(prev, next, occupancy)` /
       `frameChangeByRevision`：`frame_diff.ts` 删除，`system/trajectory.ts` 的
       `frameUpdateKind` 直接调用（`stage/tests/system/frame_update_kind.test.ts`）。

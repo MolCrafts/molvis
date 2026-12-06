@@ -94,7 +94,7 @@ describe("buildAtomBuffers", () => {
     expect(readColor(first, 1)).toEqual(readColor(second, 0));
   });
 
-  it("omits a pile of exact-origin sentinels from GPU instances", () => {
+  it("omits atoms parked at the origin from GPU instances", () => {
     const atoms = new Block();
     atoms.set("x", new Float64Array([1.4, 2.8, 0, 0, 0, 0]));
     atoms.set("y", new Float64Array(6));
@@ -108,7 +108,7 @@ describe("buildAtomBuffers", () => {
     expect(data[4]).toBeCloseTo(2.8);
   });
 
-  it("re-judges origin sentinels when the frame's coordinates are rewritten in place", () => {
+  it("re-judges unplaced atoms when the frame's coordinates are rewritten in place", () => {
     const frame = new Frame();
     const atoms = new Block();
     atoms.set("x", new Float64Array([1.4, 2.8, 0, 0]));
@@ -128,7 +128,7 @@ describe("buildAtomBuffers", () => {
     expect(rebuilt.instanceMap).toBeUndefined();
   });
 
-  it("encodes render slots when origin sentinels precede occupied atoms", () => {
+  it("encodes render slots when unplaced atoms precede placed ones", () => {
     const atoms = new Block();
     atoms.set("x", Float64Array.of(0, 0, 1.4, 0, 2.8, 0));
     atoms.set("y", new Float64Array(6));
@@ -199,8 +199,8 @@ describe("refreshAtomPositions", () => {
     expect(Array.from(instanceData)).toEqual([1, 2, 3, 0.5]);
   });
 
-  it("reads each slot's own row when origin sentinels were compacted out", () => {
-    // Rows 0, 1, 3, 5 are origin sentinels; the full build kept rows 2 and 4
+  it("reads each slot's own row when unplaced atoms were compacted out", () => {
+    // Rows 0, 1, 3, 5 are unplaced; the full build kept rows 2 and 4
     // in render slots 0 and 1.
     const { instanceData, state } = makeAtomState(2, [2, 4]);
     refreshAtomPositions(

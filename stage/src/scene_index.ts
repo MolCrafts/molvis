@@ -26,7 +26,7 @@ export interface RegisterAtomFrameOptions {
   mesh: Mesh;
   block: Block;
   buffers: Map<string, Float32Array>;
-  /** Render instance → original atom row when occupancy dropped sentinels. */
+  /** Render instance → original atom row when unplaced atoms were dropped. */
   instanceMap?: Uint32Array;
 }
 

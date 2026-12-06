@@ -1,6 +1,6 @@
 import { Color3 } from "@babylonjs/core";
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Block } from "@molcrafts/molvis-core/molrs";
+import { type Block, unplacedAtoms } from "@molcrafts/molvis-core/molrs";
 import { readAtomTypeKeys } from "../atom_type";
 import {
   COLOR_OVERRIDE_B,
@@ -10,7 +10,6 @@ import {
 import { viewAtomCoords } from "../io/atom_coords";
 import { encodePickingColorInto, PICK_TARGET } from "../picker";
 import { isMetalElement } from "../system/elements";
-import { shouldSkipOriginSentinels } from "../system/occupancy";
 import { buildCategoricalColorLookup, type LinearRGB } from "./palette";
 import type { StyleManager } from "./style_manager";
 
@@ -44,7 +43,7 @@ interface CachedAtomStyle {
  */
 export interface AtomBufferBuild {
   buffers: Map<string, Float32Array>;
-  /** Render instance → original atom row when origin sentinels were dropped. */
+  /** Render instance → original atom row when unplaced atoms were dropped. */
   instanceMap?: Uint32Array;
 }
 
@@ -101,25 +100,14 @@ export function buildAtomBuffers(
   const radiusScale = options?.radiusScale ?? 1.0;
   const visibleArr = options?.visible;
   const representation = styleManager.getRepresentation();
-  // Counted on every build: a frame's coordinates may be rewritten in place.
-  const dropSentinels = shouldSkipOriginSentinels(
-    xCoords,
-    yCoords,
-    zCoords,
-    atomCount,
-  );
-  const instanceMap = dropSentinels ? new Uint32Array(atomCount) : undefined;
+  // Judged on every build: a frame's coordinates may be rewritten in place.
+  const unplaced = unplacedAtoms(xCoords, yCoords, zCoords);
+  const dropUnplaced = unplaced.includes(1);
+  const instanceMap = dropUnplaced ? new Uint32Array(atomCount) : undefined;
   let written = 0;
 
   for (let i = 0; i < atomCount; i++) {
-    if (
-      dropSentinels &&
-      xCoords[i] === 0 &&
-      yCoords[i] === 0 &&
-      zCoords[i] === 0
-    ) {
-      continue;
-    }
+    if (unplaced[i] === 1) continue;
     // Always resolve style for radius (and fallback color)
     const style = resolveAtomStyle(
       i,
@@ -216,8 +204,8 @@ export function refreshAtomPositions(
   z: ArrayLike<number>,
   atomState: {
     getTotalCount(): number;
-    /** Atom row drawn in a render slot (differs from the slot once origin
-     *  sentinels are compacted out of the full build). */
+    /** Atom row drawn in a render slot (differs from the slot once unplaced
+     *  atoms are compacted out of the full build). */
     getIdByIndex(slot: number): number | undefined;
     uploadBuffer(name: string): void;
     buffers: Map<string, { data: Float32Array }>;

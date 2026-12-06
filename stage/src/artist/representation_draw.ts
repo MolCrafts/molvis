@@ -50,19 +50,19 @@ function readElements(atomsBlock: Block): string[] | undefined {
     : undefined;
 }
 
-// Origin-sentinel dropping is a molpack convention (see system/occupancy.ts):
+// Dropping unplaced atoms is a molpack convention (molrs `unplacedAtoms`):
 // it hides rows from the canvas, so it must not be silent. Announce the first
 // time (per app) the heuristic starts hiding rows, naming the count. Dedupe on
 // the dropping/not-dropping transition so scrubbing a growth trajectory does
 // not spam the status bar every frame.
-const lastSentinelDrop = new WeakMap<MolvisApp, number>();
+const lastUnplacedDrop = new WeakMap<MolvisApp, number>();
 
-function announceOriginSentinelDrop(app: MolvisApp, dropped: number): void {
-  const wasDropping = (lastSentinelDrop.get(app) ?? 0) > 0;
-  lastSentinelDrop.set(app, dropped);
+function announceUnplacedDrop(app: MolvisApp, dropped: number): void {
+  const wasDropping = (lastUnplacedDrop.get(app) ?? 0) > 0;
+  lastUnplacedDrop.set(app, dropped);
   if (dropped > 0 && !wasDropping) {
     app.events.emit("status-message", {
-      text: `Hiding ${dropped} unplaced origin-sentinel atom(s) parked at (0,0,0) — molpack convention.`,
+      text: `Hiding ${dropped} unplaced atom(s) parked at (0,0,0) — molpack convention.`,
       type: "info",
     });
   }
@@ -107,7 +107,7 @@ export async function drawAtomsRepresentation(
 
   const built = buildAtomBuffers(atomsBlock, host.app.styleManager, options);
 
-  announceOriginSentinelDrop(
+  announceUnplacedDrop(
     host.app,
     built.instanceMap ? atomsBlock.nRows - built.instanceMap.length : 0,
   );

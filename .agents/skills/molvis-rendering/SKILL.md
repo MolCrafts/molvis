@@ -36,8 +36,8 @@ Current public behavior is documented in
 
 ## Update versus rebuild
 
-`classifyFrameTransition` in `stage/src/system/frame_diff.ts` decides the
-pipeline pass's `changeKind`.
+`frameUpdateKind` in `stage/src/system/trajectory.ts` (molrs `frameChange`)
+decides the pipeline pass's `changeKind`.
 
 - `position`: update existing buffers only. Do not register Frames again or
   recreate `ImpostorState`.

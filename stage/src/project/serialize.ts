@@ -10,6 +10,7 @@
 import type { MolvisApp } from "../app";
 import { getCameraProjection, readCameraPose } from "../camera/control";
 import { captureObject } from "./object_state";
+import { captureOverlays } from "./overlay_state";
 import {
   DATA_SOURCE_TYPE,
   MOLVIS_PROJECT_FORMAT,
@@ -60,6 +61,7 @@ export async function serializeProject(
     },
     settings: { grid: { ...app.settings.getGrid() } },
     objects: ordered,
+    overlays: captureOverlays(app),
   };
 }
 

@@ -257,7 +257,7 @@ export class VectorFieldModifier extends BaseModifier {
           name: `VectorField[${this._cfg.vxCol}]`,
         });
         this._overlayId = overlay.id;
-        object.services.overlayManager.add(overlay);
+        object.services.overlayManager.add(overlay, { derived: true });
         object.services.events.emit("overlay-added", { overlay });
       }
     });

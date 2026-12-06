@@ -10,6 +10,7 @@ import { bootstrapEmptyPipeline } from "../pipeline/empty_scene";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { upgradeProject } from "./migrate";
 import { prepareObject } from "./object_state";
+import { restoreOverlays } from "./overlay_state";
 
 /**
  * Replace the current scene with a project document. The whole document is
@@ -56,6 +57,8 @@ export async function hydrateProject(
     await created.render();
   }
   await app.applyPipeline({ fullRebuild: true });
+  // After the draw: marks resolve their atoms against the restored scene.
+  restoreOverlays(app, project.overlays);
 
   app.events.emit("representation-change", view.representation);
   app.events.emit("material-change", view.materials);

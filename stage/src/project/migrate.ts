@@ -16,6 +16,7 @@ import {
   type MolvisProject,
   type ProjectLayer,
   type ProjectObject,
+  type ProjectOverlay,
   type ProjectPipelineEntry,
   type ProjectTransform,
 } from "./types";
@@ -128,6 +129,7 @@ export function upgradeProject(document: unknown): MolvisProject {
           0,
         ),
       ],
+      overlays: [],
     };
   }
   if (!isRecord(document.settings)) {
@@ -140,6 +142,9 @@ export function upgradeProject(document: unknown): MolvisProject {
   if (new Set(objects.map((o) => o.id)).size !== objects.length) {
     throw new Error("project: object ids must be distinct");
   }
+  if (!Array.isArray(document.overlays)) {
+    throw new Error("project: overlays must be an array");
+  }
   return {
     ...head,
     settings: {
@@ -148,7 +153,21 @@ export function upgradeProject(document: unknown): MolvisProject {
       ),
     },
     objects,
+    overlays: document.overlays.map(checkOverlay),
   };
+}
+
+function checkOverlay(raw: unknown, index: number): ProjectOverlay {
+  const where = `project: overlays[${index}]`;
+  if (!isRecord(raw)) throw new Error(`${where} must be an object`);
+  if (typeof raw.type !== "string" || raw.type === "") {
+    throw new Error(`${where}.type must be a non-empty string`);
+  }
+  if (!isRecord(raw.props)) throw new Error(`${where}.props must be an object`);
+  if (typeof raw.visible !== "boolean") {
+    throw new Error(`${where}.visible must be a boolean`);
+  }
+  return { type: raw.type, props: raw.props, visible: raw.visible };
 }
 
 const IDENTITY: ProjectTransform = {

@@ -113,7 +113,8 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
 
   private _props: ResolvedProps;
   private _scene: Scene;
-  private _uiTexture: AdvancedDynamicTexture;
+  /** Fetched only when a label is drawn: the shared texture is lazy. */
+  private _labelTexture: () => AdvancedDynamicTexture;
 
   private _root: TransformNode;
   private _shapeMesh: Mesh | null = null;
@@ -132,7 +133,7 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
     id: string,
     props: ResolvedProps,
     scene: Scene,
-    uiTexture: AdvancedDynamicTexture,
+    labelTexture: () => AdvancedDynamicTexture,
     atomRadius: number,
     initialPosition: Vec3,
     labelFontSizeAuto: boolean,
@@ -140,7 +141,7 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
     this.id = id;
     this._props = props;
     this._scene = scene;
-    this._uiTexture = uiTexture;
+    this._labelTexture = labelTexture;
     this._atomRadius = atomRadius;
     this._labelFontSizeAuto = labelFontSizeAuto;
     this._root = new TransformNode(`${id}_root`, scene);
@@ -161,7 +162,7 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
   static create(
     scene: Scene,
     props: MarkAtomProps,
-    uiTexture: AdvancedDynamicTexture,
+    labelTexture: () => AdvancedDynamicTexture,
     context: MarkAtomContext,
   ): MarkAtomOverlay {
     if (!Number.isInteger(props.anchorAtomId) || props.anchorAtomId < 0) {
@@ -181,7 +182,7 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
         defaultLabelColor(scene.clearColor),
       ),
       scene,
-      uiTexture,
+      labelTexture,
       context.atomRadius,
       context.initialPosition,
       labelFontSizeAuto,
@@ -354,7 +355,7 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
     this._labelBillboard = new _LabelBillboard(
       `${this.id}_label`,
       label,
-      this._uiTexture,
+      this._labelTexture(),
     );
   }
 

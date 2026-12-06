@@ -255,7 +255,7 @@ export class RadiusOfGyrationModifier extends BaseModifier {
             },
           );
           this._centerOverlayId = overlay.id;
-          object.services.overlayManager.add(overlay);
+          object.services.overlayManager.add(overlay, { derived: true });
           object.services.events.emit("overlay-added", { overlay });
         }
       } else if (centerOverlayId) {
@@ -284,7 +284,7 @@ export class RadiusOfGyrationModifier extends BaseModifier {
           },
           object.services.world.scene,
         );
-        object.services.overlayManager.add(overlay);
+        object.services.overlayManager.add(overlay, { derived: true });
         this._sphereOverlayIds.push(overlay.id);
         object.services.events.emit("overlay-added", { overlay });
       }

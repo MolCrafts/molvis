@@ -189,7 +189,7 @@ export class TrajectoryLinesModifier extends BaseModifier {
           name: "TrajectoryLines",
         });
         this._overlayId = overlay.id;
-        object.services.overlayManager.add(overlay);
+        object.services.overlayManager.add(overlay, { derived: true });
         object.services.events.emit("overlay-added", { overlay });
       }
     });

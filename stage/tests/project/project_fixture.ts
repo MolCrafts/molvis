@@ -83,8 +83,11 @@ export function fakeApp() {
   objects.adopt(primary);
   const app = {
     ...services,
+    world: { ...services.world, sceneIndex: primary.sceneIndex },
+    scene,
     primary,
     objects,
+    syncAnchoredOverlay() {},
     system: primary.system,
     modifierPipeline: primary.pipeline,
     getBackgroundColor: () => values.background,
@@ -147,6 +150,7 @@ export function v3Project(pipeline: unknown[] = [], object = {}) {
     format: "molvis.project/v3",
     version: 3,
     settings: { grid: {} },
+    overlays: [],
     objects: [
       {
         id: "primary",

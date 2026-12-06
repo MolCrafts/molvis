@@ -12,6 +12,12 @@ replayed on top, and view state restores the camera and appearance.
 - `objects`: every `MolecularObject`, the primary first — its pipeline
   rows, named selections, representation layers, playhead `frame`, `wrap`,
   visibility and root transform.
+- `overlays`: the overlays the user added — a registered overlay type or an
+  atom mark — as `{type, props, visible}`, rebuilt after the draw through
+  `AddOverlayCommand` / `MarkAtomCommand`. Overlays a modifier draws are
+  added with `overlayManager.add(o, { derived: true })` and are not saved:
+  the pipeline rebuilds them. A type no longer registered loads with a
+  warning and is skipped.
 - Saving reads only committed state: data comes from data sources, never
   from GPU buffers or an uncommitted edit overlay.
 

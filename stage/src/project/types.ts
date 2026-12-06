@@ -149,6 +149,16 @@ export interface ProjectObject {
   wrap: boolean;
 }
 
+/**
+ * An overlay the user added: a registered overlay type or an atom mark,
+ * rebuilt from the props it was made from.
+ */
+export interface ProjectOverlay {
+  type: string;
+  props: Record<string, unknown>;
+  visible: boolean;
+}
+
 /** Scene-wide settings a project carries; device settings stay local. */
 export interface ProjectSettings {
   grid: GridConfig;
@@ -168,4 +178,6 @@ export interface MolvisProject {
   settings: ProjectSettings;
   /** The scene's objects; the first is the primary. At least one. */
   objects: ProjectObject[];
+  /** Overlays in the order they were added; derived ones are not saved. */
+  overlays: ProjectOverlay[];
 }

@@ -79,7 +79,7 @@ export class MarkAtomCommand extends Command<MarkAtomOverlay> {
     const overlay = MarkAtomOverlay.create(
       this.app.scene,
       this._props,
-      this.app.overlayManager.labelTexture,
+      () => this.app.overlayManager.labelTexture,
       context,
     );
     this._added = overlay;

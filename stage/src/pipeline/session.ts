@@ -1,4 +1,5 @@
 import type { PipelineEntry } from "./entry";
+import { SessionEventFilter } from "./session_events";
 
 /**
  * Wire category for `pipeline.list`. A session is not a modifier and not a
@@ -53,11 +54,14 @@ export class Session implements PipelineEntry {
    * @param address The controller's WebSocket URL, shown in the list.
    * @param disconnect Tears down the transport. Invoked by {@link onRemoved};
    *   removal *is* disconnection.
+   * @param events  The events the controller receives; `events.subscribe`
+   *   and `events.unsubscribe` change it.
    */
   constructor(
     public readonly id: string,
     public readonly address: string,
     private readonly disconnect: () => void,
+    public readonly events: SessionEventFilter = new SessionEventFilter(),
   ) {}
 
   get name(): string {

@@ -106,6 +106,9 @@ ev = scene.wait_for("selection_changed", timeout=30)
 scene.selection         # Selection(atom_ids=(...), bond_ids=(...))
 scene.current_mode      # "view" | "select" | "edit" | "measure" | "manipulate"
 scene.current_frame     # int
+scene.can_undo          # bool, from history_changed
+
+scene.subscribe("camera_changed")   # opt-in events; see events.list
 ```
 
 Callbacks run on the transport's asyncio thread; `wait_for` is

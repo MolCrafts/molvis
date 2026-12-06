@@ -378,7 +378,10 @@ command's params as JSON Schema; the groups are `scene.*`, `selection.*`,
 page offers over the evaluated pipeline; `measure.distance|angle|dihedral`
 measure as Measure mode does (dihedrals signed as IUPAC does); `edit.*`
 deletes atoms and bonds and sets elements and bond orders, each call one undo
-step. Plugin commands are reached by their `plugin.<id>.<name>` names. A command's description carries its key `shortcut`
+step. Plugin commands are reached by their `plugin.<id>.<name>` names. A connected controller hears canvas changes as `event.*`
+notifications — selection, mode, frame, status, the pipeline, data sources,
+objects, the undo stack and (on request) the camera; `events.list`,
+`events.subscribe` and `events.unsubscribe` choose which, per session. A command's description carries its key `shortcut`
 when it has one; `commandForKey(commands, event)` and
 `paletteCommands(commands, app)` give the page's keymap and palette.
 

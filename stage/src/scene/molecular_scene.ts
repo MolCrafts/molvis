@@ -1,3 +1,4 @@
+import { EventEmitter } from "@molcrafts/molvis-core/events";
 import type { DataSource } from "../pipeline/data_source";
 import { PipelineCancelledError } from "../pipeline/run_steps";
 import { MolecularObject, type SceneServices } from "./molecular_object";
@@ -8,16 +9,25 @@ export interface AtomRef {
   readonly atomId: number;
 }
 
+/** What {@link MolecularScene} emits as objects come and go. */
+export interface MolecularSceneEvents {
+  "object-added": { object: MolecularObject };
+  "object-removed": { id: string };
+}
+
 /**
  * The objects drawn into one canvas, in insertion order. Each object owns
  * its sources, pipeline branch, layers and transform; the scene owns their
  * lifetime and hands every new object the shared services.
  */
-export class MolecularScene {
+
+export class MolecularScene extends EventEmitter<MolecularSceneEvents> {
   private readonly byId = new Map<string, MolecularObject>();
   private nextSerial = 1;
 
-  constructor(readonly services: SceneServices) {}
+  constructor(readonly services: SceneServices) {
+    super();
+  }
 
   get objects(): readonly MolecularObject[] {
     return [...this.byId.values()];
@@ -40,6 +50,7 @@ export class MolecularScene {
       throw new Error(`Object ${object.id} is already in the scene`);
     }
     this.byId.set(object.id, object);
+    this.emit("object-added", { object });
     return object;
   }
 
@@ -130,6 +141,7 @@ export class MolecularScene {
     if (!object) return false;
     this.byId.delete(id);
     object.dispose();
+    this.emit("object-removed", { id });
     return true;
   }
 }

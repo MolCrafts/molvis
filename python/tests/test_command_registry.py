@@ -80,3 +80,16 @@ def test_undo_and_redo_go_over_rpc(scene_with_fake_transport) -> None:
     scene.undo()
     scene.redo()
     assert sent == ["history.undo", "history.redo"]
+
+
+def test_subscribe_and_unsubscribe_go_over_rpc(scene_with_fake_transport) -> None:
+    scene, sent = scene_with_fake_transport
+    scene.subscribe("camera_changed")
+    scene.unsubscribe("pipeline_*", "history_changed")
+    assert sent == ["events.subscribe", "events.unsubscribe"]
+
+
+def test_undo_state_follows_history_events(scene_with_fake_transport) -> None:
+    scene, _ = scene_with_fake_transport
+    scene.events.dispatch("event.history_changed", {"can_undo": True, "can_redo": True})
+    assert (scene.can_undo, scene.can_redo) == (True, True)

@@ -3,6 +3,7 @@ import { CommandRegistry, type CommandSpec } from "../registry";
 import { ANALYSIS_COMMANDS } from "./analysis";
 import { CAMERA_COMMANDS } from "./camera";
 import { EDIT_COMMANDS } from "./edit";
+import { EVENT_COMMANDS } from "./events";
 import { HISTORY_COMMANDS } from "./history";
 import { IO_COMMANDS } from "./io";
 import { MEASURE_COMMANDS } from "./measure";
@@ -64,6 +65,7 @@ for (const spec of [
   ...ANALYSIS_COMMANDS,
   ...MEASURE_COMMANDS,
   ...EDIT_COMMANDS,
+  ...EVENT_COMMANDS,
   ...RPC_COMMANDS,
 ]) {
   commands.register(spec);

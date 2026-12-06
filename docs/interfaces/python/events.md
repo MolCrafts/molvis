@@ -24,6 +24,30 @@ Callbacks run on the transport's asyncio thread. Do not update non-thread-safe
 notebook or GUI state directly from a long callback; hand work off to the host
 event loop.
 
+## Choose which events arrive
+
+| Event | Sent | Carries |
+|---|---|---|
+| `hello_state` | on connect | selection, mode, frame index and count |
+| `selection_changed` | by default | `atom_ids`, `bond_ids` |
+| `mode_changed` | by default | `mode` |
+| `frame_changed` | by default | `index`, `total` |
+| `status_message` | by default | `text`, `type` |
+| `pipeline_changed` | by default | `change` (`added`, `removed`, `reordered`, `scope`, `owner`, `cleared`, `restored`) and the entry or the whole list |
+| `data_source_added`, `data_source_removed` | by default | `entry`, `index` |
+| `object_added`, `object_removed` | by default | `id` (and `name` when added) |
+| `history_changed` | by default | `can_undo`, `can_redo` |
+| `camera_changed` | after `subscribe` | `alpha`, `beta`, `radius`, `target`, `position`, `up` |
+
+```python
+scene.subscribe("camera_changed")          # many per second while it moves
+scene.unsubscribe("pipeline_*", "status_message")
+```
+
+Both accept event names or prefixes ending in `*`, refuse a name that matches
+no event, and return every event the session now receives.
+`scene.send_cmd("events.list", {}, wait_for_response=True)` lists them all.
+
 ## Wait for one interaction
 
 ```python
@@ -44,6 +68,7 @@ scene.selection
 scene.current_mode
 scene.current_frame
 scene.n_frames
+scene.can_undo, scene.can_redo
 ```
 
 Call `scene.refresh_state()` only when you require an explicit frontend

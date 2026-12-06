@@ -432,7 +432,14 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       set_bond_order`（每次调用一个撤销步）。插件命令以 `plugin.<id>.<name>` 经 RPC 可达，Python 对 `plugin.*`
       放行。未做：插件注册的分析只在页面注册表中，`analysis.*` 看不到（`stage/tests/commands/rpc_coverage.test.ts`、
       `io_commands`、`analysis_commands`、`measure_edit_commands` 测试）。
-- [ ] 事件流覆盖对象、管线、数据源、相机、撤销栈；支持订阅过滤。
+- [x] 事件流覆盖对象、管线、数据源、相机、撤销栈；支持订阅过滤。
+      ——`EventForwarder` 新增 `pipeline_changed`（增删、移动、作用域、归属、清空、撤销恢复）、
+      `data_source_added/removed`、`object_added/removed`（`MolecularScene` 现在发出对象事件）、
+      `history_changed`（`can_undo/can_redo`）与 `camera_changed`（默认关闭，订阅后才发）。订阅过滤由
+      `Session` 持有的 `SessionEventFilter` 决定，`events.list/subscribe/unsubscribe` 按名称或 `前缀*`
+      修改，未知名称 -32602 且不改变状态；未连接会话时发默认事件。Python 增加 `scene.subscribe()/
+      unsubscribe()` 与 `scene.can_undo/can_redo` 缓存；绑定已重新生成，文档列出全部事件
+      （`stage/tests/transport/event_stream.test.ts`、Python `test_events`/`test_command_registry`）。
 - 验收：一个由 UI 完成的完整工作流可被录制为命令序列并在 headless 中重放得到相同截图；
   Python 中不再出现裸字符串方法名。
 

@@ -435,6 +435,56 @@
       }
     },
     {
+      "name": "events.list",
+      "title": "List events",
+      "description": "Every event the canvas can push, whether it is sent by default and whether this session receives it",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "events.subscribe",
+      "title": "Subscribe to events",
+      "description": "Receive the named events too; answers with every event this session receives",
+      "params": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "description": "Event names without `event.`, or prefixes ending in `*`"
+          }
+        },
+        "required": ["events"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "events.unsubscribe",
+      "title": "Unsubscribe from events",
+      "description": "Stop the named events; answers with every event this session still receives",
+      "params": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "description": "Event names without `event.`, or prefixes ending in `*`"
+          }
+        },
+        "required": ["events"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "history.redo",
       "title": "Redo",
       "description": "Apply the last undone edit again",

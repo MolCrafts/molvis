@@ -789,6 +789,24 @@ class Molvis(
         """Subscribe to a frontend event. See :class:`~molvis.events.EventBus`."""
         return self._events.on(event, callback)
 
+    def subscribe(self, *events: str) -> list[str]:
+        """Also receive *events* (names, or prefixes ending in ``*``).
+
+        ``camera_changed`` is off until subscribed; ``events.list`` names
+        them all. Returns every event this session now receives.
+        """
+        reply = self.send_cmd(
+            "events.subscribe", {"events": list(events)}, wait_for_response=True
+        )
+        return list(reply.get("events", [])) if isinstance(reply, dict) else []
+
+    def unsubscribe(self, *events: str) -> list[str]:
+        """Stop *events*; returns every event this session still receives."""
+        reply = self.send_cmd(
+            "events.unsubscribe", {"events": list(events)}, wait_for_response=True
+        )
+        return list(reply.get("events", [])) if isinstance(reply, dict) else []
+
     def wait_for(
         self,
         event: str,
@@ -823,6 +841,16 @@ class Molvis(
     @property
     def n_frames(self) -> int:
         return self._state.total_frames
+
+    @property
+    def can_undo(self) -> bool:
+        """Whether the canvas has a scene edit to undo."""
+        return self._state.can_undo
+
+    @property
+    def can_redo(self) -> bool:
+        """Whether the canvas has an undone edit to apply again."""
+        return self._state.can_redo
 
     @property
     def events(self) -> EventBus:

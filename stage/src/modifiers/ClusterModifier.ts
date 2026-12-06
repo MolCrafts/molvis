@@ -18,6 +18,7 @@ import {
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
+import { STYLE_CATEGORICAL } from "../pipeline/step_cache";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 import { cloneFrameWithAtoms } from "./structure_order_shared";
@@ -80,7 +81,7 @@ export class ClusterModifier extends BaseModifier {
       },
     },
     io: {
-      reads: ["atoms.x", "atoms.y", "atoms.z", "bonds"],
+      reads: ["atoms.x", "atoms.y", "atoms.z", "bonds", STYLE_CATEGORICAL],
       writes: ["atoms.*"],
       produces: ["atom-property"],
     },

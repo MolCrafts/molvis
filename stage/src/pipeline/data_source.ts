@@ -343,8 +343,15 @@ export async function composeSources(
   sources: readonly CompositionSource[],
   frameIndex: number,
 ): Promise<Frame> {
+  return composeFrames(sources, await sourceFramesAt(sources, frameIndex));
+}
+
+/** {@link composeSources} over frames already read, one per source. */
+export function composeFrames(
+  sources: readonly CompositionSource[],
+  frames: readonly Frame[],
+): Frame {
   if (sources.length === 0) return new Frame();
-  const frames = await resolveFrames(sources, frameIndex);
   if (sources.length === 1) return projectSource(sources[0], frames[0]);
 
   const blocks = new Map<string, { block: Block; broadcast: boolean }>();
@@ -423,7 +430,7 @@ export async function extendSourcesToTrajectory(
   if (sources.length === 0) return new Trajectory([new Frame()]);
   const frames: Frame[] = [];
   for (let index = 0; index < timelineLength(sources); index++) {
-    frames.push(extendFrames(await resolveFrames(sources, index)));
+    frames.push(extendFrames(await sourceFramesAt(sources, index)));
   }
   return new Trajectory(frames);
 }
@@ -483,7 +490,7 @@ function timelineLength(sources: readonly CompositionSource[]): number {
 }
 
 /** Each source's frame at `frameIndex`; unequal multi-frame lengths throw. */
-async function resolveFrames(
+export async function sourceFramesAt(
   sources: readonly CompositionSource[],
   frameIndex: number,
 ): Promise<Frame[]> {

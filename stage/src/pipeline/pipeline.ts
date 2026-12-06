@@ -5,8 +5,9 @@ import type { MolecularObject } from "../scene/molecular_object";
 import { logger } from "../utils/logger";
 import {
   type CompositionSource,
-  composeSources,
+  composeFrames,
   DataSource,
+  sourceFramesAt,
 } from "./data_source";
 import { DrawBoxModifier } from "./draw_box";
 import type { PipelineEntry } from "./entry";
@@ -25,6 +26,7 @@ import {
   isTopologyChanging,
 } from "./nato_ids";
 import { Session } from "./session";
+import { revisionOf, STYLE_CATEGORICAL, StepCache } from "./step_cache";
 import {
   createDefaultContext,
   type FrameChangeKind,
@@ -102,6 +104,10 @@ export const PipelineEvents = {
  */
 export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   private entries: PipelineEntry[] = [];
+  /** Each step's last run, reused while its inputs are unchanged. */
+  private readonly stepCache = new StepCache();
+  /** The last composed head and what it was composed from. */
+  private lastHead: { key: string; frame: Frame } | null = null;
   /** Last announced validation failure per modifier id (dedupes the event). */
   private announcedInvalid = new Map<string, string>();
   /**
@@ -344,6 +350,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       const index = this.entries.findIndex((e) => e.id === entry.id);
       if (index >= 0) {
         this.entries.splice(index, 1);
+        this.stepCache.forget(entry.id);
         removed.push(entry);
         // Tear down side-effects (camera observers, overlays, …) before
         // the instance is dropped from the pipeline.
@@ -564,8 +571,21 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
           s.contributedBlocks.length > 0 ? s.contributedBlocks : undefined,
       });
     }
-    const frame = await composeSources(sources, frameIndex);
-    return applyWrapIfEnabled(frame, this._wrapEnabled);
+    const frames = await sourceFramesAt(sources, frameIndex);
+    // The same source frames compose to the same frame object, so every
+    // step below keeps its cached run (see StepCache).
+    const key = JSON.stringify([
+      sources.map((s) => [s.id, s.contributedBlocks ?? null]),
+      frames.map(revisionOf),
+      this._wrapEnabled,
+    ]);
+    if (this.lastHead?.key === key) return this.lastHead.frame;
+    const frame = applyWrapIfEnabled(
+      composeFrames(sources, frames),
+      this._wrapEnabled,
+    );
+    this.lastHead = { key, frame };
+    return frame;
   }
 
   /**
@@ -598,6 +618,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     for (const modifier of applyOrder) {
       if (!modifier.enabled) continue;
 
+      let scope: SelectionMask | null = null;
       if (modifier.selectionScopeId !== null) {
         const scopedMask = context.selectionCache.get(
           modifier.selectionScopeId,
@@ -611,22 +632,53 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
           );
           continue;
         }
+        scope = scopedMask;
         context.currentSelection = scopedMask;
       } else {
         context.currentSelection = SelectionMask.all(atomCount);
       }
 
-      const validation = modifier.validate(frame, context);
-      if (!validation.valid) {
-        this.announceInvalid(modifier, validation.errors ?? []);
-        continue;
-      }
-      this.announcedInvalid.delete(modifier.id);
+      // A draw paints every pass; any other step is reused while what it
+      // reads is unchanged (see StepCache).
+      const key = modifier.capabilities.has(ModifierCapability.Draws)
+        ? null
+        : this.stepCache.key(
+            modifier,
+            frame,
+            scope,
+            frameIndex,
+            isSelectionProducer(modifier)
+              ? {
+                  revision: object.selections.revision,
+                  published: context.selectionSet,
+                }
+              : null,
+            modifier.schema.io.reads.includes(STYLE_CATEGORICAL)
+              ? object.services.styleManager.getCategoricalStrategy()
+              : null,
+          );
+      const run =
+        key === null ? undefined : this.stepCache.lookup(modifier.id, key);
+      if (run) {
+        frame = this.stepCache.replay(run, context);
+      } else {
+        const validation = modifier.validate(frame, context);
+        if (!validation.valid) {
+          this.stepCache.forget(modifier.id);
+          this.announceInvalid(modifier, validation.errors ?? []);
+          continue;
+        }
+        this.announcedInvalid.delete(modifier.id);
 
-      // `await` covers both sync (Frame) and async (Promise<Frame>)
-      // returns — see Modifier.apply doc. Draw modifiers rely on this
-      // to flush shader-compile awaits before applySceneIndexToMeshes.
-      frame = await modifier.apply(frame, context);
+        const before = key === null ? null : this.stepCache.snapshot(context);
+        // `await` covers both sync (Frame) and async (Promise<Frame>)
+        // returns — see Modifier.apply doc. Draw modifiers rely on this
+        // to flush shader-compile awaits before applySceneIndexToMeshes.
+        frame = await modifier.apply(frame, context);
+        if (key !== null && before !== null) {
+          this.stepCache.record(modifier.id, key, frame, context, before);
+        }
+      }
 
       if (isSelectionProducer(modifier)) {
         context.selectionCache.set(modifier.id, context.currentSelection);
@@ -676,6 +728,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
         kept.push(entry);
         continue;
       }
+      this.stepCache.forget(entry.id);
       try {
         entry.onRemoved?.();
       } catch (err) {

@@ -57,6 +57,12 @@ function isDefinition(value: unknown): value is SelectionDefinition {
 export class NamedSelections {
   private entries: readonly NamedSelection[] = [];
   private nextSerial = 1;
+  private _revision = 0;
+
+  /** Bumped on every change; what a cached `$name` evaluation keys on. */
+  get revision(): number {
+    return this._revision;
+  }
 
   list(): readonly NamedSelection[] {
     return this.entries;
@@ -83,6 +89,7 @@ export class NamedSelections {
       definition,
     };
     this.entries = [...this.entries, selection];
+    this._revision += 1;
     return selection;
   }
 
@@ -100,6 +107,7 @@ export class NamedSelections {
         ? s
         : { ...s, definition: { kind: "expression", expression } };
     });
+    this._revision += 1;
     return this.require(id);
   }
 
@@ -118,6 +126,7 @@ export class NamedSelections {
       );
     }
     this.entries = this.entries.filter((s) => s.id !== id);
+    this._revision += 1;
     return true;
   }
 
@@ -184,6 +193,7 @@ export class NamedSelections {
       restored.push({ id: v.id, name: v.name, definition: v.definition });
     }
     this.entries = restored;
+    this._revision += 1;
     this.nextSerial = restored.length + 1;
     while (this.entries.some((s) => s.id === `selection-${this.nextSerial}`)) {
       this.nextSerial += 1;

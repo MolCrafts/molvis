@@ -341,7 +341,14 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `tests/project/project_view_pipeline.test.ts`）。
 - [ ] 类型化数据容器：逐原子属性、全局属性（逐帧标量）、表格、网格、体数据；移除
       `PipelineContext` 中的 ad hoc 通道与 `context.app` 直接访问。
-- [ ] 逐级缓存 `(上游 revision, 参数 hash, 帧号)` + 依赖驱动的增量失效。
+- [x] 逐级缓存 `(上游 revision, 参数 hash, 帧号)` + 依赖驱动的增量失效。
+      ——`stage/src/pipeline/step_cache.ts`：每个非绘制步骤保留最近一次运行，键 = 帧号 + 输入 Frame
+      revision（对象身份，变换不可变）+ 作用域掩码 revision + `params()`；选区生产者另含命名选区
+      revision 与已发布掩码，声明 `style.categorical` 的着色步骤另含分类主题。命中时回放输出帧、
+      `currentSelection` 与写入 context 的掩码/表面/多面体/后处理效果。依赖按数据而非列表位置：
+      上游重算但输入帧与作用域未变的步骤照样复用。数据源合成头按源帧身份记忆化，同帧重算时整条管线
+      命中（`stage/tests/pipeline/pipeline_cache.test.ts`：改末级参数只重跑末级、未变不重跑、换帧全重跑、
+      未作用域步骤不随上游选区重跑、`$name` 依赖与分类主题切换触发重算）。
 - [ ] compute 与 present 分离；重 compute 在 worker 中运行，可取消，最新请求优先。
 - [ ] `evaluate(frame=k)`：跨帧 modifier、时序面板、分析面板消费管线输出。
 - [x] 由 schema 自动生成 modifier 属性面板；手写面板只保留确需定制的少数。

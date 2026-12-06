@@ -87,6 +87,11 @@ The schema is the one contract for the step's parameters:
 - Override `checkParams` for rules across fields (`min` ≤ `max`), and
   `params()` / `assignParams` when the state is not stored as one property
   per field.
+- The pipeline reuses a step's last result while its input frame, scope,
+  `params()` and frame index are unchanged, so everything that affects the
+  result must be a parameter. A step that colours by the categorical theme
+  lists `STYLE_CATEGORICAL` in `io.reads`; a selection producer is also
+  rerun when the selections its `$name` references can read change.
 
 Register it at startup:
 

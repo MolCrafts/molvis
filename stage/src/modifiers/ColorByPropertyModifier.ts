@@ -7,6 +7,7 @@ import {
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
+import { STYLE_CATEGORICAL } from "../pipeline/step_cache";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
@@ -77,7 +78,7 @@ export function colorByPropertySchema(defaults: {
       },
     },
     io: {
-      reads: ["atoms.*"],
+      reads: ["atoms.*", STYLE_CATEGORICAL],
       writes: [
         `atoms.${COLOR_OVERRIDE_R}`,
         `atoms.${COLOR_OVERRIDE_G}`,

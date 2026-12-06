@@ -14,11 +14,11 @@ import {
   hasMeshableGrid,
   readGridField,
 } from "../algo/surface/grid_field";
-import type { MolvisApp } from "../app";
 import {
   DEFAULT_VOLUME_CLOUD_STYLE,
   type VolumeCloudStyle,
 } from "../artist/surface/volume_cloud_renderer";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -27,7 +27,7 @@ export class VolumeCloudModifier extends BaseModifier {
 
   private _channel: string | null = null;
   private _style: VolumeCloudStyle = { ...DEFAULT_VOLUME_CLOUD_STYLE };
-  private _app: MolvisApp | null = null;
+  private _object: MolecularObject | null = null;
 
   constructor(id = "volume-cloud") {
     super(id, VolumeCloudModifier.NAME, new Set([ModifierCapability.Draws]));
@@ -58,26 +58,26 @@ export class VolumeCloudModifier extends BaseModifier {
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
-    this._app = ctx.app;
+    this._object = ctx.object;
     const channel = this._channel ?? gridChannels(input)[0];
     if (!channel) return input;
     this._channel = channel;
 
     const field = readGridField(input, channel);
     if (!field) {
-      ctx.app.artist.cloudLayer(this.id).dispose();
+      ctx.object.artist.cloudLayer(this.id).dispose();
       return input;
     }
-    ctx.app.artist.drawVolumeCloud(this.id, field, this._style);
+    ctx.object.artist.drawVolumeCloud(this.id, field, this._style);
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
-    app.artist.cloudLayer(this.id).setVisible(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.cloudLayer(this.id).setVisible(visible);
   }
 
   onRemoved(): void {
-    this._app?.artist.releaseCloudLayer(this.id);
-    this._app = null;
+    this._object?.artist.releaseCloudLayer(this.id);
+    this._object = null;
   }
 }

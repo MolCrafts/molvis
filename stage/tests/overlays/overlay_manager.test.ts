@@ -12,11 +12,11 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { VectorFieldModifier } from "../../src/modifiers/VectorFieldModifier";
 import { OverlayManager } from "../../src/overlays/overlay_manager";
 import type { Overlay } from "../../src/overlays/types";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -186,12 +186,12 @@ describe("VectorFieldModifier", () => {
     return frame;
   }
 
-  /** Stub MolvisApp — only overlayManager and events used. */
+  /** Stub object — only the overlay manager and event bus are used. */
   function makeMockApp(existingOverlay?: object) {
     const added: unknown[] = [];
     let getCallCount = 0;
-    return {
-      scene: {},
+    const services = {
+      world: { scene: {} },
       overlayManager: {
         get(_id: string) {
           getCallCount++;
@@ -215,9 +215,12 @@ describe("VectorFieldModifier", () => {
           this._emitted.push(name);
         },
       },
-    } as unknown as MolvisApp & {
-      overlayManager: { _added: unknown[]; _getCallCount: number };
-      events: { _emitted: string[] };
+    };
+    return { services } as unknown as MolecularObject & {
+      services: {
+        overlayManager: { _added: unknown[]; _getCallCount: number };
+        events: { _emitted: string[] };
+      };
     };
   }
 

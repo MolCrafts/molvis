@@ -2,12 +2,12 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
 import { ComputeBondsModifier } from "../../src/modifiers/ComputeBondsModifier";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
 import { carriesProjectParams } from "../../src/project/params";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 /** A P1 crystal cell (4 Å cube): Na at the corner, Cl at the centre. */
 function crystal(): Frame {
@@ -95,7 +95,7 @@ describe("Boundary on a frame that already has bonds", () => {
   it("draws a crystal of atoms alone and reports nothing", () => {
     const boundary = new BoundaryModifier();
     const frame = crystal();
-    const context = createDefaultContext(frame, {} as MolvisApp);
+    const context = createDefaultContext(frame, {} as MolecularObject);
     expect(boundary.validate(frame, context).valid).toBe(true);
     expect(boundary.skipReason).toBeNull();
     expect(boundary.apply(frame, context).get("atoms").nRows).toBe(9); // 8 Na corners + Cl
@@ -104,7 +104,7 @@ describe("Boundary on a frame that already has bonds", () => {
   it("is skipped with a reason instead of failing the pass", () => {
     const boundary = new BoundaryModifier();
     const frame = bondedCrystal();
-    const context = createDefaultContext(frame, {} as MolvisApp);
+    const context = createDefaultContext(frame, {} as MolecularObject);
     // molrs refuses the block: running it would fail the whole pass.
     expect(() => boundary.apply(frame, context)).toThrow();
     const result = boundary.validate(frame, context);

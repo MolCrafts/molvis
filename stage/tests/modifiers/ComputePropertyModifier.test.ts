@@ -1,9 +1,9 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("ComputePropertyModifier", () => {
   test("writes x + 1 column", () => {
@@ -17,7 +17,10 @@ describe("ComputePropertyModifier", () => {
     const mod = new ComputePropertyModifier();
     mod.setExpression("x + 1");
     mod.setOutputColumn("Compute");
-    const out = mod.apply(frame, createDefaultContext(frame, {} as MolvisApp));
+    const out = mod.apply(
+      frame,
+      createDefaultContext(frame, {} as MolecularObject),
+    );
     const col = out.get("atoms").view("Compute") as Float64Array;
     expect(col?.[0]).toBeCloseTo(1, 6);
     expect(col?.[1]).toBeCloseTo(2, 6);
@@ -33,7 +36,7 @@ describe("ComputePropertyModifier", () => {
     mod.setExpression("charge * 2");
     const result = mod.validate(
       frame,
-      createDefaultContext(frame, {} as MolvisApp),
+      createDefaultContext(frame, {} as MolecularObject),
     );
     expect(result.valid).toBe(false);
     expect(result.errors?.join(" ")).toMatch(/no atom column 'charge'/);
@@ -46,7 +49,7 @@ describe("ComputePropertyModifier", () => {
     frame.set("atoms", atoms);
     const mod = new ComputePropertyModifier();
     mod.setExpression("x > 1");
-    const context = createDefaultContext(frame, {} as MolvisApp);
+    const context = createDefaultContext(frame, {} as MolecularObject);
     expect(mod.validate(frame, context).valid).toBe(true);
     const out = mod.apply(frame, context);
     expect([...(out.get("atoms").view("Compute") as Float64Array)]).toEqual([

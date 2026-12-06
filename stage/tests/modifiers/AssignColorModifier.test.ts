@@ -2,7 +2,6 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import {
   COLOR_OVERRIDE_B,
   COLOR_OVERRIDE_G,
@@ -10,6 +9,7 @@ import {
 } from "../../src/color_override_keys";
 import { AssignColorModifier } from "../../src/modifiers/AssignColorModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function makeFrame(elements: string[]): Frame {
   const frame = new Frame();
@@ -24,7 +24,7 @@ function makeFrame(elements: string[]): Frame {
 
 describe("AssignColorModifier", () => {
   // The modifier never reads `context.app`; the seam only has to exist.
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   it("should pass through when selection is empty", () => {
     const mod = new AssignColorModifier();

@@ -193,7 +193,7 @@ export class SelectionMask {
 }
 
 import type { SurfacePart } from "../algo/surface_mesh";
-import type { MolvisApp } from "../app";
+import type { MolecularObject } from "../scene/molecular_object";
 
 /** A coordination polyhedron a producer publishes in {@link PipelineContext.polyhedra}. */
 export interface CoordinationPolyhedron {
@@ -289,9 +289,10 @@ export interface PipelineContext {
   frameIndex?: number;
 
   /**
-   * Application instance for modifiers to trigger refreshes.
+   * The object whose pipeline is running: its layers (`artist`), playhead
+   * (`system`) and the shared scene services.
    */
-  readonly app: MolvisApp;
+  readonly object: MolecularObject;
 
   /**
    * What kind of frame change triggered this pipeline run.
@@ -305,7 +306,7 @@ export interface PipelineContext {
  */
 export function createDefaultContext(
   frame: Frame,
-  app: MolvisApp,
+  object: MolecularObject,
   frameIndex?: number,
   changeKind: FrameChangeKind = "full",
 ): PipelineContext {
@@ -321,7 +322,7 @@ export function createDefaultContext(
     surfaces: new Map(),
     polyhedra: new Map(),
     frameIndex,
-    app,
+    object,
     changeKind,
   };
 }

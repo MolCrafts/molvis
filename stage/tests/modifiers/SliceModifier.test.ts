@@ -1,9 +1,9 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { SliceModifier } from "../../src/modifiers/SliceModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 /**
  * Helper: create a Frame with atoms at specified positions.
@@ -28,7 +28,7 @@ function getVisibility(mod: SliceModifier): boolean[] | null {
 
 describe("SliceModifier", () => {
   // The modifier never reads `context.app`; the seam only has to exist.
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   describe("plane clipping (half-space)", () => {
     it("should show atoms on positive side of X plane", () => {

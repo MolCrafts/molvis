@@ -14,12 +14,12 @@
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { SurfacePart } from "../algo/surface_mesh";
-import type { MolvisApp } from "../app";
 import {
   DEFAULT_SURFACE_DRAW_STYLE,
   type SurfaceDrawStyle,
 } from "../artist/surface/surface_mesh_renderer";
 import { type ProjectParams, readEnum, readNumber } from "../project/params";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -29,7 +29,7 @@ export class DrawSurfaceModifier extends BaseModifier {
   /** The `ProducesGeometry` modifier whose parts this paints. */
   producerId: string | null = null;
   private _style: SurfaceDrawStyle = { ...DEFAULT_SURFACE_DRAW_STYLE };
-  private _app: MolvisApp | null = null;
+  private _object: MolecularObject | null = null;
   /**
    * The parts array painted onto the GPU, for the identity check in
    * {@link apply}. A producer that recomputes every pass hands back a new
@@ -98,14 +98,14 @@ export class DrawSurfaceModifier extends BaseModifier {
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
-    this._app = ctx.app;
+    this._object = ctx.object;
     const parts = this.producerId
       ? (ctx.surfaces.get(this.producerId) ?? [])
       : [];
     // A producer that is disabled, refused, or found nothing publishes
     // nothing — clearing here is what makes the surface disappear with it.
     if (parts.length === 0) {
-      ctx.app.artist.surfaceLayer(this.id).dispose();
+      ctx.object.artist.surfaceLayer(this.id).dispose();
       this._paintedParts = null;
       return input;
     }
@@ -114,22 +114,22 @@ export class DrawSurfaceModifier extends BaseModifier {
     // whenever the layer came back empty.
     if (
       parts === this._paintedParts &&
-      ctx.app.artist.surfaceLayer(this.id).hasData
+      ctx.object.artist.surfaceLayer(this.id).hasData
     ) {
       return input;
     }
-    ctx.app.artist.drawSurfaceParts(this.id, parts, this._style);
+    ctx.object.artist.drawSurfaceParts(this.id, parts, this._style);
     this._paintedParts = parts;
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
-    app.artist.surfaceLayer(this.id).setVisible(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.surfaceLayer(this.id).setVisible(visible);
   }
 
   onRemoved(): void {
-    this._app?.artist.releaseSurfaceLayer(this.id);
-    this._app = null;
+    this._object?.artist.releaseSurfaceLayer(this.id);
+    this._object = null;
     this._paintedParts = null;
   }
 }

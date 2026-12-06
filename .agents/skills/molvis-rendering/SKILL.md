@@ -34,6 +34,23 @@ description: Implement MolVis 3D rendering, visual presets, atom and bond materi
 Current public behavior is documented in
 [Molecular representations](../../../docs/tutorial/representations.md).
 
+## Molecular objects
+
+A `MolecularObject` (`stage/src/scene/molecular_object.ts`) owns one
+object's System (playhead), `ModifierPipeline`, `SceneIndex`, `Artist` and
+the `TransformNode` every one of its layers hangs under. Objects share only
+`SceneServices` (scene, camera, `StyleManager`, settings, events, overlays).
+`MolvisApp.primary` is the scene's object; `app.artist`, `app.system` and
+`app.modifierPipeline` are its parts.
+
+- Modifiers reach their object through `PipelineContext.object`
+  (`ctx.object.artist`, `ctx.object.system`, `ctx.object.services`), and
+  `applyVisibility(object, visible)` receives it. Never reach for the app.
+- An object's meshes parent to `object.root`; do not freeze their world
+  matrices or look them up by global name (the Artist holds `boxMesh`).
+- Positions inside a layer are object-local; screen projection uses the
+  root's world matrix.
+
 ## Update versus rebuild
 
 `frameUpdateKind` in `stage/src/system/trajectory.ts` (molrs `frameChange`)
@@ -41,7 +58,7 @@ decides the pipeline pass's `changeKind`.
 
 - `position`: update existing buffers only. Do not register Frames again or
   recreate `ImpostorState`.
-- `full`: reset topology once in `MolvisApp.applyPipeline`, before Draw steps,
+- `full`: reset topology once in `MolecularObject.render`, before Draw steps,
   then rebuild. Individual layer registration never resets topology; Bonds
   may register before Particles.
 - Carry this verdict through `PipelineContext` and `frame-rendered`. Consumers

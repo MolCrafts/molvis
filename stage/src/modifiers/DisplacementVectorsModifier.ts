@@ -48,7 +48,7 @@ export class DisplacementVectorsModifier extends BaseModifier {
     }
     const n = atoms.nRows;
 
-    const traj = context.app?.system?.trajectory;
+    const traj = context.object?.system?.trajectory;
     let refFrame: Frame | null = null;
     if (traj && typeof traj.get === "function") {
       try {

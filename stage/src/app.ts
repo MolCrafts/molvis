@@ -7,7 +7,7 @@ import {
 } from "@molcrafts/molvis-core/image-crop";
 import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
 import { frameHasStructure } from "./analysis/requirements";
-import { Artist } from "./artist";
+import type { Artist } from "./artist";
 import type {
   MaterialInput,
   MaterialStyle,
@@ -42,23 +42,25 @@ import { ComputeBondsModifier } from "./modifiers/ComputeBondsModifier";
 import { SelectModifier } from "./modifiers/SelectModifier";
 import { OverlayManager } from "./overlays/overlay_manager";
 import type { AtomAnchored, Overlay } from "./overlays/types";
-import { ModifierPipeline, PipelineEvents } from "./pipeline";
+import { type ModifierPipeline, PipelineEvents } from "./pipeline";
 import { DataSource, type DataSourceOptions } from "./pipeline/data_source";
 import type { PipelineEntry } from "./pipeline/entry";
 import { type Modifier, ModifierCapability } from "./pipeline/modifier";
 import { registerDefaultModifiers } from "./pipeline/modifier_registry";
 import { generateNatoId, isSelectionProducer } from "./pipeline/nato_ids";
 import { Session } from "./pipeline/session";
-import type { FrameChangeKind, PipelineContext } from "./pipeline/types";
+import type { FrameChangeKind } from "./pipeline/types";
 import { SelectionMask } from "./pipeline/types";
 import { defaultSaveFile } from "./save_file";
+import { MolecularObject } from "./scene/molecular_object";
+import { MolecularScene } from "./scene/molecular_scene";
 import { SceneSession } from "./scene_session";
 import {
   captureStructuralSelectionSnapshot,
   reconcileSelectionAfterStructuralUpdate,
 } from "./selection_reconciler";
 import { type MolvisSetting, Settings } from "./settings";
-import { System } from "./system";
+import type { System } from "./system";
 import {
   type FrameUpdateKind,
   frameUpdateKind,
@@ -90,7 +92,10 @@ export class MolvisApp implements App {
   private _engine: Engine;
   private readonly _ownsEngine: boolean;
   private _world: World;
-  private _system: System;
+  /** The scene's molecular object: System, pipeline, layers, transform. */
+  public readonly primary: MolecularObject;
+  /** Every molecular object on the canvas, the primary first. */
+  public readonly objects: MolecularScene;
   // Optional: absent on the GUI-less ("semi-headless") construction path.
   private _modeManager?: ModeManager;
   private _guiManager?: GUIManager;
@@ -102,8 +107,6 @@ export class MolvisApp implements App {
   private _resizeCoalesce: import("./utils/raf_coalesce").RafCoalesce | null =
     null;
 
-  // Pipelines
-  private _modifierPipeline: ModifierPipeline;
   private _currentFrame = 0;
   private _lastRenderedFrame: Frame | null = null;
   /**
@@ -133,8 +136,10 @@ export class MolvisApp implements App {
   // Command Manager (History/Undo/Redo)
   public readonly commandManager: CommandManager;
 
-  // Artist (high-level drawing API)
-  public readonly artist: Artist;
+  /** The primary object's layers (high-level drawing API). */
+  get artist(): Artist {
+    return this.primary.artist;
+  }
 
   // Events
   public readonly events = new EventEmitter<MolvisEventMap>();
@@ -257,8 +262,12 @@ export class MolvisApp implements App {
     // Initialize settings
     this.settings = new Settings(this, setting);
 
-    // Initialize System
-    this._system = new System(this.events);
+    // The primary object: the scene's System, pipeline, layers and transform.
+    this.primary = new MolecularObject("primary", "Molecule", this, {
+      sceneIndex: this._world.sceneIndex,
+    });
+    this.objects = new MolecularScene(this);
+    this.objects.adopt(this.primary);
 
     // Initialize GUI + interaction modes — skipped entirely when headless.
     // The render core above (engine, world, scene, pipeline, artist) is all a
@@ -273,12 +282,6 @@ export class MolvisApp implements App {
       this._modeManager.switch_mode(ModeType.View);
       this._world.setMode(this._modeManager);
     }
-
-    // Initialize modifier pipeline
-    this._modifierPipeline = new ModifierPipeline();
-
-    // Initialize Artist (Drawing Logic)
-    this.artist = new Artist({ app: this });
 
     // Initialize command registry (use shared singleton)
     this.commands = commands;
@@ -295,8 +298,8 @@ export class MolvisApp implements App {
     this._sceneSession = new SceneSession({
       artist: this.artist,
       commandManager: this.commandManager,
-      pipeline: this._modifierPipeline,
-      system: this._system,
+      pipeline: this.primary.pipeline,
+      system: this.primary.system,
       isRunning: () => this._isRunning,
       setFrameIndex: (index) => {
         this._currentFrame = index;
@@ -316,7 +319,7 @@ export class MolvisApp implements App {
     // Boot: empty pipeline + length-1 system trajectory. User adds a Source
     // via Open / Stream; composition with zero sources yields an empty Frame.
     this._sceneSession.bootstrapEmptyPrimary();
-    this._currentFrame = this._system.trajectory.currentIndex;
+    this._currentFrame = this.primary.system.trajectory.currentIndex;
 
     // Wire scene-level dirty tracking to event bus
     this._world.sceneIndex.onDirtyChange = (isDirty: boolean) => {
@@ -326,13 +329,13 @@ export class MolvisApp implements App {
     // Named pipeline selections only — never touch SelectionManager / highlighter
     // here. Meshes are still mid-rebuild; painting highlight now saves the wrong
     // "original" colors and permanently tints the scene cyan.
-    this._modifierPipeline.on(PipelineEvents.COMPUTED, ({ context }) => {
+    this.primary.pipeline.on(PipelineEvents.COMPUTED, ({ context }) => {
       this._lastSelectionSet = new Map(context.selectionSet);
     });
 
     // A skipped modifier must not fail silently: surface it on the status
     // bar (and to RPC hosts, which receive status messages as events).
-    this._modifierPipeline.on(
+    this.primary.pipeline.on(
       PipelineEvents.MODIFIER_INVALID,
       ({ name, errors }) => {
         this.events.emit("status-message", {
@@ -343,7 +346,7 @@ export class MolvisApp implements App {
       },
     );
 
-    this._modifierPipeline.on(PipelineEvents.ENTRY_REMOVED, ({ entry }) => {
+    this.primary.pipeline.on(PipelineEvents.ENTRY_REMOVED, ({ entry }) => {
       if (entry.id === this._activeSelectionId) {
         this.activateSelection(this.nextSelectionProducerId(entry.id));
       }
@@ -385,16 +388,16 @@ export class MolvisApp implements App {
   }
 
   get modifierPipeline(): ModifierPipeline {
-    return this._modifierPipeline;
+    return this.primary.pipeline;
   }
 
   /** Post-compose wrap gate — fold atom columns into `frame.box` when on. */
   get wrapEnabled(): boolean {
-    return this._modifierPipeline.wrapEnabled;
+    return this.primary.pipeline.wrapEnabled;
   }
 
   setWrapEnabled(enabled: boolean): void {
-    this._modifierPipeline.setWrapEnabled(enabled);
+    this.primary.pipeline.setWrapEnabled(enabled);
   }
 
   /** Named selections from the last pipeline run. */
@@ -473,11 +476,11 @@ export class MolvisApp implements App {
   }
 
   get frame(): Frame | null {
-    return this._system.frame;
+    return this.primary.system.frame;
   }
 
   get system(): System {
-    return this._system;
+    return this.primary.system;
   }
 
   // Public methods
@@ -593,7 +596,7 @@ export class MolvisApp implements App {
    */
   public discardScene(): void {
     restoreCommittedSceneBox(this);
-    const frame = this._system.frame;
+    const frame = this.primary.system.frame;
     if (frameHasStructure(frame)) {
       // Force pipeline path so Draw modifiers rebuild GPU state from HEAD.
       void this.applyPipeline({ fullRebuild: true }).catch((error) => {
@@ -789,7 +792,7 @@ export class MolvisApp implements App {
     // Full pipeline teardown — disposes every DataSource (streaming
     // trajectories / workers), runs Session.onRemoved (WebSocket), and
     // clears modifier observers. Source-only dispose left Sessions alive.
-    this._modifierPipeline.clear();
+    this.primary.pipeline.clear();
     disposeComputeRuntime();
     this.overlayManager.dispose();
     this._guiManager?.unmount();
@@ -884,7 +887,7 @@ export class MolvisApp implements App {
 
   /** Selection producers currently in the pipeline (list rows). */
   listSelectionProducers(): Modifier[] {
-    return this._modifierPipeline.modifiers().filter(isSelectionProducer);
+    return this.primary.pipeline.modifiers().filter(isSelectionProducer);
   }
 
   /**
@@ -893,7 +896,7 @@ export class MolvisApp implements App {
    */
   activateSelection(id: string | null): void {
     if (id !== null) {
-      const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+      const mod = this.primary.pipeline.modifiers().find((m) => m.id === id);
       if (!mod || !isSelectionProducer(mod)) {
         id = null;
       }
@@ -920,13 +923,13 @@ export class MolvisApp implements App {
     bonds: readonly number[] = [],
   ): string {
     const existing = new Set(
-      this._modifierPipeline.modifiers().map((m) => m.id),
+      this.primary.pipeline.modifiers().map((m) => m.id),
     );
     const id = generateNatoId(existing);
     const mod = new SelectModifier(id, [...atoms], "replace", [...bonds]);
     // The pipeline replaces the constructor id. A session already holds the
     // first NATO name, so the stored id is not `id`.
-    this._modifierPipeline.addModifier(mod);
+    this.primary.pipeline.addModifier(mod);
     this._activeSelectionId = mod.id;
     this.events.emit("active-selection-change", { id: mod.id });
     return mod.id;
@@ -944,7 +947,7 @@ export class MolvisApp implements App {
     if (!id) return;
 
     const mask = this._lastSelectionSet.get(id);
-    const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+    const mod = this.primary.pipeline.modifiers().find((m) => m.id === id);
     sm.setHighlightColor(mod?.highlightColor ?? null);
 
     const explicitBonds =
@@ -976,7 +979,7 @@ export class MolvisApp implements App {
     frame?: Frame | null,
   ): number[] {
     if (!mask) return [];
-    const bondsFrame = frame ?? this._system.frame;
+    const bondsFrame = frame ?? this.primary.system.frame;
     if (!bondsFrame?.has("bonds")) return [];
     const bonds = bondsFrame.get("bonds");
     const iCol = bonds.view("atomi") as BigUint64Array;
@@ -1002,7 +1005,7 @@ export class MolvisApp implements App {
   ensureEditableActiveSelection(): string {
     const id = this._activeSelectionId;
     if (id) {
-      const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+      const mod = this.primary.pipeline.modifiers().find((m) => m.id === id);
       if (mod instanceof SelectModifier && mod.isManual) {
         return id;
       }
@@ -1039,7 +1042,7 @@ export class MolvisApp implements App {
       await this.commitScene();
     }
     const id = this.ensureEditableActiveSelection();
-    const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+    const mod = this.primary.pipeline.modifiers().find((m) => m.id === id);
     if (!(mod instanceof SelectModifier) || !mod.isManual) {
       logger.warn(
         `writeLiveSelectionToActive: no writable SelectModifier for id=${id}`,
@@ -1057,8 +1060,8 @@ export class MolvisApp implements App {
 
     // Immediate mask so Selections list / consumers see the set without
     // waiting on a full GPU rebuild.
-    const nrows = this._system.frame?.has("atoms")
-      ? this._system.frame.get("atoms").nRows
+    const nrows = this.primary.system.frame?.has("atoms")
+      ? this.primary.system.frame.get("atoms").nRows
       : atoms.length > 0
         ? Math.max(...atoms) + 1
         : 0;
@@ -1082,7 +1085,7 @@ export class MolvisApp implements App {
       this._world.selectionManager.apply({ type: "clear" });
       return;
     }
-    const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+    const mod = this.primary.pipeline.modifiers().find((m) => m.id === id);
     if (mod instanceof SelectModifier) {
       mod.setManualSelection([], []);
       await this.applyPipeline({ fullRebuild: true });
@@ -1112,7 +1115,7 @@ export class MolvisApp implements App {
     if (!id) return false;
     const mask = this._lastSelectionSet.get(id);
     if (mask && mask.count() > 0) return true;
-    const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+    const mod = this.primary.pipeline.modifiers().find((m) => m.id === id);
     if (mod instanceof SelectModifier && mod.isManual) {
       const src = mod.selectionSource;
       if (Array.isArray(src) && src.length > 0) return true;
@@ -1123,7 +1126,7 @@ export class MolvisApp implements App {
 
   /** Producers that reference `selectionId` as their selection scope. */
   consumersOfSelection(selectionId: string): Modifier[] {
-    return this._modifierPipeline
+    return this.primary.pipeline
       .modifiers()
       .filter((m) => m.selectionScopeId === selectionId);
   }
@@ -1144,7 +1147,7 @@ export class MolvisApp implements App {
       return false;
     }
     const next = this.nextSelectionProducerId(id);
-    this._modifierPipeline.removeEntry(id);
+    this.primary.pipeline.removeEntry(id);
     if (this._activeSelectionId === id) {
       this.activateSelection(next);
     }
@@ -1364,7 +1367,7 @@ export class MolvisApp implements App {
    * fast or slow path internally.
    */
   private async renderActiveTrajectoryFrame(forceFull = false): Promise<void> {
-    this._currentFrame = this._system.trajectory.currentIndex;
+    this._currentFrame = this.primary.system.trajectory.currentIndex;
 
     const hasGpuState =
       this._world.sceneIndex.meshRegistry.getAtomState() !== null;
@@ -1373,14 +1376,14 @@ export class MolvisApp implements App {
     // Overlay topology lives on a second DataSource; the primary trajectory
     // does not carry those bonds, so classifying the primary would either
     // force a full rebuild every tick or miss a topology change.
-    const composed = await this._modifierPipeline.composeHead(
+    const composed = await this.primary.pipeline.composeHead(
       this._currentFrame,
     );
     let kind: FrameUpdateKind = "full";
     const previous = this._lastRenderedFrame;
     if (!forceFull && hasGpuState && previous) {
-      const trajectory = this._system.trajectory;
-      const multiSource = this._modifierPipeline.enabledSourceCount() > 1;
+      const trajectory = this.primary.system.trajectory;
+      const multiSource = this.primary.pipeline.enabledSourceCount() > 1;
       kind = frameUpdateKind(previous, composed, {
         previous:
           multiSource || this._lastRenderedIndex === null
@@ -1393,7 +1396,7 @@ export class MolvisApp implements App {
     }
 
     // Create bonds re-perceives every frame, so any step is a full rebuild.
-    const perceiveBonds = this._modifierPipeline
+    const perceiveBonds = this.primary.pipeline
       .modifiers()
       .some((m) => m.enabled && m instanceof ComputeBondsModifier);
     const changeKind =
@@ -1454,7 +1457,7 @@ export class MolvisApp implements App {
 
     // Empty pipeline; prior DataSources disposed via pipeline.clear.
     this._sceneSession.bootstrapEmptyPrimary();
-    this._currentFrame = this._system.trajectory.currentIndex;
+    this._currentFrame = this.primary.system.trajectory.currentIndex;
 
     // Fire-and-forget: trigger computed so analysis panels clear themselves.
     void this.applyPipeline({ fullRebuild: true }).catch((error) => {
@@ -1530,7 +1533,7 @@ export class MolvisApp implements App {
     const modifier = entry instanceof DataSource ? null : (entry as Modifier);
     if (modifier && MolvisApp.modifierToggleIsVisibilityOnly(modifier)) {
       // Same hook applyPipeline uses after compute — no recompose / GPU rebuild.
-      modifier.applyVisibility(this, enabled);
+      modifier.applyVisibility(this.primary, enabled);
       return this.system.frame ?? null;
     }
 
@@ -1547,60 +1550,18 @@ export class MolvisApp implements App {
 
     if (changeKind === "full") {
       this._world.highlighter.discardSavedOriginals();
-      // The pass owns the topology's lifetime, not the layers: Draw order is
-      // the pipeline's (Bonds auto-attaches ahead of Particles), so a layer
-      // that reset it would wipe whichever half registered first.
-      this._world.sceneIndex.topology.clear();
     }
-
-    const captured: { context: PipelineContext | null } = { context: null };
-    const captureContext = ({ context }: { context: PipelineContext }) => {
-      captured.context = context;
-    };
-    this._modifierPipeline.on(PipelineEvents.COMPUTED, captureContext);
 
     // Compose at the System playhead. `_currentFrame` is a cache of that
     // index for UI; if a seek updated the trajectory without going through
     // `MolvisApp.seekFrame`, using the cache would keep drawing frame 0
     // (topology + DCD augment looks loaded but next/play do nothing).
-    const frameIndex = this._system.trajectory.currentIndex;
-    this._currentFrame = frameIndex;
-    // A modifier that throws fails the pass; the listener must not outlive it.
-    let computed: Frame;
-    try {
-      computed = await this._modifierPipeline.compute(
-        frameIndex,
-        this,
-        changeKind,
-        options?.composed,
-      );
-    } finally {
-      this._modifierPipeline.off(PipelineEvents.COMPUTED, captureContext);
-    }
-
-    // After all Draw modifiers have registered their layers, flush the
-    // accumulated buffer state to the GPU and run the once-per-frame
-    // side effects that used to live inside the (now-deleted) drawFrame
-    // composer: slice mask upload, dirty bookkeeping, and the public
-    // frame-rendered event.
+    this._currentFrame = this.primary.system.trajectory.currentIndex;
+    const { frame: computed, context: ctx } = await this.primary.render(
+      changeKind,
+      options?.composed,
+    );
     const renderTarget = computed;
-    this.artist.applySceneIndexToMeshes();
-
-    // Reflect each Draws-modifier's enable state on its render layer
-    // — has to run *after* applySceneIndexToMeshes because it
-    // unconditionally calls setEnabled(true) on layers whose state has
-    // data, which would otherwise undo our hide.
-    for (const m of this._modifierPipeline.modifiers()) {
-      m.applyVisibility(this, m.enabled);
-    }
-    this.artist.applySliceMaskIfPresent(renderTarget);
-    // Pipeline rebuild does not absorb the edit pool. Only clear dirty when
-    // there is no edit overlay — otherwise hasUnsavedChanges would lie and
-    // get_selected / confirm would treat canvas as clean HEAD.
-    const meta = this._world.sceneIndex.metaRegistry;
-    if (meta.atoms.edits.size === 0 && meta.bonds.edits.size === 0) {
-      this._world.sceneIndex.markAllSaved();
-    }
     this.events.emit("frame-rendered", {
       frame: renderTarget,
       box: renderTarget.box ?? undefined,
@@ -1617,13 +1578,9 @@ export class MolvisApp implements App {
       this._world.highlighter.invalidateAndRebuild();
     }
 
-    const ctx = captured.context;
-
     // Execute post-render effects registered by modifiers during apply().
-    if (ctx) {
-      for (const effect of ctx.postRenderEffects) {
-        effect();
-      }
+    for (const effect of ctx.postRenderEffects) {
+      effect();
     }
 
     return computed;
@@ -1687,8 +1644,8 @@ export class MolvisApp implements App {
    * still drive the rest of the system.
    */
   public async nextFrame(): Promise<void> {
-    if (await this._system.nextFrame()) {
-      this._currentFrame = this._system.trajectory.currentIndex;
+    if (await this.primary.system.nextFrame()) {
+      this._currentFrame = this.primary.system.trajectory.currentIndex;
       this.queueTrajectoryFrameRender();
     }
   }
@@ -1697,8 +1654,8 @@ export class MolvisApp implements App {
    * Navigate to the previous frame.
    */
   public async prevFrame(): Promise<void> {
-    if (await this._system.prevFrame()) {
-      this._currentFrame = this._system.trajectory.currentIndex;
+    if (await this.primary.system.prevFrame()) {
+      this._currentFrame = this.primary.system.trajectory.currentIndex;
       this.queueTrajectoryFrameRender();
     }
   }
@@ -1707,8 +1664,8 @@ export class MolvisApp implements App {
    * Seek to a specific frame index.
    */
   public async seekFrame(index: number): Promise<void> {
-    if (await this._system.seekFrame(index)) {
-      this._currentFrame = this._system.trajectory.currentIndex;
+    if (await this.primary.system.seekFrame(index)) {
+      this._currentFrame = this.primary.system.trajectory.currentIndex;
       this.queueTrajectoryFrameRender();
     }
   }

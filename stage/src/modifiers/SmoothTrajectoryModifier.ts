@@ -34,7 +34,7 @@ export class SmoothTrajectoryModifier extends BaseModifier {
   apply(input: Frame, context: PipelineContext): Frame {
     if (this._windowHalf === 0) return input;
 
-    const traj = context.app?.system?.trajectory;
+    const traj = context.object?.system?.trajectory;
     if (!traj || typeof traj.length !== "number" || traj.length < 2) {
       logger.warn("Smooth trajectory: need multi-frame trajectory");
       return input;

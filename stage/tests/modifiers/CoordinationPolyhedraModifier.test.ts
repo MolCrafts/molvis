@@ -3,7 +3,6 @@ import { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import type { SurfaceMesh } from "../../src/algo/surface_mesh";
-import type { MolvisApp } from "../../src/app";
 import { hexToLinearRgb } from "../../src/artist/palette";
 import { StyleManager } from "../../src/artist/style_manager";
 import { CoordinationPolyhedraModifier } from "../../src/modifiers/CoordinationPolyhedraModifier";
@@ -13,6 +12,7 @@ import {
   type PipelineContext,
   SelectionMask,
 } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 interface Painted {
   name: string;
@@ -48,10 +48,12 @@ function fakeApp(elementColors: Record<string, string>) {
         setVisible: () => {},
       }),
     },
-    styleManager: {
-      getAtomStyle: (element: string) => ({ color: elementColors[element] }),
+    services: {
+      styleManager: {
+        getAtomStyle: (element: string) => ({ color: elementColors[element] }),
+      },
     },
-  } as unknown as MolvisApp;
+  } as unknown as MolecularObject;
   return { app, painted };
 }
 
@@ -73,7 +75,7 @@ function octahedron(center: number, element: string): CoordinationPolyhedron {
 }
 
 function contextWith(
-  app: MolvisApp,
+  app: MolecularObject,
   producerId: string,
   polyhedra: CoordinationPolyhedron[],
 ): PipelineContext {
@@ -95,8 +97,9 @@ describe("CoordinationPolyhedraModifier", () => {
     const vestaLa = styleManager.getAtomStyle("La").color;
     styleManager.setElementColors({ Zr: "#3B8FC4" });
     const { app, painted } = fakeApp({});
-    (app as unknown as { styleManager: StyleManager }).styleManager =
-      styleManager;
+    (
+      app as unknown as { services: { styleManager: StyleManager } }
+    ).services.styleManager = styleManager;
     companionOf("bonds").apply(
       new Frame(),
       contextWith(app, "bonds", [octahedron(0, "Zr"), octahedron(1, "La")]),

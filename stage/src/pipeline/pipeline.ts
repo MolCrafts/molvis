@@ -1,7 +1,7 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import type { MolvisApp } from "../app";
 import { applyWrapIfEnabled } from "../coords";
 import { EventEmitter } from "../events";
+import type { MolecularObject } from "../scene/molecular_object";
 import { logger } from "../utils/logger";
 import {
   type CompositionSource,
@@ -577,7 +577,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    */
   async compute(
     frameIndex: number,
-    app: MolvisApp,
+    object: MolecularObject,
     changeKind: FrameChangeKind = "full",
     precomposed?: Frame,
   ): Promise<Frame> {
@@ -589,7 +589,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     // transform sits after Particles. Otherwise the visual would render
     // un-transformed coordinates and the transform would appear broken.
     // Relative order within each group is preserved (stable partition).
-    const context = createDefaultContext(frame, app, frameIndex, changeKind);
+    const context = createDefaultContext(frame, object, frameIndex, changeKind);
     const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
     const atomCount = atomsBlock?.nRows ?? 0;
 

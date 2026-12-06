@@ -289,7 +289,12 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M2 场景对象模型
 
-- [ ] `Scene` → `MolecularObject[]`；每个对象拥有数据源、管线分支、变换、可见性。
+- [x] `Scene` → `MolecularObject[]`；每个对象拥有数据源、管线分支、变换、可见性。
+      ——`stage/src/scene/molecular_object.ts`：对象自带 System/ModifierPipeline/SceneIndex/Artist 与
+      `root` 变换节点，所有图层（原子、键、盒、带状、表面、云、标签投影）挂在 `root` 下；
+      `MolecularScene`（`molecular_scene.ts`）管理对象生命周期，`app.primary` 即原单场景。
+      `PipelineContext.app` 删除，改为 `context.object`；`applyVisibility(object, …)`
+      （`stage/tests/scene/molecular_object.test.ts`、`molecular_scene.test.ts`）。
 - [ ] SceneIndex、拾取、选区、高亮以 `(objectId, stableAtomId)` 为键。
 - [ ] 表示改为对象内的**表示层列表**：`{ selection, representation, style }`，同一原子可被多层绘制；
       默认单层保持现有行为。

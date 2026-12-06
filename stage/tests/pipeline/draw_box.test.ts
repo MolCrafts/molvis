@@ -20,10 +20,10 @@ function makePeriodicFrame(): Frame {
 }
 
 function testContext(showBox = true): PipelineContext {
-  const app = {
-    styleManager: { getShowBox: () => showBox },
+  const object = {
+    services: { styleManager: { getShowBox: () => showBox } },
     artist: { drawBox: () => {} },
-  } as unknown as PipelineContext["app"];
+  } as unknown as PipelineContext["object"];
   return {
     selectionSet: new Map(),
     currentSelection: undefined as never,
@@ -31,7 +31,7 @@ function testContext(showBox = true): PipelineContext {
     suppressHighlight: false,
     postRenderEffects: [],
     selectionCache: new Map(),
-    app,
+    object,
     changeKind: "full",
   } as unknown as PipelineContext;
 }
@@ -110,7 +110,7 @@ describe("DrawBoxModifier", () => {
   it("draws the edges in a chosen colour and thickness, set like any params", () => {
     const drawn: unknown[] = [];
     const ctx = testContext();
-    (ctx.app as unknown as { artist: unknown }).artist = {
+    (ctx.object as unknown as { artist: unknown }).artist = {
       drawBox: (_box: unknown, style: unknown) => drawn.push(style),
     };
     const mod = new DrawBoxModifier();

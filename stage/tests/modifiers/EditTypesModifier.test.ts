@@ -1,9 +1,9 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { EditTypesModifier } from "../../src/modifiers/EditTypesModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("EditTypesModifier", () => {
   test("sets element on selection only", () => {
@@ -14,7 +14,7 @@ describe("EditTypesModifier", () => {
     atoms.set("z", new Float64Array([0, 0, 0]));
     atoms.set("element", ["H", "C", "H"]);
     frame.set("atoms", atoms);
-    const ctx = createDefaultContext(frame, {} as MolvisApp);
+    const ctx = createDefaultContext(frame, {} as MolecularObject);
     ctx.currentSelection = SelectionMask.fromIndices(3, [1]);
     const mod = new EditTypesModifier();
     mod.setElement("N");

@@ -1,4 +1,5 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -32,7 +33,7 @@ export class DrawAtomModifier extends BaseModifier {
   }
 
   async apply(input: Frame, ctx: PipelineContext): Promise<Frame> {
-    const artist = ctx.app.artist;
+    const artist = ctx.object.artist;
     if (ctx.changeKind === "position") {
       artist.refreshAtomPositions(input);
     } else {
@@ -45,7 +46,7 @@ export class DrawAtomModifier extends BaseModifier {
     return input;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
-    app.artist.atomMesh.setEnabled(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.atomMesh.setEnabled(visible);
   }
 }

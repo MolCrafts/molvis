@@ -14,6 +14,7 @@ import {
 } from "../artist/ribbon/ribbon_style";
 import { assignSecondaryStructureAuto } from "../artist/ribbon/secondary_structure";
 import { shouldDrawBox } from "../io/box_presence";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -362,11 +363,11 @@ export class DrawRibbonModifier extends BaseModifier {
     assignSecondaryStructureAuto(rows);
     writeResidueRows(input, rows);
 
-    ctx.app.artist.drawRibbon(input, this.currentStyle());
+    ctx.object.artist.drawRibbon(input, this.currentStyle());
     return input;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
-    app.artist.ribbonRenderer.setVisible(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.ribbonRenderer.setVisible(visible);
   }
 }

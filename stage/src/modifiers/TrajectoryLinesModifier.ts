@@ -9,6 +9,7 @@ import { viewAtomCoords } from "../io/atom_coords";
 import { LineSystemOverlay } from "../overlays/line_system";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import type { MolecularObject } from "../scene/molecular_object";
 import { logger } from "../utils/logger";
 
 export class TrajectoryLinesModifier extends BaseModifier {
@@ -64,7 +65,7 @@ export class TrajectoryLinesModifier extends BaseModifier {
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled) return input;
 
-    const traj = context.app?.system?.trajectory;
+    const traj = context.object?.system?.trajectory;
     if (!traj || typeof traj.length !== "number" || traj.length < 2) {
       logger.warn("Generate trajectory lines: need trajectory with ≥2 frames");
       return input;
@@ -125,26 +126,28 @@ export class TrajectoryLinesModifier extends BaseModifier {
       return poly;
     });
 
-    const app = context.app;
+    const object = context.object;
     const overlayId = this._overlayId;
     const color = this._color;
     const opacity = this._opacity;
 
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
-        const existing = app.overlayManager.get(overlayId) as LineSystemOverlay;
+      if (overlayId && object.services.overlayManager.get(overlayId)) {
+        const existing = object.services.overlayManager.get(
+          overlayId,
+        ) as LineSystemOverlay;
         existing.update({ lines, color, opacity, name: "TrajectoryLines" });
-        app.events.emit("overlay-changed", { overlay: existing });
+        object.services.events.emit("overlay-changed", { overlay: existing });
       } else {
-        const overlay = LineSystemOverlay.create(app.scene, {
+        const overlay = LineSystemOverlay.create(object.services.world.scene, {
           lines,
           color,
           opacity,
           name: "TrajectoryLines",
         });
         this._overlayId = overlay.id;
-        app.overlayManager.add(overlay);
-        app.events.emit("overlay-added", { overlay });
+        object.services.overlayManager.add(overlay);
+        object.services.events.emit("overlay-added", { overlay });
       }
     });
 
@@ -158,9 +161,9 @@ export class TrajectoryLinesModifier extends BaseModifier {
     }
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (!this._overlayId) return;
-    const o = app.overlayManager.get(this._overlayId);
+    const o = object.services.overlayManager.get(this._overlayId);
     if (o) o.visible = visible;
   }
 }

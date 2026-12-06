@@ -274,7 +274,7 @@ function surfaceOf(
     surfaces: new Map(),
     polyhedra: new Map(),
     frameIndex: 0,
-    app: undefined as never,
+    object: undefined as never,
     changeKind: "full",
   } as PipelineContext;
   mod.apply(frame, ctx);
@@ -305,7 +305,7 @@ describe("MolecularSurfaceModifier — void phase", () => {
       surfaces: new Map(),
       polyhedra: new Map(),
       frameIndex: 0,
-      app: undefined as never,
+      object: undefined as never,
       changeKind: "full",
     } as PipelineContext;
     mod.apply(frame, ctx);
@@ -350,7 +350,7 @@ function emptyContext(): PipelineContext {
     surfaces: new Map(),
     polyhedra: new Map(),
     frameIndex: 0,
-    app: undefined as never,
+    object: undefined as never,
     changeKind: "full",
   } as PipelineContext;
 }

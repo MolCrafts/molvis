@@ -2,9 +2,9 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { SelectMaskModifier } from "../../src/modifiers/SelectMaskModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 import { MaskFileSyntaxError } from "../../src/selection/mask_file";
 
 function threeAtomFrame(): Frame {
@@ -20,7 +20,7 @@ function threeAtomFrame(): Frame {
 }
 
 describe("SelectMaskModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("apply resolves atom ids to rows and writes selection", () => {
     const frame = threeAtomFrame();

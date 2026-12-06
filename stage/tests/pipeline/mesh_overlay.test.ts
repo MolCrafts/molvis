@@ -37,7 +37,7 @@ function context(frameIndex: number): PipelineContext {
     surfaces: new Map(),
     polyhedra: new Map(),
     frameIndex,
-    app: undefined as never,
+    object: undefined as never,
     changeKind: "full",
   };
 }

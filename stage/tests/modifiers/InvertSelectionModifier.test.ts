@@ -1,10 +1,10 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { InvertSelectionModifier } from "../../src/modifiers/InvertSelectionModifier";
 import { ModifierCapability } from "../../src/pipeline/modifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function threeAtomFrame(): Frame {
   const frame = new Frame();
@@ -18,7 +18,7 @@ function threeAtomFrame(): Frame {
 }
 
 describe("InvertSelectionModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("declares ConsumesSelection and ProducesSelection", () => {
     const mod = new InvertSelectionModifier();

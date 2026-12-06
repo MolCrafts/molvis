@@ -1,12 +1,12 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import {
   ClearSelectionModifier,
   SelectModifier,
 } from "../../src/modifiers/SelectModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function hchFrame(): Frame {
   const frame = new Frame();
@@ -20,7 +20,7 @@ function hchFrame(): Frame {
 }
 
 describe("SelectModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("expression element C selects only carbon", () => {
     const frame = hchFrame();
@@ -113,7 +113,7 @@ describe("SelectModifier", () => {
 });
 
 describe("ClearSelectionModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("writes empty mask not all (OVITO clear)", () => {
     const frame = hchFrame();

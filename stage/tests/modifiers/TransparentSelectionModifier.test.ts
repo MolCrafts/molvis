@@ -2,9 +2,9 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { TransparentSelectionModifier } from "../../src/modifiers/TransparentSelectionModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function makeFrame(elements: string[]): Frame {
   const frame = new Frame();
@@ -20,7 +20,7 @@ function makeFrame(elements: string[]): Frame {
 describe("TransparentSelectionModifier", () => {
   // `context.app` is only touched inside the post-render effect, which these
   // tests queue but never run — the seam just has to exist.
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   it("restores selection opacity and keeps it when an old record omits it", () => {
     const source = new TransparentSelectionModifier();

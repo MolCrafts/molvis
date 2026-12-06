@@ -1,7 +1,6 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import {
   COLOR_OVERRIDE_B,
   COLOR_OVERRIDE_G,
@@ -9,6 +8,7 @@ import {
 } from "../../src/color_override_keys";
 import { ColorByPropertyModifier } from "../../src/modifiers/ColorByPropertyModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function makeFrame(types: string[]): Frame {
   const frame = new Frame();
@@ -44,7 +44,7 @@ function colorDistance(
   return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 }
 
-const mockApp = {} as MolvisApp;
+const mockApp = {} as MolecularObject;
 
 describe("ColorByPropertyModifier", () => {
   it("uses dataset-level categorical colors for string columns", () => {

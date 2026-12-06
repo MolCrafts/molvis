@@ -1,7 +1,6 @@
 import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import {
   BOUNDARY_REACH_META,
   BoundaryModifier,
@@ -12,6 +11,7 @@ import {
   ComputeBondsModifier,
 } from "../../src/modifiers/ComputeBondsModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 const EDGE = 10;
 
@@ -65,7 +65,7 @@ function withBoundaryLigands(
   frame.setMeta(BOUNDARY_REACH_META, 0.01);
   const bonds = new ComputeBondsModifier();
   bonds.fromProjectParams({ criterion: "pairs", pairs: [...specs] });
-  return bonds.apply(frame, createDefaultContext(frame, {} as MolvisApp));
+  return bonds.apply(frame, createDefaultContext(frame, {} as MolecularObject));
 }
 
 function xs(frame: Frame): number[] {
@@ -77,7 +77,7 @@ describe("Create bonds on a Boundary cluster (VESTA boundary mode 2)", () => {
     const frame = zrNearFace();
     const shown = new BoundaryModifier().apply(
       frame,
-      createDefaultContext(frame, {} as MolvisApp),
+      createDefaultContext(frame, {} as MolecularObject),
     );
     expect(isBoundaryCluster(shown)).toBe(true);
     expect(shown.getMeta(BOUNDARY_REACH_META)).toBe(0.01);
@@ -139,7 +139,7 @@ describe("Create bonds on a Boundary cluster (VESTA boundary mode 2)", () => {
 
   it("Create bonds after Boundary draws whole polyhedra and their bonds", () => {
     const frame = zrNearFace();
-    const app = {} as MolvisApp;
+    const app = {} as MolecularObject;
     const shown = new BoundaryModifier().apply(
       frame,
       createDefaultContext(frame, app),
@@ -163,7 +163,7 @@ describe("Create bonds on a Boundary cluster (VESTA boundary mode 2)", () => {
     bonds.fromProjectParams({ criterion: "pairs", pairs: [ZR_O] });
     const out = bonds.apply(
       frame,
-      createDefaultContext(frame, {} as MolvisApp),
+      createDefaultContext(frame, {} as MolecularObject),
     );
     expect(out.get("atoms").nRows).toBe(9);
     expect(out.get("bonds").nRows).toBe(6);

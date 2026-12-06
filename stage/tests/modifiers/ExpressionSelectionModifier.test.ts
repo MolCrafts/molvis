@@ -1,13 +1,13 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("ExpressionSelectionModifier", () => {
   // Mock app
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("Should support selection by element", () => {
     // Setup Frame

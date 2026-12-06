@@ -659,6 +659,13 @@ export {
   type SnapshotOptions,
 } from "./renderer";
 export {
+  MolecularObject,
+  type MolecularObjectParts,
+  type ObjectRender,
+  type SceneServices,
+} from "./scene/molecular_object";
+export { MolecularScene } from "./scene/molecular_scene";
+export {
   type Point2D,
   pointInPolygon,
   simplifyPolyline,

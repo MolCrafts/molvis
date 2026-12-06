@@ -11,7 +11,7 @@ import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
 function testContext(): PipelineContext {
   const stubApp = {
     artist: { drawRibbon: () => {} },
-  } as unknown as PipelineContext["app"];
+  } as unknown as PipelineContext["object"];
   return {
     selectionSet: new Map(),
     currentSelection: SelectionMask.all(0),
@@ -21,7 +21,7 @@ function testContext(): PipelineContext {
     selectionCache: new Map(),
     surfaces: new Map(),
     polyhedra: new Map(),
-    app: stubApp,
+    object: stubApp,
     changeKind: "full",
   };
 }

@@ -1,7 +1,6 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { buildAtomBuffers } from "../../src/artist/atom_buffer";
 import { buildCategoricalColorLookup } from "../../src/artist/palette";
 import {
@@ -17,6 +16,7 @@ import {
 } from "../../src/color_override_keys";
 import { ColorByPropertyModifier } from "../../src/modifiers/ColorByPropertyModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 // StyleManager only supplies radius for __color-override frames; mock it like
 // core/tests/atom_buffer.test.ts (a real StyleManager needs a Babylon Scene).
@@ -39,7 +39,7 @@ function makeStyleManager(): StyleManager {
 /**
  * Mock app without a StyleManager — lookup falls back to Tab10.
  */
-const mockApp = {} as MolvisApp;
+const mockApp = {} as MolecularObject;
 
 /** Atoms block with x/y/z F64 + element string, optional Int32 source_id. */
 function makeAtoms(sourceIds?: number[]): Frame {

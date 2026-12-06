@@ -1,9 +1,9 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { FreezePropertyModifier } from "../../src/modifiers/FreezePropertyModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("FreezePropertyModifier", () => {
   test("restores frozen x on second apply", () => {
@@ -17,7 +17,7 @@ describe("FreezePropertyModifier", () => {
 
     const mod = new FreezePropertyModifier();
     mod.setColumn("x");
-    const o1 = mod.apply(f1, createDefaultContext(f1, {} as MolvisApp));
+    const o1 = mod.apply(f1, createDefaultContext(f1, {} as MolecularObject));
     expect((o1.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(1, 6);
 
     const f2 = new Frame();
@@ -27,7 +27,7 @@ describe("FreezePropertyModifier", () => {
     a2.set("z", new Float64Array([0, 0]));
     a2.set("element", ["C", "C"]);
     f2.set("atoms", a2);
-    const o2 = mod.apply(f2, createDefaultContext(f2, {} as MolvisApp));
+    const o2 = mod.apply(f2, createDefaultContext(f2, {} as MolecularObject));
     expect((o2.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(1, 6);
     expect((o2.get("atoms").view("x") as Float64Array)?.[1]).toBeCloseTo(2, 6);
   });

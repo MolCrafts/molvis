@@ -1,7 +1,6 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
 import { HideSelectionModifier } from "../../src/modifiers/HideSelectionModifier";
 import { SelectModifier } from "../../src/modifiers/SelectModifier";
@@ -9,6 +8,7 @@ import { MemoryDataSource } from "../../src/pipeline/data_source";
 import { BaseModifier, ModifierCapability } from "../../src/pipeline/modifier";
 import { ModifierPipeline, PipelineEvents } from "../../src/pipeline/pipeline";
 import type { PipelineContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function frame(): Frame {
   const frame = new Frame();
@@ -34,7 +34,7 @@ class SpyModifier extends BaseModifier {
   }
 }
 
-const mockApp = {} as MolvisApp;
+const mockApp = {} as MolecularObject;
 
 describe("pipeline selection scopes", () => {
   it("selectionScopeId controls consumed selection", async () => {

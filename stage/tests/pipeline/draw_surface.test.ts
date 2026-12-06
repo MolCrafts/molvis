@@ -64,7 +64,7 @@ function context(
     surfaces: parts,
     polyhedra: new Map(),
     frameIndex: 0,
-    app: { artist } as never,
+    object: { artist } as never,
     changeKind: "full",
   };
 }

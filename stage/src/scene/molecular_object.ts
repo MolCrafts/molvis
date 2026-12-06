@@ -1,0 +1,152 @@
+import { type Camera, type Scene, TransformNode } from "@babylonjs/core";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { Artist } from "../artist";
+import type { StyleManager } from "../artist/style_manager";
+import type { EventEmitter, MolvisEventMap } from "../events";
+import type { OverlayManager } from "../overlays/overlay_manager";
+import { applyAutoAttach } from "../pipeline/auto_attach";
+import type { DataSource } from "../pipeline/data_source";
+import { ModifierPipeline, PipelineEvents } from "../pipeline/pipeline";
+import type { FrameChangeKind, PipelineContext } from "../pipeline/types";
+import { SceneIndex } from "../scene_index";
+import type { Settings } from "../settings";
+import { System } from "../system";
+
+/**
+ * What every object in one canvas shares: the Babylon scene and camera, the
+ * style and settings, the event bus and the overlay layer. `MolvisApp`
+ * satisfies it structurally.
+ */
+export interface SceneServices {
+  readonly world: {
+    readonly scene: Scene;
+    readonly camera: Camera;
+    renderOnce(): void;
+    readonly picker?: { readonly isPicking: boolean };
+  };
+  readonly styleManager: StyleManager;
+  readonly events: EventEmitter<MolvisEventMap>;
+  readonly overlayManager: OverlayManager;
+  readonly settings: Pick<Settings, "getLighting" | "getEffects">;
+  readonly config: { readonly useRightHandedSystem?: boolean };
+}
+
+/** Parts an object can adopt instead of creating its own. */
+export interface MolecularObjectParts {
+  readonly system?: System;
+  readonly pipeline?: ModifierPipeline;
+  readonly sceneIndex?: SceneIndex;
+}
+
+/** One render pass: the frame the pipeline produced and its context. */
+export interface ObjectRender {
+  readonly frame: Frame;
+  readonly context: PipelineContext;
+}
+
+/**
+ * One molecular object in the scene: its data sources and modifier branch
+ * (`pipeline`), its playhead (`system`), its render layers (`sceneIndex`,
+ * `artist`) and the transform node every layer hangs under (`root`).
+ *
+ * Objects share {@link SceneServices}; nothing else. Moving `root` moves
+ * the object, disabling it hides the object, and two objects never write
+ * into each other's layers.
+ */
+export class MolecularObject {
+  readonly root: TransformNode;
+  readonly system: System;
+  readonly pipeline: ModifierPipeline;
+  readonly sceneIndex: SceneIndex;
+  readonly artist: Artist;
+
+  constructor(
+    readonly id: string,
+    public name: string,
+    readonly services: SceneServices,
+    parts: MolecularObjectParts = {},
+  ) {
+    this.root = new TransformNode(`object:${id}`, services.world.scene);
+    this.system = parts.system ?? new System(services.events);
+    this.pipeline = parts.pipeline ?? new ModifierPipeline();
+    this.sceneIndex = parts.sceneIndex ?? new SceneIndex();
+    this.artist = new Artist(this);
+  }
+
+  get visible(): boolean {
+    return this.root.isEnabled(false);
+  }
+
+  set visible(value: boolean) {
+    this.root.setEnabled(value);
+  }
+
+  /**
+   * Add a data source and the draw modifiers its first frame calls for.
+   * The first source also becomes the object's playhead trajectory.
+   */
+  async addSource(source: DataSource): Promise<void> {
+    const first = this.pipeline.sources().length === 0;
+    this.pipeline.addSource(source);
+    await source.preload(0);
+    if (first) await this.system.setTrajectory(source.trajectory);
+    applyAutoAttach(this.pipeline, source.cachedFrame, undefined, source);
+  }
+
+  /**
+   * Run the object's pipeline at its playhead and flush the layers it
+   * registered to the GPU.
+   */
+  async render(
+    changeKind: FrameChangeKind = "full",
+    composed?: Frame,
+  ): Promise<ObjectRender> {
+    if (changeKind === "full") {
+      // The pass owns the topology's lifetime, not the layers: Draw order is
+      // the pipeline's (Bonds auto-attaches ahead of Particles), so a layer
+      // that reset it would wipe whichever half registered first.
+      this.sceneIndex.topology.clear();
+    }
+
+    let context: PipelineContext | null = null;
+    const capture = ({ context: c }: { context: PipelineContext }) => {
+      context = c;
+    };
+    this.pipeline.on(PipelineEvents.COMPUTED, capture);
+    let frame: Frame;
+    try {
+      frame = await this.pipeline.compute(
+        this.system.trajectory.currentIndex,
+        this,
+        changeKind,
+        composed,
+      );
+    } finally {
+      this.pipeline.off(PipelineEvents.COMPUTED, capture);
+    }
+
+    this.artist.applySceneIndexToMeshes();
+    // After applySceneIndexToMeshes: it enables every layer holding data,
+    // which would undo a disabled Draw modifier's hide.
+    for (const modifier of this.pipeline.modifiers()) {
+      modifier.applyVisibility(this, modifier.enabled);
+    }
+    this.artist.applySliceMaskIfPresent(frame);
+    // The pipeline does not absorb the edit pool: dirty stays while an edit
+    // overlay exists, or hasUnsavedChanges would report a clean canvas.
+    const meta = this.sceneIndex.metaRegistry;
+    if (meta.atoms.edits.size === 0 && meta.bonds.edits.size === 0) {
+      this.sceneIndex.markAllSaved();
+    }
+    if (context === null) {
+      throw new Error(`Object ${this.id}: the pipeline produced no context`);
+    }
+    return { frame, context };
+  }
+
+  dispose(): void {
+    this.artist.dispose();
+    this.pipeline.clear();
+    this.root.dispose();
+  }
+}

@@ -47,7 +47,7 @@ export class TransparentSelectionModifier extends BaseModifier {
 
     const opacity = this.opacity;
     context.postRenderEffects.push(() => {
-      const artist = context.app.artist;
+      const artist = context.object.artist;
       artist.setAtomOpacity(indices, opacity);
       artist.setBondOpacityForAtoms(indices, opacity);
     });

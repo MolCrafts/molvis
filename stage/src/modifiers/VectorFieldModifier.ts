@@ -162,13 +162,13 @@ export class VectorFieldModifier extends BaseModifier {
       vectors[i * 3 + 2] = vz[i];
     }
 
-    const app = context.app;
+    const object = context.object;
     const overlayId = this._overlayId;
 
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
+      if (overlayId && object.services.overlayManager.get(overlayId)) {
         // Update existing overlay in-place
-        const existing = app.overlayManager.get(
+        const existing = object.services.overlayManager.get(
           overlayId,
         ) as VectorFieldOverlay;
         existing.update({
@@ -180,10 +180,10 @@ export class VectorFieldModifier extends BaseModifier {
           maxArrows,
           shaftRadius,
         });
-        app.events.emit("overlay-changed", { overlay: existing });
+        object.services.events.emit("overlay-changed", { overlay: existing });
       } else {
         // Create new overlay
-        const overlay = VectorFieldOverlay.create(app.scene, {
+        const overlay = VectorFieldOverlay.create(object.services.world.scene, {
           positions,
           vectors,
           scale,
@@ -194,8 +194,8 @@ export class VectorFieldModifier extends BaseModifier {
           name: `VectorField[${this._cfg.vxCol}]`,
         });
         this._overlayId = overlay.id;
-        app.overlayManager.add(overlay);
-        app.events.emit("overlay-added", { overlay });
+        object.services.overlayManager.add(overlay);
+        object.services.events.emit("overlay-added", { overlay });
       }
     });
 

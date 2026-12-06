@@ -165,7 +165,8 @@ export class ColorByPropertyModifier extends BaseModifier {
       // Optional: a context built without an app (tests, headless frame
       // conversion) falls back to the stock canvas rather than throwing.
       const lookup = buildCategoricalColorLookup(keys, {
-        strategy: context.app?.styleManager?.getCategoricalStrategy(),
+        strategy:
+          context.object?.services?.styleManager?.getCategoricalStrategy(),
       });
       for (let i = 0; i < atomCount; i++) {
         const rgb = lookup.get(keys[i]);

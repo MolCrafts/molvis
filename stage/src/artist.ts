@@ -12,9 +12,9 @@ import type { Block, Box, Frame } from "@molcrafts/molvis-core/molrs";
 import { bondImageKeys, NDArray } from "@molcrafts/molvis-core/molrs";
 import type { GridField } from "./algo/surface/grid_field";
 import type { SurfacePart } from "./algo/surface_mesh";
-import type { MolvisApp } from "./app";
 import {
   type AtomBufferOptions,
+  buildAtomColorOnly,
   refreshAtomPositions,
 } from "./artist/atom_buffer";
 import {
@@ -38,7 +38,6 @@ import {
   drawAtomsRepresentation,
   drawBondsRepresentation,
   type RepresentationDrawHost,
-  resolveAtomColorForBondsFallback,
 } from "./artist/representation_draw";
 import { RibbonRenderer } from "./artist/ribbon/ribbon_renderer";
 import { ShaderCompileTracker } from "./artist/shader_compile_tracker";
@@ -55,6 +54,7 @@ import {
 import { findSliceModifier, updateVisualGuide } from "./artist/visual_guide";
 import { createWarmupMesh } from "./artist/warmup";
 import type { AtomMeta, BondMeta } from "./entity_source";
+import type { MolecularObject } from "./scene/molecular_object";
 import type { ImpostorState } from "./scene_index";
 import { registerImpostorShaders } from "./shaders/impostor";
 import { isMetalElement } from "./system/elements";
@@ -67,9 +67,6 @@ import {
 /**
  * Artist options for initialization
  */
-export interface ArtistOptions {
-  app: MolvisApp;
-}
 
 /**
  * Options for drawing a single atom
@@ -247,7 +244,10 @@ function copyAndFree(wa: {
  * - warmup: shader pre-compilation
  */
 export class Artist {
-  private app: MolvisApp;
+  /** The object whose layers this artist paints. */
+  private readonly object: MolecularObject;
+  /** The simulation-box wireframe this artist built, if any. */
+  private _boxMesh: Mesh | null = null;
   private _globalOpacity = 1.0;
   private shaderCompiles = new ShaderCompileTracker<ImpostorTarget>();
   /**
@@ -284,7 +284,7 @@ export class Artist {
    */
   setAtomOpacity(indices: Iterable<number>, opacity: number): void {
     const clamped = Math.max(0.02, Math.min(1.0, opacity));
-    const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
+    const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
     if (!atomState) return;
 
     const colorDesc = atomState.buffers.get("instanceColor");
@@ -311,7 +311,8 @@ export class Artist {
     placements: 1 | 2;
   } {
     const multiple =
-      this.app.styleManager.getRepresentation().bondOrderMode === "multiple";
+      this.object.services.styleManager.getRepresentation().bondOrderMode ===
+      "multiple";
     const orderCol = resolveBondOrders(bondsBlock);
     const logicalCount = bondsBlock.nRows;
     const sticksOf = (bondIndex: number) =>
@@ -333,14 +334,14 @@ export class Artist {
     opacity: number,
   ): void {
     const clamped = Math.max(0.02, Math.min(1.0, opacity));
-    const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
+    const bondState = this.object.sceneIndex.meshRegistry.getBondState();
     if (!bondState) return;
 
     const c0 = bondState.buffers.get("instanceColor0");
     const c1 = bondState.buffers.get("instanceColor1");
     if (!c0 || !c1) return;
 
-    const bondsBlock = this.app.world.sceneIndex.metaRegistry.bonds.frameBlock;
+    const bondsBlock = this.object.sceneIndex.metaRegistry.bonds.frameBlock;
     if (!bondsBlock) return;
 
     const iAtoms = bondsBlock.view("atomi") as BigUint64Array;
@@ -374,7 +375,7 @@ export class Artist {
   }
 
   private applyGlobalOpacity(): void {
-    const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
+    const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
     if (atomState) {
       const colorDesc = atomState.buffers.get("instanceColor");
       if (colorDesc) {
@@ -386,7 +387,7 @@ export class Artist {
       }
     }
 
-    const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
+    const bondState = this.object.sceneIndex.meshRegistry.getBondState();
     if (bondState) {
       const c0 = bondState.buffers.get("instanceColor0");
       const c1 = bondState.buffers.get("instanceColor1");
@@ -405,15 +406,18 @@ export class Artist {
   private readonly onEffectsChange = (effects: {
     outlineEnabled: boolean;
   }): void => {
-    if (this.app.styleManager.getRepresentation().labels === "skeletal") {
+    if (
+      this.object.services.styleManager.getRepresentation().labels ===
+      "skeletal"
+    ) {
       this.labelRenderer.setOutlineWidth(effects.outlineEnabled ? 4 : 2);
     }
   };
 
-  constructor(options: ArtistOptions) {
+  constructor(object: MolecularObject) {
     registerImpostorShaders();
-    this.app = options.app;
-    const scene = this.app.world.scene;
+    this.object = object;
+    const scene = this.object.services.world.scene;
 
     this.atomMesh = this.createBaseMesh(
       "atom_base_renderer",
@@ -425,9 +429,9 @@ export class Artist {
       "bondMat_impostor",
       scene,
     );
-    this.ribbonRenderer = new RibbonRenderer(scene);
-    this.labelRenderer = new LabelRenderer(scene);
-    this.app.events.on("effects-change", this.onEffectsChange);
+    this.ribbonRenderer = new RibbonRenderer(scene, object.root);
+    this.labelRenderer = new LabelRenderer(scene, object.root);
+    this.object.services.events.on("effects-change", this.onEffectsChange);
     this.registerRuntimeLayers();
   }
 
@@ -441,7 +445,7 @@ export class Artist {
     // A render pass is what makes Babylon bind the material and start the
     // compile; once every visible target is ready it is a wasted frame.
     if (this.shaderCompiles.needsWarmRender(targets)) {
-      this.app.world.renderOnce();
+      this.object.services.world.renderOnce();
     }
     await Promise.all(
       targets.map((target) => this.ensureTargetShaderReady(target)),
@@ -450,13 +454,18 @@ export class Artist {
 
   private ensureTargetShaderReady(target: ImpostorTarget): Promise<void> {
     return this.shaderCompiles.ensure(target, () => {
-      const scene = this.app.world.scene;
+      const scene = this.object.services.world.scene;
       const spec = getImpostorMaterialSpec(target);
       const mesh = target === "atom" ? this.atomMesh : this.bondMesh;
       const material = mesh.material as ShaderMaterial | null;
 
       if (material) {
-        syncImpostorMaterialUniforms(material, scene, target, this.app);
+        syncImpostorMaterialUniforms(
+          material,
+          scene,
+          target,
+          this.object.services,
+        );
       }
 
       const warmupMesh = material
@@ -474,16 +483,14 @@ export class Artist {
   // ============ Scene Lifecycle ============
 
   public clear(): void {
-    const scene = this.app.world.scene;
+    const scene = this.object.services.world.scene;
 
     this.atomMesh.dispose();
     this.bondMesh.dispose();
 
     // Dispose box mesh if present
-    const boxMesh = scene.getMeshByName("sim_box");
-    if (boxMesh) {
-      boxMesh.dispose();
-    }
+    this._boxMesh?.dispose();
+    this._boxMesh = null;
 
     // Frame-derived auxiliary meshes — ribbon backbone strips and atom
     // text labels are owned by their own renderers but still belong to
@@ -494,7 +501,7 @@ export class Artist {
     this.disposeSurfaceLayers();
     this.labelRenderer.clearLabels();
 
-    this.app.world.sceneIndex.clear();
+    this.object.sceneIndex.clear();
     this.frameBondTopology = null;
 
     this.atomMesh = this.createBaseMesh(
@@ -511,9 +518,10 @@ export class Artist {
   }
 
   public dispose(): void {
-    this.app.events.off("effects-change", this.onEffectsChange);
+    this.object.services.events.off("effects-change", this.onEffectsChange);
     this.atomMesh.dispose();
     this.bondMesh.dispose();
+    this.clearBox();
     this.ribbonRenderer.dispose();
     this.disposeSurfaceLayers();
     this.labelRenderer.dispose();
@@ -545,16 +553,16 @@ export class Artist {
     });
     this.applySceneIndexToMeshes();
     this.applySliceMaskIfPresent(frame);
-    this.app.world.sceneIndex.markAllSaved();
+    this.object.sceneIndex.markAllSaved();
     // A full redraw: this path clears and rebuilds both layers.
-    this.app.events.emit("frame-rendered", {
+    this.object.services.events.emit("frame-rendered", {
       frame,
       box: _box,
       changeKind: "full",
     });
     updateVisualGuide(
-      this.app.world.scene,
-      findSliceModifier(this.app.modifierPipeline),
+      this.object.services.world.scene,
+      findSliceModifier(this.object.pipeline),
     );
   }
 
@@ -570,7 +578,8 @@ export class Artist {
    */
   private representationDrawHost(): RepresentationDrawHost {
     return {
-      app: this.app,
+      services: this.object.services,
+      sceneIndex: this.object.sceneIndex,
       atomMesh: this.atomMesh,
       bondMesh: this.bondMesh,
       labelRenderer: this.labelRenderer,
@@ -620,7 +629,7 @@ export class Artist {
    * modifiers don't reach into buffers.
    */
   private resolveAtomColorForBonds(atomsBlock: Block): Float32Array {
-    return resolveAtomColorForBondsFallback(this.app, atomsBlock);
+    return buildAtomColorOnly(atomsBlock, this.object.services.styleManager);
   }
 
   /**
@@ -629,7 +638,7 @@ export class Artist {
    * after the pipeline has run.
    */
   public applySliceMaskIfPresent(frame: Frame): void {
-    const sliceMod = findSliceModifier(this.app.modifierPipeline);
+    const sliceMod = findSliceModifier(this.object.pipeline);
     if (sliceMod?.visibilityMask) {
       this.applySliceVisibility(sliceMod.visibilityMask, frame);
     }
@@ -648,17 +657,18 @@ export class Artist {
     box: Box | undefined,
     options?: { thicknessScale?: number; color?: string },
   ): void {
-    const scene = this.app.world.scene;
+    const scene = this.object.services.world.scene;
     const thicknessScale = options?.thicknessScale ?? 1.0;
 
-    const existing = scene.getMeshByName("sim_box");
+    const existing = this._boxMesh;
     if (existing) {
       // Scoped unregister — `sceneIndex.unregister(meshId)` would clear
       // atom/bond state too, which wipes a co-attached DrawAtom's just-
       // registered atom layer when multiple DrawBoxes run in the same
       // pipeline pass (multi-DS auto-attach scenario).
-      this.app.world.sceneIndex.unregisterBox();
+      this.object.sceneIndex.unregisterBox();
       existing.dispose();
+      this._boxMesh = null;
     }
 
     if (!box) return;
@@ -667,8 +677,12 @@ export class Artist {
 
     const root = new Mesh("sim_box", scene);
     root.isPickable = false;
+    root.parent = this.object.root;
+    this._boxMesh = root;
 
-    const material = this.app.styleManager.getBoxMaterial(options?.color);
+    const material = this.object.services.styleManager.getBoxMaterial(
+      options?.color,
+    );
 
     const edges: ReadonlyArray<readonly [number, number]> = [
       [0, 1],
@@ -744,7 +758,7 @@ export class Artist {
       scene.onBeforeRenderObservable.remove(observer);
     });
 
-    this.app.world.sceneIndex.registerBox({
+    this.object.sceneIndex.registerBox({
       mesh: root,
       meta: {
         dimensions: [l[0], l[1], l[2]],
@@ -755,12 +769,17 @@ export class Artist {
 
   /** Remove the simulation-box wireframe (disposes mesh + observer). */
   public clearBox(): void {
-    const scene = this.app.world.scene;
-    const existing = scene.getMeshByName("sim_box");
+    const existing = this._boxMesh;
     if (existing) {
-      this.app.world.sceneIndex.unregisterBox();
+      this.object.sceneIndex.unregisterBox();
       existing.dispose();
+      this._boxMesh = null;
     }
+  }
+
+  /** The simulation-box wireframe this artist built, or `null`. */
+  get boxMesh(): Mesh | null {
+    return this._boxMesh;
   }
 
   // ============ Frame Refresh (Fast Path) ============
@@ -777,7 +796,7 @@ export class Artist {
     const x = atomsBlock.view("x") as Float64Array;
     const y = atomsBlock.view("y") as Float64Array;
     const z = atomsBlock.view("z") as Float64Array;
-    const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
+    const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
     if (!x || !y || !z || !atomState) return;
 
     refreshAtomPositions(x, y, z, atomState);
@@ -797,7 +816,7 @@ export class Artist {
     const x = atomsBlock.view("x") as Float64Array;
     const y = atomsBlock.view("y") as Float64Array;
     const z = atomsBlock.view("z") as Float64Array;
-    const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
+    const bondState = this.object.sceneIndex.meshRegistry.getBondState();
     if (!x || !y || !z || !bondState) return;
 
     // Carried from the last full build; the row-count check only guards a
@@ -816,7 +835,7 @@ export class Artist {
       z,
       bondState,
       computeBondMIDisplacements(frame, atomsBlock, bondsBlock, topology),
-      this.app.styleManager.getRepresentation().bondOrderMode,
+      this.object.services.styleManager.getRepresentation().bondOrderMode,
       topology,
     );
   }
@@ -827,9 +846,9 @@ export class Artist {
     position: Vector3,
     options: DrawAtomOptions,
   ): Promise<{ atomId: number; meshId: number }> {
-    const atomId = options.atomId ?? this.app.world.sceneIndex.getNextAtomId();
+    const atomId = options.atomId ?? this.object.sceneIndex.getNextAtomId();
     const element = options.element;
-    const style = this.app.styleManager.getAtomStyle(element);
+    const style = this.object.services.styleManager.getAtomStyle(element);
     const radius = options.radius || style.radius;
     const scale = radius * 2;
 
@@ -856,7 +875,7 @@ export class Artist {
       new Float32Array([c.r, c.g, c.b, style.alpha ?? 1.0]),
     );
     const atomVisibility =
-      this.app.styleManager.getRepresentation().atomVisibility;
+      this.object.services.styleManager.getRepresentation().atomVisibility;
     const representationVisible =
       atomVisibility === "all" ||
       atomVisibility === "tube-joints" ||
@@ -867,7 +886,10 @@ export class Artist {
       new Float32Array([
         representationVisible ? 1 : 0,
         0,
-        this.app.styleManager.getRepresentation().labels === "skeletal" ? 1 : 0,
+        this.object.services.styleManager.getRepresentation().labels ===
+        "skeletal"
+          ? 1
+          : 0,
         0,
       ]),
     );
@@ -880,7 +902,7 @@ export class Artist {
       }),
     );
 
-    this.app.world.sceneIndex.createAtom(
+    this.object.sceneIndex.createAtom(
       {
         atomId,
         element,
@@ -890,7 +912,7 @@ export class Artist {
     );
     this.applySceneIndexToMeshes();
 
-    const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
+    const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
     const meshId = atomState ? atomState.mesh.uniqueId : 0;
     return { atomId, meshId };
   }
@@ -900,8 +922,9 @@ export class Artist {
     end: Vector3,
     options: DrawBondOptions = {},
   ): Promise<{ bondId: number; meshId: number }> {
-    const bondId = options.bondId ?? this.app.world.sceneIndex.getNextBondId();
-    const representation = this.app.styleManager.getRepresentation();
+    const bondId = options.bondId ?? this.object.sceneIndex.getNextBondId();
+    const representation =
+      this.object.services.styleManager.getRepresentation();
     // molrs columns win; `order` is edit-UI Lewis shorthand only.
     let bondType: number;
     let bondNumber: number;
@@ -918,14 +941,15 @@ export class Artist {
         ? (options.sticks ?? displayBondOrder(bondType, bondNumber))
         : 1;
     const bondRadius =
-      options.radius || this.app.styleManager.getBondStyle(sticks).radius;
+      options.radius ||
+      this.object.services.styleManager.getBondStyle(sticks).radius;
 
     const atomId1 = options.atomId1 ?? 0;
     const atomId2 = options.atomId2 ?? 0;
     let c0 = this.getAtomColor(atomId1);
     let c1 = this.getAtomColor(atomId2);
-    if (this.app.styleManager.getBondColorMode() === "theme") {
-      const style = this.app.styleManager.getBondStyle(sticks);
+    if (this.object.services.styleManager.getBondColorMode() === "theme") {
+      const style = this.object.services.styleManager.getBondStyle(sticks);
       const c = Color3.FromHexString(style.color).toLinearSpace();
       c0 = new Float32Array([c.r, c.g, c.b, style.alpha ?? 1]);
       c1 = c0;
@@ -936,7 +960,7 @@ export class Artist {
     const splitOffset = (r0 - r1) * 0.5;
 
     const offsetAxis = new Vector3();
-    this.app.world.sceneIndex.bondPlaneAxis(
+    this.object.sceneIndex.bondPlaneAxis(
       atomId1,
       start,
       atomId2,
@@ -967,7 +991,7 @@ export class Artist {
       }),
     );
 
-    this.app.world.sceneIndex.createBond(
+    this.object.sceneIndex.createBond(
       {
         bondId,
         atomId1,
@@ -982,22 +1006,18 @@ export class Artist {
     );
     this.applySceneIndexToMeshes();
 
-    const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
+    const bondState = this.object.sceneIndex.meshRegistry.getBondState();
     const meshId = bondState ? bondState.mesh.uniqueId : 0;
     return { bondId, meshId };
   }
 
   public deleteAtom(meshId: number, atomId: number): void {
-    this.app.world.sceneIndex.unregisterEditAtom(meshId, atomId);
+    this.object.sceneIndex.unregisterEditAtom(meshId, atomId);
     this.applySceneIndexToMeshes();
   }
 
-  public selectByExpression(expression: string): void {
-    this.app.world.selectionManager.selectByExpression(expression);
-  }
-
   public deleteBond(meshId: number, bondId: number): void {
-    this.app.world.sceneIndex.unregisterEditBond(meshId, bondId);
+    this.object.sceneIndex.unregisterEditBond(meshId, bondId);
     this.applySceneIndexToMeshes();
   }
 
@@ -1011,7 +1031,7 @@ export class Artist {
         bondCount: 0,
       }),
     );
-    this.app.world.sceneIndex.createAtom(meta, buffers);
+    this.object.sceneIndex.createAtom(meta, buffers);
     this.applySceneIndexToMeshes();
   }
 
@@ -1029,7 +1049,7 @@ export class Artist {
     const matrix = buffers.get("matrix");
     const matrixLen = Array.isArray(matrix) ? matrix.length : matrix?.length;
     const subCount = Math.max(1, Math.floor((matrixLen ?? 16) / 16));
-    this.app.world.sceneIndex.createBond(meta, buffers, subCount);
+    this.object.sceneIndex.createBond(meta, buffers, subCount);
     this.applySceneIndexToMeshes();
   }
 
@@ -1094,7 +1114,10 @@ export class Artist {
   public surfaceLayer(ownerId: string): SurfaceMeshRenderer {
     const existing = this.surfaceLayers.get(ownerId);
     if (existing) return existing;
-    const created = new SurfaceMeshRenderer(this.app.world.scene);
+    const created = new SurfaceMeshRenderer(
+      this.object.services.world.scene,
+      this.object.root,
+    );
     this.surfaceLayers.set(ownerId, created);
     return created;
   }
@@ -1144,7 +1167,11 @@ export class Artist {
   public cloudLayer(ownerId: string): VolumeCloudRenderer {
     const existing = this.cloudLayers.get(ownerId);
     if (existing) return existing;
-    const created = new VolumeCloudRenderer(this.app.world.scene, ownerId);
+    const created = new VolumeCloudRenderer(
+      this.object.services.world.scene,
+      ownerId,
+      this.object.root,
+    );
     this.cloudLayers.set(ownerId, created);
     return created;
   }
@@ -1166,8 +1193,8 @@ export class Artist {
   public redrawFromSceneIndex(frame?: Frame): void {
     this.applySceneIndexToMeshes();
 
-    const sliceMod = findSliceModifier(this.app.modifierPipeline);
-    updateVisualGuide(this.app.world.scene, sliceMod);
+    const sliceMod = findSliceModifier(this.object.pipeline);
+    updateVisualGuide(this.object.services.world.scene, sliceMod);
     if (frame && sliceMod?.visibilityMask) {
       this.applySliceVisibility(sliceMod.visibilityMask, frame);
     }
@@ -1179,8 +1206,8 @@ export class Artist {
    * stamps (`scene.draw_frame` without commit) recolor without a DS HEAD.
    */
   public recolorFromTheme(): void {
-    const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
-    const atomsMeta = this.app.world.sceneIndex.metaRegistry.atoms;
+    const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
+    const atomsMeta = this.object.sceneIndex.metaRegistry.atoms;
     if (atomState) {
       const colorDesc = atomState.buffers.get("instanceColor");
       if (colorDesc) {
@@ -1196,7 +1223,7 @@ export class Artist {
           }
           const meta = atomsMeta.getMeta(atomId);
           const element = meta?.element || "C";
-          const style = this.app.styleManager.getAtomStyle(element);
+          const style = this.object.services.styleManager.getAtomStyle(element);
           const c = Color3.FromHexString(style.color).toLinearSpace();
           const o = abs * 4;
           colorDesc.data[o] = c.r;
@@ -1208,8 +1235,8 @@ export class Artist {
       }
     }
 
-    const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
-    const bondsMeta = this.app.world.sceneIndex.metaRegistry.bonds;
+    const bondState = this.object.sceneIndex.meshRegistry.getBondState();
+    const bondsMeta = this.object.sceneIndex.metaRegistry.bonds;
     if (bondState) {
       const c0 = bondState.buffers.get("instanceColor0");
       const c1 = bondState.buffers.get("instanceColor1");
@@ -1234,7 +1261,7 @@ export class Artist {
               base0 = this.getAtomColor(meta.atomId1);
               base1 = this.getAtomColor(meta.atomId2);
             } else {
-              const bs = this.app.styleManager.getBondStyle(1);
+              const bs = this.object.services.styleManager.getBondStyle(1);
               const c = Color3.FromHexString(bs.color).toLinearSpace();
               const flat = new Float32Array([c.r, c.g, c.b, bs.alpha ?? 1]);
               base0 = flat;
@@ -1268,7 +1295,7 @@ export class Artist {
             col0 = this.getAtomColor(meta.atomId1);
             col1 = this.getAtomColor(meta.atomId2);
           } else {
-            const bs = this.app.styleManager.getBondStyle(1);
+            const bs = this.object.services.styleManager.getBondStyle(1);
             const c = Color3.FromHexString(bs.color).toLinearSpace();
             const flat = new Float32Array([c.r, c.g, c.b, bs.alpha ?? 1]);
             col0 = flat;
@@ -1293,7 +1320,7 @@ export class Artist {
   // ============ Private Helpers ============
 
   private registerRuntimeLayers(): void {
-    const meshRegistry = this.app.world.sceneIndex.meshRegistry;
+    const meshRegistry = this.object.sceneIndex.meshRegistry;
     meshRegistry.registerAtomLayer(this.atomMesh);
     meshRegistry.registerBondLayer(this.bondMesh);
   }
@@ -1308,12 +1335,14 @@ export class Artist {
     ) as ShaderMaterial | null;
     if (!material) {
       const target = materialName.includes("atom") ? "atom" : "bond";
-      material = createImpostorMaterial(target, scene, this.app);
+      material = createImpostorMaterial(target, scene, this.object.services);
     }
 
     const mesh = MeshBuilder.CreatePlane(name, { size: 1.0 }, scene);
     mesh.material = material;
-    mesh.freezeWorldMatrix();
+    // The object's transform node places the layer; the world matrix must
+    // follow it, so it is not frozen.
+    mesh.parent = this.object.root;
     mesh.isVisible = false;
     mesh.setEnabled(false);
     mesh.thinInstanceCount = 0;
@@ -1350,7 +1379,7 @@ export class Artist {
     atomCount: number;
     bondCount: number;
   }): ImpostorTarget[] {
-    const repr = this.app.styleManager.getRepresentation();
+    const repr = this.object.services.styleManager.getRepresentation();
     const targets: ImpostorTarget[] = [];
 
     if (
@@ -1367,14 +1396,14 @@ export class Artist {
   }
 
   public applySceneIndexToMeshes(): void {
-    const repr = this.app.styleManager.getRepresentation();
+    const repr = this.object.services.styleManager.getRepresentation();
     this.applyStateToMesh(
-      this.app.world.sceneIndex.meshRegistry.getAtomState(),
+      this.object.sceneIndex.meshRegistry.getAtomState(),
       this.atomMesh,
       repr.atomVisibility !== "none" || repr.labels === "skeletal",
     );
     this.applyStateToMesh(
-      this.app.world.sceneIndex.meshRegistry.getBondState(),
+      this.object.sceneIndex.meshRegistry.getBondState(),
       this.bondMesh,
       repr.showBonds,
     );
@@ -1440,7 +1469,7 @@ export class Artist {
    * Apply slice modifier visibility mask to atom and bond colors.
    */
   private applySliceVisibility(visMask: boolean[], frame: Frame): void {
-    const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
+    const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
     if (!atomState) return;
 
     const instanceColorDesc = atomState.buffers.get("instanceColor");
@@ -1452,7 +1481,7 @@ export class Artist {
     }
     atomState.uploadBuffer("instanceColor");
 
-    const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
+    const bondState = this.object.sceneIndex.meshRegistry.getBondState();
     if (!bondState) return;
 
     const bondColor0 = bondState.buffers.get("instanceColor0");
@@ -1490,16 +1519,16 @@ export class Artist {
   }
 
   private getAtomColor(atomId: number): Float32Array {
-    const meta = this.app.world.sceneIndex.metaRegistry.atoms.getMeta(atomId);
+    const meta = this.object.sceneIndex.metaRegistry.atoms.getMeta(atomId);
     const element = meta ? meta.element : "C";
-    const s = this.app.styleManager.getAtomStyle(element);
+    const s = this.object.services.styleManager.getAtomStyle(element);
     const c = Color3.FromHexString(s.color).toLinearSpace();
     return new Float32Array([c.r, c.g, c.b, s.alpha ?? 1.0]);
   }
 
   private getAtomRadius(atomId: number): number {
-    const meta = this.app.world.sceneIndex.metaRegistry.atoms.getMeta(atomId);
+    const meta = this.object.sceneIndex.metaRegistry.atoms.getMeta(atomId);
     const element = meta ? meta.element : "C";
-    return this.app.styleManager.getAtomStyle(element).radius;
+    return this.object.services.styleManager.getAtomStyle(element).radius;
   }
 }

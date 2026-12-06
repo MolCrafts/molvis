@@ -1,12 +1,12 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import {
   DISPLACEMENT_X,
   DisplacementVectorsModifier,
 } from "../../src/modifiers/DisplacementVectorsModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("DisplacementVectorsModifier", () => {
   test("without trajectory writes zero displacements", () => {
@@ -18,7 +18,10 @@ describe("DisplacementVectorsModifier", () => {
     atoms.set("element", ["C"]);
     frame.set("atoms", atoms);
     const mod = new DisplacementVectorsModifier();
-    const out = mod.apply(frame, createDefaultContext(frame, {} as MolvisApp));
+    const out = mod.apply(
+      frame,
+      createDefaultContext(frame, {} as MolecularObject),
+    );
     expect(
       (out.get("atoms").view(DISPLACEMENT_X) as Float64Array)?.[0],
     ).toBeCloseTo(0, 6);

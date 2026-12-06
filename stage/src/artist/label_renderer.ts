@@ -5,7 +5,12 @@
  * controls positioned via manual 3D→screen projection each frame.
  */
 
-import { Matrix, type Scene, Vector3 } from "@babylonjs/core";
+import {
+  Matrix,
+  type Scene,
+  type TransformNode,
+  Vector3,
+} from "@babylonjs/core";
 import { AdvancedDynamicTexture, Control, TextBlock } from "@babylonjs/gui";
 
 export type LabelMode = "none" | "all" | "selected";
@@ -82,8 +87,12 @@ export class LabelRenderer {
   private _config: LabelConfig = { ...DEFAULT_LABEL_CONFIG };
   private readonly beforeRender = () => this.updateScreenPositions();
 
-  constructor(scene: Scene) {
+  /** The owning object's transform: label positions are in its frame. */
+  private readonly parent: TransformNode | null;
+
+  constructor(scene: Scene, parent: TransformNode | null = null) {
     this.scene = scene;
+    this.parent = parent;
     this.scene.onBeforeRenderObservable.add(this.beforeRender);
   }
 
@@ -199,15 +208,16 @@ export class LabelRenderer {
     const transformMatrix = this.scene.getTransformMatrix();
 
     const tmpVec = new Vector3();
+    // Atom coordinates are in the owning object's frame: its world matrix
+    // places them (identity without one). Never pass `transformMatrix` as
+    // the world: that applies view*projection twice.
+    const world = this.parent?.getWorldMatrix() ?? Matrix.IdentityReadOnly;
 
     for (const label of this.labels) {
       tmpVec.set(label.worldX, label.worldY, label.worldZ);
-      // Atom coordinates are already in world space; world matrix MUST be
-      // identity. Passing `transformMatrix` twice applies view*projection
-      // twice. See memory/project_babylon_project_api.md.
       const projected = Vector3.Project(
         tmpVec,
-        Matrix.IdentityReadOnly,
+        world,
         transformMatrix,
         viewportMatrix,
       );

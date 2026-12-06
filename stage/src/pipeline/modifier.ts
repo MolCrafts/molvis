@@ -1,4 +1,5 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { MolecularObject } from "../scene/molecular_object";
 import type {
   PipelineContext,
   SelectionMask as SelectionMaskType,
@@ -24,7 +25,7 @@ export enum ModifierCapability {
    * geometry it computes is the geometry the user is looking at.
    */
   ProducesGeometry = "produces-geometry",
-  /** Performs render side-effects via ctx.app.artist. */
+  /** Performs render side-effects via ctx.object.artist. */
   Draws = "draws",
   /**
    * Reads the frame as one periodic cell (tiles it, follows atoms across
@@ -172,7 +173,7 @@ export interface Modifier {
    * Modifiers should not mutate the input frame.
    *
    * Draw modifiers return the input frame unchanged and instead perform
-   * render side-effects via `context.app.artist`. They inspect
+   * render side-effects via `context.object.artist`. They inspect
    * `context.changeKind` to decide between full rebuild and
    * position-only update.
    *
@@ -194,7 +195,7 @@ export interface Modifier {
    * calls this with `m.enabled` after every compute() so toggling a
    * modifier's checkbox in the UI hides its mesh.
    */
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void;
+  applyVisibility(object: MolecularObject, visible: boolean): void;
 
   /**
    * Optional teardown when the modifier is removed from the pipeline.
@@ -258,7 +259,7 @@ export abstract class BaseModifier implements Modifier {
    * modifier in the UI hides its mesh on the next pipeline tick — and
    * re-enabling it restores visibility without forcing a full rebuild.
    */
-  applyVisibility(_app: import("../app").MolvisApp, _visible: boolean): void {
+  applyVisibility(_object: MolecularObject, _visible: boolean): void {
     // no-op
   }
 

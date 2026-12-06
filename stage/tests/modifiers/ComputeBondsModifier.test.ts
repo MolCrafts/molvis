@@ -2,7 +2,6 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { computeBondMIDisplacements } from "../../src/artist";
 import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
 import { ComputeBondsModifier } from "../../src/modifiers/ComputeBondsModifier";
@@ -11,6 +10,7 @@ import { MemoryDataSource } from "../../src/pipeline/data_source";
 import { DrawBondModifier } from "../../src/pipeline/draw_bond";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 /**
  * Build a frame from explicit per-atom coordinates and element symbols.
@@ -53,7 +53,7 @@ function bondSet(frame: Frame): Set<string> {
 
 describe("ComputeBondsModifier", () => {
   // The modifier never reads `context.app`; the seam only has to exist.
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   it("does not auto-match; Create bonds is opt-in", () => {
     const bondless = makeFrame(["C", "O"], [0, 0, 0, 1.2, 0, 0]);
@@ -207,7 +207,7 @@ const ZR_O = { a1: "Zr", a2: "O", min: 0, max: 2.4, polyhedra: true };
 const LA_O = { a1: "La", a2: "O", min: 0, max: 2.8, polyhedra: true };
 
 describe("ComputeBondsModifier element pairs (VESTA)", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   function pairsModifier(pairs: object[]): ComputeBondsModifier {
     const mod = new ComputeBondsModifier();
@@ -387,8 +387,10 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
           setVisible: () => {},
         }),
       },
-      styleManager: { getAtomStyle: () => ({ color: "#808080" }) },
-    } as unknown as MolvisApp;
+      services: {
+        styleManager: { getAtomStyle: () => ({ color: "#808080" }) },
+      },
+    } as unknown as MolecularObject;
     await pipeline.compute(0, app);
 
     expect(drawn).toHaveLength(1);
@@ -411,7 +413,7 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
 });
 
 describe("ComputeBondsModifier pairs in a thin cell", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
   const TI_O = { a1: "Ti", a2: "O", min: 0, max: 2.3, polyhedra: true };
 
   /** Cubic SrTiO3, one formula unit (a = 3.9 Å). */
@@ -542,7 +544,7 @@ describe("ComputeBondsModifier on a Boundary cluster", () => {
     frame.setMeta("symops", ["x,y,z"]);
     const shown = new BoundaryModifier().apply(
       frame,
-      createDefaultContext(frame, {} as MolvisApp),
+      createDefaultContext(frame, {} as MolecularObject),
     );
     const clusterRows = shown.get("atoms").nRows;
     const mod = new ComputeBondsModifier();
@@ -550,7 +552,7 @@ describe("ComputeBondsModifier on a Boundary cluster", () => {
       criterion: "pairs",
       pairs: [{ a1: "Si", a2: "Si", min: 0, max: 4.1, polyhedra: true }],
     });
-    const context = createDefaultContext(shown, {} as MolvisApp);
+    const context = createDefaultContext(shown, {} as MolecularObject);
     const out = mod.apply(shown, context);
     expect(out.get("atoms").nRows).toBeGreaterThan(clusterRows);
     const polyhedra = context.polyhedra.get(mod.id) ?? [];

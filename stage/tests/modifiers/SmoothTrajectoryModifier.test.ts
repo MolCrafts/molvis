@@ -1,9 +1,9 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { SmoothTrajectoryModifier } from "../../src/modifiers/SmoothTrajectoryModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 import { Trajectory } from "../../src/system/trajectory";
 
 function frameAt(x: number): Frame {
@@ -23,7 +23,7 @@ describe("SmoothTrajectoryModifier", () => {
     const traj = new Trajectory(frames);
     const app = {
       system: { trajectory: traj },
-    } as unknown as MolvisApp;
+    } as unknown as MolecularObject;
 
     const mod = new SmoothTrajectoryModifier();
     mod.setWindowHalf(1);
@@ -36,7 +36,7 @@ describe("SmoothTrajectoryModifier", () => {
     const f = frameAt(5);
     const mod = new SmoothTrajectoryModifier();
     mod.setWindowHalf(0);
-    const out = mod.apply(f, createDefaultContext(f, {} as MolvisApp, 0));
+    const out = mod.apply(f, createDefaultContext(f, {} as MolecularObject, 0));
     expect((out.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(5, 6);
   });
 });

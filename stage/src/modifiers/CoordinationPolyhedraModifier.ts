@@ -15,7 +15,6 @@
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { SurfaceMesh } from "../algo/surface_mesh";
-import type { MolvisApp } from "../app";
 import { hexToLinearRgb } from "../artist/palette";
 import {
   DEFAULT_SURFACE_DRAW_STYLE,
@@ -31,6 +30,7 @@ import {
   type ProjectParamsCarrier,
   readNumber,
 } from "../project/params";
+import type { MolecularObject } from "../scene/molecular_object";
 
 /** How the polyhedra look. */
 export interface PolyhedraStyle {
@@ -60,7 +60,7 @@ export class CoordinationPolyhedraModifier
   static readonly NAME = "Coordination polyhedra";
 
   private _style: PolyhedraStyle = { ...DEFAULT_POLYHEDRA_STYLE };
-  private _app: MolvisApp | null = null;
+  private _object: MolecularObject | null = null;
 
   constructor(id = "coord-polyhedra-default") {
     super(
@@ -127,8 +127,8 @@ export class CoordinationPolyhedraModifier
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
-    this._app = context.app;
-    const layer = context.app.artist.surfaceLayer(this.id);
+    this._object = context.object;
+    const layer = context.object.artist.surfaceLayer(this.id);
     layer.dispose();
     const shown = this.shownPolyhedra(context);
     if (shown.length === 0) return input;
@@ -151,7 +151,7 @@ export class CoordinationPolyhedraModifier
       for (const [element, group] of byElement) {
         // VESTA: a polyhedron takes its central atom's colour.
         const color = hexToLinearRgb(
-          context.app.styleManager.getAtomStyle(element).color,
+          context.object.services.styleManager.getAtomStyle(element).color,
         );
         layer.add(
           `polyhedra_${element}#${this.id}`,
@@ -174,13 +174,13 @@ export class CoordinationPolyhedraModifier
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
-    app.artist.surfaceLayer(this.id).setVisible(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.surfaceLayer(this.id).setVisible(visible);
   }
 
   onRemoved(): void {
-    this._app?.artist.releaseSurfaceLayer(this.id);
-    this._app = null;
+    this._object?.artist.releaseSurfaceLayer(this.id);
+    this._object = null;
   }
 }
 

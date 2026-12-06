@@ -6,6 +6,7 @@ import {
   type ProjectParamsCarrier,
   readNumber,
 } from "../project/params";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -158,9 +159,9 @@ export class DrawBoxModifier
 
     // Visibility of this step is solely `this.enabled` + applyVisibility
     // (pipeline skips apply when disabled). No parallel "shouldDraw" gate.
-    if (!ctx.app.styleManager.getShowBox()) {
+    if (!ctx.object.services.styleManager.getShowBox()) {
       this._lastBoxKey = null;
-      ctx.app.artist.drawBox(undefined);
+      ctx.object.artist.drawBox(undefined);
       return frame;
     }
     const key = this.drawnKey(frame.box);
@@ -172,22 +173,22 @@ export class DrawBoxModifier
       return frame;
     }
     this._lastBoxKey = key;
-    ctx.app.artist.drawBox(frame.box, this.edgeStyle());
+    ctx.object.artist.drawBox(frame.box, this.edgeStyle());
     return frame;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (!visible) {
       // Same clear path as apply() when the step is off / showBox false.
       this._lastBoxKey = null;
-      app.artist.drawBox(undefined);
+      object.artist.drawBox(undefined);
       return;
     }
 
     // Prefer the mesh apply() just built. Do **not** re-draw from
     // `system.frame.box` — that is the trajectory cell and would clobber a
     // user lattice written during pipeline compute.
-    const boxMesh = app.world.scene.getMeshByName("sim_box");
+    const boxMesh = object.artist.boxMesh;
     if (boxMesh) {
       boxMesh.setEnabled(true);
       return;
@@ -196,21 +197,21 @@ export class DrawBoxModifier
     // Mesh never built (e.g. started enabled=false for an EM 1×1×1 cell,
     // then the user checks the box). Build from the manual lattice when
     // present; otherwise fall back to the system frame cell.
-    if (!app.styleManager.getShowBox()) return;
+    if (!object.services.styleManager.getShowBox()) return;
     if (this._manualBox) {
       const box = this.createManualBox();
       if (!box) return;
       try {
-        app.artist.drawBox(box, this.edgeStyle());
+        object.artist.drawBox(box, this.edgeStyle());
       } finally {
         // drawBox only samples corners — free the temporary we own.
         box.free();
       }
       return;
     }
-    const frameBox = app.system.frame?.box;
+    const frameBox = object.system.frame?.box;
     if (frameBox) {
-      app.artist.drawBox(frameBox, this.edgeStyle());
+      object.artist.drawBox(frameBox, this.edgeStyle());
     }
   }
 
@@ -222,13 +223,10 @@ export class DrawBoxModifier
    * screen instead of trusting the cell this step itself last drew.
    * `box` is only read; `undefined` (or a placeholder cell) clears it.
    */
-  drawOutsidePipeline(
-    app: import("../app").MolvisApp,
-    box: Box | undefined,
-  ): void {
+  drawOutsidePipeline(object: MolecularObject, box: Box | undefined): void {
     const shown = shouldDrawBox(box) ? box : undefined;
     this._lastBoxKey = this.drawnKey(shown?.clone());
-    app.artist.drawBox(shown, this.edgeStyle());
+    object.artist.drawBox(shown, this.edgeStyle());
   }
 
   /** Fingerprint of `box` drawn in this style; frees `box` (an owned copy). */

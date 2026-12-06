@@ -9,11 +9,11 @@
 
 import type { Observer, Scene, TargetCamera } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import type { MolvisApp } from "../app";
 import { applyPose, type CameraPose, type Vec3 } from "../camera/pose";
 import { KeyframeTrack } from "../camera/track";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import type { MolecularObject } from "../scene/molecular_object";
 
 export type CameraTrackKey = {
   position: Vec3;
@@ -122,16 +122,16 @@ export class CameraTrackModifier extends BaseModifier {
 
   apply(input: Frame, context: PipelineContext): Frame {
     if (this.enabled && this._keys.length >= 2) {
-      this.start(context.app);
+      this.start(context.object);
     } else {
       this.stop();
     }
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (visible && this.enabled && this._keys.length >= 2) {
-      this.start(app);
+      this.start(object);
     } else {
       this.stop();
     }
@@ -142,11 +142,11 @@ export class CameraTrackModifier extends BaseModifier {
     this.stop();
   }
 
-  start(app: MolvisApp): void {
+  start(object: MolecularObject): void {
     if (this._keys.length < 2) return;
 
-    const scene = app.world.scene;
-    const camera = app.world.camera as TargetCamera;
+    const scene = object.services.world.scene;
+    const camera = object.services.world.camera as TargetCamera;
     // Already bound to this scene/camera with an observer — keep going.
     if (
       this._playing &&

@@ -17,6 +17,7 @@ import {
   Mesh,
   type Scene,
   ShaderMaterial,
+  type TransformNode,
   Vector3,
   VertexData,
 } from "@babylonjs/core";
@@ -71,10 +72,13 @@ const FINISH_CODE: Readonly<Record<SurfaceFinish, number>> = {
 export class SurfaceMeshRenderer {
   private readonly scene: Scene;
   private meshes: Mesh[] = [];
+  /** Node the surface meshes hang under (the owning object's transform). */
+  private readonly parent: TransformNode | null;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, parent: TransformNode | null = null) {
     registerSurfaceShaders();
     this.scene = scene;
+    this.parent = parent;
   }
 
   get hasData(): boolean {
@@ -95,6 +99,7 @@ export class SurfaceMeshRenderer {
       return null;
     }
     const mesh = new Mesh(name, this.scene);
+    mesh.parent = this.parent;
     applyGeometry(mesh, source);
     mesh.material = this.buildMaterial(name, color, style);
     (mesh.material as ShaderMaterial).setColor3(

@@ -15,7 +15,6 @@ import {
   FileDataSource,
   MemoryDataSource,
 } from "../pipeline/data_source";
-import { DrawSurfaceModifier } from "../pipeline/draw_surface";
 import type { Modifier } from "../pipeline/modifier";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { migrateParams, schemaVersion } from "../pipeline/param_schema";
@@ -147,14 +146,30 @@ export async function prepareObject(
   read: ReadonlyMap<string, SourceContent>,
 ): Promise<PreparedObject> {
   const where = `project: object "${saved.id}"`;
-  const sources: { entry: ProjectPipelineEntry; ds: DataSource }[] = [];
-  for (const entry of saved.pipeline) {
-    if (entry.type !== DATA_SOURCE_TYPE) continue;
-    sources.push({ entry, ds: await materializeSource(entry, read) });
+  const ids = new Set<string>();
+  for (const { id } of saved.pipeline) {
+    if (ids.has(id)) throw new Error(`${where}: pipeline id "${id}" repeats`);
+    ids.add(id);
   }
-  const modifiers = saved.pipeline
-    .filter((entry) => entry.type !== DATA_SOURCE_TYPE)
-    .map((entry) => ({ entry, mod: restoreModifier(entry) }));
+  // The saved list, in its order; a modifier type no longer registered is
+  // left out (restoreModifier warned).
+  const entries: {
+    entry: ProjectPipelineEntry;
+    built: DataSource | Modifier;
+  }[] = [];
+  for (const entry of saved.pipeline) {
+    const built =
+      entry.type === DATA_SOURCE_TYPE
+        ? await materializeSource(entry, read)
+        : restoreModifier(entry);
+    if (built) entries.push({ entry, built });
+  }
+  const sources = entries
+    .map(({ built }) => built)
+    .filter((built): built is DataSource => built instanceof DataSource);
+  const modifiers = entries.flatMap(({ entry, built }) =>
+    built instanceof DataSource ? [] : [{ entry, mod: built }],
+  );
   // Dry runs: both validate the whole list and throw on the first problem.
   new NamedSelections().restore(saved.selections);
   const layers = new RepresentationLayers();
@@ -167,22 +182,15 @@ export async function prepareObject(
     saved,
     async restoreInto(object: MolecularObject): Promise<void> {
       object.name = saved.name;
-      const idMap = new Map<string, string>();
-      for (const { entry, ds } of sources) {
-        object.pipeline.addSource(ds);
-        idMap.set(entry.id, ds.id);
+      for (const { entry, mod } of modifiers) link(mod, entry);
+      // Under their saved ids and in their saved order: a reopened project
+      // keeps the handles scripts use, and the order the user chose.
+      for (const { entry, built } of entries) {
+        object.pipeline.restoreEntry(built, entry.id);
       }
-      const playhead = playheadSource(sources.map(({ ds }) => ds));
+      const playhead = playheadSource(sources);
       if (playhead) await object.system.setTrajectory(playhead.trajectory);
-      const loaded: Modifier[] = [];
-      for (const { entry, mod } of modifiers) {
-        if (!mod) continue;
-        rewire(mod, entry, idMap);
-        object.pipeline.addModifier(mod, { attachDraw: false });
-        idMap.set(entry.id, mod.id);
-        loaded.push(mod);
-      }
-      warnOrphanPolyhedra(loaded);
+      warnOrphanPolyhedra(modifiers.map(({ mod }) => mod));
       object.selections.restore(saved.selections);
       for (const layer of object.layers.list()) object.layers.remove(layer.id);
       for (const layer of saved.layers) object.layers.add(layer);
@@ -211,25 +219,10 @@ function playheadSource(sources: readonly DataSource[]): DataSource | null {
   return playhead;
 }
 
-/** Point a restored modifier's references at the restored ids. */
-function rewire(
-  mod: Modifier,
-  entry: ProjectPipelineEntry,
-  idMap: ReadonlyMap<string, string>,
-): void {
-  if (entry.selection_scope_id) {
-    mod.selectionScopeId =
-      idMap.get(entry.selection_scope_id) ?? entry.selection_scope_id;
-  }
-  if (entry.source_owner_id) {
-    mod.sourceOwnerId =
-      idMap.get(entry.source_owner_id) ?? entry.source_owner_id;
-  }
-  // The saved pipeline already contains each producer's Draw surface, so
-  // pairing here would add a second one on every load.
-  if (mod instanceof DrawSurfaceModifier && mod.producerId) {
-    mod.producerId = idMap.get(mod.producerId) ?? mod.producerId;
-  }
+/** A restored modifier's links to the entries it reads and belongs to. */
+function link(mod: Modifier, entry: ProjectPipelineEntry): void {
+  mod.selectionScopeId = entry.selection_scope_id;
+  mod.sourceOwnerId = entry.source_owner_id;
 }
 
 function applyTransform(
@@ -320,7 +313,7 @@ async function materializeSource(
   if (payload.typeName === "FileDataSource" || frames.length > 1) {
     return new FileDataSource(new Trajectory(frames), {
       filename: payload.filename || "trajectory",
-      sourceType: payload.sourceType === "file" ? "file" : "backend",
+      sourceType: payload.sourceType,
       contributedBlocks: payload.contributedBlocks,
       reference,
     });
@@ -328,7 +321,7 @@ async function materializeSource(
 
   return new MemoryDataSource(frames[0], {
     filename: payload.filename || "Scene",
-    sourceType: payload.sourceType === "empty" ? "backend" : payload.sourceType,
+    sourceType: payload.sourceType,
     contributedBlocks: payload.contributedBlocks,
     reference,
   });

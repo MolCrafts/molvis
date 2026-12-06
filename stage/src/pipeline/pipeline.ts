@@ -267,6 +267,24 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   }
 
   /**
+   * Append `entry` under `id`, as a saved list records it: no placement by
+   * capability and no companion draw — the saved list holds the order and
+   * the companions. Ids are handles callers keep (RPC, Python), so a reopened
+   * project keeps them. Throws when `id` is empty or already in the list.
+   */
+  restoreEntry(entry: DataSource | Modifier, id: string): void {
+    if (id === "" || this.entries.some((e) => e.id === id)) {
+      throw new Error(`Pipeline: cannot restore an entry as id "${id}"`);
+    }
+    (entry as { id: string }).id = id;
+    this.entries.push(entry);
+    this.emit(PipelineEvents.ENTRY_ADDED, {
+      entry,
+      index: this.entries.length - 1,
+    });
+  }
+
+  /**
    * Give `user` its shared draw layer unless one of that name is already in
    * the list (enabled or not — an unchecked layer is the user's choice).
    * It nests under the first data source, where the same layer sits when a

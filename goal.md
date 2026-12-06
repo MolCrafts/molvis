@@ -619,6 +619,16 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       不变、编辑后改内嵌、非法引用）、`page/tests/lib/open-structure.test.ts`。限制：VS Code 与 Python 宿主尚未
       提供 `readSource`，故不设路径引用（否则存出的项目无处可开）；引用回读走整读，不进流式 worker。
 - 验收：任意会话保存→重开→截图像素级一致（容差内）；重命名 modifier 显示名不影响旧文件。
+      ——已验收。像素：用已发布页面的真实 UI（Playwright 驱动构建后的 page，SwiftShader）打开 `?url=` 结构、
+      旋转缩放相机、在 Measure 模式量一段 C–C 距离后回到 View，经“Export project”下载，刷新后经“Open
+      structure”打开该项目：数据源按 URL 引用重新取回（项目内 0 帧），隐藏页面 UI 后两张画布截图逐像素
+      完全一致（878×767，最大通道差 0）。状态层面 `stage/tests/project/project_roundtrip.test.ts`：含两个对象、
+      三帧轨迹播放头、wrap、Slice、命名选区、表示层、变换与可见性、arrow overlay、原子标记、距离与角度测量、
+      网格设置与插件状态的会话，保存→打开→再保存得到同一文档。该测试暴露并修复了三处：重开后 modifier
+      id 被重新分配（Python 按 id 访问 modifier，重开后会指向别的条目）——新增 `Pipeline.restoreEntry`
+      按保存的顺序与 id 恢复；按能力重新定位导致用户调整过的顺序丢失；内嵌数据源的 `sourceType`
+      "empty" 被改写为 "backend"。显示名：`project_types.test.ts` 的“restores by type when the display name has
+      changed”与 v2 冻结名称表。
 
 ## 4. 贯穿原则
 

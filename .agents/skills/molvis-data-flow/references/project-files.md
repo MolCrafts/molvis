@@ -42,7 +42,10 @@ replayed on top, and view state restores the camera and appearance.
 `hydrateProject` upgrades and checks the whole document, then builds every
 object (`prepareObject` in `stage/src/project/object_state.ts`: sources from
 frames, modifiers from types, dry runs of selections and layers) before it
-replaces anything; a bad file leaves the scene as it was. Sources saved by
+replaces anything; a bad file leaves the scene as it was. Each object's
+pipeline is put back with `Pipeline.restoreEntry`: in its saved order and
+under its saved ids (scripts address entries by id), with no placement by
+capability and no companion draws — the saved list already holds both. Sources saved by
 reference only are read first (`project/source_reference.ts`): a `url` is
 fetched, a `path` goes to `hydrateProject(app, doc, {readSource})`; one
 error names every source that could not be read. Sources are added

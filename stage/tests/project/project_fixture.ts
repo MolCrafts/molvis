@@ -22,6 +22,7 @@ const EFFECTS = {
   atomOutline: 0.1,
   bondOutline: 0.2,
   ssao: false,
+  shadows: false,
   dof: false,
 };
 

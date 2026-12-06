@@ -310,4 +310,30 @@ describe("Pipeline System", () => {
       ]);
     });
   });
+
+  describe("restoreEntry", () => {
+    it("appends under the given id, without placement by capability", () => {
+      const pipeline = new ModifierPipeline();
+      const draw = makeTestModifier(
+        "x",
+        "Draw",
+        new Set([ModifierCapability.Draws]),
+      );
+      const slice = makeTestModifier("y", "Slice");
+      pipeline.restoreEntry(draw, "Bravo");
+      pipeline.restoreEntry(slice, "Alpha");
+      expect(pipeline.getEntries().map((e) => e.id)).toEqual([
+        "Bravo",
+        "Alpha",
+      ]);
+    });
+
+    it("refuses an id already in the list", () => {
+      const pipeline = new ModifierPipeline();
+      pipeline.restoreEntry(makeTestModifier("x"), "Alpha");
+      expect(() =>
+        pipeline.restoreEntry(makeTestModifier("y"), "Alpha"),
+      ).toThrow(/"Alpha"/);
+    });
+  });
 });

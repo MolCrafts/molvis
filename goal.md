@@ -489,6 +489,10 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       modifier（上一项）。测试 `python/tests/test_extensions.py`；文档见 `docs/interfaces/python/modifiers.md`。
 - 验收：一个第三方插件同时新增一种文件格式、一种表示和一个 modifier，在三宿主中均可用；
   一个 20 行 Python 函数作为 modifier 出现在管线中并随帧更新。
+  ——`page/tests/plugins/m5_acceptance.test.ts`：同一个插件模块经 `activate(api)` 注册 `toy` 格式、`fat` 表示与
+  `height` modifier；按扩展名读出文件、表示可被查到、modifier 经 `pipeline.add_modifier` RPC（Python 走的同一路径）
+  加入管线并产出列，卸载后三者全部移除。三宿主共享同一页面插件宿主：浏览器页面、VS Code 页面面板（`molvis.plugins`，
+  `mountInject.test.ts`）与 Python（`Molvis(plugins=...)`）。Python 函数 modifier 见上文远程 modifier 项的真实 socket 测试。
 
 ### M6 渲染规模与质量
 

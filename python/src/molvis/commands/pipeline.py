@@ -92,12 +92,10 @@ class Modifier:
     def set_params(self, *, timeout: float = 30.0, **params: Any) -> dict[str, Any]:
         """Set parameters and return the modifier's full record after the change.
 
-        Keys are the modifier's saved-project record (what the stage's
-        ``toProjectParams`` writes), merged over its current values: keys
+        Keys are the modifier's declared parameters (its schema, the same
+        record a saved project holds), merged over its current values: keys
         left out keep their value, and a nested record is read field by
         field, so ``solvent={"domain": "cell"}`` changes only that field.
-        The stage drops unknown or invalid values; the returned record shows
-        what it accepted.
 
         The pipeline re-runs before the reply, so a surface or other geometry
         is ready to snapshot when this returns. A modifier that reports on its
@@ -105,8 +103,9 @@ class Modifier:
         that report in :attr:`report`.
 
         Raises:
-            molvis.MolvisRPCError: The modifier is gone, or has no settable
-                parameters.
+            molvis.MolvisRPCError: The modifier is gone, or a key is unknown
+                or a value invalid; the error lists every problem and the
+                modifier keeps its old values.
         """
         data = self._scene.send_cmd(
             FrontendCommands.PIPELINE_SET_PARAMS.method,

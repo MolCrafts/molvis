@@ -381,6 +381,9 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       modifier。保留的手写面板都有表单表达不了的行为（滑块预览、实时读数、配套操作）。
 - 验收：改末级 modifier 参数时上游不重算（测试断言调用次数）；表面计算期间 UI 保持 60 fps
   且可取消；所有内置 modifier 参数可保存、可 RPC 设置、可经 schema 校验。
+  ——`pipeline_cache.test.ts` 断言改末级参数只重跑末级；表面在共享 compute worker 上构建，主线程只等待，
+  `pipeline_present.test.ts` 断言可取消；`modifier_schema.test.ts` 对全部内置 modifier 断言 schema 往返与拒绝，
+  `set_params.test.ts` 覆盖 RPC 设置与校验错误。
 
 ### M4 统一命令面
 

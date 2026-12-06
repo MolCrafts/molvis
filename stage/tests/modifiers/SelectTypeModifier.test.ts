@@ -30,7 +30,7 @@ describe("SelectTypeModifier", () => {
       mod.elements = ["O"];
       expect(() => mod.apply(frame, context)).toThrow(/species/);
       expect(context.currentSelection).toBe(before);
-      expect(context.selectionSet.has(mod.id)).toBe(false);
+      expect(context.outputs.selections.has(mod.id)).toBe(false);
     } finally {
       frame.free();
     }

@@ -17,6 +17,7 @@ import {
 } from "../../src/modifiers/MolecularSurfaceModifier";
 import { DrawSurfaceModifier } from "../../src/pipeline/draw_surface";
 import { ModifierCapability } from "../../src/pipeline/modifier";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
 
 function atomsInBox(): Frame {
@@ -306,22 +307,17 @@ function surfaceOf(
     ...opts,
   });
   const ctx = {
-    selectionSet: new Map(),
     currentSelection: selected
       ? SelectionMask.fromIndices(6, selected)
       : SelectionMask.none(0),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
-    polyhedra: new Map(),
+    outputs: new PipelineOutputs(),
     frameIndex: 0,
     object: undefined as never,
     changeKind: "full",
   } as PipelineContext;
   mod.apply(frame, ctx);
-  const parts = ctx.surfaces.get("cell-surface") ?? [];
+  const parts = ctx.outputs.surfaces.get("cell-surface") ?? [];
   return parts.length > 0 ? parts[0].mesh.positions : new Float32Array(0);
 }
 
@@ -339,20 +335,15 @@ describe("MolecularSurfaceModifier — void phase", () => {
       colorBy: "spanning",
     });
     const ctx = {
-      selectionSet: new Map(),
       currentSelection: SelectionMask.none(0),
-      selectedBondIds: [],
-      suppressHighlight: false,
       postRenderEffects: [],
-      selectionCache: new Map(),
-      surfaces: new Map(),
-      polyhedra: new Map(),
+      outputs: new PipelineOutputs(),
       frameIndex: 0,
       object: undefined as never,
       changeKind: "full",
     } as PipelineContext;
     mod.apply(frame, ctx);
-    const mesh = (ctx.surfaces.get("void-surface") ?? [])[0]?.mesh;
+    const mesh = (ctx.outputs.surfaces.get("void-surface") ?? [])[0]?.mesh;
     expect(mesh).toBeDefined();
     // Everything around one rod is one pore, wrapping in all three axes.
     const pores = mod.report?.pores;
@@ -384,14 +375,9 @@ describe("MolecularSurfaceModifier — void phase", () => {
 
 function emptyContext(): PipelineContext {
   return {
-    selectionSet: new Map(),
     currentSelection: SelectionMask.none(0),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
-    polyhedra: new Map(),
+    outputs: new PipelineOutputs(),
     frameIndex: 0,
     object: undefined as never,
     changeKind: "full",
@@ -417,7 +403,7 @@ function moleculeSurface(
   configure(mod);
   const ctx = emptyContext();
   mod.apply(frame, ctx);
-  const parts = ctx.surfaces.get("molecule-surface") ?? [];
+  const parts = ctx.outputs.surfaces.get("molecule-surface") ?? [];
   return {
     mesh: parts[0]?.mesh,
     report: mod.report,

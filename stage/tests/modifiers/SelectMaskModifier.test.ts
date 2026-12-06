@@ -33,7 +33,9 @@ describe("SelectMaskModifier", () => {
     expect(context.currentSelection.isSelected(0)).toBe(true);
     expect(context.currentSelection.isSelected(1)).toBe(false);
     expect(context.currentSelection.isSelected(2)).toBe(true);
-    expect(context.selectionSet.get("mask")?.getIndices()).toEqual([0, 2]);
+    expect(context.outputs.selections.get("mask")?.getIndices()).toEqual([
+      0, 2,
+    ]);
   });
 
   test("empty mask selects nothing, never all", () => {

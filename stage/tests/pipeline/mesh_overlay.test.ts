@@ -14,6 +14,7 @@ import type { SurfaceMesh } from "../../src/algo/surface_mesh";
 import { DrawSurfaceModifier } from "../../src/pipeline/draw_surface";
 import { MeshOverlayModifier } from "../../src/pipeline/mesh_overlay";
 import { ModifierCapability } from "../../src/pipeline/modifier";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
 
 /** One triangle, enough to be non-empty geometry. */
@@ -28,14 +29,9 @@ function triangle(): SurfaceMesh {
 /** The slice of the context a producer touches; no app, no renderer. */
 function context(frameIndex: number): PipelineContext {
   return {
-    selectionSet: new Map(),
     currentSelection: SelectionMask.none(0),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
-    polyhedra: new Map(),
+    outputs: new PipelineOutputs(),
     frameIndex,
     object: undefined as never,
     changeKind: "full",
@@ -72,7 +68,7 @@ describe("MeshOverlayModifier", () => {
 
     mod.apply(frame, ctx);
 
-    const parts = ctx.surfaces.get("mesh-1");
+    const parts = ctx.outputs.surfaces.get("mesh-1");
     expect(parts?.length).toBe(1);
     expect(parts?.[0].role).toBe("primary");
     expect(parts?.[0].mesh.indices.length).toBe(3);
@@ -91,7 +87,9 @@ describe("MeshOverlayModifier", () => {
     const later = context(37);
     mod.apply(frame, later);
 
-    expect(later.surfaces.get("mesh-1")).toBe(first.surfaces.get("mesh-1"));
+    expect(later.outputs.surfaces.get("mesh-1")).toBe(
+      first.outputs.surfaces.get("mesh-1"),
+    );
     frame.free();
   });
 
@@ -99,7 +97,7 @@ describe("MeshOverlayModifier", () => {
     const ctx = context(0);
     const frame = new Frame();
     new MeshOverlayModifier("mesh-1").apply(frame, ctx);
-    expect(ctx.surfaces.has("mesh-1")).toBe(false);
+    expect(ctx.outputs.surfaces.has("mesh-1")).toBe(false);
     frame.free();
   });
 

@@ -41,7 +41,7 @@ describe("InvertSelectionModifier", () => {
     expect(context.currentSelection.isSelected(0)).toBe(false);
     expect(context.currentSelection.isSelected(1)).toBe(true);
     expect(context.currentSelection.isSelected(2)).toBe(false);
-    expect(context.selectionSet.get("inv")?.isSelected(1)).toBe(true);
+    expect(context.outputs.selections.get("inv")?.isSelected(1)).toBe(true);
   });
 
   test("all inverts to none", () => {

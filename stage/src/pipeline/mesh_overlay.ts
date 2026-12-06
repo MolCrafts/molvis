@@ -110,7 +110,7 @@ export class MeshOverlayModifier
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
-    if (this._parts.length > 0) ctx.surfaces.set(this.id, this._parts);
+    if (this._parts.length > 0) ctx.outputs.surfaces.set(this.id, this._parts);
     return input;
   }
 }

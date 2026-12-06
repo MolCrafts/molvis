@@ -620,7 +620,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
 
       let scope: SelectionMask | null = null;
       if (modifier.selectionScopeId !== null) {
-        const scopedMask = context.selectionCache.get(
+        const scopedMask = context.outputs.selections.get(
           modifier.selectionScopeId,
         );
         if (scopedMask === undefined) {
@@ -650,7 +650,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
             isSelectionProducer(modifier)
               ? {
                   revision: object.selections.revision,
-                  published: context.selectionSet,
+                  published: context.outputs.selections,
                 }
               : null,
             modifier.schema.io.reads.includes(STYLE_CATEGORICAL)
@@ -681,7 +681,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       }
 
       if (isSelectionProducer(modifier)) {
-        context.selectionCache.set(modifier.id, context.currentSelection);
+        context.outputs.selections.set(modifier.id, context.currentSelection);
       }
     }
 

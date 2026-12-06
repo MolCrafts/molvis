@@ -2,6 +2,7 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { DrawBoxModifier } from "../../src/pipeline/draw_box";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { ParamError } from "../../src/pipeline/param_schema";
 import type { PipelineContext } from "../../src/pipeline/types";
 
@@ -26,12 +27,9 @@ function testContext(showBox = true): PipelineContext {
     artist: { drawBox: () => {} },
   } as unknown as PipelineContext["object"];
   return {
-    selectionSet: new Map(),
     currentSelection: undefined as never,
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
+    outputs: new PipelineOutputs(),
     object,
     changeKind: "full",
   } as unknown as PipelineContext;

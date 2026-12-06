@@ -3,7 +3,7 @@
  *
  * `Create bonds` with element-pair specs (VESTA's "Search A2 bonded to A1")
  * publishes a polyhedron around every A1 atom of a spec with `polyhedra` set
- * (`context.polyhedra`, keyed by the producer's id). This step paints them
+ * (`context.outputs.polyhedra`, keyed by the producer's id). This step paints them
  * the VESTA way (manual §12.1.4): filled faces in the central atom's element
  * colour at a chosen opacity, and the edges as thin tubes. Atoms and bonds
  * stay shown — VESTA's default "atoms, bonds and polyhedra" style.
@@ -116,7 +116,7 @@ export class CoordinationPolyhedraModifier extends BaseModifier {
   /** The polyhedra this step paints for `context`: its producer's, scoped. */
   shownPolyhedra(context: PipelineContext): CoordinationPolyhedron[] {
     const owner = this.sourceOwnerId;
-    const all = owner ? (context.polyhedra.get(owner) ?? []) : [];
+    const all = owner ? (context.outputs.polyhedra.get(owner) ?? []) : [];
     const selection = context.currentSelection;
     if (selection.isAll()) return [...all];
     return all.filter((p) => selection.isSelected(p.center));

@@ -2,7 +2,7 @@
  * IsosurfaceModifier tests.
  *
  * It is a geometry *producer* now: it publishes triangles into
- * `context.surfaces` and never touches the artist. These cover the gating and
+ * `context.outputs.surfaces` and never touches the artist. These cover the gating and
  * channel selection; the meshing itself is molrs `marchingCubes`' business.
  */
 

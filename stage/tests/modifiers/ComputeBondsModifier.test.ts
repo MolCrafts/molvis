@@ -274,13 +274,13 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
     const mod = pairsModifier([ZR_O]);
     const context = createDefaultContext(frame, mockApp);
     mod.apply(frame, context);
-    const [octahedron] = context.polyhedra.get(mod.id) ?? [];
+    const [octahedron] = context.outputs.polyhedra.get(mod.id) ?? [];
     expect(octahedron.triangles.length / 3).toBe(8);
 
     const plain = pairsModifier([{ ...ZR_O, polyhedra: false }]);
     const plainContext = createDefaultContext(frame, mockApp);
     plain.apply(frame, plainContext);
-    expect(plainContext.polyhedra.size).toBe(0);
+    expect(plainContext.outputs.polyhedra.size).toBe(0);
   });
 
   it("takes no polyhedron ligands across a missing or unwrapped cell", () => {
@@ -292,7 +292,7 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
       const mod = pairsModifier([ZR_O]);
       const context = createDefaultContext(frame, mockApp);
       mod.apply(frame, context);
-      return context.polyhedra.get(mod.id) ?? [];
+      return context.outputs.polyhedra.get(mod.id) ?? [];
     };
     // Without a cell only the three O 2 Å away are in reach: one face.
     const [free] = polyhedraOf(makeFrame(elements, coords));
@@ -491,7 +491,7 @@ describe("ComputeBondsModifier pairs in a thin cell", () => {
     const mod = pairsModifier([TI_O]);
     const context = createDefaultContext(frame, mockApp);
     mod.apply(frame, context);
-    const [octahedron] = context.polyhedra.get(mod.id) ?? [];
+    const [octahedron] = context.outputs.polyhedra.get(mod.id) ?? [];
     expect(octahedron.vertices.length / 3).toBe(6);
   });
 
@@ -567,7 +567,7 @@ describe("ComputeBondsModifier on a Boundary cluster", () => {
     const context = createDefaultContext(shown, {} as MolecularObject);
     const out = mod.apply(shown, context);
     expect(out.get("atoms").nRows).toBeGreaterThan(clusterRows);
-    const polyhedra = context.polyhedra.get(mod.id) ?? [];
+    const polyhedra = context.outputs.polyhedra.get(mod.id) ?? [];
     expect(polyhedra.length).toBe(clusterRows);
     expect(polyhedra.every((p) => p.center < clusterRows)).toBe(true);
   });

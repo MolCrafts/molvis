@@ -248,7 +248,10 @@ export class ComputeBondsModifier
     }
     if (this.drawsPolyhedra) {
       // Ligand copies added past the input's rows are vertices only.
-      context.polyhedra.set(this.id, this.polyhedraOf(output, atoms.nRows));
+      context.outputs.polyhedra.set(
+        this.id,
+        this.polyhedraOf(output, atoms.nRows),
+      );
     }
     return output;
   }

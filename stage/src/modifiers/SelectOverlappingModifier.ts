@@ -90,7 +90,7 @@ export class SelectOverlappingModifier extends BaseModifier {
     }
     const mask = SelectionMask.fromIndices(n, indices);
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

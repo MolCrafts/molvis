@@ -84,7 +84,7 @@ export class ExpressionSelectionModifier extends BaseModifier {
     return SelectionMask.byExpression(
       input,
       this.expression,
-      context.object.selections.namesFor(input, context.selectionSet),
+      context.object.selections.namesFor(input, context.outputs.selections),
     );
   }
 
@@ -103,9 +103,9 @@ export class ExpressionSelectionModifier extends BaseModifier {
     this.evaluated = null;
 
     // Always store in selectionSet using modifier ID
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     if (this.selectionName && this.selectionName !== this.id) {
-      context.selectionSet.set(this.selectionName, mask);
+      context.outputs.selections.set(this.selectionName, mask);
     }
 
     // Update currentSelection

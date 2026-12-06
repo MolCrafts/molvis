@@ -72,7 +72,7 @@ export class CenterOfMassModifier extends BaseModifier {
     io: {
       reads: ["atoms.*"],
       writes: [],
-      produces: ["drawing"],
+      produces: ["drawing", "table", "global"],
     },
   };
 
@@ -134,6 +134,24 @@ export class CenterOfMassModifier extends BaseModifier {
       this._clearOverlay(context.object);
       return input;
     }
+
+    const n = props.numClusters;
+    const axis = (k: number) =>
+      Float64Array.from(
+        { length: n },
+        (_, c) => props.centersOfMass[c * 3 + k],
+      );
+    context.outputs.tables.set(this.id, {
+      title: "Centers of mass",
+      columns: [
+        { name: "cluster", values: props.clusterIds },
+        { name: "x", values: axis(0), unit: "Å" },
+        { name: "y", values: axis(1), unit: "Å" },
+        { name: "z", values: axis(2), unit: "Å" },
+        { name: "mass", values: props.clusterMasses },
+      ],
+    });
+    context.outputs.attributes.set(`${this.id}.clusters`, n);
 
     const points: PointMarker[] = [];
     for (let c = 0; c < props.numClusters; c++) {

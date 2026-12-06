@@ -80,7 +80,7 @@ function contextWith(
   polyhedra: CoordinationPolyhedron[],
 ): PipelineContext {
   const context = createDefaultContext(new Frame(), app);
-  context.polyhedra.set(producerId, polyhedra);
+  context.outputs.polyhedra.set(producerId, polyhedra);
   return context;
 }
 

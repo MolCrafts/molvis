@@ -152,7 +152,7 @@ describe("Create bonds on a Boundary cluster (VESTA boundary mode 2)", () => {
     expect(out.get("atoms").nRows).toBe(11);
     // Six Zr–O and one Li–O, none wrapped across the cell.
     expect(out.get("bonds").nRows).toBe(7);
-    const [octahedron] = context.polyhedra.get(bonds.id) ?? [];
+    const [octahedron] = context.outputs.polyhedra.get(bonds.id) ?? [];
     expect(octahedron.vertices.length / 3).toBe(6);
     expect(octahedron.triangles.length / 3).toBe(8);
   });

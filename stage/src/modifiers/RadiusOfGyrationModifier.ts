@@ -94,7 +94,7 @@ export class RadiusOfGyrationModifier extends BaseModifier {
     io: {
       reads: ["atoms.*"],
       writes: [],
-      produces: ["drawing"],
+      produces: ["drawing", "table", "global"],
     },
   };
 
@@ -171,6 +171,24 @@ export class RadiusOfGyrationModifier extends BaseModifier {
       this._clearOverlays(context.object);
       return input;
     }
+
+    const n = props.numClusters;
+    const axis = (k: number) =>
+      Float64Array.from(
+        { length: n },
+        (_, c) => props.centersOfMass[c * 3 + k],
+      );
+    context.outputs.tables.set(this.id, {
+      title: "Radii of gyration",
+      columns: [
+        { name: "cluster", values: props.clusterIds },
+        { name: "rg", values: props.radiiOfGyration, unit: "Å" },
+        { name: "x", values: axis(0), unit: "Å" },
+        { name: "y", values: axis(1), unit: "Å" },
+        { name: "z", values: axis(2), unit: "Å" },
+      ],
+    });
+    context.outputs.attributes.set(`${this.id}.clusters`, n);
 
     const points: PointMarker[] = [];
     const spheres: Array<{

@@ -201,7 +201,7 @@ export class IsosurfaceModifier
       }
     }
 
-    ctx.surfaces.set(this.id, parts);
+    ctx.outputs.surfaces.set(this.id, parts);
     return input;
   }
 }

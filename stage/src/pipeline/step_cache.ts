@@ -1,5 +1,6 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { Modifier } from "./modifier";
+import { OUTPUT_CHANNELS, type OutputChannel } from "./outputs";
 import type { PipelineContext, SelectionMask } from "./types";
 
 /**
@@ -25,13 +26,9 @@ export function revisionOf(value: object): number {
  */
 export const STYLE_CATEGORICAL = "style.categorical";
 
-/** The context channels a step may write, by producer key. */
-type Channel = "selectionSet" | "surfaces" | "polyhedra";
-const CHANNELS: readonly Channel[] = ["selectionSet", "surfaces", "polyhedra"];
-
 /** What one step wrote into the context, replayed when it is skipped. */
 interface StepWrites {
-  readonly entries: ReadonlyArray<readonly [Channel, string, unknown]>;
+  readonly entries: ReadonlyArray<readonly [OutputChannel, string, unknown]>;
   readonly effects: ReadonlyArray<() => void>;
 }
 
@@ -45,7 +42,7 @@ interface StepRun {
 
 /** The context's channel contents before a step runs. */
 export interface ContextSnapshot {
-  readonly maps: ReadonlyMap<Channel, ReadonlyMap<string, unknown>>;
+  readonly maps: ReadonlyMap<OutputChannel, ReadonlyMap<string, unknown>>;
   readonly effects: number;
 }
 
@@ -78,7 +75,7 @@ export class StepCache {
     frameIndex: number | undefined,
     names: {
       revision: number;
-      published: PipelineContext["selectionSet"];
+      published: PipelineContext["outputs"]["selections"];
     } | null,
     style: object | null,
   ): string {
@@ -103,9 +100,9 @@ export class StepCache {
   snapshot(context: PipelineContext): ContextSnapshot {
     return {
       maps: new Map(
-        CHANNELS.map((c) => [
+        OUTPUT_CHANNELS.map((c) => [
           c,
-          new Map<string, unknown>(context[c] as Map<string, unknown>),
+          new Map<string, unknown>(context.outputs[c] as Map<string, unknown>),
         ]),
       ),
       effects: context.postRenderEffects.length,
@@ -120,10 +117,13 @@ export class StepCache {
     context: PipelineContext,
     before: ContextSnapshot,
   ): void {
-    const entries: Array<readonly [Channel, string, unknown]> = [];
-    for (const channel of CHANNELS) {
+    const entries: Array<readonly [OutputChannel, string, unknown]> = [];
+    for (const channel of OUTPUT_CHANNELS) {
       const old = before.maps.get(channel);
-      for (const [name, value] of context[channel] as Map<string, unknown>) {
+      for (const [name, value] of context.outputs[channel] as Map<
+        string,
+        unknown
+      >) {
         if (old?.get(name) !== value) entries.push([channel, name, value]);
       }
     }
@@ -141,7 +141,7 @@ export class StepCache {
   /** Write a reused run's output back into the context; returns its frame. */
   replay(run: StepRun, context: PipelineContext): Frame {
     for (const [channel, name, value] of run.writes.entries) {
-      (context[channel] as Map<string, unknown>).set(name, value);
+      (context.outputs[channel] as Map<string, unknown>).set(name, value);
     }
     context.postRenderEffects.push(...run.writes.effects);
     context.currentSelection = run.selection;

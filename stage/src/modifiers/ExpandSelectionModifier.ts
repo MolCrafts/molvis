@@ -81,7 +81,7 @@ export class ExpandSelectionModifier extends BaseModifier {
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) {
       context.currentSelection = SelectionMask.none(0);
-      context.selectionSet.set(this.id, context.currentSelection);
+      context.outputs.selections.set(this.id, context.currentSelection);
       return input;
     }
     const atoms = input.get("atoms");
@@ -96,7 +96,7 @@ export class ExpandSelectionModifier extends BaseModifier {
     if (selected.size === 0) {
       const empty = SelectionMask.none(n);
       context.currentSelection = empty;
-      context.selectionSet.set(this.id, empty);
+      context.outputs.selections.set(this.id, empty);
       return input;
     }
 
@@ -111,7 +111,7 @@ export class ExpandSelectionModifier extends BaseModifier {
 
     const mask = SelectionMask.fromIndices(n, [...expanded]);
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

@@ -25,6 +25,12 @@ description: Maintain MolVis source ingestion, trajectory streaming, mrec reader
   filters, edits and frames. Atom-list named selections, `nameSelection`
   and the selection kept across structural updates store identities, never
   drawn rows.
+- A pipeline run yields a frame plus `context.outputs`
+  (`stage/src/pipeline/outputs.ts`). Per-atom properties are `atoms`
+  columns and grids/volumes the `grid` block; selections, global attributes
+  (`<step id>.<name>`, one value per frame), tables, surfaces and polyhedra
+  go in `outputs`, keyed by the publishing step. Add no other side channel
+  to `PipelineContext`.
 - Use `DType` from `stage/src/utils/dtype.ts` for column dispatch. Preserve
   concrete storage widths, domain IDs, and metadata rather than guessing types.
 - Keep derived transforms immutable. For WASM ownership, read

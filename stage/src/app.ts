@@ -326,7 +326,7 @@ export class MolvisApp implements App {
     // here. Meshes are still mid-rebuild; painting highlight now saves the wrong
     // "original" colors and permanently tints the scene cyan.
     this.primary.pipeline.on(PipelineEvents.COMPUTED, ({ context }) => {
-      this._lastSelectionSet = new Map(context.selectionSet);
+      this._lastSelectionSet = new Map(context.outputs.selections);
     });
 
     // A skipped modifier must not fail silently: surface it on the status

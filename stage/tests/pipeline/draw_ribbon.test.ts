@@ -2,6 +2,7 @@ import { toDomainUint } from "@molcrafts/molvis-core";
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import { DrawRibbonModifier } from "../../src/pipeline/draw_ribbon";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
 
 /** Minimal `PipelineContext` for unit tests. The merged
@@ -13,14 +14,9 @@ function testContext(): PipelineContext {
     artist: { drawRibbon: () => {} },
   } as unknown as PipelineContext["object"];
   return {
-    selectionSet: new Map(),
     currentSelection: SelectionMask.all(0),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
-    polyhedra: new Map(),
+    outputs: new PipelineOutputs(),
     object: stubApp,
     changeKind: "full",
   };

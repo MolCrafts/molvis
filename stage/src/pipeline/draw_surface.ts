@@ -3,7 +3,7 @@
  *
  * Every surface algorithm ends in triangles, so every surface algorithm can
  * share this. A producer publishes {@link SurfacePart}s into
- * `context.surfaces` under its own id; this reads the ones belonging to its
+ * `context.outputs.surfaces` under its own id; this reads the ones belonging to its
  * producer and hands them to the surface renderer. Adding a seventh algorithm
  * touches no rendering code at all.
  *
@@ -150,7 +150,7 @@ export class DrawSurfaceModifier extends BaseModifier {
   apply(input: Frame, ctx: PipelineContext): Frame {
     this._object = ctx.object;
     const parts = this.producerId
-      ? (ctx.surfaces.get(this.producerId) ?? [])
+      ? (ctx.outputs.surfaces.get(this.producerId) ?? [])
       : [];
     // A producer that is disabled, refused, or found nothing publishes
     // nothing — clearing here is what makes the surface disappear with it.

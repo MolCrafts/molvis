@@ -42,7 +42,7 @@ export class InvertSelectionModifier extends BaseModifier {
 
     const mask = source.invert();
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

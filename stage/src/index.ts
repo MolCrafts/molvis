@@ -625,6 +625,12 @@ export {
   isTopologyChanging,
 } from "./pipeline/nato_ids";
 export {
+  type AttributeValue,
+  type DataTable,
+  PipelineOutputs,
+  type TableColumn,
+} from "./pipeline/outputs";
+export {
   type BooleanParam,
   type ColorParam,
   type DataKind,

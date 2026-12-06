@@ -169,7 +169,7 @@ describe("pipeline step cache", () => {
     m.pipeline.addModifier(b);
     const tail = async () => {
       const { context } = await m.render();
-      return context.selectionSet.get("tail")?.getIndices();
+      return context.outputs.selections.get("tail")?.getIndices();
     };
     expect(await tail()).toEqual([1]);
     a.setParams({ expression: "x < 5" });

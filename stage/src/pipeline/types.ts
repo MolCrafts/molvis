@@ -192,10 +192,10 @@ export class SelectionMask {
   }
 }
 
-import type { SurfacePart } from "../algo/surface_mesh";
 import type { MolecularObject } from "../scene/molecular_object";
+import { PipelineOutputs } from "./outputs";
 
-/** A coordination polyhedron a producer publishes in {@link PipelineContext.polyhedra}. */
+/** A coordination polyhedron a producer publishes in {@link PipelineOutputs.polyhedra}. */
 export interface CoordinationPolyhedron {
   /** Atom row of the centre. */
   center: number;
@@ -226,27 +226,9 @@ export type FrameChangeKind = "position" | "full";
  */
 export interface PipelineContext {
   /**
-   * Named selections available for reference.
-   */
-  selectionSet: Map<string, SelectionMask>;
-
-  /**
    * The current active selection used implicitly by selection-consuming modifiers.
    */
   currentSelection: SelectionMask;
-
-  /**
-   * Logical bond IDs selected by the current pipeline run.
-   * Set by selection modifiers that carry bond info (e.g., SelectModifier).
-   * Read by the COMPUTED sync handler to update SelectionManager.
-   */
-  selectedBondIds: number[];
-
-  /**
-   * When true, the pipeline selection should not trigger visual highlighting.
-   * Set by SelectModifier when its highlight property is false.
-   */
-  suppressHighlight: boolean;
 
   /**
    * Callbacks to run AFTER rendering + highlighting.
@@ -255,33 +237,10 @@ export interface PipelineContext {
   postRenderEffects: Array<() => void>;
 
   /**
-   * Cache of selection masks keyed by modifier ID.
-   * Selection-producing modifiers store their output here so that
-   * selection-consuming modifiers can look up a scoped selection by ID.
+   * Everything the run publishes besides its frame: selections, global
+   * attributes, tables, surfaces, polyhedra. Rebuilt every run.
    */
-  selectionCache: Map<string, SelectionMask>;
-
-  /**
-   * Surface geometry published this run, keyed by the producing modifier's
-   * id. `ProducesGeometry` modifiers write; their paired draw modifier reads.
-   *
-   * It lives on the context rather than on the frame because a triangle mesh
-   * is view geometry, not molecular data — round-tripping megabytes through
-   * WASM to reach a renderer that runs in JS would buy nothing. The context
-   * is rebuilt every run, which also makes the channel self-clearing: a
-   * disabled producer publishes nothing and its draw goes dark on the same
-   * pass.
-   */
-  surfaces: Map<string, SurfacePart[]>;
-
-  /**
-   * Coordination polyhedra published this run, keyed by the producing
-   * modifier's id (`Create bonds` with polyhedra pair specs). The producer's
-   * `Coordination polyhedra` companion paints them. Same lifetime as
-   * {@link surfaces}: rebuilt every run, so a producer that publishes
-   * nothing leaves its companion dark.
-   */
-  polyhedra: Map<string, readonly CoordinationPolyhedron[]>;
+  readonly outputs: PipelineOutputs;
 
   /**
    * Frame index in trajectory (if applicable).
@@ -313,14 +272,9 @@ export function createDefaultContext(
   const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
   const atomCount = atomsBlock?.nRows ?? 0;
   return {
-    selectionSet: new Map(),
     currentSelection: SelectionMask.all(atomCount),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
-    polyhedra: new Map(),
+    outputs: new PipelineOutputs(),
     frameIndex,
     object,
     changeKind,

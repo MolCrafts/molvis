@@ -124,15 +124,13 @@ describe("ClearSelectionModifier", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
     context.currentSelection = SelectionMask.all(3);
-    context.selectedBondIds = [0, 1];
 
     new ClearSelectionModifier("clear").apply(frame, context);
 
     expect(context.currentSelection.count()).toBe(0);
     expect(context.currentSelection.isEmpty()).toBe(true);
     expect(context.currentSelection.isAll()).toBe(false);
-    expect(context.selectedBondIds).toEqual([]);
-    expect(context.selectionSet.get("clear")?.isEmpty()).toBe(true);
+    expect(context.outputs.selections.get("clear")?.isEmpty()).toBe(true);
   });
 
   test("clears a partial selection to empty", () => {

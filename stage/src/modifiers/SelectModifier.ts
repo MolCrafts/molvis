@@ -174,7 +174,7 @@ export class SelectModifier extends BaseModifier {
     return SelectionMask.byExpression(
       input,
       expression,
-      context.object.selections.namesFor(input, context.selectionSet),
+      context.object.selections.namesFor(input, context.outputs.selections),
     );
   }
 
@@ -250,19 +250,8 @@ export class SelectModifier extends BaseModifier {
         break;
     }
 
-    // Store in selectionSet using modifier ID as key
-    context.selectionSet.set(this.id, nextMask);
-
-    // Update currentSelection
+    context.outputs.selections.set(this.id, nextMask);
     context.currentSelection = nextMask;
-
-    // Store bond IDs on context for COMPUTED sync
-    context.selectedBondIds = this.bondIds;
-
-    // Propagate highlight suppression
-    if (!this.highlight) {
-      context.suppressHighlight = true;
-    }
 
     // Frame is unchanged (selection is context-only)
     return input;
@@ -300,8 +289,7 @@ export class ClearSelectionModifier extends BaseModifier {
     const atomCount = atomsBlock?.nRows ?? 0;
     const mask = SelectionMask.none(atomCount);
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
-    context.selectedBondIds = [];
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

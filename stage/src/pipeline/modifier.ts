@@ -22,12 +22,12 @@ import { SelectionMask } from "./types";
 export enum ModifierCapability {
   /** Reads context.currentSelection. Drives default selection scoping. */
   ConsumesSelection = "consumes-selection",
-  /** Writes to context.selectionCache / context.currentSelection. */
+  /** Writes to context.outputs.selections / context.currentSelection. */
   ProducesSelection = "produces-selection",
   /** Returns a Frame distinct from input (filters atoms, adds blocks, etc). */
   TransformsData = "transforms-data",
   /**
-   * Publishes surface geometry into `context.surfaces` for a paired draw
+   * Publishes surface geometry into `context.outputs.surfaces` for a paired draw
    * step to paint. Runs after every frame edit and before any draw, so the
    * geometry it computes is the geometry the user is looking at.
    */

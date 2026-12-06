@@ -128,7 +128,9 @@ describe("named selections", () => {
     object.pipeline.addModifier(step);
     const { context } = await object.render();
 
-    expect(context.selectionSet.get(step.id)?.getIndices()).toEqual([0, 2]);
+    expect(context.outputs.selections.get(step.id)?.getIndices()).toEqual([
+      0, 2,
+    ]);
     expect(
       object.layerDrawing(layer.id)?.artist.atomMesh.thinInstanceCount,
     ).toBe(2);

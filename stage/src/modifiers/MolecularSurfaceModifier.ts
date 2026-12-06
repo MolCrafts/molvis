@@ -270,7 +270,7 @@ export class MolecularSurfaceModifier
       : undefined;
     const atomInput: AtomInput = { positions, count: rows.length, numbers };
     if (atomInput.count === 0) {
-      ctx.surfaces.set(this.id, []);
+      ctx.outputs.surfaces.set(this.id, []);
       return input;
     }
 
@@ -279,11 +279,11 @@ export class MolecularSurfaceModifier
       const mesh = isMeshAlgorithm(algorithm)
         ? this.buildMeshAlgorithm(algorithm, atomInput)
         : this.buildFieldMesh(algorithm, atomInput, input);
-      ctx.surfaces.set(this.id, mesh ? primaryPart(mesh) : []);
+      ctx.outputs.surfaces.set(this.id, mesh ? primaryPart(mesh) : []);
     } catch (err) {
       this._lastReport = { ...EMPTY_REPORT, degenerate: true };
       logger.warn("[Molecular surface] compute failed", err as Error);
-      ctx.surfaces.set(this.id, []);
+      ctx.outputs.surfaces.set(this.id, []);
     }
     return input;
   }

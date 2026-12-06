@@ -339,8 +339,14 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       往返与拒绝未知键）；工程保存/加载与 RPC `pipeline.set_params` 改走 schema，删除
       `ProjectParamsCarrier`（`tests/transport/rpc/set_params.test.ts`、
       `tests/project/project_view_pipeline.test.ts`）。
-- [ ] 类型化数据容器：逐原子属性、全局属性（逐帧标量）、表格、网格、体数据；移除
+- [x] 类型化数据容器：逐原子属性、全局属性（逐帧标量）、表格、网格、体数据；移除
       `PipelineContext` 中的 ad hoc 通道与 `context.app` 直接访问。
+      ——`PipelineOutputs`（`stage/src/pipeline/outputs.ts`）：`selections`、`attributes`（逐帧标量/向量，
+      键 `<step id>.<name>`）、`tables`（列式）、`surfaces`、`polyhedra`；逐原子属性仍是 `atoms` 列，
+      网格/体数据仍是 `grid` 块。删除 `selectionSet`/`selectionCache`（合并为 `outputs.selections`）与
+      无人读取的 `selectedBondIds`/`suppressHighlight`；`context.app` 已无引用。Center of mass 与
+      Radius of gyration 发布逐簇表格与簇数属性；步骤缓存按 `OUTPUT_CHANNELS` 回放全部输出
+      （`stage/tests/pipeline/pipeline_outputs.test.ts`）。`postRenderEffects` 留待 compute/present 分离一项处理。
 - [x] 逐级缓存 `(上游 revision, 参数 hash, 帧号)` + 依赖驱动的增量失效。
       ——`stage/src/pipeline/step_cache.ts`：每个非绘制步骤保留最近一次运行，键 = 帧号 + 输入 Frame
       revision（对象身份，变换不可变）+ 作用域掩码 revision + `params()`；选区生产者另含命名选区

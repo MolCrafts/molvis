@@ -7,7 +7,7 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
 |---|---|---|
 | Canvas | SceneIndex meta/mesh registries | Pick, hover, fence, drag, measure, highlight |
 | Live selection | SceneIndex logical IDs in SelectionManager | Click, fence, live expressions, selected meta |
-| Pipeline | Composed Frame and `selectionSet` masks | Select/Hide/Color/Delete modifiers, analysis |
+| Pipeline | Composed Frame and `outputs.selections` masks | Select/Hide/Color/Delete modifiers, analysis |
 | Reverse lookup/export | Scene ID → Frame row, or materialized scene | Residue columns, selected export, saving edits |
 
 ## Objects, picking and selection
@@ -38,7 +38,7 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
 
 - Canvas pick/fence updates live SelectionManager immediately and persists
   the active manual producer through `writeLiveSelectionToActive`.
-- Pipeline producers write `selectionSet`; they do not overwrite live selection
+- Pipeline producers write `outputs.selections`; they do not overwrite live selection
   arbitrarily. A full rebuild projects the active producer using
   `syncHighlightFromActive`. Returning to Select restores its highlight.
 - Pushing live selection into the pipeline saves a dirty scene first

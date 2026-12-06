@@ -165,7 +165,7 @@ export class SelectMaskModifier extends BaseModifier {
             .filter((row): row is number => row !== undefined)
         : [];
     const mask = SelectionMask.fromIndices(atomCount, rows);
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     context.currentSelection = mask;
     return input;
   }

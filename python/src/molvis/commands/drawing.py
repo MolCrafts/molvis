@@ -11,7 +11,6 @@ import molpy as mp
 from molpy.core import keys
 
 from ..structure import frame_arg, frame_payload
-from .catalog import FrontendCommands
 
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 _HEX_BACKGROUND = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
@@ -125,7 +124,7 @@ class DrawingCommandsMixin:
         modifier pipeline mirror.
         """
         self.send_cmd(
-            FrontendCommands.NEW_FRAME.method,
+            "scene.new_frame",
             {"name": name, "clear": clear},
             wait_for_response=wait,
         )
@@ -160,7 +159,7 @@ class DrawingCommandsMixin:
         """
         payload, buffers = frame_payload(frame)
         result = self.send_cmd(
-            FrontendCommands.DRAW_FRAME.method,
+            "scene.draw_frame",
             {"frame": payload},
             buffers=buffers,
             wait_for_response=wait,
@@ -197,7 +196,7 @@ class DrawingCommandsMixin:
         from ..wire import encode_box
 
         self.send_cmd(
-            FrontendCommands.DRAW_BOX.method,
+            "scene.draw_box",
             {"box": encode_box(box)},
             wait_for_response=True,
         )
@@ -273,7 +272,7 @@ class DrawingCommandsMixin:
             "element": str(element),
         }
         result = self.send_cmd(
-            FrontendCommands.DRAW_ATOM.method,
+            "scene.draw_atom",
             params,
             wait_for_response=True,
         )
@@ -304,7 +303,7 @@ class DrawingCommandsMixin:
         if "order" in fields:
             params["order"] = fields["order"]
         self.send_cmd(
-            FrontendCommands.DRAW_BOND.method,
+            "scene.draw_bond",
             params,
             wait_for_response=True,
         )
@@ -313,7 +312,7 @@ class DrawingCommandsMixin:
     def commit(self: Molvis) -> Molvis:
         """Commit the edit working tree into molrs HEAD (same as Ctrl+S)."""
         self.send_cmd(
-            FrontendCommands.COMMIT.method,
+            "scene.commit",
             {},
             wait_for_response=True,
         )
@@ -327,7 +326,7 @@ class DrawingCommandsMixin:
         frontend ACK.
         """
         self._atom_ids = []
-        self.send_cmd(FrontendCommands.CLEAR.method, {}, wait_for_response=wait)
+        self.send_cmd("scene.clear", {}, wait_for_response=wait)
         self._clear_mirror()
         return self
 
@@ -367,7 +366,7 @@ class DrawingCommandsMixin:
         if color is not None and not _HEX_COLOR.fullmatch(color):
             raise ValueError(f"color must be '#RRGGBB' or None, got {color!r}")
         self.send_cmd(
-            FrontendCommands.COLOR_ATOMS.method,
+            "view.color_atoms",
             {"indices": ids, "color": color, "reset": reset},
             wait_for_response=True,
         )
@@ -414,7 +413,7 @@ class DrawingCommandsMixin:
         if style is not None and style not in STYLE:
             raise ValueError(f"unknown style {style!r}; expected one of {list(STYLE)}")
         self.send_cmd(
-            FrontendCommands.SET_STYLE.method,
+            "view.set_style",
             {
                 "style": style,
                 "outline": outline,
@@ -436,7 +435,7 @@ class DrawingCommandsMixin:
                 f"unknown representation {representation!r}; expected {list(REPRESENTATION)}"
             )
         self.send_cmd(
-            FrontendCommands.SET_REPRESENTATION.method,
+            "view.set_representation",
             {"representation": representation},
             wait_for_response=True,
         )
@@ -469,7 +468,7 @@ class DrawingCommandsMixin:
             "specularPower": specular_power,
         }
         self.send_cmd(
-            FrontendCommands.SET_MATERIAL.method,
+            "view.set_material",
             {
                 "target": target,
                 **{key: value for key, value in values.items() if value is not None},
@@ -498,7 +497,7 @@ class DrawingCommandsMixin:
         if name not in THEME:
             raise ValueError(f"unknown theme {theme!r}; expected one of {list(THEME)}")
         self.send_cmd(
-            FrontendCommands.SET_THEME.method,
+            "view.set_theme",
             {"theme": name},
             wait_for_response=True,
         )
@@ -527,7 +526,7 @@ class DrawingCommandsMixin:
                 f"expected one of {list(ELEMENT_PALETTE)}"
             )
         self.send_cmd(
-            FrontendCommands.SET_ELEMENT_PALETTE.method,
+            "view.set_element_palette",
             {"palette": name},
             wait_for_response=True,
         )
@@ -575,7 +574,7 @@ class DrawingCommandsMixin:
                 )
             patch[element.strip()] = color.strip().lower()
         self.send_cmd(
-            FrontendCommands.SET_ELEMENT_COLORS.method,
+            "view.set_element_colors",
             {"colors": patch, "replace": bool(replace)},
             wait_for_response=True,
         )
@@ -589,7 +588,7 @@ class DrawingCommandsMixin:
         if not isinstance(color, str) or not _HEX_BACKGROUND.fullmatch(color.strip()):
             raise ValueError(f"background must be '#rrggbb' or '#rrggbbaa', got {color!r}")
         self.send_cmd(
-            FrontendCommands.SET_BACKGROUND.method,
+            "view.set_background",
             {"color": color.strip()},
             wait_for_response=True,
         )
@@ -597,7 +596,7 @@ class DrawingCommandsMixin:
 
     def set_view_mode(self: Molvis, mode: str) -> Molvis:
         """Set camera view mode."""
-        self.send_cmd(FrontendCommands.SET_VIEW_MODE.method, {"mode": mode})
+        self.send_cmd("view.set_mode", {"mode": mode})
         return self
 
 

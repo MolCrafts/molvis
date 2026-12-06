@@ -9,8 +9,6 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .catalog import FrontendCommands
-
 if TYPE_CHECKING:
     from ..scene import Molvis
 
@@ -103,7 +101,7 @@ class SnapshotCommandsMixin:
         if crop_margin is not None:
             params["crop_margin"] = int(crop_margin)
         data = self.send_cmd(
-            FrontendCommands.SNAPSHOT.method,
+            "snapshot.take",
             params,
             wait_for_response=True,
             timeout=timeout,

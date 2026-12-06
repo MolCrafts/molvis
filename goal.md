@@ -403,7 +403,12 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       的保存/撤销/重做条目改由注册表生成（含快捷键与可用性）；快捷键对话框的 “Commands” 一节由注册表列出。
       router 自 M4 第 1 项起即只经注册表分派，`rpc.describe` 含每个命令的 JSON Schema 与快捷键
       （`stage/tests/commands/command_surfaces.test.ts`）。
-- [ ] Python 绑定由注册表生成（构建时产物），删除手写 catalog 与文本扫描式一致性测试。
+- [x] Python 绑定由注册表生成（构建时产物），删除手写 catalog 与文本扫描式一致性测试。
+      ——`npm run gen:python-commands` 将 `commands.describeAll()` 写入 `python/src/molvis/commands/registry.json`
+      （随 wheel 打包）；`stage/tests/commands/python_bindings.test.ts` 在提交的副本过期时失败。Python 的
+      `molvis.commands.registry` 由该文件生成 `COMMANDS` 与 `check_call`，`Molvis.send_cmd` 发送前拒绝未知方法、
+      未知参数与缺失的必填参数（`CommandCallError`）。删除 `commands/catalog.py`（`FrontendCommands`）与
+      `test_wire_parity.py` 中正则扫描 TS 源码的 `TestRpcCatalogParity`（`python/tests/test_command_registry.py`）。
 - [ ] 所有改变场景的命令（含管线增删/重排、数据源、拖拽结束、RPC 调用）进入同一有界、
       可合并的撤销栈；撤销/重做可经 RPC 调用。
 - [ ] 补齐 RPC：文件加载、格式导出、分析运行、测量、编辑/构建、插件命令。

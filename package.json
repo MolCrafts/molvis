@@ -54,6 +54,7 @@
     "vsc-ext"
   ],
   "scripts": {
+    "gen:python-commands": "npm run gen:python-commands -w @molcrafts/molvis-stage",
     "prepare": "node -e \"process.exit(process.env.CI ? 0 : 1)\" || pre-commit install --hook-type pre-commit --hook-type pre-push",
     "dev:core": "npm run dev -w @molcrafts/molvis-core",
     "dev:stage": "npm run dev -w @molcrafts/molvis-stage",

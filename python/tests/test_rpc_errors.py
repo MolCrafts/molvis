@@ -49,9 +49,9 @@ def test_send_cmd_raises_on_frontend_error() -> None:
     )
 
     with pytest.raises(MolvisRPCError) as excinfo:
-        scene.send_cmd("scene.draw_frame", {}, wait_for_response=True)
+        scene.send_cmd("scene.seek_frame", {"index": 0}, wait_for_response=True)
 
     err = excinfo.value
-    assert err.method == "scene.draw_frame"
+    assert err.method == "scene.seek_frame"
     assert err.code == -32603
     assert err.data == {"detail": "bad state"}

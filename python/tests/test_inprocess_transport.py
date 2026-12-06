@@ -72,7 +72,8 @@ class CatalogInvoker:
             return {"success": True}
         if method == "pipeline.list":
             return {"modifiers": []}
-        if method == "boom":
+        if method == "boom" or (method == "scene.seek_frame" and params.get("index") == 999):
+            # A frontend failure: an unknown method or a frame out of range.
             return {"error": {"code": -32603, "message": "kaboom"}}
         return {"ok": True}
 
@@ -214,7 +215,7 @@ def test_molvis_rpc_error_from_inprocess() -> None:
         gui=False,
     )
     with pytest.raises(MolvisRPCError, match="kaboom"):
-        scene.send_cmd("boom", {}, wait_for_response=True)
+        scene.send_cmd("scene.seek_frame", {"index": 999}, wait_for_response=True)
 
 
 def test_resolve_async_invoker_inside_running_loop() -> None:

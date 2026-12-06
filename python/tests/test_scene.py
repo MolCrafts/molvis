@@ -523,7 +523,7 @@ def test_send_cmd_mounts_the_inline_viewer_before_the_first_rpc(monkeypatch):
         serve_page=False,
     )
 
-    scene.send_cmd("noop", {})
+    scene.send_cmd("state.get", {})
 
     assert len(published) == 1
     assert "text/html" in published[0]
@@ -542,9 +542,9 @@ def test_send_cmd_mounts_at_most_once(monkeypatch):
         serve_page=False,
     )
 
-    scene.send_cmd("noop", {})
-    scene.send_cmd("noop", {})
-    scene.send_cmd("noop", {})
+    scene.send_cmd("state.get", {})
+    scene.send_cmd("state.get", {})
+    scene.send_cmd("state.get", {})
 
     assert len(published) == 1
 
@@ -562,7 +562,7 @@ def test_send_cmd_does_not_mount_outside_inline_hosts(monkeypatch):
         serve_page=False,
     )
 
-    scene.send_cmd("noop", {})
+    scene.send_cmd("state.get", {})
 
     assert published == []
 
@@ -611,7 +611,7 @@ def test_inline_mount_asks_for_the_canvas_surface(monkeypatch):
         serve_page=False,
     )
 
-    scene.send_cmd("noop", {})
+    scene.send_cmd("state.get", {})
 
     html = published[0]["text/html"]
     assert '"canvas"' in html
@@ -633,7 +633,7 @@ def test_inline_mount_carries_appearance_and_background(monkeypatch):
         serve_page=False,
     )
 
-    scene.send_cmd("noop", {})
+    scene.send_cmd("state.get", {})
 
     html = published[0]["text/html"]
     assert '"theme": "light"' in html or '"theme":"light"' in html
@@ -654,7 +654,7 @@ def test_inline_mount_omits_appearance_when_unset(monkeypatch):
         serve_page=False,
     )
 
-    scene.send_cmd("noop", {})
+    scene.send_cmd("state.get", {})
 
     assert '"theme"' not in published[0]["text/html"]
 
@@ -800,10 +800,9 @@ def test_set_element_colors_rejects_bad_input(colors, error, match) -> None:
 
 
 def test_set_element_colors_is_in_the_catalog() -> None:
-    from molvis.commands.catalog import FrontendCommands, rpc_method_names
+    from molvis.commands.registry import COMMANDS
 
-    assert FrontendCommands.SET_ELEMENT_COLORS.method == "view.set_element_colors"
-    assert "view.set_element_colors" in rpc_method_names()
+    assert "view.set_element_colors" in COMMANDS
 
 
 def test_set_background_validates_and_sends_the_colour() -> None:

@@ -18,8 +18,6 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .catalog import FrontendCommands
-
 if TYPE_CHECKING:
     from ..scene import Molvis
 
@@ -108,7 +106,7 @@ class Modifier:
                 modifier keeps its old values.
         """
         data = self._scene.send_cmd(
-            FrontendCommands.PIPELINE_SET_PARAMS.method,
+            "pipeline.set_params",
             {"id": self.id, "params": params},
             wait_for_response=True,
             timeout=timeout,
@@ -142,7 +140,7 @@ class PipelineCommandsMixin:
         reconnect. Safe to call from user code at any time.
         """
         data = self.send_cmd(
-            FrontendCommands.PIPELINE_LIST.method,
+            "pipeline.list",
             {},
             wait_for_response=True,
             timeout=timeout,
@@ -180,7 +178,7 @@ class PipelineCommandsMixin:
     ) -> list[AvailableModifier]:
         """Return every modifier type registered in the frontend registry."""
         data = self.send_cmd(
-            FrontendCommands.PIPELINE_AVAILABLE_MODIFIERS.method,
+            "pipeline.available_modifiers",
             {},
             wait_for_response=True,
             timeout=timeout,
@@ -225,7 +223,7 @@ class PipelineCommandsMixin:
         if enabled is not None:
             params["enabled"] = enabled
         data = self.send_cmd(
-            FrontendCommands.PIPELINE_ADD_MODIFIER.method,
+            "pipeline.add_modifier",
             params,
             wait_for_response=True,
             timeout=timeout,
@@ -244,7 +242,7 @@ class PipelineCommandsMixin:
         Removed ids are stored on ``self.last_removed_ids``. Returns ``self``.
         """
         data = self.send_cmd(
-            FrontendCommands.PIPELINE_REMOVE_MODIFIER.method,
+            "pipeline.remove_modifier",
             {"id": modifier_id},
             wait_for_response=True,
             timeout=timeout,
@@ -263,7 +261,7 @@ class PipelineCommandsMixin:
     ) -> Molvis:
         """Move a modifier to a new position in the pipeline array."""
         self.send_cmd(
-            FrontendCommands.PIPELINE_REORDER_MODIFIER.method,
+            "pipeline.reorder_modifier",
             {"id": modifier_id, "new_index": int(new_index)},
             wait_for_response=True,
             timeout=timeout,
@@ -280,7 +278,7 @@ class PipelineCommandsMixin:
     ) -> Molvis:
         """Toggle a single modifier on/off without reordering."""
         self.send_cmd(
-            FrontendCommands.PIPELINE_SET_ENABLED.method,
+            "pipeline.set_enabled",
             {"id": modifier_id, "enabled": bool(enabled)},
             wait_for_response=True,
             timeout=timeout,
@@ -297,7 +295,7 @@ class PipelineCommandsMixin:
     ) -> Molvis:
         """Set the selection scope consumed by a modifier, or detach it."""
         self.send_cmd(
-            FrontendCommands.PIPELINE_SET_SELECTION_SCOPE.method,
+            "pipeline.set_selection_scope",
             {"id": modifier_id, "selection_scope_id": selection_scope_id},
             wait_for_response=True,
             timeout=timeout,
@@ -314,7 +312,7 @@ class PipelineCommandsMixin:
     ) -> Molvis:
         """Set source tree ownership for a modifier, or detach it."""
         self.send_cmd(
-            FrontendCommands.PIPELINE_SET_SOURCE_OWNER.method,
+            "pipeline.set_source_owner",
             {"id": modifier_id, "source_owner_id": source_owner_id},
             wait_for_response=True,
             timeout=timeout,
@@ -325,7 +323,7 @@ class PipelineCommandsMixin:
     def clear_pipeline(self: Molvis, *, timeout: float = 5.0) -> Molvis:
         """Remove every modifier from the pipeline."""
         self.send_cmd(
-            FrontendCommands.PIPELINE_CLEAR.method,
+            "pipeline.clear",
             {},
             wait_for_response=True,
             timeout=timeout,

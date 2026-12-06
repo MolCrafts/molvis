@@ -194,6 +194,10 @@ wired twice:
 - `available(app)` says whether it can run now; the palette shows it
   disabled and its shortcut does nothing while it returns false.
 
+After adding or changing a command, run `npm run gen:python-commands` to
+regenerate the Python bindings (`python/src/molvis/commands/registry.json`);
+Python checks every request against them before sending.
+
 ### `changeKind`: buffer update vs full rebuild
 
 A single gotcha worth calling out: there are two ways to refresh the

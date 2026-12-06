@@ -78,6 +78,7 @@
     "./dist/ui/elements.js"
   ],
   "scripts": {
+    "gen:python-commands": "MOLVIS_WRITE_BINDINGS=1 rstest run tests/commands/python_bindings.test.ts",
     "dev": "wireit",
     "build": "wireit",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",

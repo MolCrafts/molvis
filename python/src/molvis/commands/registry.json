@@ -1,0 +1,1572 @@
+{
+  "commands": [
+    {
+      "name": "camera.animate",
+      "title": "Turntable preview",
+      "description": "Orbit the scene in real time through the animation camera",
+      "params": {
+        "type": "object",
+        "properties": {
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "x-unit": "s",
+            "title": "Duration",
+            "default": 8
+          },
+          "revolutions": {
+            "type": "number",
+            "title": "Turns",
+            "default": 1
+          },
+          "polarAngle": {
+            "type": "number",
+            "title": "Polar angle",
+            "description": "From +Z, radians",
+            "default": 1.0471975511965976
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.fit",
+      "title": "Fit view",
+      "description": "Frame the scene: iso, auto, current, or looking along an axis (+x … -z)",
+      "params": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "iso",
+              "auto",
+              "current",
+              "+x",
+              "-x",
+              "+y",
+              "-y",
+              "+z",
+              "-z"
+            ],
+            "title": "View",
+            "default": "iso"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.get_pose",
+      "title": "Camera pose",
+      "description": "The orbit camera's alpha, beta, radius and target",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.look_at",
+      "title": "Look at",
+      "description": "Place the camera at a position, looking at a target",
+      "params": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Position",
+            "description": "Camera position, Å"
+          },
+          "target": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Target",
+            "description": "Point looked at, Å"
+          },
+          "up": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Up",
+            "description": "Up direction; empty keeps the current one",
+            "default": []
+          }
+        },
+        "required": ["position", "target"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.project",
+      "title": "Project atoms",
+      "description": "Where atoms appear: [x, y, depth] per atom in canvas CSS pixels, with the canvas size",
+      "params": {
+        "type": "object",
+        "properties": {
+          "indices": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "Atom ids"
+          }
+        },
+        "required": ["indices"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.reset",
+      "title": "Reset camera",
+      "description": "Back to the default view of the scene",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.set_pose",
+      "title": "Set camera pose",
+      "description": "Move the orbit camera; fields left out keep their value (one is needed)",
+      "params": {
+        "type": "object",
+        "properties": {
+          "alpha": {
+            "type": ["number", "null"],
+            "title": "Alpha",
+            "description": "Azimuth, radians",
+            "default": null
+          },
+          "beta": {
+            "type": ["number", "null"],
+            "title": "Beta",
+            "description": "Polar angle, radians",
+            "default": null
+          },
+          "radius": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "title": "Radius",
+            "description": "Distance to the target, Å",
+            "default": null
+          },
+          "target": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Target",
+            "description": "Point the camera orbits, Å; empty keeps it",
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.set_projection",
+      "title": "Set projection",
+      "description": "Perspective or orthographic; answers with the unchanged pose",
+      "params": {
+        "type": "object",
+        "properties": {
+          "projection": {
+            "type": "string",
+            "title": "Projection",
+            "description": "perspective or orthographic, any letter case"
+          }
+        },
+        "required": ["projection"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.stop_track",
+      "title": "Stop camera track",
+      "description": "Remove every camera-track step",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "camera.track",
+      "title": "Camera track",
+      "description": "Fly the camera through key poses as a pipeline step, replacing any running track",
+      "params": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "position": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "title": "Position",
+                  "description": "Camera position, Å",
+                  "default": []
+                },
+                "target": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "title": "Target",
+                  "description": "Point looked at, Å",
+                  "default": []
+                },
+                "up": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "title": "Up",
+                  "description": "Up direction; empty for +y",
+                  "default": []
+                }
+              },
+              "additionalProperties": false
+            },
+            "title": "Keys",
+            "description": "Two or more poses"
+          },
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "x-unit": "s",
+            "title": "Duration",
+            "default": 12
+          },
+          "loop": {
+            "type": "boolean",
+            "title": "Loop",
+            "default": true
+          },
+          "rate": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "title": "Rate",
+            "default": 1
+          }
+        },
+        "required": ["keys"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "history.redo",
+      "title": "Redo",
+      "description": "Apply the last undone edit again",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "shortcut": "Mod+Shift+Z"
+    },
+    {
+      "name": "history.undo",
+      "title": "Undo",
+      "description": "Reverse the last edit",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "shortcut": "Mod+Z"
+    },
+    {
+      "name": "overlay.add",
+      "title": "Add overlay",
+      "description": "Draw an arrow, a text label or a vector field over the scene; answers with its id",
+      "params": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["arrow3d", "arrow2d", "text_label", "vector_field"],
+            "title": "Type"
+          },
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "From",
+            "description": "Arrow start, Å (arrow3d, arrow2d)",
+            "default": []
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "To",
+            "description": "Arrow end, Å (arrow3d, arrow2d)",
+            "default": []
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Position",
+            "description": "Label anchor, Å (text_label)",
+            "default": []
+          },
+          "text": {
+            "type": ["string", "null"],
+            "title": "Text",
+            "description": "Label text (text_label)",
+            "default": null
+          },
+          "offset": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Offset",
+            "description": "Label offset from its anchor, Å (text_label)",
+            "default": []
+          },
+          "anchorAtomId": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "title": "Anchor atom",
+            "description": "Atom the label follows",
+            "default": null
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Positions",
+            "description": "Flat N×3 arrow origins, Å (vector_field)",
+            "default": []
+          },
+          "vectors": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "title": "Vectors",
+            "description": "Flat N×3 arrow vectors (vector_field)",
+            "default": []
+          },
+          "color": {
+            "type": ["string", "null"],
+            "title": "Color",
+            "description": "Hex for arrows, CSS for labels",
+            "default": null
+          },
+          "opacity": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "maximum": 1,
+            "title": "Opacity",
+            "description": "0 to 1 (arrow3d)",
+            "default": null
+          },
+          "shaftRadius": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Shaft radius",
+            "description": "Å (arrow3d, vector_field)",
+            "default": null
+          },
+          "headRatio": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "maximum": 1,
+            "title": "Head ratio",
+            "description": "Share of length in the head",
+            "default": null
+          },
+          "headRadius": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Head radius",
+            "description": "Å (arrow3d)",
+            "default": null
+          },
+          "strokeWidth": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Stroke width",
+            "description": "Å (arrow2d)",
+            "default": null
+          },
+          "headSize": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Head size",
+            "description": "Times the stroke width (arrow2d)",
+            "default": null
+          },
+          "dashed": {
+            "format": "boolean",
+            "title": "Dashed",
+            "description": "Dashed line (arrow2d)",
+            "default": null
+          },
+          "billboard": {
+            "format": "boolean",
+            "title": "Billboard",
+            "description": "Face the camera (arrow2d, text_label)",
+            "default": null
+          },
+          "fontSize": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Font size",
+            "description": "Pixels (text_label)",
+            "default": null
+          },
+          "background": {
+            "type": ["string", "null"],
+            "title": "Background",
+            "description": "CSS color (text_label)",
+            "default": null
+          },
+          "scale": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Scale",
+            "description": "Arrow length multiplier (vector_field)",
+            "default": null
+          },
+          "colorMode": {
+            "type": ["string", "null"],
+            "title": "Color mode",
+            "description": "uniform, magnitude or direction (vector_field)",
+            "default": null
+          },
+          "maxArrows": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "title": "Max arrows",
+            "description": "Arrows drawn (vector_field)",
+            "default": null
+          },
+          "name": {
+            "type": ["string", "null"],
+            "title": "Name",
+            "description": "Display name",
+            "default": null
+          }
+        },
+        "required": ["type"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "overlay.mark_atom",
+      "title": "Mark atom",
+      "description": "Ring an atom with a halo and/or a label that follows it across frames",
+      "params": {
+        "type": "object",
+        "properties": {
+          "anchorAtomId": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Atom",
+            "description": "Atom id; marks follow atoms, never coordinates"
+          },
+          "shape": {
+            "format": "mark-shape",
+            "title": "Shape",
+            "description": "Halo: { kind, color, opacity, radius, segments }; null for no halo",
+            "default": {}
+          },
+          "label": {
+            "format": "mark-label",
+            "title": "Label",
+            "description": "Text label: { text, color, fontSize, background, offset }; null for none",
+            "default": null
+          },
+          "name": {
+            "type": ["string", "null"],
+            "title": "Name",
+            "description": "Display name",
+            "default": null
+          }
+        },
+        "required": ["anchorAtomId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "overlay.remove",
+      "title": "Remove overlay",
+      "description": "Remove an overlay by id; an unknown id does nothing",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Overlay",
+            "description": "Overlay id, as `overlay.add` or `overlay.mark_atom` returned it"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "overlay.unmark_atom",
+      "title": "Unmark atom",
+      "description": "Remove a mark by id; an unknown id does nothing",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Overlay",
+            "description": "Overlay id, as `overlay.add` or `overlay.mark_atom` returned it"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "overlay.update",
+      "title": "Update overlay",
+      "description": "Change some props of an overlay; fields left out keep their value",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Overlay",
+            "description": "Overlay id, as `overlay.add` or `overlay.mark_atom` returned it"
+          },
+          "patch": {
+            "format": "overlay-patch",
+            "title": "Patch",
+            "description": "Props to change, as `overlay.add` names them"
+          }
+        },
+        "required": ["id", "patch"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.add_modifier",
+      "title": "Add modifier",
+      "description": "Append a modifier by registry name, optionally scoped, owned and enabled",
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Registry name, as pipeline.available_modifiers lists it"
+          },
+          "selection_scope_id": {
+            "type": ["string", "null"],
+            "title": "Selection scope",
+            "description": "Id of the selection-producing modifier to read; null for none",
+            "default": null
+          },
+          "source_owner_id": {
+            "type": ["string", "null"],
+            "title": "Source owner",
+            "description": "Id of the source that owns the modifier in the tree; null for none",
+            "default": null
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.available_modifiers",
+      "title": "Available modifiers",
+      "description": "Every modifier type the registry can create, with its category",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.clear",
+      "title": "Clear pipeline",
+      "description": "Remove every entry, the session this call arrived on included, after replying",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.list",
+      "title": "List pipeline",
+      "description": "Every pipeline entry in order: sources, session and modifiers",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.remove_modifier",
+      "title": "Remove modifier",
+      "description": "Remove a pipeline entry and every modifier that depends on it",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Pipeline entry id, as pipeline.list reports it"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.reorder_modifier",
+      "title": "Reorder modifier",
+      "description": "Move a pipeline entry to a new index in the list",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Pipeline entry id, as pipeline.list reports it"
+          },
+          "new_index": {
+            "type": "integer",
+            "title": "Index",
+            "description": "Position in the whole entry list, from 0"
+          }
+        },
+        "required": ["id", "new_index"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.set_enabled",
+      "title": "Enable modifier",
+      "description": "Switch a pipeline entry on or off without moving it",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Pipeline entry id, as pipeline.list reports it"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "required": ["id", "enabled"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.set_params",
+      "title": "Set modifier params",
+      "description": "Merge a patch over a modifier's declared parameters; replies with all of them",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Pipeline entry id, as pipeline.list reports it"
+          },
+          "params": {
+            "format": "modifier-params",
+            "title": "Params",
+            "description": "Patch of the modifier's declared parameters"
+          }
+        },
+        "required": ["id", "params"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.set_selection_scope",
+      "title": "Set selection scope",
+      "description": "Point a modifier at a selection-producing modifier, or detach it",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Pipeline entry id, as pipeline.list reports it"
+          },
+          "selection_scope_id": {
+            "type": ["string", "null"],
+            "title": "Selection scope",
+            "description": "Id of the selection-producing modifier to read; null for none"
+          }
+        },
+        "required": ["id", "selection_scope_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pipeline.set_source_owner",
+      "title": "Set source owner",
+      "description": "Attach a modifier under a source in the tree, or detach it",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Pipeline entry id, as pipeline.list reports it"
+          },
+          "source_owner_id": {
+            "type": ["string", "null"],
+            "title": "Source owner",
+            "description": "Id of the source that owns the modifier in the tree; null for none"
+          }
+        },
+        "required": ["id", "source_owner_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rpc.describe",
+      "title": "Describe commands",
+      "description": "Every command with its title, description and params JSON Schema; `name` narrows to one",
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": ["string", "null"],
+            "title": "Name",
+            "description": "One command to describe; null describes all",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rpc.list_methods",
+      "title": "List methods",
+      "description": "Every command name a caller can send",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.add_data_source",
+      "title": "Add data source",
+      "description": "Stack a frame onto the scene as another data source, broadcast across the timeline",
+      "params": {
+        "type": "object",
+        "properties": {
+          "frame": {
+            "format": "frame",
+            "title": "Frame",
+            "description": "Wire frame the source holds"
+          },
+          "filename": {
+            "type": ["string", "null"],
+            "title": "Filename",
+            "description": "Label; null names it backend",
+            "default": null
+          },
+          "contributed_blocks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "title": "Contributed blocks",
+            "description": "Blocks the source contributes; empty for all",
+            "default": []
+          }
+        },
+        "required": ["frame"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.add_mesh_overlay",
+      "title": "Add mesh overlay",
+      "description": "Show STL bytes sent as buffer 0 as view geometry",
+      "params": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": ["string", "null"],
+            "title": "Filename",
+            "description": "Label; null names it mesh.stl",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.append_frame",
+      "title": "Append frame",
+      "description": "Add one frame to the end of the trajectory, following it unless follow is false",
+      "params": {
+        "type": "object",
+        "properties": {
+          "frame": {
+            "format": "frame",
+            "title": "Frame",
+            "description": "Wire frame; its box rides on it"
+          },
+          "follow": {
+            "type": "boolean",
+            "title": "Follow",
+            "description": "Seek to the new frame",
+            "default": true
+          }
+        },
+        "required": ["frame"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.apply_state",
+      "title": "Apply backend state",
+      "description": "Offer a controller's pipeline and frames to the page as a backend-state-sync event",
+      "params": {
+        "type": "object",
+        "properties": {
+          "pipeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "title": "Id"
+                },
+                "name": {
+                  "type": "string",
+                  "title": "Name"
+                },
+                "category": {
+                  "type": ["string", "null"],
+                  "title": "Category",
+                  "default": null
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Capabilities",
+                  "description": "Modifier capability names",
+                  "default": []
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Enabled",
+                  "default": true
+                },
+                "selection_scope_id": {
+                  "type": ["string", "null"],
+                  "title": "Selection scope",
+                  "default": null
+                },
+                "source_owner_id": {
+                  "type": ["string", "null"],
+                  "title": "Source owner",
+                  "default": null
+                },
+                "kind": {
+                  "type": ["string", "null"],
+                  "title": "Kind",
+                  "description": "Data source acquisition kind",
+                  "default": null
+                },
+                "filename": {
+                  "type": ["string", "null"],
+                  "title": "Filename",
+                  "default": null
+                },
+                "source_type": {
+                  "type": ["string", "null"],
+                  "title": "Source type",
+                  "description": "file, empty or backend",
+                  "default": null
+                },
+                "contributed_blocks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Contributed blocks",
+                  "description": "Blocks a data source contributes",
+                  "default": []
+                }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            },
+            "title": "Pipeline",
+            "description": "Pipeline rows as the controller mirrors them",
+            "default": []
+          },
+          "frames": {
+            "format": "frame-list",
+            "title": "Frames",
+            "description": "Wire frames, each with its own box, or null for none",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.clear",
+      "title": "Clear scene",
+      "description": "Replace the scene with one empty frame",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.commit",
+      "title": "Save scene",
+      "description": "Write the edit working tree into HEAD",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "shortcut": "Mod+S"
+    },
+    {
+      "name": "scene.draw_atom",
+      "title": "Draw atom",
+      "description": "Place one atom into the edit working tree",
+      "params": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number",
+            "x-unit": "Å",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "x-unit": "Å",
+            "title": "Y"
+          },
+          "z": {
+            "type": "number",
+            "x-unit": "Å",
+            "title": "Z"
+          },
+          "element": {
+            "type": "string",
+            "title": "Element",
+            "description": "Element symbol"
+          }
+        },
+        "required": ["x", "y", "z", "element"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.draw_bond",
+      "title": "Draw bond",
+      "description": "Bond two atoms already in the edit working tree",
+      "params": {
+        "type": "object",
+        "properties": {
+          "atomi": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "First atom",
+            "description": "Scene atom id, as draw_atom or draw_frame returned it"
+          },
+          "atomj": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Second atom",
+            "description": "Scene atom id, as draw_atom or draw_frame returned it"
+          },
+          "order": {
+            "type": "number",
+            "title": "Order",
+            "default": 1
+          }
+        },
+        "required": ["atomi", "atomj"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.draw_box",
+      "title": "Draw box",
+      "description": "Make a box the scene's simulation cell, kept by commit and outside the undo history",
+      "params": {
+        "type": "object",
+        "properties": {
+          "box": {
+            "format": "box",
+            "title": "Box",
+            "description": "Wire box: h, origin, pbc"
+          }
+        },
+        "required": ["box"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.draw_frame",
+      "title": "Draw frame",
+      "description": "Place a structure into the edit working tree at its own coordinates; scene.commit writes it",
+      "params": {
+        "type": "object",
+        "properties": {
+          "frame": {
+            "format": "frame",
+            "title": "Frame",
+            "description": "Wire frame; its box becomes the scene cell"
+          }
+        },
+        "required": ["frame"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.export_frame",
+      "title": "Export frame",
+      "description": "The staged scene as a wire frame, every block and column with it",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.list_data_sources",
+      "title": "List data sources",
+      "description": "Every data source with its kind, filename, source type, frame count and contributed blocks",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.new_frame",
+      "title": "New frame",
+      "description": "Replace the scene with one empty frame unless clear is false",
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": ["string", "null"],
+            "title": "Name",
+            "description": "Frame name; not kept",
+            "default": null
+          },
+          "clear": {
+            "type": "boolean",
+            "title": "Clear",
+            "description": "False leaves the scene as it is",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.remove_data_source",
+      "title": "Remove data source",
+      "description": "Remove a data source and its children; other steps go through pipeline.remove_modifier",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.seek_frame",
+      "title": "Seek frame",
+      "description": "Move the playhead to a trajectory frame",
+      "params": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Index"
+          }
+        },
+        "required": ["index"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.set_attribute",
+      "title": "Set attribute",
+      "description": "Set one attribute on scene atoms or bonds",
+      "params": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["atom", "bond"],
+            "title": "Type"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Ids",
+            "description": "Scene atom or bond ids"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "value": {
+            "title": "Value",
+            "description": "Value every listed id takes"
+          }
+        },
+        "required": ["type", "ids", "key", "value"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.set_frame_labels",
+      "title": "Set frame labels",
+      "description": "Store per-frame numeric labels, one f64 column per name, as frame metadata",
+      "params": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "title": "Labels",
+            "description": "Name → wire f64 column, one value per frame; null changes nothing",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "scene.set_trajectory",
+      "title": "Set trajectory",
+      "description": "Replace the trajectory with these frames, each carrying its own box, and frame the camera",
+      "params": {
+        "type": "object",
+        "properties": {
+          "frames": {
+            "type": "array",
+            "items": {
+              "format": "frame"
+            },
+            "title": "Frames",
+            "description": "One or more wire frames"
+          }
+        },
+        "required": ["frames"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "selection.clear",
+      "title": "Clear selection",
+      "description": "Deselect everything and empty the active selection step",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "selection.get",
+      "title": "Get selection",
+      "description": "The selected atoms and bonds as a standalone frame, columns on the buffer channel",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "selection.select_atoms",
+      "title": "Select atoms",
+      "description": "Replace the selection with these atoms and answer with the live selection",
+      "params": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "Atom ids (0-based rows of the atoms block)",
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "selection.select_by_expression",
+      "title": "Select by expression",
+      "description": "Combine the atoms a selection-language expression matches with the selection",
+      "params": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "format": "molrs-selection",
+            "title": "Expression",
+            "description": "Selection-language expression, such as `element == O`"
+          },
+          "op": {
+            "type": "string",
+            "enum": ["replace", "add", "remove", "toggle"],
+            "title": "Operation",
+            "description": "How the matches combine with the current selection",
+            "default": "replace"
+          }
+        },
+        "required": ["expression"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "snapshot.take",
+      "title": "Snapshot",
+      "description": "The view as a PNG data URL, with its scale and crop rectangle",
+      "params": {
+        "type": "object",
+        "properties": {
+          "scale": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "title": "Scale",
+            "description": "Output size as a multiple of the canvas size",
+            "default": 1
+          },
+          "transparent": {
+            "format": "boolean",
+            "title": "Transparent",
+            "description": "Transparent background; null means only when cropped",
+            "default": null
+          },
+          "axes": {
+            "type": "boolean",
+            "title": "Axes",
+            "description": "Draw the axis gizmo (scale-1 opaque uncropped only)",
+            "default": true
+          },
+          "crop_margin": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "x-unit": "px",
+            "title": "Crop margin",
+            "description": "Crop to the content with this margin; null keeps all",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "state.get",
+      "title": "App state",
+      "description": "Selection, mode, frame position and appearance, to seed a controller's cache",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.color_atoms",
+      "title": "Color atoms",
+      "description": "Give atoms an explicit colour, or hand them back to the pipeline's colour with null",
+      "params": {
+        "type": "object",
+        "properties": {
+          "indices": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "title": "Atoms",
+            "description": "Row indices into the drawn frame's atoms block"
+          },
+          "color": {
+            "type": ["string", "null"],
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Colour",
+            "description": "#RRGGBB, or null to drop the explicit colour"
+          },
+          "reset": {
+            "type": "boolean",
+            "title": "Reset",
+            "description": "Forget every earlier assignment first",
+            "default": false
+          }
+        },
+        "required": ["indices", "color"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_background",
+      "title": "Set background",
+      "description": "Set the canvas colour, #rrggbb or #rrggbbaa",
+      "params": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "type": "string",
+            "title": "Colour",
+            "description": "#rrggbb or #rrggbbaa"
+          }
+        },
+        "required": ["color"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_element_colors",
+      "title": "Set element colours",
+      "description": "Override single element colours over the palette; answers with every override in force",
+      "params": {
+        "type": "object",
+        "properties": {
+          "colors": {
+            "format": "Record<element, #rrggbb | null>",
+            "title": "Colours",
+            "description": "Element symbol to #rrggbb, or null to drop that element's override"
+          },
+          "replace": {
+            "type": "boolean",
+            "title": "Replace",
+            "description": "Drop every override not named in colors",
+            "default": false
+          }
+        },
+        "required": ["colors"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_element_palette",
+      "title": "Set element palette",
+      "description": "Pick the element colour table atoms and their polyhedra are drawn in",
+      "params": {
+        "type": "object",
+        "properties": {
+          "palette": {
+            "type": "string",
+            "enum": ["ovito", "cpk", "vivid", "vesta"],
+            "title": "Palette"
+          }
+        },
+        "required": ["palette"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_material",
+      "title": "Set material",
+      "description": "Set the atom or bond surface from a preset and/or explicit fields (all three without a preset)",
+      "params": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": ["atom", "bond"],
+            "title": "Target"
+          },
+          "preset": {
+            "type": ["string", "null"],
+            "title": "Preset",
+            "description": "matte, glossy, illustrative or unlit; null for none",
+            "default": null
+          },
+          "shading": {
+            "type": ["string", "null"],
+            "title": "Shading",
+            "description": "lit, illustrative or flat; null keeps the preset's",
+            "default": null
+          },
+          "specular": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Specular",
+            "default": null
+          },
+          "specularPower": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "title": "Specular power",
+            "default": null
+          }
+        },
+        "required": ["target"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_mode",
+      "title": "Set mode",
+      "description": "Switch the interaction mode",
+      "params": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["view", "select", "edit", "measure", "manipulate"],
+            "title": "Mode"
+          }
+        },
+        "required": ["mode"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_representation",
+      "title": "Set representation",
+      "description": "Change geometry while keeping materials, colours and scene effects",
+      "params": {
+        "type": "object",
+        "properties": {
+          "representation": {
+            "type": "string",
+            "enum": [
+              "ball-and-stick",
+              "ball-and-tube",
+              "tube",
+              "metal-tube",
+              "wireframe",
+              "bubble",
+              "spacefill",
+              "skeletal",
+              "graph"
+            ],
+            "title": "Representation"
+          }
+        },
+        "required": ["representation"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_style",
+      "title": "Set style",
+      "description": "Apply a legacy visual preset with optional radius and outline tweaks in one rebuild",
+      "params": {
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": ["string", "null"],
+            "title": "Style",
+            "description": "Visual preset: ball-and-stick, flat, ball-and-tube, tube, metal-tube, wireframe, bubble, spacefill, skeletal, graph; null keeps the current look",
+            "default": null
+          },
+          "outline": {
+            "format": "boolean | null",
+            "title": "Outline",
+            "description": "Draw the 2-D outline; null keeps the current setting",
+            "default": null
+          },
+          "atoms": {
+            "type": "object",
+            "properties": {
+              "radius": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "title": "Radius scale",
+                "description": "Radius scale for this layer; null keeps it",
+                "default": null
+              }
+            },
+            "additionalProperties": false,
+            "title": "Atoms"
+          },
+          "bonds": {
+            "type": "object",
+            "properties": {
+              "radius": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "title": "Radius scale",
+                "description": "Radius scale for this layer; null keeps it",
+                "default": null
+              }
+            },
+            "additionalProperties": false,
+            "title": "Bonds"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_theme",
+      "title": "Set theme",
+      "description": "Pick the categorical palette for types and clusters; the background is untouched",
+      "params": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": ["tab10", "ovito"],
+            "title": "Theme"
+          }
+        },
+        "required": ["theme"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

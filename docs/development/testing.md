@@ -71,8 +71,12 @@ is checked against the public API type. A test must not depend on full app
 startup, a sibling package's concrete implementation, or another test's state.
 
 Add a new package suite to the appropriate root test command in the same
-change. The Python/TypeScript catalog seam is covered by
-`python/tests/test_wire_parity.py`; keep that contract in one place.
+change. Python's command bindings, `python/src/molvis/commands/registry.json`,
+are generated from the stage command registry by `npm run gen:python-commands`;
+`stage/tests/commands/python_bindings.test.ts` fails while the committed copy
+is stale, and `Molvis.send_cmd` refuses any call the registry would, so a
+Python method that drifts fails in the Python suite. Keys and wire dtypes are
+covered by `python/tests/test_wire_parity.py`.
 
 ## CI
 

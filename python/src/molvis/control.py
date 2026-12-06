@@ -497,9 +497,6 @@ class ControlMixin:
 
     def seek_frame(self, index: int) -> Any:
         """Move the trajectory to *index* (0-based) and redraw. Returns ``self``."""
-        # String method name (not FrontendCommands) so this module stays free
-        # of the commands package / molpy import graph — unit tests load it
-        # without a matching molrs build.
         self.send_cmd(
             "scene.seek_frame",
             {"index": int(index)},

@@ -10,7 +10,6 @@ import molpy as mp
 
 from ..events import _selection_from_payload
 from ..wire import decode_frame
-from .catalog import FrontendCommands
 
 if TYPE_CHECKING:
     from ..scene import Molvis
@@ -47,7 +46,7 @@ class SelectionCommandsMixin:
             array(['C', 'N', 'O'], dtype='<U1')
         """
         data = self.send_cmd(
-            FrontendCommands.GET_SELECTED.method,
+            "selection.get",
             {},
             wait_for_response=True,
             timeout=timeout,
@@ -69,7 +68,7 @@ class SelectionCommandsMixin:
         """
         ids = [atom_ids] if isinstance(atom_ids, int) else list(atom_ids)
         data = self.send_cmd(
-            FrontendCommands.SELECT_ATOMS.method,
+            "selection.select_atoms",
             {"ids": ids},
             wait_for_response=True,
         )

@@ -1,4 +1,3 @@
-from .catalog import FrontendCommands
 from .drawing import DrawingCommandsMixin
 from .frame import FrameCommandsMixin
 from .overlay import OverlayCommandsMixin
@@ -15,7 +14,6 @@ __all__ = [
     "AvailableModifier",
     "DrawingCommandsMixin",
     "FrameCommandsMixin",
-    "FrontendCommands",
     "Modifier",
     "ModifierInfo",
     "OverlayCommandsMixin",

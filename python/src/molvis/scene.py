@@ -60,6 +60,7 @@ from .commands import (
     SelectionCommandsMixin,
     SnapshotCommandsMixin,
 )
+from .commands.registry import check_call
 from .control import ControlMixin
 from .errors import MolvisRPCError
 from .events import EventBus, EventHandle, Selection, ViewerState
@@ -730,6 +731,9 @@ class Molvis(
 
         Raises
         ------
+        CommandCallError
+            *method* is no frontend command, or *params* names an unknown
+            param or leaves out a required one (checked before sending).
         TimeoutError
             The transport never received a response.
         MolvisRPCError
@@ -742,6 +746,7 @@ class Molvis(
         from .interrupt import check as _check_interrupt
 
         _check_interrupt()
+        check_call(method, params)
         self._ensure_started()
         self._ensure_inline_mount()
         response = self._transport.send_request(

@@ -1,10 +1,9 @@
-"""Drift gates for the three things both sides of the seam must agree on.
+"""Drift gates for what both sides of the seam must agree on.
 
-Each of these was a live divergence before the wire refactor:
+The command surface is not here: Python's bindings are generated from the
+frontend registry (see ``molvis.commands.registry``). Each remaining gate was
+a live divergence before the wire refactor:
 
-* Python called 16 RPC methods the frontend had no handler for; 15 public
-  ``Stage`` methods were dead, most of them **silently** because they did not
-  wait for a response.
 * ``core/src/keys.ts`` transcribes ``molrs.core.keys``, which nothing checked.
 * The wire dtype tags are written out in both languages.
 
@@ -19,24 +18,14 @@ from pathlib import Path
 
 import pytest
 from molpy.core import keys as molrs_keys
-from molvis.commands.catalog import rpc_method_names
 
 REPO = Path(__file__).resolve().parents[2]
-CATALOG_DIR = REPO / "stage" / "src" / "commands" / "catalog"
 KEYS_TS = REPO / "core" / "src" / "keys.ts"
 WIRE_TS = REPO / "stage" / "src" / "transport" / "rpc" / "wire.ts"
 
 requires_ts = pytest.mark.skipif(
-    not CATALOG_DIR.exists(), reason="TypeScript sources not present in this checkout"
+    not KEYS_TS.exists(), reason="TypeScript sources not present in this checkout"
 )
-
-
-def _command_names() -> set[str]:
-    """Every ``name: "group.verb"`` a command catalog module declares."""
-    names: set[str] = set()
-    for path in CATALOG_DIR.glob("*.ts"):
-        names.update(re.findall(r'\bname: "([a-z_-]+(?:\.[a-z0-9_-]+)+)"', path.read_text(encoding="utf-8")))
-    return names
 
 
 def _ts_string_list(source: str, start: str, end: str) -> list[str]:
@@ -59,52 +48,6 @@ def _ts_string_list(source: str, start: str, end: str) -> list[str]:
 
 def _ts_consts(source: str) -> dict[str, str]:
     return dict(re.findall(r'export const (\w+) = "([^"]+)";', source))
-
-
-@requires_ts
-class TestRpcCatalogParity:
-    def test_python_calls_only_methods_the_frontend_implements(self):
-        """Every method Python can send must have a handler on the other side.
-
-        This is the gate that would have caught ``overlay.add``,
-        ``view.set_background``, ``capture.snapshot``, ``frame.seek`` and the
-        rest — all of which Python sent to a frontend that answered
-        ``-32601 Method not found``, most of them without waiting for the reply.
-        """
-        implemented = _command_names()
-        assert implemented, "failed to parse command names out of stage/src/commands/catalog"
-
-        dead = sorted(set(rpc_method_names()) - implemented)
-        assert not dead, (
-            "Python declares RPC methods the frontend has no handler for: "
-            f"{dead}. Add a command in stage/src/commands/catalog, or drop the "
-            "Python surface."
-        )
-
-    def test_no_module_sends_a_method_name_the_catalog_does_not_declare(self):
-        """Bare ``send_cmd("some.method")`` literals count too.
-
-        ``camera.*`` and ``state.get`` were reached this way, and so were
-        ``frame.seek``, ``capture.snapshot`` and ``palette.list`` — which is why
-        the catalog-only view of the surface looked healthier than it was.
-        """
-        implemented = _command_names()
-        source_root = Path(__file__).resolve().parents[1] / "src" / "molvis"
-        literals: dict[str, str] = {}
-        for path in source_root.rglob("*.py"):
-            for match in re.finditer(
-                r'send_cmd\(\s*\n?\s*"([a-z_]+\.[a-z_]+)"', path.read_text(encoding="utf-8")
-            ):
-                literals[match.group(1)] = path.name
-
-        dead = sorted(
-            f"{method} ({literals[method]})"
-            for method in literals
-            if method not in implemented
-        )
-        assert not dead, (
-            f"Python sends RPC methods the frontend has no handler for: {dead}"
-        )
 
 
 @requires_ts

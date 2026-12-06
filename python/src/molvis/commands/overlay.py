@@ -19,8 +19,6 @@ import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from .catalog import FrontendCommands
-
 if TYPE_CHECKING:
     from ..scene import Molvis
 
@@ -98,7 +96,7 @@ class OverlayCommandsMixin:
             params["label"] = label_props
 
         result = self.send_cmd(
-            FrontendCommands.MARK_ATOM.method,
+            "overlay.mark_atom",
             params,
             wait_for_response=wait_for_response,
         )
@@ -118,7 +116,7 @@ class OverlayCommandsMixin:
             ``self`` for method chaining.
         """
         self.send_cmd(
-            FrontendCommands.UNMARK_ATOM.method,
+            "overlay.unmark_atom",
             {"id": overlay_id},
         )
         return self

@@ -2,6 +2,7 @@ import { toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { matchBondEndpointColumns } from "../io/formats";
 import { DType } from "../utils/dtype";
+import { idColumnRowMap } from "./atom_identity";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -69,7 +70,7 @@ export class BondColumnRemapModifier extends BaseModifier {
 
     const atoms = input.has("atoms") ? input.get("atoms") : undefined;
     const idMap =
-      atoms !== undefined && atoms.nRows > 0 ? buildAtomIdMap(atoms) : null;
+      atoms !== undefined && atoms.nRows > 0 ? idColumnRowMap(atoms) : null;
 
     const ai =
       idMap !== null
@@ -132,20 +133,6 @@ function applyOffset(raw: BigUint64Array, offset: number): BigUint64Array {
   const delta = BigInt(offset);
   for (let k = 0; k < raw.length; k++) out[k] = raw[k] + delta;
   return out;
-}
-
-function buildAtomIdMap(
-  atomsBlock: import("@molcrafts/molvis-core/molrs").Block,
-): Map<number, number> | null {
-  // molrs pins the canonical "id" column to domain uint / u64
-  // (Block::insert refuses any other dtype under that key).
-  if (!atomsBlock.has("id") || atomsBlock.dtype("id") !== DType.Uint)
-    return null;
-  const ids = atomsBlock.copy("id") as BigUint64Array;
-  if (!ids) return null;
-  const map = new Map<number, number>();
-  for (let r = 0; r < ids.length; r++) map.set(toRowIndex(ids[r]), r);
-  return map;
 }
 
 function readNumericColumnAsU32(

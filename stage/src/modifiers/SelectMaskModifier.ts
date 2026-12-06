@@ -1,5 +1,5 @@
-import { toRowIndex } from "@molcrafts/molvis-core";
-import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { idColumnRowMap } from "../pipeline/atom_identity";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
@@ -8,7 +8,6 @@ import {
   type MaskFileParseResult,
   parseMaskFile,
 } from "../selection/mask_file";
-import { DType } from "../utils/dtype";
 
 /**
  * Selection producer backed by a MolVis mask file: a set of atom ids (the
@@ -110,7 +109,7 @@ export class SelectMaskModifier extends BaseModifier {
     }
 
     const errors: string[] = [];
-    const idMap = atomIdToRowMap(atoms);
+    const idMap = atoms ? idColumnRowMap(atoms) : null;
     if (this._ids.length > 0 && idMap === null) {
       errors.push(
         "mask selects by atom id but the frame has no `id` column to resolve against",
@@ -136,7 +135,7 @@ export class SelectMaskModifier extends BaseModifier {
   apply(input: Frame, context: PipelineContext): Frame {
     const atoms = input.has("atoms") ? input.get("atoms") : undefined;
     const atomCount = atoms?.nRows ?? 0;
-    const idMap = atomIdToRowMap(atoms);
+    const idMap = atoms ? idColumnRowMap(atoms) : null;
     // validate() is the loud gate; when the frame carries no `id` column the
     // mask cannot be resolved, so select nothing rather than mis-index rows.
     const rows =
@@ -150,20 +149,4 @@ export class SelectMaskModifier extends BaseModifier {
     context.currentSelection = mask;
     return input;
   }
-}
-
-/**
- * Map each atom `id` to its row index in the atoms block. Returns null when
- * there is no atoms block or no `id` column to resolve against.
- */
-function atomIdToRowMap(atoms: Block | undefined): Map<number, number> | null {
-  if (atoms === undefined || atoms.nRows === 0) return null;
-  // molrs pins the canonical "id" column to domain uint / u64
-  // (Block::insert refuses any other dtype under that key).
-  if (!atoms.has("id") || atoms.dtype("id") !== DType.Uint) return null;
-  const ids = atoms.copy("id") as BigUint64Array;
-  if (!ids) return null;
-  const map = new Map<number, number>();
-  for (let r = 0; r < ids.length; r++) map.set(toRowIndex(ids[r]), r);
-  return map;
 }

@@ -1,5 +1,5 @@
 import { type Camera, type Scene, TransformNode } from "@babylonjs/core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { Artist, type ArtistOwner } from "../artist";
 import type { RepresentationStyle } from "../artist/representation";
 import type { StyleManager } from "../artist/style_manager";
@@ -12,6 +12,12 @@ import { ModifierPipeline, PipelineEvents } from "../pipeline/pipeline";
 import type { FrameChangeKind, PipelineContext } from "../pipeline/types";
 import { SceneIndex } from "../scene_index";
 import { SelectionManager } from "../selection_manager";
+import {
+  captureStructuralSelectionSnapshot,
+  identitiesOfDrawnAtoms,
+  reconcileSelectionAfterStructuralUpdate,
+  type StructuralSelectionSnapshot,
+} from "../selection_reconciler";
 import type { Settings } from "../settings";
 import { System } from "../system";
 import { LayerDrawing } from "./layer_drawing";
@@ -118,6 +124,43 @@ export class MolecularObject implements ArtistOwner {
       }
     }
     return renamed;
+  }
+
+  /**
+   * Name the current selection: a fixed list of the selected atoms'
+   * identities, so it keeps naming them as rows shift under later edits.
+   */
+  nameSelection(name: string): NamedSelection {
+    const atoms = identitiesOfDrawnAtoms(
+      this.drawnAtoms(),
+      this.selection.getSelectedAtomIds(),
+    );
+    return this.selections.create(name, {
+      kind: "atoms",
+      atoms: [...new Set(atoms)].sort((a, b) => a - b),
+    });
+  }
+
+  /** The selection, by atom identity, before a structural update. */
+  captureSelection(): StructuralSelectionSnapshot {
+    return captureStructuralSelectionSnapshot(
+      this.selection,
+      this.drawnAtoms(),
+    );
+  }
+
+  /** Put a {@link captureSelection} back on the atoms now drawn. */
+  restoreSelection(snapshot: StructuralSelectionSnapshot): void {
+    reconcileSelectionAfterStructuralUpdate(
+      this.selection,
+      snapshot,
+      this.drawnAtoms(),
+    );
+  }
+
+  /** The atoms block of the frame the default drawing shows. */
+  private drawnAtoms(): Block | null {
+    return this.sceneIndex.metaRegistry.atoms.frameBlock;
   }
 
   /** The meshes a representation layer drew, after a {@link render}. */

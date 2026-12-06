@@ -1,5 +1,6 @@
 import { toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { keptIdentities } from "../pipeline/atom_identity";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
@@ -125,6 +126,13 @@ export class DeleteSelectedModifier extends BaseModifier {
     }
 
     const result = new Frame();
+    // Without an `id` column the kept atoms' identity is their old row:
+    // write it, or every atom past a dropped one would take another's.
+    if (!atoms.has("id")) {
+      const kept: number[] = [];
+      for (let i = 0; i < nrows; i++) if (indexMap[i] !== -1) kept.push(i);
+      newAtoms.set("id", keptIdentities(atoms, kept));
+    }
     result.set("atoms", newAtoms);
     if (newBonds) result.set("bonds", newBonds);
 

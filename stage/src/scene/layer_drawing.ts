@@ -47,6 +47,8 @@ export class LayerDrawing implements ArtistOwner {
   readonly sceneIndex = new SceneIndex();
   readonly artist: Artist;
   private layer: RepresentationLayer;
+  /** The subset last drawn; the SceneIndex reads atoms back from it. */
+  private part: Frame | null = null;
 
   constructor(
     private readonly object: MolecularObject,
@@ -86,22 +88,23 @@ export class LayerDrawing implements ArtistOwner {
       this.object.selections.masks(frame),
     );
     const part = frame.subset("atoms", rows);
-    try {
-      if (layer.style.color) paint(part, layer.style.color);
-      // A full pass: the topology is the pass's, not a layer's.
-      this.sceneIndex.topology.clear();
-      await this.artist.drawAtoms(part);
-      await this.artist.drawBonds(part);
-      this.artist.applySceneIndexToMeshes();
-      if (layer.style.opacity !== undefined) {
-        this.artist.setGlobalOpacity(layer.style.opacity);
-      }
-    } finally {
-      part.free();
+    if (layer.style.color) paint(part, layer.style.color);
+    // A full pass: the topology is the pass's, not a layer's.
+    this.sceneIndex.topology.clear();
+    await this.artist.drawAtoms(part);
+    await this.artist.drawBonds(part);
+    this.artist.applySceneIndexToMeshes();
+    if (layer.style.opacity !== undefined) {
+      this.artist.setGlobalOpacity(layer.style.opacity);
     }
+    // Only now is the previous subset no longer read.
+    this.part?.free();
+    this.part = part;
   }
 
   dispose(): void {
     this.artist.dispose();
+    this.part?.free();
+    this.part = null;
   }
 }

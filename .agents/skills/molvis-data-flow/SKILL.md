@@ -18,6 +18,13 @@ description: Maintain MolVis source ingestion, trajectory streaming, mrec reader
   endpoints. IDs are not row indices. Build render-row maps at apply time and
   reject unknown IDs. WASM ID columns use `BigUint64Array`; GPU indices and CSR
   maps use `Uint32Array`.
+- Atom identity (`stage/src/pipeline/atom_identity.ts`) is the `id` column,
+  else the row. Row-dropping steps (Hide, Delete) write the kept atoms' `id`
+  when the frame had none, and a canvas commit writes `id` for every atom
+  (source ids kept, added atoms past the largest), so identities survive
+  filters, edits and frames. Atom-list named selections, `nameSelection`
+  and the selection kept across structural updates store identities, never
+  drawn rows.
 - Use `DType` from `stage/src/utils/dtype.ts` for column dispatch. Preserve
   concrete storage widths, domain IDs, and metadata rather than guessing types.
 - Keep derived transforms immutable. For WASM ownership, read

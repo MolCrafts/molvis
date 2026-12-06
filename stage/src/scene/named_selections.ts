@@ -1,11 +1,12 @@
 import { type Frame, Selection } from "@molcrafts/molvis-core/molrs";
+import { rowsOfIdentities } from "../pipeline/atom_identity";
 import { SelectionMask } from "../pipeline/types";
 
 /** What a named selection selects. */
 export type SelectionDefinition =
   /** molrs selection language; may refer to earlier selections by `$name`. */
   | { readonly kind: "expression"; readonly expression: string }
-  /** Atom ids, fixed when the selection was made. */
+  /** Atom identities (`id`, else source row; see `pipeline/atom_identity`). */
   | { readonly kind: "atoms"; readonly atoms: readonly number[] };
 
 export interface NamedSelection {
@@ -131,7 +132,9 @@ export class NamedSelections {
           ? SelectionMask.byExpression(frame, definition.expression, masks)
           : SelectionMask.fromIndices(
               count,
-              definition.atoms.filter((id) => id < count),
+              count > 0
+                ? rowsOfIdentities(frame.get("atoms"), definition.atoms)
+                : [],
             ),
       );
     }

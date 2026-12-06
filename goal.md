@@ -314,7 +314,13 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       被引用时删除报错；每次管线计算预置进 `selectionSet`，表示层选区可用 `$名称`；
       工程文件 `selections` 字段保存/恢复（`stage/tests/scene/named_selections.test.ts`、
       `tests/project/project_view_pipeline.test.ts`）。
-- [ ] Hide/Delete/commit 不再改变用户可见身份；选区跨编辑、跨帧保持。
+- [x] Hide/Delete/commit 不再改变用户可见身份；选区跨编辑、跨帧保持。
+      ——原子身份 = `id` 列，缺省为行号（`stage/src/pipeline/atom_identity.ts`）；Hide/Delete 在无 `id`
+      时写入保留原子的原行号，commit 为每个原子写 `id`（沿用源 id，新增原子取最大值之后）；
+      原子列表型命名选区、`object.nameSelection`、结构更新前后的选区（`captureSelection` /
+      `restoreSelection`，取代“整帧变化即清空”）都按身份存取（`stage/tests/scene/atom_identity.test.ts`、
+      `tests/build_frame_from_scene.test.ts`、`tests/selection_reconciler.test.ts`）。
+      另修复表示层释放子集 Frame 后其 SceneIndex 仍读取的空指针。
 - 验收：分别加载蛋白与配体为两个对象，蛋白 cartoon + 配体 ball-and-stick + 口袋表面同屏，
   各自着色与平移；删除若干原子后既有命名选区仍指向原原子。
 

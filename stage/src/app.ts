@@ -55,10 +55,6 @@ import { defaultSaveFile } from "./save_file";
 import { MolecularObject } from "./scene/molecular_object";
 import { MolecularScene } from "./scene/molecular_scene";
 import { SceneSession } from "./scene_session";
-import {
-  captureStructuralSelectionSnapshot,
-  reconcileSelectionAfterStructuralUpdate,
-} from "./selection_reconciler";
 import { type MolvisSetting, Settings } from "./settings";
 import type { System } from "./system";
 import {
@@ -1404,17 +1400,11 @@ export class MolvisApp implements App {
     const isPositionOnly = changeKind === "position";
     const selectionSnapshot = isPositionOnly
       ? null
-      : captureStructuralSelectionSnapshot(this.primary.selection);
+      : this.primary.captureSelection();
 
     await this.applyPipeline({ changeKind, composed });
 
-    if (!isPositionOnly && selectionSnapshot) {
-      reconcileSelectionAfterStructuralUpdate(
-        this.primary.selection,
-        kind === "position" ? "full" : kind,
-        selectionSnapshot,
-      );
-    }
+    if (selectionSnapshot) this.primary.restoreSelection(selectionSnapshot);
     this._lastRenderedFrame = composed;
     this._lastRenderedIndex = this._currentFrame;
   }

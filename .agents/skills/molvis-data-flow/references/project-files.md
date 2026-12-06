@@ -20,6 +20,11 @@ replayed on top, and view state restores the camera and appearance.
   warning and is skipped.
 - `measurements`: the atoms of each distance, angle and dihedral on the
   primary and the display format; values are measured again on load.
+- `plugins`: JSON state by namespaced provider id, from
+  `registerProjectState` (`api.project.register` in a plugin). On load every
+  provider's `restore` runs last — with `undefined` when the project holds
+  nothing for it — and state whose plugin is not loaded is skipped with a
+  warning (and dropped on the next save).
 - Saving reads only committed state: data comes from data sources, never
   from GPU buffers or an uncommitted edit overlay.
 

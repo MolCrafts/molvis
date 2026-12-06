@@ -10,6 +10,7 @@ import {
   listCategoricalThemes,
   listElementPalettes,
   listOverlayTypes,
+  listProjectStates,
   listRepresentations,
   type Molvis,
   type Overlay,
@@ -89,5 +90,14 @@ describe("plugin vocabulary API", () => {
     expect(types()).toContain("plugin.acme.ring");
     disposeAll();
     expect(types()).not.toContain("plugin.acme.ring");
+  });
+
+  it("keeps the plugin's project state under its namespace", () => {
+    const { api, disposeAll } = createPluginAPI({} as Molvis, "acme");
+    api.project.register({ id: "notes", save: () => "n", restore: () => {} });
+    const ids = () => listProjectStates().map((p) => p.id);
+    expect(ids()).toContain("plugin.acme.notes");
+    disposeAll();
+    expect(ids()).not.toContain("plugin.acme.notes");
   });
 });

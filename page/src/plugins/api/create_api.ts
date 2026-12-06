@@ -9,6 +9,7 @@ import {
   registerCategoricalTheme,
   registerElementPalette,
   registerOverlayType,
+  registerProjectState,
   registerRepresentation,
 } from "@molcrafts/molvis-stage";
 import {
@@ -267,6 +268,19 @@ export function createPluginAPI(
       registerSection(spec: SettingsSectionSpec) {
         const id = ns(pluginId, spec.id);
         track(registerSettingsSection({ ...spec, id }));
+      },
+    },
+
+    project: {
+      register(spec) {
+        // Calls through `spec`: a class instance keeps its methods.
+        track(
+          registerProjectState({
+            id: ns(pluginId, spec.id),
+            save: () => spec.save(),
+            restore: (state) => spec.restore(state),
+          }),
+        );
       },
     },
 

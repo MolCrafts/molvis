@@ -11,6 +11,7 @@ import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { upgradeProject } from "./migrate";
 import { prepareObject } from "./object_state";
 import { restoreOverlays } from "./overlay_state";
+import { restoreProjectStates } from "./plugin_state";
 
 /**
  * Replace the current scene with a project document. The whole document is
@@ -65,6 +66,7 @@ export async function hydrateProject(
   } finally {
     box?.free();
   }
+  await restoreProjectStates(project.plugins);
 
   app.events.emit("representation-change", view.representation);
   app.events.emit("material-change", view.materials);

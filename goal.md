@@ -456,7 +456,7 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       registerWriter`、`api.representations.register`、`api.palettes.registerElementPalette/
       registerCategoricalTheme`、`api.overlays.registerType`，id 统一加 `plugin.<id>.` 命名空间并在卸载时注销。
       Python 不再用固定列表预先拒绝主题/调色板/表示 id，由前端校验。限制：插件格式只走整读，不进流式 worker；
-      项目文件尚不保存 overlay（M7）。
+      项目文件尚不保存 overlay（M7，已补上）。
 - [x] 插件 manifest 的 `molvis` semver 范围强制校验；替换正则 import 改写为可靠的
       import map 或打包约定。
       ——manifest 的 `molvis` 改为必填，`checkHostCompatibility` 用 `semver` 校验（缺失、非法、范围不含宿主版本
@@ -573,8 +573,22 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M7 会话 v3
 
-- [ ] 项目文件保存全部用户可见状态：对象、表示层、命名选区、测量、标签、overlay、当前帧、
+- [x] 项目文件保存全部用户可见状态：对象、表示层、命名选区、测量、标签、overlay、当前帧、
       wrap、设置、插件状态。
+      ——`molvis.project/v3` 的 `objects` 收录场景里每个 `MolecularObject`（主对象在前）：管线行、命名选区、
+      表示层、播放头 `frame`、`wrap`、可见性与根变换（四元数）；`settings` 存场景设置（网格），设备设置
+      （FXAA、硬件缩放、相机速度）留在本机。`overlays` 存用户添加的 overlay 与原子标记（`{type, props, visible}`，
+      加载时经 `AddOverlayCommand`/`MarkAtomCommand` 在绘制后重建，标记按原子 id 重新定位）；modifier 画出的
+      overlay 以 `overlayManager.add(o, {derived: true})` 标记、不保存，由管线重建。测量从 Measure 模式里拆出：
+      `app.measurements`（`stage/src/measure/measurements.ts`）按原子 id 持有距离/角/二面角，每帧按画布位置
+      重新测量，离开模式后仍显示（`MeasurementView` 画虚线与数值），加载新结构时清空；项目存原子与显示格式，
+      加载时重新测量。插件经 `api.project.register({id, save, restore})`（宿主加 `plugin.<id>.` 命名空间，
+      stage `registerProjectState`）把 JSON 状态存入 `plugins`，加载最后调用每个 provider 的 `restore`（项目
+      无对应状态时传 `undefined`），未加载插件的状态警告后跳过。整份文档在替换场景前校验：任一对象、overlay、
+      测量或插件段落非法时抛出带路径的错误、场景不变。页面可直接打开 `.molvis.json`。顺带修复：加载时后续
+      数据源经 `addDataSource` 再次自动挂 Draw（重复绘制）；无 label 的原子标记也会创建全屏 GUI 纹理（现按需
+      获取）。测试 `stage/tests/project/project_{objects,overlays,measurements,plugin_state,file}.test.ts`、
+      `stage/tests/measure/measurements.test.ts`、`page/tests/plugins/vocabulary_api.test.ts`。
 - [x] modifier 以稳定类型 id + 各自 schema 版本保存，不再按显示名还原；提供逐 modifier 迁移。
       ——每个 modifier 类声明 `static readonly TYPE`（`slice`、`create-bonds`…），`Modifier.typeId` 只读取本类自有的
       TYPE（子类漏写时报错而不是冒充父类）；`ModifierRegistry` 以类型为键（`register({type,name,category,factory})`、

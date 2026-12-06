@@ -1,6 +1,11 @@
 export { hydrateProject } from "./hydrate";
 export { upgradeProject } from "./migrate";
 export {
+  listProjectStates,
+  type ProjectStateProvider,
+  registerProjectState,
+} from "./plugin_state";
+export {
   frameToPortable,
   portableToFrame,
 } from "./portable_frame";

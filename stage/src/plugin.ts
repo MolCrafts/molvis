@@ -27,3 +27,4 @@ export type { PipelineEntry } from "./pipeline/entry";
 export type { Modifier } from "./pipeline/modifier";
 // An enum is a runtime value, not just a type — plugins compare against it.
 export { ModifierCapability } from "./pipeline/modifier";
+export type { ProjectStateProvider } from "./project/plugin_state";

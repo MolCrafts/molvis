@@ -48,6 +48,7 @@ export function fakePluginAPI(overrides: Partial<PluginAPI> = {}): PluginAPI {
     representations: { register() {} },
     palettes: { registerElementPalette() {}, registerCategoricalTheme() {} },
     settings: { registerSection() {} },
+    project: { register() {} },
     caches: { register() {} },
     rpc: { registerMethod() {} },
     ...overrides,

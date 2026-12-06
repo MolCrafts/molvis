@@ -24,6 +24,7 @@ import type {
   OverlayTypeDescriptor,
   PipelineEntry,
   PluginModeFactory,
+  ProjectStateProvider,
   RepresentationStyle,
 } from "@molcrafts/molvis-stage/plugin";
 import type React from "react";
@@ -107,6 +108,12 @@ export interface PluginCacheSpec {
   /** Drop it. Called at most once per clear; must not throw for "empty". */
   clear: () => void | Promise<void>;
 }
+
+/**
+ * State a plugin keeps in project files. `id` is the plugin's own name for
+ * it; the host namespaces it as every other contribution id.
+ */
+export type ProjectStateSpec = ProjectStateProvider;
 
 /**
  * Which surface of a split analysis/visual modifier panel to render.
@@ -294,6 +301,7 @@ export type PluginRpcHandler = (
  * | `representations` | geometry presets | View tab picker |
  * | `palettes` | element tables, categorical themes | View tab pickers |
  * | `settings` | plugin prefs | Settings section |
+ * | `project` | state saved in project files | — |
  * | `rpc` | JSON-RPC | — |
  */
 export interface PluginAPI {
@@ -404,6 +412,16 @@ export interface PluginAPI {
   settings: {
     /** Plugin-owned section in Settings (not free-form host chrome). */
     registerSection(spec: SettingsSectionSpec): void;
+  };
+
+  project: {
+    /**
+     * Keep state in project files: `save` returns plain JSON (or `undefined`
+     * for none) and `restore` gets it back when a project loads — after the
+     * scene, overlays and measurements — or `undefined` when the project
+     * holds none for this id.
+     */
+    register(spec: ProjectStateSpec): void;
   };
 
   caches: {

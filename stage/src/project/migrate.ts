@@ -132,6 +132,7 @@ export function upgradeProject(document: unknown): MolvisProject {
       ],
       overlays: [],
       measurements: { format: DEFAULT_MEASURE_FORMAT, items: [] },
+      plugins: {},
     };
   }
   if (!isRecord(document.settings)) {
@@ -147,6 +148,9 @@ export function upgradeProject(document: unknown): MolvisProject {
   if (!Array.isArray(document.overlays)) {
     throw new Error("project: overlays must be an array");
   }
+  if (!isRecord(document.plugins)) {
+    throw new Error("project: plugins must be an object");
+  }
   return {
     ...head,
     settings: {
@@ -160,6 +164,7 @@ export function upgradeProject(document: unknown): MolvisProject {
       document.measurements,
       "project: measurements",
     ),
+    plugins: document.plugins,
   };
 }
 

@@ -183,4 +183,6 @@ export interface MolvisProject {
   overlays: ProjectOverlay[];
   /** Measurements between primary atoms, measured again on load. */
   measurements: SavedMeasurements;
+  /** Plugin state by namespaced provider id; see `registerProjectState`. */
+  plugins: Record<string, unknown>;
 }

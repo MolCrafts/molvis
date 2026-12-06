@@ -11,6 +11,7 @@ import type { MolvisApp } from "../app";
 import { getCameraProjection, readCameraPose } from "../camera/control";
 import { captureObject } from "./object_state";
 import { captureOverlays } from "./overlay_state";
+import { captureProjectStates } from "./plugin_state";
 import {
   DATA_SOURCE_TYPE,
   MOLVIS_PROJECT_FORMAT,
@@ -63,6 +64,7 @@ export async function serializeProject(
     objects: ordered,
     overlays: captureOverlays(app),
     measurements: app.measurements.toSaved(),
+    plugins: captureProjectStates(),
   };
 }
 

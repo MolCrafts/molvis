@@ -162,6 +162,7 @@ export function v3Project(pipeline: unknown[] = [], object = {}) {
       format: { distanceUnit: "angstrom", angleUnit: "degrees", precision: 2 },
       items: [],
     },
+    plugins: {},
     objects: [
       {
         id: "primary",

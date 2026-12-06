@@ -17,6 +17,7 @@ Plugins extend **domains**. UI for a domain is registered **with that domain**
 | `panels` | workbench | bottom panel tab (`register({ position: "bottom", … })`) |
 | `overlays` | scene decoration | — |
 | `settings` | plugin prefs | Settings section for *this* plugin |
+| `project` | state saved in project files | — |
 | `rpc` | JSON-RPC | — |
 
 When a plugin contributes a bottom panel, **Open bottom panel** appears in the
@@ -70,6 +71,15 @@ api.settings.registerSection({
 
 api.overlays.add(overlay);
 api.rpc.registerMethod("ping", () => "pong");
+
+// Saved in `.molvis.json` projects under `plugins["plugin.<id>.notes"]`.
+// `restore` runs after the scene is rebuilt; it gets `undefined` when the
+// project holds nothing for this id.
+api.project.register({
+  id: "notes",
+  save: () => store.toJSON(),
+  restore: (state) => store.replace(state ?? []),
+});
 ```
 
 ## Install

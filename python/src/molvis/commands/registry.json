@@ -719,6 +719,36 @@
       }
     },
     {
+      "name": "pipeline.add_remote_modifier",
+      "title": "Add remote modifier",
+      "description": "Append a step the controller computes: each frame goes to its function as modifier.apply and the frame it returns continues down the pipeline",
+      "params": {
+        "type": "object",
+        "properties": {
+          "remote_id": {
+            "type": "string",
+            "title": "Function",
+            "description": "The controller's name for the function"
+          },
+          "name": {
+            "type": ["string", "null"],
+            "title": "Name",
+            "description": "Shown in the pipeline list; null uses remote_id",
+            "default": null
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Timeout (ms)",
+            "description": "How long one frame may take in the controller",
+            "default": 10000
+          }
+        },
+        "required": ["remote_id"],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "pipeline.available_modifiers",
       "title": "Available modifiers",
       "description": "Every modifier type the registry can create, with its category",

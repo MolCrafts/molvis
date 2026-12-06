@@ -387,7 +387,11 @@ deletes atoms and bonds and sets elements and bond orders, each call one undo
 step. Plugin commands are reached by their `plugin.<id>.<name>` names. A connected controller hears canvas changes as `event.*`
 notifications — selection, mode, frame, status, the pipeline, data sources,
 objects, the undo stack and (on request) the camera; `events.list`,
-`events.subscribe` and `events.unsubscribe` choose which, per session. A command's description carries its key `shortcut`
+`events.subscribe` and `events.unsubscribe` choose which, per session. The
+canvas also asks its controller: `pipeline.add_remote_modifier` appends a
+step whose frames go to the controller as `modifier.apply` requests (binary
+Frame wire both ways, replies cached per frame and input, a timeout fails the
+step). A command's description carries its key `shortcut`
 when it has one; `commandForKey(commands, event)` and
 `paletteCommands(commands, app)` give the page's keymap and palette.
 

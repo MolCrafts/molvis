@@ -54,7 +54,9 @@ function harness() {
     mode: null,
     commandManager: new CommandManager({ events: { emit() {} } }),
   } as unknown as MolvisApp;
-  pipeline.setSession(new Session("session", "ws://x", () => {}, subscription));
+  pipeline.setSession(
+    new Session("session", "ws://x", () => {}, { events: subscription }),
+  );
   const forwarder = new EventForwarder(bridge, app);
   forwarder.start();
   sent.length = 0;

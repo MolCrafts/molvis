@@ -79,10 +79,18 @@ export function attachWebSocketBridge(
       // operator can act on lives in one list; a live resource does not
       // belong in a settings dialog.
       app.modifierPipeline.setSession(
-        new Session("session", opts.wsUrl, () => {
-          forwarder.stop();
-          bridge.disconnect();
-        }),
+        new Session(
+          "session",
+          opts.wsUrl,
+          () => {
+            forwarder.stop();
+            bridge.disconnect();
+          },
+          {
+            call: (method, params, buffers, options) =>
+              bridge.call(method, params, buffers, options),
+          },
+        ),
       );
       opts.onConnected?.();
       // Ask the controller for whatever it last pushed — the reply

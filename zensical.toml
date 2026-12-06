@@ -52,6 +52,7 @@ nav = [
       "interfaces/python/data.md",
       "interfaces/python/streaming.md",
       "interfaces/python/events.md",
+      "interfaces/python/modifiers.md",
       "interfaces/python/agents.md",
       "interfaces/python/video.md",
     ]},

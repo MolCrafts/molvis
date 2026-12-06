@@ -1,4 +1,5 @@
 import type { MolvisApp } from "../../app";
+import { RemoteModifier } from "../../modifiers/RemoteModifier";
 import type { Modifier } from "../../pipeline/modifier";
 import { ModifierRegistry } from "../../pipeline/modifier_registry";
 import { ParamError, type ParamSpec } from "../../pipeline/param_schema";
@@ -108,6 +109,51 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
         const owner = p.source_owner_id as string | null;
         if (owner !== null) setSourceOwner(app, modifier.id, owner);
         modifier.enabled = p.enabled as boolean;
+        await app.applyPipeline({ fullRebuild: true });
+      });
+      return { id: modifier.id, modifier: serializeEntry(modifier) };
+    },
+  },
+  {
+    name: "pipeline.add_remote_modifier",
+    title: "Add remote modifier",
+    description:
+      "Append a step the controller computes: each frame goes to its function as modifier.apply and the frame it returns continues down the pipeline",
+    params: {
+      remote_id: {
+        kind: "string",
+        label: "Function",
+        description: "The controller's name for the function",
+        default: "",
+        required: true,
+      },
+      name: {
+        kind: "string",
+        label: "Name",
+        description: "Shown in the pipeline list; null uses remote_id",
+        default: null,
+        nullable: true,
+      },
+      timeout_ms: {
+        kind: "number",
+        label: "Timeout (ms)",
+        description: "How long one frame may take in the controller",
+        default: 10_000,
+        integer: true,
+        min: 1,
+      },
+    },
+    run: async (app, p) => {
+      const remoteId = p.remote_id as string;
+      if (!remoteId.trim()) throw new ParamError(["remote_id: empty"]);
+      const modifier = new RemoteModifier({
+        remoteId,
+        name: (p.name as string | null) ?? remoteId,
+        timeoutMs: p.timeout_ms as number,
+        call: () => app.modifierPipeline.session()?.call ?? null,
+      });
+      await app.editPipeline(async (pipeline) => {
+        pipeline.addModifier(modifier);
         await app.applyPipeline({ fullRebuild: true });
       });
       return { id: modifier.id, modifier: serializeEntry(modifier) };

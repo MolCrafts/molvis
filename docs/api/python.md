@@ -114,6 +114,21 @@ scene.subscribe("camera_changed")   # opt-in events; see events.list
 Callbacks run on the transport's asyncio thread; `wait_for` is
 main-thread-safe and is preferred for synchronous workflows.
 
+### Python modifiers
+
+```python
+@scene.python_modifier(name="Height", timeout=10.0)
+def height(frame, frame_index):        # molpy Frame in, Frame out
+    frame["atoms"]["height"] = frame["atoms"]["z"]
+    return frame
+
+scene.add_python_modifier(fn, name="Height")   # -> modifier id
+```
+
+The canvas sends each frame the step sees as `modifier.apply` and continues
+with the returned frame; see [Python functions as pipeline
+steps](../interfaces/python/modifiers.md).
+
 ### Registry
 
 ```python

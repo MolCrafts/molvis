@@ -472,7 +472,15 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `MountOpts.plugins → pluginManager.restore` 路径（与 Settings 安装项合并）；Page、Quick look 与自定义编辑器
       都加载。webview CSP 已允许 https 取回与 blob 导入。设置在面板打开或 Reload View 时读取；配置文档与设置说明
       已更新（`vsc-ext/tests/extension/mountInject.test.ts`）。
-- [ ] 远程 modifier：Python 回调经现有二进制 Frame 通道参与管线求值（带缓存与超时）。
+- [x] 远程 modifier：Python 回调经现有二进制 Frame 通道参与管线求值（带缓存与超时）。
+      ——前端新增反向请求通道：`OutboundCalls`（`stage/src/transport/remote_calls.ts`，按 id 等待回复、超时、
+      取消、断线时全部拒绝），`WebSocketBridge.call` 经 `Session.call` 暴露。`RemoteModifier` 把每帧以二进制
+      Frame 线格式发为 `modifier.apply`，用返回的帧继续管线；按"帧号:输入修订"缓存最近 64 个回复，超时（参数
+      `timeout_ms`）或无会话时报错并指名该步骤。`pipeline.add_remote_modifier` 经撤销历史添加。Python 侧
+      `WebSocketTransport.handle` 在工作线程上逐个应答前端请求（异常变为 JSON-RPC 错误），
+      `stage.add_python_modifier(fn)` / `@stage.python_modifier()` 注册 `fn(frame, frame_index) -> Frame`。
+      验收用真实 socket 测试：Python 函数给每个原子加 `score` 列并随帧号变化（`stage/tests/modifiers/
+      remote_modifier.test.ts`、`python/tests/test_python_modifier.py`；文档 `docs/interfaces/python/modifiers.md`）。
 - [ ] Python 侧扩展经 pip entry point 发现。
 - 验收：一个第三方插件同时新增一种文件格式、一种表示和一个 modifier，在三宿主中均可用；
   一个 20 行 Python 函数作为 modifier 出现在管线中并随帧更新。

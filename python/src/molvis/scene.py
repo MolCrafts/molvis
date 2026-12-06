@@ -57,6 +57,7 @@ from .commands import (
     ModifierInfo,
     OverlayCommandsMixin,
     PipelineCommandsMixin,
+    RemoteModifierMixin,
     SelectionCommandsMixin,
     SnapshotCommandsMixin,
 )
@@ -114,6 +115,7 @@ class Molvis(
     SnapshotCommandsMixin,
     OverlayCommandsMixin,
     PipelineCommandsMixin,
+    RemoteModifierMixin,
 ):
     """A MolVis viewer driven by JSON-RPC (WebSocket or in-process).
 
@@ -281,6 +283,7 @@ class Molvis(
 
         self._state = ViewerState()
         self._events = EventBus(self._state)
+        self._python_modifiers = {}
 
         if transport is None:
             # Browser pop-up is only appropriate when we (a) are serving

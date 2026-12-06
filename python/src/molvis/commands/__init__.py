@@ -7,6 +7,7 @@ from .pipeline import (
     ModifierInfo,
     PipelineCommandsMixin,
 )
+from .remote import PythonModifier, RemoteModifierMixin
 from .selection import SelectionCommandsMixin
 from .snapshot import SnapshotCommandsMixin
 
@@ -18,6 +19,8 @@ __all__ = [
     "ModifierInfo",
     "OverlayCommandsMixin",
     "PipelineCommandsMixin",
+    "PythonModifier",
+    "RemoteModifierMixin",
     "SelectionCommandsMixin",
     "SnapshotCommandsMixin",
 ]

@@ -41,6 +41,9 @@ mv.Molvis(
   fake for tests.
 - **`width`, `height`** — cell mount size in CSS pixels (Jupyter host
   only; standalone uses the browser viewport).
+- **`extensions`** — run the installed `molvis.extensions` entry points
+  (default `True`); `stage.extensions` lists the ones that ran. See
+  [Packaging a modifier as an extension](../interfaces/python/modifiers.md#packaging-a-modifier-as-an-extension).
 
 ### Drawing
 

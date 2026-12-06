@@ -44,3 +44,37 @@ removing are undoable like any pipeline edit.
 The step needs its Python session: while it is disconnected the step fails,
 naming itself. It needs the WebSocket transport, which answers the canvas's
 requests; the in-process Pyodide transport does not.
+
+## Packaging a modifier as an extension
+
+An installed package can set up every new stage. Declare a setup function in
+the `molvis.extensions` entry-point group:
+
+```toml
+# pyproject.toml of the molvis-height package
+[project.entry-points."molvis.extensions"]
+height = "molvis_height:setup"
+```
+
+```python
+# molvis_height/__init__.py
+import numpy as np
+
+def setup(stage):
+    @stage.python_modifier(name="Height above the slab")
+    def height(frame, frame_index):
+        z = np.asarray(frame["atoms"]["z"])
+        frame["atoms"]["height"] = z - z.min()
+        return frame
+```
+
+After `pip install molvis-height`, every `mv.Molvis()` calls `setup(stage)`
+once, at the end of its construction, in entry-point name order;
+`stage.extensions` lists those that ran. `setup` may do anything a script
+does with the stage: add Python modifiers, subscribe to events, send commands.
+
+An extension that fails to load, names something that is not callable, or
+raises stops the stage's construction with `molvis.extensions.ExtensionError`
+naming the extension. `mv.Molvis(extensions=False)` starts a stage without
+any; `molvis.extensions.discover()` lists what is installed.
+

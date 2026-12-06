@@ -481,7 +481,12 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       `stage.add_python_modifier(fn)` / `@stage.python_modifier()` 注册 `fn(frame, frame_index) -> Frame`。
       验收用真实 socket 测试：Python 函数给每个原子加 `score` 列并随帧号变化（`stage/tests/modifiers/
       remote_modifier.test.ts`、`python/tests/test_python_modifier.py`；文档 `docs/interfaces/python/modifiers.md`）。
-- [ ] Python 侧扩展经 pip entry point 发现。
+- [x] Python 侧扩展经 pip entry point 发现。
+      ——新模块 `python/src/molvis/extensions.py`：入口组 `molvis.extensions`，每项指向 `setup(stage)`；
+      每个新 stage 构造末尾按名字顺序调用（复用已缓存的 stage 不重复调用），`stage.extensions` 列出已运行的扩展。
+      加载失败、不可调用或 setup 抛错都抛 `ExtensionError` 并指名该扩展，且半成品 stage 不留在注册表；
+      `Molvis(extensions=False)` 可跳过，`extensions.discover()` 列出已安装项。扩展可在 setup 中注册 Python
+      modifier（上一项）。测试 `python/tests/test_extensions.py`；文档见 `docs/interfaces/python/modifiers.md`。
 - 验收：一个第三方插件同时新增一种文件格式、一种表示和一个 modifier，在三宿主中均可用；
   一个 20 行 Python 函数作为 modifier 出现在管线中并随帧更新。
 

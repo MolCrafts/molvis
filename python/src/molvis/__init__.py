@@ -70,6 +70,7 @@ from importlib.metadata import version as _package_version
 from .demo import demo_cell_transform, run_demo, strip_demo_magic
 from .errors import MolvisRPCError
 from .events import EventBus, EventHandle, Selection, ViewerState
+from .extensions import ExtensionError
 from .headless import HeadlessBrowserUnavailable
 from .palettes import (
     PaletteDefinition,
@@ -102,6 +103,7 @@ __all__ = [
     "DisplaySurface",
     "EventBus",
     "EventHandle",
+    "ExtensionError",
     "FrameStream",
     "HeadlessBrowserUnavailable",
     "InProcessTransport",

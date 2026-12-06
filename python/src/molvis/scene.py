@@ -65,6 +65,7 @@ from .commands.registry import check_call
 from .control import ControlMixin
 from .errors import MolvisRPCError
 from .events import EventBus, EventHandle, Selection, ViewerState
+from .extensions import ExtensionError, set_up_stage
 from .palettes import normalize_hex_color
 from .runtime import (
     Appearance,
@@ -151,6 +152,10 @@ class Molvis(
         surface: ``True`` when headless, ``None`` in a script or REPL,
         ``False`` in a notebook. The headless page is ``width`` x
         ``height`` CSS pixels, which is the size of :meth:`snapshot`.
+    extensions
+        Run the installed ``molvis.extensions`` entry points' ``setup(stage)``
+        (default). ``False`` starts the stage without any; see
+        :mod:`molvis.extensions`.
 
     Example
     -------
@@ -191,6 +196,7 @@ class Molvis(
         background: str | None = None,
         plugins: list[str] | None = None,
         headless: bool | None | _Unset = _UNSET,
+        extensions: bool = True,
     ) -> Self:
         scene_name = name or cls._DEFAULT_NAME
         existing = cls._scene_registry.get(scene_name)
@@ -224,6 +230,7 @@ class Molvis(
         background: str | None = None,
         plugins: list[str] | None = None,
         headless: bool | None | _Unset = _UNSET,
+        extensions: bool = True,
     ) -> None:
         if getattr(self, "_initialised", False):
             # Reuse path: the registry already holds this instance.
@@ -335,6 +342,14 @@ class Molvis(
 
         Molvis._scene_registry[self.name] = self
         Molvis._instances.add(self)
+        #: The ``molvis.extensions`` entry points that set this stage up.
+        self.extensions: list[str] = []
+        if extensions:
+            try:
+                self.extensions = set_up_stage(self)
+            except ExtensionError:
+                Molvis._scene_registry.pop(self.name, None)
+                raise
         logger.debug(
             "Molvis '%s' created (gui=%s, %dx%d)",
             self.name,

@@ -1,20 +1,16 @@
 import { describe, expect, it } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
-import {
-  CameraAnimateCommand,
-  registerDefaultCommands,
-} from "../../src/commands";
-import { commands } from "../../src/commands/registry";
+import { CameraAnimateCommand } from "../../src/commands";
+import { commands } from "../../src/commands/catalog";
 
 /**
- * animate_camera is a transient, RPC-exposed command: it must register with
- * the global registry, and its undo() must return `this` (it never enters the
+ * camera.animate is a transient, RPC-exposed command: it must be in the
+ * command registry, and its undo() must return `this` (it never enters the
  * undo history — mirrors TakeSnapshotCommand).
  */
-describe("animate_camera command (ac-014)", () => {
-  it("registers with the global command registry", () => {
-    registerDefaultCommands();
-    expect(commands.has("animate_camera")).toBe(true);
+describe("camera.animate command (ac-014)", () => {
+  it("is in the command registry", () => {
+    expect(commands.has("camera.animate")).toBe(true);
   });
 
   it("undo() returns the command instance (transient)", () => {

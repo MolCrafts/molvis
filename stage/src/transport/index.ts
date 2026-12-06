@@ -11,18 +11,7 @@ import { EventForwarder } from "./event_forwarder";
 import { WebSocketBridge } from "./ws_bridge";
 
 export { EventForwarder } from "./event_forwarder";
-export {
-  isRpcMethodName,
-  listRpcMethods,
-  RPC_METHODS,
-  type RpcMethodName,
-} from "./rpc/catalog";
-export {
-  BinaryResult,
-  listRpcExtensionHandlers,
-  RPCRouter,
-  registerRpcExtensionHandler,
-} from "./rpc/router";
+export { RPCRouter } from "./rpc/router";
 // The molecular payload codec, re-exported so page plugins registering their
 // own RPC methods decode Frames the same way the built-in handlers do instead
 // of hand-rolling it. Shapes live in `@molcrafts/molvis-core/wire`.

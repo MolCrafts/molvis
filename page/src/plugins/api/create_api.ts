@@ -6,7 +6,6 @@ import {
   namespacePluginId,
   type Overlay,
   type PluginModeFactory,
-  registerRpcExtensionHandler,
 } from "@molcrafts/molvis-stage";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
@@ -151,10 +150,17 @@ export function createPluginAPI(
         options?: { toolbar?: CommandToolbarOptions },
       ) {
         const fullName = ns(pluginId, name);
-        commands.register(fullName, fn as PluginCommandFn);
-        track(() => {
-          commands.unregister(fullName);
-        });
+        track(
+          commands.register({
+            name: fullName,
+            title: options?.toolbar?.label ?? name,
+            description: `Plugin ${pluginId} command ${name}`,
+            params: {},
+            // The plugin checks its own args; the host has no schema.
+            unchecked: true,
+            run: (app, params) => (fn as PluginCommandFn)(app, params),
+          }),
+        );
         if (options?.toolbar) {
           const tb = options.toolbar;
           const toolbarId = tb.id ? ns(pluginId, tb.id) : `${fullName}.toolbar`;
@@ -232,9 +238,16 @@ export function createPluginAPI(
       registerMethod(name: string, handler: PluginRpcHandler) {
         const fullName = ns(pluginId, name);
         track(
-          registerRpcExtensionHandler(fullName, (params, buffers) =>
-            handler(params, { app, buffers }),
-          ),
+          commands.register({
+            name: fullName,
+            title: name,
+            description: `Plugin ${pluginId} method ${name}`,
+            params: {},
+            // The plugin checks its own params; the host has no schema.
+            unchecked: true,
+            run: (_app, params, buffers) =>
+              handler(params, { app, buffers: [...buffers] }),
+          }),
         );
       },
     },

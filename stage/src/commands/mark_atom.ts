@@ -15,7 +15,7 @@ import type { MolvisApp } from "../app";
 import type { MarkAtomContext } from "../overlays/mark_atom";
 import { MarkAtomOverlay } from "../overlays/mark_atom";
 import type { MarkAtomProps } from "../overlays/types";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 /**
  * Resolve the rendered atom radius and current world position from the
@@ -60,12 +60,11 @@ function resolveAnchorContext(
  * if it were pinned to a coordinate.
  *
  * Usage:
- *   app.execute("mark_atom", { anchorAtomId: 0 })
- *   app.execute("mark_atom", { anchorAtomId: 3, label: { text: "*" } })
+ *   new MarkAtomCommand(app, { anchorAtomId: 0 }).do()
+ *   new MarkAtomCommand(app, { anchorAtomId: 3, label: { text: "*" } }).do()
  *
  * Returns the created MarkAtomOverlay (use `.id` for later unmark/update).
  */
-@command("mark_atom")
 export class MarkAtomCommand extends Command<MarkAtomOverlay> {
   private readonly _props: MarkAtomProps;
   private _added: MarkAtomOverlay | null = null;
@@ -108,12 +107,11 @@ export class MarkAtomCommand extends Command<MarkAtomOverlay> {
 
 /**
  * Remove a mark by id.
- * Usage: app.execute("unmark_atom", { id: "mark_atom_1" })
+ * By name: `overlay.unmark_atom` with `{ id: "mark_atom_1" }`.
  *
  * No-ops silently if the id does not match a current mark, so callers can
  * use it defensively without a prior existence check.
  */
-@command("unmark_atom")
 export class UnmarkAtomCommand extends Command<void> {
   private readonly _id: string;
   private _snapshot: MarkAtomOverlay | null;

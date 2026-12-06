@@ -22,13 +22,21 @@ from molpy.core import keys as molrs_keys
 from molvis.commands.catalog import rpc_method_names
 
 REPO = Path(__file__).resolve().parents[2]
-CATALOG_TS = REPO / "stage" / "src" / "transport" / "rpc" / "catalog.ts"
+CATALOG_DIR = REPO / "stage" / "src" / "commands" / "catalog"
 KEYS_TS = REPO / "core" / "src" / "keys.ts"
 WIRE_TS = REPO / "stage" / "src" / "transport" / "rpc" / "wire.ts"
 
 requires_ts = pytest.mark.skipif(
-    not CATALOG_TS.exists(), reason="TypeScript sources not present in this checkout"
+    not CATALOG_DIR.exists(), reason="TypeScript sources not present in this checkout"
 )
+
+
+def _command_names() -> set[str]:
+    """Every ``name: "group.verb"`` a command catalog module declares."""
+    names: set[str] = set()
+    for path in CATALOG_DIR.glob("*.ts"):
+        names.update(re.findall(r'\bname: "([a-z_-]+(?:\.[a-z0-9_-]+)+)"', path.read_text(encoding="utf-8")))
+    return names
 
 
 def _ts_string_list(source: str, start: str, end: str) -> list[str]:
@@ -63,16 +71,14 @@ class TestRpcCatalogParity:
         rest — all of which Python sent to a frontend that answered
         ``-32601 Method not found``, most of them without waiting for the reply.
         """
-        implemented = set(
-            _ts_string_list(CATALOG_TS.read_text(encoding="utf-8"), "RPC_METHODS = [", "] as const")
-        )
-        assert implemented, "failed to parse RPC_METHODS out of catalog.ts"
+        implemented = _command_names()
+        assert implemented, "failed to parse command names out of stage/src/commands/catalog"
 
         dead = sorted(set(rpc_method_names()) - implemented)
         assert not dead, (
             "Python declares RPC methods the frontend has no handler for: "
-            f"{dead}. Add a handler in stage/src/transport/rpc/router.ts (and "
-            "list it in catalog.ts), or drop the Python surface."
+            f"{dead}. Add a command in stage/src/commands/catalog, or drop the "
+            "Python surface."
         )
 
     def test_no_module_sends_a_method_name_the_catalog_does_not_declare(self):
@@ -82,9 +88,7 @@ class TestRpcCatalogParity:
         ``frame.seek``, ``capture.snapshot`` and ``palette.list`` — which is why
         the catalog-only view of the surface looked healthier than it was.
         """
-        implemented = set(
-            _ts_string_list(CATALOG_TS.read_text(encoding="utf-8"), "RPC_METHODS = [", "] as const")
-        )
+        implemented = _command_names()
         source_root = Path(__file__).resolve().parents[1] / "src" / "molvis"
         literals: dict[str, str] = {}
         for path in source_root.rglob("*.py"):

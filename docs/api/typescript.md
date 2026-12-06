@@ -361,41 +361,31 @@ pipeline head stays a proper data source.
 
 ## Commands
 
-### `CommandManager`
+### By name
 
 ```typescript
-app.execute("draw_frame", { frame });
+await app.execute("scene.seek_frame", { index: 10 });
+await app.execute("camera.fit", { view: "+z" });
+```
+
+Every command takes a params object checked against its schema. Send
+`rpc.describe` (or call `commands.describeAll()`) for the full list with each
+command's params as JSON Schema; the groups are `scene.*`, `selection.*`,
+`pipeline.*`, `view.*`, `camera.*`, `overlay.*`, `snapshot.*`, `state.*` and
+`rpc.*`.
+
+### Undo
+
+```typescript
+await app.commandManager.execute(new SetVisualStyleCommand(app, change));
 app.commandManager.undo();
 app.commandManager.redo();
 ```
 
-Built-in commands:
-
-| Name | Purpose |
-|---|---|
-| `draw_frame` | Full scene rebuild for a frame. |
-| `update_frame` | In-place buffer update for a frame (playback). |
-| `clear` | Drop all scene entities. |
-| `set_attribute` | Change a per-atom or per-bond attribute. |
-| `select_*` | Selection operations (add, toggle, invert, expression). |
-| `add_modifier`, `remove_modifier`, `reorder_modifier` | Pipeline edits. |
-| `add_overlay`, `remove_overlay` | Overlay lifecycle. |
-
 ### Registering a new command
 
-Annotate a class with `@command(name)`:
-
-```typescript
-import { command } from "@molcrafts/molvis-stage";
-
-@command("my_action")
-class MyActionCommand implements Command<MyArgs> {
-  do(ctx, args) { /* … */ }
-  undo(ctx)     { /* … */ }
-}
-```
-
-See [Extending → Commands](../development/extending.md#commands).
+`commands.register({ name, title, description, params, run })`; see
+[Extending → Commands](../development/extending.md#commands).
 
 ## Pipeline
 

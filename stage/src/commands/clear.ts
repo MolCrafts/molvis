@@ -1,10 +1,9 @@
 import type { AbstractMesh } from "@babylonjs/core";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 /**
  * Command to clear all rendering meshes from the scene
  */
-@command("clear_scene")
 export class ClearSceneCommand extends Command<void> {
   do(): void {
     const registry = this.app.world.sceneIndex.meshRegistry;

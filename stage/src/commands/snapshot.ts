@@ -6,7 +6,7 @@ import {
 } from "@molcrafts/molvis-core/image-crop";
 import type { MolvisApp } from "../app";
 import { createLogger } from "../utils/logger";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 const logger = createLogger("snapshot");
 
@@ -149,7 +149,6 @@ export interface SnapshotResult {
  * content. The result says which rectangle the crop kept, so a canvas point
  * `(x, y)` lands at `(x·scale − crop.x, y·scale − crop.y)` in the PNG.
  */
-@command("take_snapshot")
 export class TakeSnapshotCommand extends Command<SnapshotResult> {
   private readonly options: ResolvedSnapshot;
 

@@ -1,5 +1,5 @@
 import type { MolvisApp } from "../app";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 export interface SetAttributeArgs {
   type: "atom" | "bond";
@@ -8,7 +8,6 @@ export interface SetAttributeArgs {
   value: unknown | Map<number, unknown>;
 }
 
-@command("set_attribute")
 export class SetAttributeCommand extends Command<void> {
   private previousValues = new Map<number, unknown>();
   private executed = false;

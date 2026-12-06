@@ -115,7 +115,10 @@ describe("global representation RPC scope", () => {
       }),
     );
 
-    expect(response.content.error?.message).toMatch(/accepts data only/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(
+      /options: unknown parameter/,
+    );
   });
 
   it("changes representation only through the global style command", async () => {

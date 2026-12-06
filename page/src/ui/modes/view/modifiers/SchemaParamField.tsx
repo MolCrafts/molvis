@@ -240,6 +240,10 @@ export function SchemaParamField({
           onCommit={onCommit}
         />
       );
+    case "json":
+      // Free-form command input (a wire frame, a patch); no modifier
+      // declares one, so a form never draws it.
+      return null;
   }
 }
 

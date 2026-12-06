@@ -20,13 +20,10 @@ import { DrawAtomCommand, DrawBondCommand } from "./draw";
  * this module writes is in angstrom (Å), the scene's world unit — the same
  * numbers the worker returned, unscaled.
  *
- * **Execution-model contract.** {@link StageOptimizeResultCommand} deliberately
- * carries **no `@command` decorator**: registry / RPC execution runs `do()` and
- * discards the instance, so a decorated command can never be undone
- * (`base.ts` `command()`). The only legal ingress is
+ * **Execution-model contract.** {@link StageOptimizeResultCommand} has no
+ * entry in the by-name registry (`./catalog`): the only legal ingress is
  * `app.commandManager.execute(new StageOptimizeResultCommand(...))`, which
- * keeps the instance and calls `undo()` on rollback. For the same reason the
- * class is absent from `REGISTERED_COMMAND_CLASSES` and is not re-exported
+ * keeps the instance and calls `undo()` on rollback. It is not re-exported
  * from `commands/index.ts`.
  *
  * **Deliberate non-calls.** Never `MolvisApp.applyPipeline` (recomputes the

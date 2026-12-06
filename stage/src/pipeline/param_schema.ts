@@ -13,6 +13,11 @@ interface ParamCommon {
   readonly label: string;
   /** One sentence for tooltips and RPC introspection. */
   readonly description?: string;
+  /**
+   * A command caller must give it; its `default` is never used. Modifier
+   * fields are never required: a patch sets only what it names.
+   */
+  readonly required?: boolean;
 }
 
 export interface NumberParam extends ParamCommon {
@@ -83,6 +88,16 @@ export interface ListParam extends ParamCommon {
   readonly default: readonly unknown[];
 }
 
+/**
+ * Any JSON value, read by the command that takes it — a wire frame, an
+ * overlay patch. `format` names what it is for introspection.
+ */
+export interface JsonParam extends ParamCommon {
+  readonly kind: "json";
+  readonly default: unknown;
+  readonly format?: string;
+}
+
 /** A nested group of fields; a patch replaces only the fields it names. */
 export interface RecordParam extends ParamCommon {
   readonly kind: "record";
@@ -99,7 +114,8 @@ export type ParamSpec =
   | ColorParam
   | Vector3Param
   | ListParam
-  | RecordParam;
+  | RecordParam
+  | JsonParam;
 
 export type ParamFields = Readonly<Record<string, ParamSpec>>;
 export type ParamValues = Record<string, unknown>;
@@ -156,6 +172,8 @@ export function defaultOf(spec: ParamSpec): unknown {
       return structuredClone([...spec.default]);
     case "record":
       return defaultParams(spec.fields);
+    case "json":
+      return structuredClone(spec.default);
     default:
       return spec.default;
   }
@@ -274,6 +292,8 @@ function parseValue(
       const base = isRecord(current) ? current : defaultParams(spec.fields);
       return parseFields(spec.fields, value, base, path, problems);
     }
+    case "json":
+      return value;
   }
 }
 
@@ -342,4 +362,105 @@ export function sanitizeParams(
     else values[key] = next[key];
   }
   return { values, dropped };
+}
+
+/**
+ * Every field of a call checked, defaults filled for the ones left out.
+ * Throws a {@link ParamError} naming every problem, a missing `required`
+ * field among them.
+ */
+export function validateCall(fields: ParamFields, call: unknown): ParamValues {
+  const given = call === undefined || call === null ? {} : call;
+  const problems: string[] = [];
+  if (isRecord(given)) {
+    for (const [key, spec] of Object.entries(fields)) {
+      if (spec.required && !(key in given)) problems.push(`${key}: required`);
+    }
+  }
+  try {
+    const values = validateParams(fields, given, defaultParams(fields));
+    if (problems.length > 0) throw new ParamError(problems);
+    return values;
+  } catch (error) {
+    if (error instanceof ParamError) {
+      throw new ParamError([...problems, ...error.problems]);
+    }
+    throw error;
+  }
+}
+
+/** JSON Schema (draft 2020-12) of an object holding `fields`. */
+export function toJsonSchema(fields: ParamFields): Record<string, unknown> {
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  for (const [key, spec] of Object.entries(fields)) {
+    properties[key] = fieldSchema(spec);
+    if (spec.required) required.push(key);
+  }
+  return {
+    type: "object",
+    properties,
+    ...(required.length > 0 ? { required } : {}),
+    additionalProperties: false,
+  };
+}
+
+function fieldSchema(spec: ParamSpec): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    ...valueSchema(spec),
+    title: spec.label,
+  };
+  if (spec.description) out.description = spec.description;
+  if (!spec.required && spec.kind !== "record") {
+    const value = defaultOf(spec);
+    if (value !== undefined) out.default = value;
+  }
+  return out;
+}
+
+function valueSchema(spec: ParamSpec): Record<string, unknown> {
+  const nullable = (type: string) =>
+    "nullable" in spec && spec.nullable ? [type, "null"] : type;
+  switch (spec.kind) {
+    case "number":
+      return {
+        type: nullable(spec.integer ? "integer" : "number"),
+        ...(spec.min !== undefined
+          ? spec.minExclusive
+            ? { exclusiveMinimum: spec.min }
+            : { minimum: spec.min }
+          : {}),
+        ...(spec.max !== undefined ? { maximum: spec.max } : {}),
+        ...(spec.unit ? { "x-unit": spec.unit } : {}),
+      };
+    case "boolean":
+      return { type: "boolean" };
+    case "enum":
+      return { type: "string", enum: [...spec.options] };
+    case "string":
+      return { type: nullable("string") };
+    case "expression":
+      return { type: "string", format: "molrs-selection" };
+    case "element":
+      return { type: nullable("string"), format: "element" };
+    case "color":
+      return { type: nullable("string"), pattern: COLOR.source };
+    case "vector3":
+      return {
+        type: "array",
+        items: {
+          type: "number",
+          ...(spec.min !== undefined ? { minimum: spec.min } : {}),
+          ...(spec.max !== undefined ? { maximum: spec.max } : {}),
+        },
+        minItems: 3,
+        maxItems: 3,
+      };
+    case "list":
+      return { type: "array", items: valueSchema(spec.item) };
+    case "record":
+      return toJsonSchema(spec.fields);
+    case "json":
+      return spec.format ? { format: spec.format } : {};
+  }
 }

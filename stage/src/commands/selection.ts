@@ -8,8 +8,7 @@ import type { SceneIndex } from "../scene_index";
 import { materializeFrameFromScene } from "../scene_sync";
 import type { SelectedEntity } from "../selection_manager";
 import { gatherRows } from "../system/block_rows";
-import { Command, command } from "./base";
-import { commands } from "./registry";
+import { Command } from "./base";
 
 function getThinInstanceMatrixBuffer(mesh: Mesh): Float32Array | null {
   const storage = (
@@ -364,7 +363,6 @@ export function getSelectedCommand(app: MolvisApp): { frame: Frame } {
 /**
  * Command to select atoms by their IDs.
  */
-@command("select_atoms")
 export class SelectAtomByIdCommand extends Command<void> {
   private atomIds: number[];
   private prevSelection: number[];
@@ -392,6 +390,3 @@ export class SelectAtomByIdCommand extends Command<void> {
     return this;
   }
 }
-
-// Register the command for RPC access
-commands.register("get_selected", getSelectedCommand);

@@ -146,39 +146,42 @@ button to add a right-side pipeline modifier (e.g. Color by Property).
 
 ## Commands
 
-A `Command<T>` is an object with `do()` and `undo()`. The registry maps
-a string name to a factory; the manager tracks history.
+Two pieces, kept apart:
+
+- A `Command<T>` class (`do()` / `undo()`) is an undoable user edit. Run it
+  through `app.commandManager.execute(new SomeCommand(app, args))` to put it
+  on the undo stack.
+- The registry `commands` holds everything a caller can do by name — over
+  RPC, through `app.execute`, from a plugin. Each entry is a `CommandSpec`:
+  a dotted name (`group.verb`), a title, a description, a params schema with
+  the same kinds a modifier declares, and `run`. The registry checks params
+  before `run` (defaults filled; an unknown, missing `required` or ill-typed
+  field throws a `ParamError` naming each), and `rpc.describe` publishes
+  every command's params as JSON Schema.
 
 ```typescript
-import { command, type Command } from "@molcrafts/molvis-stage";
+import { commands } from "@molcrafts/molvis-stage";
 
-interface RotateArgs { axis: [number, number, number]; angle: number; }
+commands.register({
+  name: "camera.spin",
+  title: "Spin camera",
+  description: "Rotate the orbit camera about the vertical axis",
+  params: {
+    angle: { kind: "number", label: "Angle", default: Math.PI / 4, unit: "rad" },
+  },
+  run: (app, { angle }) => {
+    app.world.camera.alpha += angle as number;
+    app.world.renderOnce();
+  },
+});
 
-@command("rotate_camera")
-class RotateCameraCommand implements Command<RotateArgs> {
-  private previous?: { alpha: number; beta: number; radius: number };
-
-  do(ctx, args: RotateArgs) {
-    const cam = ctx.world.camera;
-    this.previous = { alpha: cam.alpha, beta: cam.beta, radius: cam.radius };
-    // … apply the rotation
-  }
-
-  undo(ctx) {
-    if (!this.previous) return;
-    ctx.world.camera.alpha = this.previous.alpha;
-    ctx.world.camera.beta = this.previous.beta;
-    ctx.world.camera.radius = this.previous.radius;
-  }
-}
+await app.execute("camera.spin", { angle: Math.PI / 2 });
 ```
 
-Execute it:
-
-```typescript
-app.execute("rotate_camera", { axis: [0, 0, 1], angle: Math.PI / 4 });
-app.commandManager.undo();
-```
+The built-in commands live in `stage/src/commands/catalog/`, one module per
+group (`scene`, `selection`, `pipeline`, `view`, `camera`, `overlay`). A
+command that fails on the caller's input throws `ParamError`, which RPC
+answers as invalid params.
 
 ### `changeKind`: buffer update vs full rebuild
 
@@ -276,8 +279,8 @@ app.overlayManager.add(new ComMarker("com", 0));
 ```
 
 Overlays never go through `ImpostorState` and are not part of the
-pipeline. Adding through `overlayManager.add` (or `app.execute("add_overlay", …)`,
-which registry/RPC calls use) is not undoable. For an undoable add of a
+pipeline. Adding through `overlayManager.add` (or the `overlay.add` command,
+which RPC calls use) is not undoable. For an undoable add of a
 built-in kind (`arrow3d`, `arrow2d`, `text_label`, `vector_field`), run the
 command through the command manager:
 

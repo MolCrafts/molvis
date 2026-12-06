@@ -309,7 +309,13 @@ export type {
   TurntableConfig,
 } from "./camera/track";
 export { KeyframeTrack, TurntableTrack } from "./camera/track";
-export { commands, registerDefaultCommands } from "./commands";
+export {
+  BinaryResult,
+  type CommandDescription,
+  CommandRegistry,
+  type CommandSpec,
+  commands,
+} from "./commands";
 export { MarkAtomCommand, UnmarkAtomCommand } from "./commands/mark_atom";
 export {
   AddOverlayCommand,
@@ -770,23 +776,16 @@ export {
   type AttachWebSocketBridgeOpts,
   applyBackendState,
   attachWebSocketBridge,
-  BinaryResult,
   type BridgeConnectResult,
   decodeBox,
   decodeFrame,
   EventForwarder,
   encodeFrame,
   FramePayloadError,
-  isRpcMethodName,
   type JsonRPCRequest,
   type JsonRPCResponse,
-  listRpcExtensionHandlers,
-  listRpcMethods,
-  RPC_METHODS,
   type RPCResponseEnvelope,
   RPCRouter,
-  type RpcMethodName,
-  registerRpcExtensionHandler,
   WebSocketBridge,
 } from "./transport";
 export { createLogger, logger } from "./utils/logger";

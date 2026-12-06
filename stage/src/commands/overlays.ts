@@ -1,8 +1,8 @@
 /**
  * Overlay commands — undo/redo-able operations on the OverlayManager.
  *
- * These commands are registered with the @command decorator so they can be
- * invoked via app.execute("add_overlay", props) from TypeScript and Python.
+ * By name they are `overlay.add` / `overlay.update` / `overlay.remove` in the
+ * command registry (`./catalog/overlay.ts`), reachable over RPC.
  */
 
 import type { MolvisApp } from "../app";
@@ -17,7 +17,7 @@ import type {
   VectorFieldProps,
 } from "../overlays/types";
 import { VectorFieldOverlay } from "../overlays/vector_field";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 // ── Factory helper ────────────────────────────────────────────────────────────
 //
@@ -54,9 +54,8 @@ function buildOverlay(app: MolvisApp, spec: OverlaySpec): Overlay {
 
 /**
  * Add an overlay. Undo removes it.
- * Usage: app.execute("add_overlay", { type: "arrow3d", from: [...], to: [...] })
+ * By name: `overlay.add` with `{ type: "arrow3d", from: [...], to: [...] }`.
  */
-@command("add_overlay")
 export class AddOverlayCommand extends Command<Overlay> {
   private readonly _spec: OverlaySpec;
   private _added: Overlay | null = null;
@@ -91,9 +90,8 @@ export class AddOverlayCommand extends Command<Overlay> {
 
 /**
  * Remove an overlay by id. Undo re-adds the overlay.
- * Usage: app.execute("remove_overlay", { id: "arrow3d_1" })
+ * By name: `overlay.remove` with `{ id: "arrow3d_1" }`.
  */
-@command("remove_overlay")
 export class RemoveOverlayCommand extends Command<void> {
   private readonly _id: string;
   private _snapshot: Overlay | null;
@@ -158,9 +156,8 @@ export class AddOverlaySnapshotCommand extends Command<Overlay> {
 
 /**
  * Update props on an existing overlay. Undo restores previous props.
- * Usage: app.execute("update_overlay", { id: "arrow3d_1", patch: { color: "#00ff00" } })
+ * By name: `overlay.update` with `{ id: "arrow3d_1", patch: { color: "#00ff00" } }`.
  */
-@command("update_overlay")
 export class UpdateOverlayCommand extends Command<void> {
   private readonly _id: string;
   private readonly _patch: Record<string, unknown>;

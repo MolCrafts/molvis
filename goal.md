@@ -387,7 +387,15 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M4 统一命令面
 
-- [ ] 合并 `@command` 与 RPC 目录为一个带 JSON Schema 的 `CommandRegistry`。
+- [x] 合并 `@command` 与 RPC 目录为一个带 JSON Schema 的 `CommandRegistry`。
+      ——`stage/src/commands/registry.ts`：`CommandSpec = {name, title, description, params, run}`，参数用与 modifier
+      相同的 `param_schema` 声明（新增 `json` 种类与 `required`），执行前校验（填默认值、拒绝未知/缺失/类型错误，
+      `ParamError` 逐条列出），`describe` 导出 JSON Schema。内置命令按组位于 `stage/src/commands/catalog/`
+      （scene/selection/pipeline/view/camera/overlay + `rpc.list_methods`/`rpc.describe`）。删除 `@command` 装饰器、
+      `transport/rpc/catalog.ts`、`registerRpcExtensionHandler` 与 `registerDefaultCommands`；RPC router 只做解析、
+      会话门与错误码映射（`ParamError` → -32602）。原仅 `app.execute` 可达的 overlay 增删改、相机转台、
+      属性设置现以 `overlay.add/update/remove`、`camera.animate`、`scene.set_attribute` 经 RPC 可达；插件命令与插件
+      RPC 方法注册进同一注册表（`stage/tests/commands/command_registry.test.ts`）。
 - [ ] RPC router、命令面板、快捷键由注册表派生；`rpc.describe` 返回完整 schema。
 - [ ] Python 绑定由注册表生成（构建时产物），删除手写 catalog 与文本扫描式一致性测试。
 - [ ] 所有改变场景的命令（含管线增删/重排、数据源、拖拽结束、RPC 调用）进入同一有界、

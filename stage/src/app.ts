@@ -20,11 +20,7 @@ import {
 import { StyleManager } from "./artist/style_manager";
 import type { Theme } from "./artist/theme";
 import { findVisualPreset, type VisualPresetId } from "./artist/visual_preset";
-import {
-  type CommandRegistry,
-  commands,
-  registerDefaultCommands,
-} from "./commands";
+import { type CommandRegistry, commands } from "./commands";
 import { CommandManager } from "./commands/manager";
 import { SetMaterialCommand } from "./commands/material";
 import { SetVisualStyleCommand } from "./commands/representation";
@@ -184,7 +180,6 @@ export class MolvisApp implements App {
 
     // Ensure default command/modifier registries are populated. Both are
     // idempotent; subsequent calls are no-ops.
-    registerDefaultCommands();
     registerDefaultModifiers();
 
     const headless = this._config.gui === false;

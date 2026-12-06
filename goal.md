@@ -502,7 +502,13 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 - [ ] 32-bit 拾取；高亮只更新变化的实例。
 - [ ] 空间分块 + 剔除 + 远距 LOD。
 - [ ] 渐进累积渲染（AO、软阴影、超采样）+ 分块超大截图；修正 impostor 的 SSAO 深度来源。
-- [ ] headless 在有 GPU 时使用 GPU。
+- [x] headless 在有 GPU 时使用 GPU。
+      ——`python/src/molvis/headless.py` 不再强制 `--use-angle=swiftshader`：默认 `gpu="auto"` 用完整 Chromium 的
+      headless 模式（`channel="chromium"`，headless shell 无 GPU 进程）并保留 `--enable-unsafe-swiftshader` 作回退；
+      页面加载后探测 WebGL renderer，`browser.renderer`/`uses_gpu` 报告结果并记 INFO 日志。`gpu=True`
+      遇软件渲染器（SwiftShader/llvmpipe 等）时报错并指名 renderer，`gpu=False` 保持纯 SwiftShader；
+      `MOLVIS_HEADLESS_GPU=auto|1|0` 设定默认、其他值报错。测试 `python/tests/test_headless.py`，
+      文档 `docs/development/headless-rendering.md`。
 - 验收：10⁶ 原子旋转 ≥ 30 fps、轨迹播放 ≥ 15 fps（参考硬件写入基准说明）；
   10⁷ 原子可加载并交互；8K 截图不受纹理上限限制。
 

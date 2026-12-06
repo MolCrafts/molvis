@@ -7,9 +7,9 @@ Every capture path below renders in a real browser — WebGL for the stage, a
 2D canvas for the sketch — and reads the result back. On a machine with no
 display (a coding agent's terminal, CI, an HPC login node) molvis starts that
 browser itself: headless Chromium, driven by Playwright, loads the bundled page
-and dials back over the same WebSocket a tab would use. WebGL runs on
-SwiftShader, Chromium's software rasterizer, so no GPU or display server is
-needed.
+and dials back over the same WebSocket a tab would use. WebGL runs on the
+GPU when the machine has one and on SwiftShader, Chromium's software
+rasterizer, when it does not, so no GPU or display server is needed.
 
 ## Setup
 
@@ -23,6 +23,24 @@ python -m playwright install chromium     # once per machine, no root needed
 `MOLVIS_CHROMIUM=/path/to/chrome` uses an installed Chrome/Chromium instead of
 the one Playwright downloads. When either piece is missing, the first command
 raises `HeadlessBrowserUnavailable` naming these commands.
+
+## GPU or software rendering
+
+| `MOLVIS_HEADLESS_GPU` | Behaviour |
+|-----------------------|-----------|
+| `auto` (default) | the GPU when Chromium can reach one, else SwiftShader |
+| `1` | require a GPU: a software renderer raises `HeadlessBrowserUnavailable` naming it |
+| `0` | always SwiftShader (pixel-stable across machines) |
+
+On the GPU path molvis launches the full Chromium build in its headless mode
+(`channel="chromium"`); Playwright's headless shell has no GPU process.
+`python -m playwright install chromium` installs both. With
+`MOLVIS_CHROMIUM` the named executable is launched as it is.
+
+The browser logs the renderer it got (`MolVis headless page renders on …`,
+at INFO), and `transport.headless_browser.renderer` / `.uses_gpu` report it.
+Large scenes and progressive renders are far faster on the GPU; CI runners
+without one keep working on SwiftShader.
 
 ## When molvis goes headless
 

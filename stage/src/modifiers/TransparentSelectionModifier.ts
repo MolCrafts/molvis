@@ -9,6 +9,8 @@ import type { PipelineContext } from "../pipeline/types";
  * Multiple transparent modifiers can stack; later modifiers override earlier ones.
  */
 export class TransparentSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "transparent";
   public opacity = 0.35;
   private _lastCount = 0;
 

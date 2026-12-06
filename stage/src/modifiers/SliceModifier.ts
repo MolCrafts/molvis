@@ -19,6 +19,8 @@ export interface GuideLine {
  * Does NOT mutate the input Frame or touch the scene directly.
  */
 export class SliceModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "slice";
   // Defaults
   private _offset = 0;
   private _normal: [number, number, number] = [1, 0, 0];

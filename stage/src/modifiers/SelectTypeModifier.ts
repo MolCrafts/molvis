@@ -17,6 +17,8 @@ import { SelectionMask } from "../pipeline/types";
  * API for hard-coded unit tests and a future property panel.
  */
 export class SelectTypeModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "select-type";
   static readonly NAME = "Select Type";
 
   private _elements: string[] = [];

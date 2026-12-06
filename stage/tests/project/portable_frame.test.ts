@@ -2,7 +2,8 @@ import { toDomainUint } from "@molcrafts/molvis-core";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
-import { isMolvisProject } from "../../src/project";
+import { BALL_AND_STICK } from "../../src/artist/representation";
+import { upgradeProject } from "../../src/project";
 import {
   frameToPortable,
   portableToFrame,
@@ -40,10 +41,10 @@ describe("portable frame wire for project files", () => {
   });
 });
 
-describe("isMolvisProject", () => {
-  it("accepts v1 documents", () => {
+describe("upgradeProject", () => {
+  it("upgrades v1 documents", () => {
     expect(
-      isMolvisProject({
+      upgradeProject({
         format: "molvis.project/v1",
         version: 1,
         createdAt: new Date().toISOString(),
@@ -56,7 +57,15 @@ describe("isMolvisProject", () => {
             position: [0, 0, 10],
             up: [0, 1, 0],
           },
-          representation: { name: "ball-and-stick" },
+          representation: {
+            ...BALL_AND_STICK,
+            atomShading: "lit",
+            bondShading: "lit",
+            atomOutline: 0,
+            bondOutline: 0,
+            outlineEnabled: false,
+            bondColorMode: "split",
+          },
           showBox: true,
         },
         pipeline: [
@@ -75,12 +84,14 @@ describe("isMolvisProject", () => {
             },
           },
         ],
-      }),
-    ).toBe(true);
+      }).pipeline.map((entry) => entry.type),
+    ).toEqual(["data-source"]);
   });
 
   it("rejects garbage", () => {
-    expect(isMolvisProject(null)).toBe(false);
-    expect(isMolvisProject({ format: "nope" })).toBe(false);
+    expect(() => upgradeProject(null)).toThrow(/not a JSON object/);
+    expect(() => upgradeProject({ format: "nope" })).toThrow(
+      /unsupported format "nope"/,
+    );
   });
 });

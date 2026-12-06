@@ -73,6 +73,7 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
     params: {},
     run: () => ({
       modifiers: ModifierRegistry.getAvailableModifiers().map((entry) => ({
+        type: entry.type,
         name: entry.name,
         category: entry.category,
       })),
@@ -97,9 +98,7 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
     },
     run: async (app, p) => {
       const name = p.name as string;
-      const entry = ModifierRegistry.getAvailableModifiers().find(
-        (e) => e.name === name,
-      );
+      const entry = ModifierRegistry.byName(name);
       if (!entry) throw new ParamError([`name: unknown modifier '${name}'`]);
       const modifier = entry.factory();
       await app.editPipeline(async (pipeline) => {

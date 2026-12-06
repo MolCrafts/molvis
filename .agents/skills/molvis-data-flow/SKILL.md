@@ -71,6 +71,14 @@ composition over molrs `Block.overlay` / `Block.withTrajectory` /
 `stage/src/transport/trajectory_worker/`. Reuse these paths instead of adding a
 parallel ingress or decoder.
 
+## Project files
+
+Saving and reopening a scene goes through `stage/src/project/`: rows by
+stable modifier type with versioned parameters, older formats upgraded
+whole before anything is replaced. Read
+[project files](references/project-files.md) before changing what a scene
+saves or how a modifier's parameters change.
+
 ## Coordinate policy
 
 - After composition, `applyWrapIfEnabled` in `stage/src/coords/wrap.ts` is the

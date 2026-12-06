@@ -10,6 +10,8 @@ import { SelectionMask } from "../pipeline/types";
  * an earlier modifier produced.
  */
 export class ExpressionSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "expression-select";
   constructor(
     id: string,
     public expression: string,

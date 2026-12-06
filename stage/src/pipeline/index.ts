@@ -53,7 +53,7 @@ export {
 export type {
   ModifierCategory,
   ModifierFactory,
-  RegisterModifierOptions,
+  RegistryEntry,
 } from "./modifier_registry";
 // Modifier registry
 export {

@@ -12,6 +12,8 @@ import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
 export class ReplicateModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "replicate";
   static readonly NAME = "Replicate";
 
   private _nx = 1;

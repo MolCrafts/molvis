@@ -13,6 +13,8 @@ import { DType } from "../utils/dtype";
  * Performs actual removal (filtering) and remaps bond indices after atom removal.
  */
 export class DeleteSelectedModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "delete-selected";
   constructor(id = "delete-selected-default") {
     super(
       id,

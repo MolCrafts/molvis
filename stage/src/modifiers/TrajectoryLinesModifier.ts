@@ -14,6 +14,8 @@ import type { MolecularObject } from "../scene/molecular_object";
 import { logger } from "../utils/logger";
 
 export class TrajectoryLinesModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "trajectory-lines";
   static readonly NAME = "Generate trajectory lines";
 
   private _onlySelection = true;

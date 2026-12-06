@@ -1,17 +1,14 @@
 export { hydrateProject } from "./hydrate";
+export { upgradeProject } from "./migrate";
 export {
   frameToPortable,
   portableToFrame,
 } from "./portable_frame";
+export { serializeProject, serializeProjectJson } from "./serialize";
 export {
-  isMolvisProject,
-  serializeProject,
-  serializeProjectJson,
-} from "./serialize";
-export {
+  DATA_SOURCE_TYPE,
   MOLVIS_PROJECT_FORMAT,
   type MolvisProject,
-  type MolvisProjectDocument,
   type PortableBuffer,
   type PortableFrame,
   type ProjectDataSourcePayload,

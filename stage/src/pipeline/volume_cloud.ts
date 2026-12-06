@@ -24,6 +24,8 @@ import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 export class VolumeCloudModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "volume-cloud";
   static readonly NAME = "Volume cloud";
 
   private _channel: string | null = null;

@@ -15,6 +15,8 @@ export type SelectModifierMode = (typeof MODES)[number];
  * selection), and bond IDs.
  */
 export class SelectModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "select";
   /** When false, the pipeline selection will not trigger visual highlighting. */
   public highlight = true;
 
@@ -269,6 +271,8 @@ export class SelectModifier extends BaseModifier {
  * (via `selectionCache` / `selectionScopeId`).
  */
 export class ClearSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "clear-selection";
   static readonly NAME = "Clear Selection";
 
   constructor(id = "clear-selection-default") {

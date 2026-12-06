@@ -27,6 +27,8 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
  * modifier) is kept unless this table names the row.
  */
 export class AtomColorModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "atom-colors";
   static readonly NAME = "Atom Colors";
 
   private colors = new Map<number, string>();

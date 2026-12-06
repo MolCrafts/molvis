@@ -13,6 +13,8 @@ import { DType } from "../utils/dtype";
  * This is topology-changing: it removes atoms and remaps bond indices.
  */
 export class HideSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "hide-selection";
   private _lastCount = 0;
 
   constructor(id = "hide-selection-default") {

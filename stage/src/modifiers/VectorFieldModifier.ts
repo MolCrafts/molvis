@@ -48,6 +48,8 @@ export interface VectorFieldModifierConfig {
 }
 
 export class VectorFieldModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "vector-field";
   static readonly NAME = "Vector field";
 
   private _cfg: Required<VectorFieldModifierConfig>;

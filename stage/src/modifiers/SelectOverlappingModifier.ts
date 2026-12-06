@@ -11,6 +11,8 @@ import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
 export class SelectOverlappingModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "select-overlapping";
   static readonly NAME = "Select overlapping";
 
   private _cutoff = 0.5;

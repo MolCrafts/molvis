@@ -15,6 +15,8 @@ import type { PipelineContext } from "../pipeline/types";
  * Injects the color-override columns from `../color_override_keys`.
  */
 export class AssignColorModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "assign-color";
   private _color = "#FF4444";
   private _lastCount = 0;
 

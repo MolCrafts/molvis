@@ -20,7 +20,10 @@ import type {
 import type { CameraPosePayload, CameraProjection } from "../camera/control";
 import type { NamedSelection } from "../scene/named_selections";
 import type { EffectsSettings, LightingSettings } from "../settings";
-export const MOLVIS_PROJECT_FORMAT = "molvis.project/v2" as const;
+export const MOLVIS_PROJECT_FORMAT = "molvis.project/v3" as const;
+
+/** `type` of a pipeline row that is a data source, not a modifier. */
+export const DATA_SOURCE_TYPE = "data-source";
 
 /** One portable binary buffer (base64) referenced by wire columns. */
 export interface PortableBuffer {
@@ -52,19 +55,29 @@ export interface ProjectDataSourcePayload {
 export interface ProjectPipelineEntry {
   id: string;
   /**
-   * Registry display name for non-DS modifiers (e.g. "Hide Hydrogens"),
-   * or `"DataSource"` for any DataSource subclass.
+   * The modifier's stable type id (`Modifier.typeId`, the registry key), or
+   * {@link DATA_SOURCE_TYPE}. Never a display name: renaming a modifier
+   * does not break a file.
    */
   type: string;
+  /**
+   * Version of the saved {@link params}' schema (`schemaVersion`); older
+   * records are upgraded by the modifier's migrations. Absent: 1.
+   */
+  version?: number;
+  /** Display name when saved — for messages about a type that is missing. */
+  name?: string;
   enabled: boolean;
   selection_scope_id: string | null;
   source_owner_id: string | null;
-  /** Present when type === "DataSource". */
+  /** A selection producer's `#rrggbb` highlight, when it has one. */
+  highlightColor?: string;
+  /** Present when type === {@link DATA_SOURCE_TYPE}. */
   dataSource?: ProjectDataSourcePayload;
   /**
-   * The modifier's declared parameters (`Modifier.params()`), plus its
-   * `highlightColor` when it has one. Restored leniently: a field that
-   * breaks the schema keeps its default, with a warning.
+   * The modifier's declared parameters (`Modifier.params()`). Restored
+   * leniently: a field that breaks the schema keeps its default, with a
+   * warning.
    */
   params?: Record<string, unknown>;
 }
@@ -95,25 +108,13 @@ export interface ProjectViewState {
 export interface MolvisProject {
   format: typeof MOLVIS_PROJECT_FORMAT;
   /** Schema bump when fields become required. */
-  version: 2;
+  version: 3;
   createdAt: string;
   /** Human label (download basename stem). */
   title?: string;
   view: ProjectViewState;
-  /** Pipeline in execution order; at least one DataSource entry. */
+  /** Pipeline in execution order; at least one data source row. */
   pipeline: ProjectPipelineEntry[];
-  /**
-   * The primary object's named selections, in creation order; absent in
-   * projects saved before they were kept.
-   */
+  /** The primary object's named selections, in creation order. */
   selections?: NamedSelection[];
 }
-
-/** The original format stored combined representation fields only. */
-export interface LegacyMolvisProject
-  extends Omit<MolvisProject, "format" | "version" | "view"> {
-  format: "molvis.project/v1";
-  version: 1;
-  view: unknown;
-}
-export type MolvisProjectDocument = MolvisProject | LegacyMolvisProject;

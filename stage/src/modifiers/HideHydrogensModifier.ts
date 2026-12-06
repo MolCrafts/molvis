@@ -11,6 +11,8 @@ import { DType } from "../utils/dtype";
  * Filters atoms where element === "H" and remaps bond indices.
  */
 export class HideHydrogensModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "hide-hydrogens";
   private _hideHydrogens = true;
 
   constructor(id = "hide-hydrogens-default") {

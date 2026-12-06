@@ -49,6 +49,8 @@ function isSolidLiquidOut(v: unknown): v is SolidLiquidOut {
 }
 
 export class SolidLiquidModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "solid-liquid";
   static readonly NAME = "Solid-liquid";
 
   private _l = 6;

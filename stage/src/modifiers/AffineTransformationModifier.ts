@@ -27,6 +27,8 @@ export type AffineMatrix3 = [
 const IDENTITY: AffineMatrix3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 export class AffineTransformationModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "affine-transformation";
   static readonly NAME = "Affine transformation";
 
   private _matrix: AffineMatrix3 = [...IDENTITY];

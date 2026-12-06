@@ -54,15 +54,9 @@ export function registerModifierPanelMatcher(
   };
 }
 
-/** Stable type id attached by the plugin API when registering modifiers. */
-export const PLUGIN_MODIFIER_TYPE_ID = "__molvisPluginTypeId";
-
+/** A modifier's stable type id; sources and sessions have none. */
 export function getModifierTypeId(modifier: PipelineEntry): string | undefined {
-  const tagged = (
-    modifier as Modifier & { [PLUGIN_MODIFIER_TYPE_ID]?: string }
-  )[PLUGIN_MODIFIER_TYPE_ID];
-  if (typeof tagged === "string" && tagged.length > 0) return tagged;
-  return undefined;
+  return "typeId" in modifier ? (modifier as Modifier).typeId : undefined;
 }
 
 export function resolveModifierPanel(

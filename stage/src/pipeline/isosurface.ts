@@ -39,6 +39,8 @@ export class IsosurfaceModifier
   extends BaseModifier
   implements GeometryProducer
 {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "isosurface";
   static readonly NAME = "Isosurface";
 
   private _channel: string | null = null;

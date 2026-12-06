@@ -16,10 +16,7 @@ import {
   registerFormatWriter,
 } from "@molcrafts/molvis-stage/io";
 import { openPluginDialog } from "../contributions/dialog_host";
-import {
-  PLUGIN_MODIFIER_TYPE_ID,
-  registerModifierPanel,
-} from "../contributions/modifier_panels";
+import { registerModifierPanel } from "../contributions/modifier_panels";
 import {
   registerAnalysis,
   registerDialog,
@@ -60,8 +57,9 @@ function makeLogger(pluginId: string): PluginLogger {
   };
 }
 
+/** The plugin's modifier, reporting its namespaced kind as its type. */
 function tagModifier(modifier: Modifier, kind: string): Modifier {
-  Object.defineProperty(modifier, PLUGIN_MODIFIER_TYPE_ID, {
+  Object.defineProperty(modifier, "typeId", {
     value: kind,
     enumerable: false,
     configurable: true,
@@ -103,8 +101,12 @@ export function createPluginAPI(
         // an un-namespaced `kind` let one plugin clobber another's modifier
         // and property panel with no warning.
         const namespaced = ns(pluginId, kind);
-        const wrapped = () => tagModifier(factory(), namespaced);
-        ModifierRegistry.register(namespaced, category, wrapped);
+        ModifierRegistry.register({
+          type: namespaced,
+          name: namespaced,
+          category,
+          factory: () => tagModifier(factory(), namespaced),
+        });
         track(() => {
           ModifierRegistry.unregister(namespaced);
         });

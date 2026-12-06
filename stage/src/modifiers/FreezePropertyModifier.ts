@@ -18,6 +18,8 @@ type Frozen =
   | { kind: "u64"; data: BigUint64Array };
 
 export class FreezePropertyModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "freeze-property";
   static readonly NAME = "Freeze property";
 
   private _column = "";

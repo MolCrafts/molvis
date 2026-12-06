@@ -53,6 +53,8 @@ export interface DrawBoxSpec {
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 export class DrawBoxModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "simulation-cell";
   /** OVITO-style visual-element name (not "Draw …"). */
   static readonly NAME = "Simulation cell";
   private _thicknessScale = 1.0;

@@ -29,10 +29,7 @@ import {
 } from "../pipeline/data_source";
 import { DrawSurfaceModifier } from "../pipeline/draw_surface";
 import type { Modifier } from "../pipeline/modifier";
-import {
-  type ModifierFactory,
-  ModifierRegistry,
-} from "../pipeline/modifier_registry";
+import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { SESSION_CATEGORY } from "../pipeline/session";
 import { Trajectory } from "../system/trajectory";
 
@@ -118,13 +115,8 @@ export async function applyBackendState(
 
   // Rebuild non-DataSource modifiers in the order given. Track old-id → new-id
   // so selection scopes and source ownership survive the replay.
-  const registry = new Map<string, ModifierFactory>();
-  for (const entry of ModifierRegistry.getAvailableModifiers()) {
-    registry.set(entry.name, entry.factory);
-  }
-
   for (const entry of nonDsEntries) {
-    const factory = registry.get(entry.name);
+    const factory = ModifierRegistry.byName(entry.name)?.factory;
     if (!factory) {
       console.warn(
         `[molvis] backend-state-sync: no factory for modifier "${entry.name}" — skipping`,

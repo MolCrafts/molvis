@@ -473,20 +473,42 @@ but are not listed in the Add-modifier menu.
 ### `ModifierRegistry`
 
 ```typescript
-import { ModifierRegistry } from "@molcrafts/molvis-stage";
+import { BaseModifier, ModifierRegistry } from "@molcrafts/molvis-stage";
 
-// register(name, category, factory, options?)
-ModifierRegistry.register("my-modifier", "Modification", () => new MyModifier());
+class MyModifier extends BaseModifier {
+  // Stable type id: what saved projects record. Never change it; change
+  // the display name instead.
+  static readonly TYPE = "my-modifier";
+  readonly schema = {
+    params: { width: { kind: "number", label: "Width", default: 1 } },
+    io: { reads: ["atoms.*"], writes: [], produces: [] },
+    // Entry i upgrades a record saved at version i + 1. The schema's
+    // version is 1 + migrations.length; never edit or remove one.
+    migrations: [({ size, ...rest }) => ({ ...rest, width: size })],
+  };
+  // …
+}
 
-// Kept for load / RPC resolution but omitted from the Add-modifier menu:
-ModifierRegistry.register("my-overlay", "Visualization", () => new MyOverlay(), {
-  userAddable: false,
+ModifierRegistry.register({
+  type: MyModifier.TYPE,
+  name: "My modifier", // display name: Add menu, RPC, state-sync
+  category: "Modification",
+  factory: () => new MyModifier("my-1", "My modifier", new Set()),
+  userAddable: true, // false: kept for load / RPC, out of the Add menu
 });
 
-ModifierRegistry.getAvailableModifiers();   // every registered entry
+ModifierRegistry.byType("my-modifier"); // what project load uses
+ModifierRegistry.byName("My modifier"); // what RPC `pipeline.add_modifier` uses
+ModifierRegistry.types(); // one entry per type
 ModifierRegistry.getUserAddableModifiers(); // only those in the Add menu
 ModifierRegistry.unregister("my-modifier");
 ```
+
+A modifier reports its type as `typeId`, read from its own class's
+`static TYPE` (a subclass without one throws rather than saving as its
+parent). An entry with `legacy: true` keeps a former display name
+resolvable by `byName` for RPC and state-sync without a second type. A
+display name belongs to one type: registering another type under it throws.
 
 `category` is required and must be one of `MODIFIER_CATEGORIES`: `"Selection"`,
 `"Modification"`, `"Coloring"`, `"Structure identification"`, `"Visualization"`,

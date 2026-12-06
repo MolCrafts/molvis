@@ -10,6 +10,8 @@ import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 
 export class ComputePropertyModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "compute-property";
   static readonly NAME = "Compute property";
 
   private _expression = "0";

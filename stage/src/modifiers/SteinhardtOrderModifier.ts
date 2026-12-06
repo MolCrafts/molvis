@@ -56,6 +56,8 @@ function featureColumn(out: SteinhardtOut, k: number): Float64Array {
 }
 
 export class SteinhardtOrderModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "steinhardt-order";
   static readonly NAME = "Steinhardt order";
 
   private _lValues: number[] = [6];

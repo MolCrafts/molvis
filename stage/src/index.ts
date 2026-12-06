@@ -646,7 +646,7 @@ export {
 } from "./pipeline/modifier";
 export type {
   ModifierCategory,
-  RegisterModifierOptions,
+  RegistryEntry,
 } from "./pipeline/modifier_registry";
 export {
   MODIFIER_CATEGORIES,
@@ -713,13 +713,13 @@ export {
 export {
   downloadProjectJson,
   hydrateProject,
-  isMolvisProject,
   MOLVIS_PROJECT_FORMAT,
   type MolvisProject,
   type PortableFrame,
   type ProjectPipelineEntry,
   serializeProject,
   serializeProjectJson,
+  upgradeProject,
 } from "./project";
 export {
   type AnimationOptions,

@@ -13,6 +13,8 @@ import { SelectionMask } from "../pipeline/types";
  * `context.currentSelection` directly before `apply`.
  */
 export class InvertSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "invert-selection";
   static readonly NAME = "Invert Selection";
 
   constructor(id = "invert-selection-default") {

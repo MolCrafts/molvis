@@ -27,6 +27,8 @@ export interface RemoteModifierOptions {
  * with no reply within the timeout fails, naming the step.
  */
 export class RemoteModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "remote";
   readonly remoteId: string;
   private readonly call: () => RemoteCall | null;
   /** `frameIndex:inputRevision` → returned frame, oldest first. */

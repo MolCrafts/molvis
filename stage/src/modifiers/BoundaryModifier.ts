@@ -52,6 +52,8 @@ export function isBoundaryCluster(frame: Frame): boolean {
 const INSIDE_TOL = 1e-6;
 
 export class BoundaryModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "boundary";
   static readonly NAME = "Boundary";
 
   private _reach = BOUNDARY_REACH;

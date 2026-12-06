@@ -22,6 +22,8 @@ import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
 export class UnwrapTrajectoriesModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "unwrap-trajectories";
   static readonly NAME = "Unwrap trajectories";
 
   private _moleculeAware = true;

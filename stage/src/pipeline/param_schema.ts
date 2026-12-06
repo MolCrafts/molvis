@@ -144,9 +144,57 @@ export interface ModifierIO {
   readonly produces: readonly DataKind[];
 }
 
+/**
+ * Upgrades a saved parameter record by one schema version. Returns a new
+ * record; the next migration, then {@link sanitizeParams}, read it.
+ */
+export type ParamMigration = (
+  saved: Readonly<Record<string, unknown>>,
+) => Record<string, unknown>;
+
 export interface ModifierSchema {
   readonly params: ParamFields;
   readonly io: ModifierIO;
+  /**
+   * How records saved by earlier versions of these parameters upgrade:
+   * entry `i` takes version `i + 1` to `i + 2`. Append one whenever a field
+   * is renamed, re-scaled or re-shaped; never edit or remove one.
+   */
+  readonly migrations?: readonly ParamMigration[];
+}
+
+/** The version a record saved now carries: one more than the migrations. */
+export function schemaVersion(schema: ModifierSchema): number {
+  return 1 + (schema.migrations?.length ?? 0);
+}
+
+/**
+ * A record saved at `version`, upgraded to the current schema. A record
+ * from a newer schema cannot be downgraded: it is returned as is with a
+ * problem, for the lenient restore to keep what still fits.
+ */
+export function migrateParams(
+  schema: ModifierSchema,
+  saved: Readonly<Record<string, unknown>>,
+  version: number,
+): { params: Record<string, unknown>; problems: string[] } {
+  if (!Number.isInteger(version) || version < 1) {
+    throw new Error(`parameter version must be an integer ≥ 1, got ${version}`);
+  }
+  const current = schemaVersion(schema);
+  if (version > current) {
+    return {
+      params: { ...saved },
+      problems: [
+        `parameters: saved at version ${version}, newer than ${current}; fields that no longer fit keep their defaults`,
+      ],
+    };
+  }
+  let params: Record<string, unknown> = { ...saved };
+  for (const migrate of schema.migrations?.slice(version - 1) ?? []) {
+    params = migrate(params);
+  }
+  return { params, problems: [] };
 }
 
 /** Thrown when a patch breaks the schema; lists every problem at once. */

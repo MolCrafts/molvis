@@ -61,7 +61,7 @@ it("validates the entire appearance before touching the current scene", async ()
   );
   await expect(
     hydrateProject({} as MolvisApp, { ...document(), version: 99 }),
-  ).rejects.toThrow(/invalid/);
+  ).rejects.toThrow(/unsupported format/);
 });
 
 async function hydrateInto(

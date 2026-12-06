@@ -15,6 +15,7 @@ function makeTestModifier(
   return {
     id,
     name,
+    typeId: "test",
     enabled: true,
     selectionScopeId: null,
     sourceOwnerId: null,

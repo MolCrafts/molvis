@@ -41,6 +41,8 @@ export type CameraTrackSpec = {
 };
 
 export class CameraTrackModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "camera-track";
   static readonly NAME = "Camera track";
 
   private _keys: CameraTrackKey[] = [];

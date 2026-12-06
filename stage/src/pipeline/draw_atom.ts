@@ -12,6 +12,8 @@ import type { PipelineContext } from "./types";
  * without changing the global representation.
  */
 export class DrawAtomModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "particles";
   /** OVITO-style visual-element name (Particles); auto-attach only. */
   static readonly NAME = "Particles";
   private _radiusScale = 1.0;

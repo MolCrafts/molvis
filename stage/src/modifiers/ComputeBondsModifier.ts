@@ -74,6 +74,8 @@ export class ComputeBondsModifier
   extends BaseModifier
   implements GeometryProducer, SharedDrawUser
 {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "create-bonds";
   criterion: BondCriterion = "covalent";
   /** Longest bond of the `distance` criterion, Å. */
   cutoff = 1.8;

@@ -575,7 +575,21 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 - [ ] 项目文件保存全部用户可见状态：对象、表示层、命名选区、测量、标签、overlay、当前帧、
       wrap、设置、插件状态。
-- [ ] modifier 以稳定类型 id + 各自 schema 版本保存，不再按显示名还原；提供逐 modifier 迁移。
+- [x] modifier 以稳定类型 id + 各自 schema 版本保存，不再按显示名还原；提供逐 modifier 迁移。
+      ——每个 modifier 类声明 `static readonly TYPE`（`slice`、`create-bonds`…），`Modifier.typeId` 只读取本类自有的
+      TYPE（子类漏写时报错而不是冒充父类）；`ModifierRegistry` 以类型为键（`register({type,name,category,factory})`、
+      `byType`/`byName`/`types()`），旧显示名以 `legacy: true` 条目保留供 RPC 与 state-sync 解析，同名不同类型
+      注册时报错。`ModifierSchema.migrations` 给出逐版本升级函数，`schemaVersion = 1 + migrations.length`，
+      `migrateParams` 从保存版本逐步升级，较新版本的记录宽松恢复并警告。项目格式升为 `molvis.project/v3`：
+      每行存 `type`、`version`、`name`（仅用于提示）、独立的 `highlightColor` 与参数；`upgradeProject`
+      （`project/migrate.ts`）在替换场景前整体校验并升级 v1/v2，v2 的显示名经冻结的 v2 名称表映射为类型，
+      所以之后改显示名也不影响旧文件；无参数的旧曲面名取其预设参数。插件 modifier 以命名空间 kind 作为
+      typeId（宿主写在实例上，取代原先的私有标记）。`pipeline.list`/`pipeline.available_modifiers` 与 Python
+      `ModifierInfo`/`AvailableModifier` 带出 `type`。修复三个既有缺陷：画布手选的 `SelectModifier` 与加载器的
+      `BondColumnRemapModifier` 没有注册项，保存后重开被静默丢弃（键随之断开）；auto-attach 遍历时把旧名
+      "Create isosurface" 当成另一种类型，网格文件会挂上两个 Isosurface（现按类型去重、只遍历规范条目）。
+      测试 `pipeline/modifier_types.test.ts`、`project/project_types.test.ts`、`pipeline/auto_attach.test.ts`、
+      `python/tests/test_pipeline_rpc.py`；约定见 `.agents/skills/molvis-data-flow/references/project-files.md`。
 - [ ] 大数据源以引用（路径 / URL / mrec）保存，可选内嵌。
 - 验收：任意会话保存→重开→截图像素级一致（容差内）；重命名 modifier 显示名不影响旧文件。
 

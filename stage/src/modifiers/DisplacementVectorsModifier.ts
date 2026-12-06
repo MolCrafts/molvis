@@ -19,6 +19,8 @@ export const DISPLACEMENT_Y = "Displacement.Y";
 export const DISPLACEMENT_Z = "Displacement.Z";
 
 export class DisplacementVectorsModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "displacement-vectors";
   static readonly NAME = "Displacement vectors";
 
   private _referenceFrame = 0;

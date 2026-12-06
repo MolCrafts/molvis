@@ -11,6 +11,8 @@ import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
 export class SmoothTrajectoryModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "smooth-trajectory";
   static readonly NAME = "Smooth trajectory";
 
   /** Half-window size: window = 2*windowHalf + 1 frames (default 1 → 3-frame average). */

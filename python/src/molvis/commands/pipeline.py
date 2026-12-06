@@ -37,12 +37,17 @@ class ModifierInfo:
     selection_scope_id: str | None
     source_owner_id: str | None
     kind: str | None = None
+    #: Stable type id (``slice``); ``None`` for sources and sessions.
+    type: str | None = None
 
 
 @dataclass(frozen=True)
 class AvailableModifier:
     """A modifier type registered in the frontend's ``ModifierRegistry``."""
 
+    #: Stable type id, unchanged when the display name changes.
+    type: str
+    #: Display name; :meth:`add_modifier` takes it.
     name: str
     category: str
 
@@ -57,6 +62,7 @@ def _to_modifier_info(raw: Any) -> ModifierInfo:
         selection_scope_id=data.get("selection_scope_id"),
         source_owner_id=data.get("source_owner_id"),
         kind=data.get("kind") if isinstance(data.get("kind"), str) else None,
+        type=data.get("type") if isinstance(data.get("type"), str) else None,
     )
 
 
@@ -185,7 +191,9 @@ class PipelineCommandsMixin:
         )
         raw_list = data.get("modifiers", []) if isinstance(data, dict) else []
         return [
-            AvailableModifier(name=str(e["name"]), category=str(e["category"]))
+            AvailableModifier(
+                type=str(e["type"]), name=str(e["name"]), category=str(e["category"])
+            )
             for e in raw_list
         ]
 

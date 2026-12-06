@@ -98,6 +98,8 @@ export function colorByPropertySchema(defaults: {
  * Injects __color_r/g/b Float64Array columns into the output Frame.
  */
 export class ColorByPropertyModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "color-by-property";
   private _config: ColorByPropertyConfig = {
     columnName: "",
     range: null,

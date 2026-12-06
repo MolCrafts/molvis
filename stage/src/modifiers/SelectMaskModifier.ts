@@ -20,6 +20,8 @@ import {
  * source(s) unless it is intentionally scoping a later subset.
  */
 export class SelectMaskModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "select-mask";
   static readonly NAME = "Select from mask";
 
   private _ids: number[] = [];

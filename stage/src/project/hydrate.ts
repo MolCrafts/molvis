@@ -18,20 +18,12 @@ import { DrawSurfaceModifier } from "../pipeline/draw_surface";
 import { bootstrapEmptyPipeline } from "../pipeline/empty_scene";
 import type { Modifier } from "../pipeline/modifier";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
+import { migrateParams } from "../pipeline/param_schema";
 import { Trajectory } from "../system/trajectory";
 import { logger } from "../utils/logger";
+import { upgradeProject } from "./migrate";
 import { portableToFrame } from "./portable_frame";
-import { isMolvisProject } from "./serialize";
-import type { ProjectPipelineEntry } from "./types";
-import { ProjectView } from "./view";
-
-function factoryByRegistryName(typeName: string) {
-  ModifierRegistry.initialize();
-  const entry = ModifierRegistry.getAvailableModifiers().find(
-    (e) => e.name === typeName,
-  );
-  return entry?.factory;
-}
+import { DATA_SOURCE_TYPE, type ProjectPipelineEntry } from "./types";
 
 /**
  * Replace the current scene with a project document.
@@ -42,16 +34,14 @@ function factoryByRegistryName(typeName: string) {
  */
 export async function hydrateProject(
   app: MolvisApp,
-  project: unknown,
+  document: unknown,
 ): Promise<void> {
-  if (!isMolvisProject(project)) {
-    throw new Error("hydrateProject: invalid molvis.project document");
-  }
-
-  const view = new ProjectView(project.view, project.version === 1);
+  ModifierRegistry.initialize();
+  const project = upgradeProject(document);
+  const view = project.view;
   // Prepare data before replacing the current scene, including invalid frame payloads.
   const preparedSources = project.pipeline
-    .filter((entry) => entry.type === "DataSource")
+    .filter((entry) => entry.type === DATA_SOURCE_TYPE)
     .map((entry) => ({ entry, ds: materializeDataSource(entry) }));
   // Validated whole before anything is replaced; absent in older projects.
   app.primary.selections.restore(project.selections ?? []);
@@ -76,8 +66,10 @@ export async function hydrateProject(
   setCameraProjection(app, view.projection ?? "perspective");
 
   const idMap = new Map<string, string>();
-  const dsEntries = project.pipeline.filter((e) => e.type === "DataSource");
-  const otherEntries = project.pipeline.filter((e) => e.type !== "DataSource");
+  const dsEntries = project.pipeline.filter((e) => e.type === DATA_SOURCE_TYPE);
+  const otherEntries = project.pipeline.filter(
+    (e) => e.type !== DATA_SOURCE_TYPE,
+  );
 
   if (dsEntries.length === 0) {
     // Empty project → empty pipeline (user opens a Source).
@@ -97,30 +89,8 @@ export async function hydrateProject(
 
   const loaded: Modifier[] = [];
   for (const entry of otherEntries) {
-    const factory = factoryByRegistryName(entry.type);
-    if (!factory) {
-      console.warn(
-        `[molvis.project] no factory for modifier "${entry.type}" — skipping`,
-      );
-      continue;
-    }
-    const mod = factory();
-    mod.enabled = entry.enabled;
-    if (
-      typeof entry.params?.highlightColor === "string" &&
-      /^#[0-9a-fA-F]{6}$/.test(entry.params.highlightColor)
-    ) {
-      mod.highlightColor = entry.params.highlightColor;
-    }
-    if (entry.params) {
-      // `highlightColor` rides in the same record but is no parameter.
-      const { highlightColor: _, ...saved } = entry.params;
-      for (const problem of mod.restoreParams(saved)) {
-        console.warn(
-          `[molvis.project] ${entry.type}: kept the default for ${problem}`,
-        );
-      }
-    }
+    const mod = restoreModifier(entry);
+    if (!mod) continue;
     if (entry.selection_scope_id) {
       mod.selectionScopeId =
         idMap.get(entry.selection_scope_id) ?? entry.selection_scope_id;
@@ -146,6 +116,41 @@ export async function hydrateProject(
   app.events.emit("material-change", view.materials);
   app.events.emit("coloring-change", undefined);
   app.world.renderOnce();
+}
+
+/**
+ * The modifier a row records: built from its type, its parameters upgraded
+ * from the version they were saved at and restored leniently. A type no
+ * longer registered (a plugin not loaded, a remote step) is skipped with a
+ * warning.
+ */
+function restoreModifier(entry: ProjectPipelineEntry): Modifier | null {
+  const label = entry.name ?? entry.type;
+  const registered = ModifierRegistry.byType(entry.type);
+  if (!registered) {
+    console.warn(
+      `[molvis.project] no modifier type "${entry.type}" is registered — skipping "${label}"`,
+    );
+    return null;
+  }
+  const mod = registered.factory();
+  mod.enabled = entry.enabled;
+  if (entry.highlightColor !== undefined) {
+    mod.highlightColor = entry.highlightColor;
+  }
+  if (entry.params) {
+    const { params, problems } = migrateParams(
+      mod.schema,
+      entry.params,
+      entry.version ?? 1,
+    );
+    for (const problem of [...problems, ...mod.restoreParams(params)]) {
+      console.warn(
+        `[molvis.project] ${label}: kept the default for ${problem}`,
+      );
+    }
+  }
+  return mod;
 }
 
 /**

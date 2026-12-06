@@ -10,12 +10,13 @@ import type { MolvisApp } from "../app";
 import { getCameraProjection, readCameraPose } from "../camera/control";
 import { DataSource } from "../pipeline/data_source";
 import type { Modifier } from "../pipeline/modifier";
+import { schemaVersion } from "../pipeline/param_schema";
 import { Session } from "../pipeline/session";
 import { frameToPortable } from "./portable_frame";
 import {
+  DATA_SOURCE_TYPE,
   MOLVIS_PROJECT_FORMAT,
   type MolvisProject,
-  type MolvisProjectDocument,
   type ProjectDataSourcePayload,
   type ProjectPipelineEntry,
 } from "./types";
@@ -39,14 +40,6 @@ async function captureDataSource(
   };
 }
 
-function pipelineTypeName(mod: {
-  name: string;
-  constructor: { name: string };
-}): string {
-  // Registry uses human names ("Hide Hydrogens"); prefer that for hydrate.
-  return mod.name;
-}
-
 /**
  * Build a project snapshot from the current committed pipeline + view.
  */
@@ -66,7 +59,7 @@ export async function serializeProject(
       const dataSource = await captureDataSource(entry);
       pipeline.push({
         id: entry.id,
-        type: "DataSource",
+        type: DATA_SOURCE_TYPE,
         enabled: entry.enabled,
         // A source consumes no selection and is owned by nothing; the keys
         // stay in the format so every row has the same shape on the wire.
@@ -78,20 +71,23 @@ export async function serializeProject(
     }
 
     const mod = entry as Modifier;
-    const base = {
+    const params = mod.params();
+    pipeline.push({
       id: mod.id,
-      type: pipelineTypeName(mod),
+      type: mod.typeId,
+      version: schemaVersion(mod.schema),
+      name: mod.name,
       enabled: mod.enabled,
       selection_scope_id: mod.selectionScopeId,
       source_owner_id: mod.sourceOwnerId,
-    };
-    const colorParams =
-      mod.highlightColor !== null ? { highlightColor: mod.highlightColor } : {};
-    const params = { ...mod.params(), ...colorParams };
-    pipeline.push(Object.keys(params).length > 0 ? { ...base, params } : base);
+      ...(mod.highlightColor === null
+        ? {}
+        : { highlightColor: mod.highlightColor }),
+      ...(Object.keys(params).length > 0 ? { params } : {}),
+    });
   }
 
-  const hasDs = pipeline.some((e) => e.type === "DataSource");
+  const hasDs = pipeline.some((e) => e.type === DATA_SOURCE_TYPE);
   if (!hasDs) {
     throw new Error(
       "serializeProject: pipeline has no DataSource — single-path invariant broken",
@@ -104,7 +100,7 @@ export async function serializeProject(
 
   return {
     format: MOLVIS_PROJECT_FORMAT,
-    version: 2,
+    version: 3,
     createdAt: new Date().toISOString(),
     title: options?.title,
     view: {
@@ -138,19 +134,4 @@ export async function serializeProjectJson(
 ): Promise<string> {
   const project = await serializeProject(app, options);
   return `${JSON.stringify(project, null, 2)}\n`;
-}
-
-/** Type guard for imported JSON. */
-export function isMolvisProject(
-  value: unknown,
-): value is MolvisProjectDocument {
-  if (!value || typeof value !== "object") return false;
-  const v = value as Record<string, unknown>;
-  return (
-    ((v.format === MOLVIS_PROJECT_FORMAT && v.version === 2) ||
-      (v.format === "molvis.project/v1" && v.version === 1)) &&
-    Array.isArray(v.pipeline) &&
-    v.view !== null &&
-    typeof v.view === "object"
-  );
 }

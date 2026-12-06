@@ -44,6 +44,8 @@ export class MeshOverlayModifier
   extends BaseModifier
   implements GeometryProducer
 {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "mesh";
   static readonly NAME = "Mesh";
 
   /**

@@ -80,7 +80,7 @@ describe("applyAutoAttach", () => {
         chain: ["A"],
       },
     );
-    const ids = applyAutoAttach(pipeline, frame, new Set(["Cartoon"]));
+    const ids = applyAutoAttach(pipeline, frame, new Set(["cartoon"]));
     expect(ids).not.toContain("Cartoon");
   });
 
@@ -153,6 +153,15 @@ describe("applyAutoAttach isosurface", () => {
     const pipeline = new ModifierPipeline();
     const attached = applyAutoAttach(pipeline, syntheticGridFrame());
     expect(attached).toContain(IsosurfaceModifier.NAME);
+  });
+
+  it("attaches one Isosurface, not one more for its legacy name", () => {
+    const pipeline = new ModifierPipeline();
+    applyAutoAttach(pipeline, syntheticGridFrame());
+    const isosurfaces = pipeline
+      .modifiers()
+      .filter((m) => m instanceof IsosurfaceModifier);
+    expect(isosurfaces).toHaveLength(1);
   });
 
   it("does not attach Isosurface for atoms-only frames", () => {

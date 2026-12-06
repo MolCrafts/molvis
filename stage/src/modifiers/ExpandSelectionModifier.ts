@@ -19,6 +19,8 @@ export type ExpandSelectionMode = (typeof MODES)[number];
  * bind `selectionScopeId` to an upstream producer.
  */
 export class ExpandSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "expand-selection";
   static readonly NAME = "Expand Selection";
 
   private _mode: ExpandSelectionMode = "cutoff";

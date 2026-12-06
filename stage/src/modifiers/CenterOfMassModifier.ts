@@ -34,6 +34,8 @@ function rgbToHex(r: number, g: number, b: number): string {
 }
 
 export class CenterOfMassModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "center-of-mass";
   static readonly NAME = "Center of mass";
 
   /** Empty = auto (latest `cluster_N` on the frame). */

@@ -13,6 +13,8 @@ import type { PipelineContext } from "./types";
  * the user toggles representations.
  */
 export class DrawBondModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "bonds";
   /** OVITO-style visual-element name (not "Draw …"). */
   static readonly NAME = "Bonds";
   private _radius: number | undefined = undefined;

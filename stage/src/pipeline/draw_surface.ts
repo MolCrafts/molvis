@@ -32,6 +32,8 @@ const SURFACE_FINISHES: readonly SurfaceFinish[] = [
 ];
 
 export class DrawSurfaceModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "draw-surface";
   static readonly NAME = "Draw surface";
 
   /** The `ProducesGeometry` modifier whose parts this paints. */

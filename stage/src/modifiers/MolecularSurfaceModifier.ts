@@ -97,6 +97,8 @@ export class MolecularSurfaceModifier
   extends BaseModifier
   implements GeometryProducer
 {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "molecular-surface";
   static readonly NAME = "Molecular surface";
 
   private _algorithm: SurfaceAlgorithm = "ses";

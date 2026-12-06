@@ -48,6 +48,8 @@ export const DEFAULT_POLYHEDRA_STYLE: Readonly<PolyhedraStyle> = {
 };
 
 export class CoordinationPolyhedraModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "coordination-polyhedra";
   static readonly NAME = "Coordination polyhedra";
 
   private _style: PolyhedraStyle = { ...DEFAULT_POLYHEDRA_STYLE };

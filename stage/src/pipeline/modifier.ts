@@ -112,6 +112,13 @@ export interface Modifier {
   /** Human-readable name for UI display. */
   readonly name: string;
 
+  /**
+   * Stable type id (`slice`, `plugin.<id>.<kind>`): what a saved project
+   * records and the registry builds from. Never changes when {@link name}
+   * does.
+   */
+  readonly typeId: string;
+
   /** Whether this modifier is currently enabled. */
   enabled: boolean;
 
@@ -255,6 +262,20 @@ export abstract class BaseModifier implements Modifier {
   /** Human-readable name for UI display. May be overridden by subclasses. */
   get name(): string {
     return this._name;
+  }
+
+  /**
+   * The `static readonly TYPE` of this modifier's own class — not an
+   * ancestor's, so a subclass cannot silently save as its parent.
+   */
+  get typeId(): string {
+    const type: unknown = Object.hasOwn(this.constructor, "TYPE")
+      ? (this.constructor as { TYPE?: unknown }).TYPE
+      : undefined;
+    if (typeof type !== "string" || type === "") {
+      throw new Error(`${this.constructor.name} declares no TYPE`);
+    }
+    return type;
   }
 
   /** Default: not auto-attached. Subclasses override to opt in. */

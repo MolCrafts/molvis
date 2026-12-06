@@ -13,6 +13,8 @@ import {
 } from "./ColorByPropertyModifier";
 
 export class ColorByTypeModifier extends ColorByPropertyModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "color-by-type";
   static readonly NAME = "Color by Type";
 
   override readonly schema: ModifierSchema = colorByPropertySchema({

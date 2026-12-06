@@ -35,6 +35,8 @@ export interface BondColumnMapping {
  * `atomi`/`atomj` passes through untouched, so re-runs never shift twice.
  */
 export class BondColumnRemapModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "bond-column-remap";
   static readonly NAME = "Bond Column Remap";
 
   private _mapping: BondColumnMapping;

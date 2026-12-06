@@ -26,6 +26,8 @@ import { cloneFrameWithAtoms } from "./structure_order_shared";
 export { CLUSTER_COLUMN_PREFIX, clusterColumnName };
 
 export class ClusterModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "cluster";
   static readonly NAME = "Cluster";
 
   /** 1-based mask id → column `cluster_{id}`. */

@@ -12,6 +12,8 @@ import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
 
 export class EditTypesModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "edit-types";
   static readonly NAME = "Edit types";
 
   private _element: string | null = "C";

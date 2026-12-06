@@ -70,6 +70,7 @@ def test_list_modifiers_decodes_response_and_updates_mirror() -> None:
         },
         {
             "id": "hide-h-1",
+            "type": "hide-hydrogens",
             "name": "Hide Hydrogens",
             "category": "Structure",
             "enabled": False,
@@ -97,6 +98,8 @@ def test_list_modifiers_decodes_response_and_updates_mirror() -> None:
         kind="file",
     )
     assert result[1].enabled is False
+    assert result[0].type is None
+    assert result[1].type == "hide-hydrogens"
     # Mirror is populated and ready for state sync.
     assert len(scene._mirror_pipeline) == 2
     assert scene._mirror_pipeline[0].id == "data-source-1"
@@ -130,8 +133,9 @@ def test_available_modifiers_decodes_response() -> None:
         {
             "pipeline.available_modifiers": {
                 "modifiers": [
-                    {"name": "Slice", "category": "Geometry"},
+                    {"type": "slice", "name": "Slice", "category": "Geometry"},
                     {
+                        "type": "hide-hydrogens",
                         "name": "Hide Hydrogens",
                         "category": "Structure",
                     },
@@ -143,8 +147,10 @@ def test_available_modifiers_decodes_response() -> None:
     result = scene.available_modifiers()
 
     assert result == [
-        AvailableModifier(name="Slice", category="Geometry"),
-        AvailableModifier(name="Hide Hydrogens", category="Structure"),
+        AvailableModifier(type="slice", name="Slice", category="Geometry"),
+        AvailableModifier(
+            type="hide-hydrogens", name="Hide Hydrogens", category="Structure"
+        ),
     ]
 
 

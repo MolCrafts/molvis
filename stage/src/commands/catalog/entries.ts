@@ -51,6 +51,7 @@ export function serializeEntry(entry: PipelineEntry): Record<string, unknown> {
   const modifier = entry as Modifier;
   return {
     id: modifier.id,
+    type: modifier.typeId,
     name: modifier.name,
     capabilities: Array.from(modifier.capabilities),
     enabled: modifier.enabled,

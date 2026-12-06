@@ -189,6 +189,8 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
  * `{TransformsData, Draws}`.
  */
 export class DrawRibbonModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "cartoon";
   /** Cartoon / backbone ribbon; auto-attach only (not "Draw …"). */
   static readonly NAME = "Cartoon";
 

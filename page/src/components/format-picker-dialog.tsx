@@ -15,7 +15,11 @@ import {
 } from "@fluentui/react-components";
 import { DismissRegular } from "@fluentui/react-icons";
 
-import type { Molvis } from "@molcrafts/molvis-stage";
+import {
+  hydrateProject,
+  isProjectPath,
+  type Molvis,
+} from "@molcrafts/molvis-stage";
 import {
   BondMappingCancelledError,
   CancellationError,
@@ -318,6 +322,12 @@ export async function loadFileSmart(
       return "started";
     }
     const file = target;
+    // A saved scene replaces the scene whatever `mode` asks: it is the
+    // whole scene, not one more source.
+    if (isProjectPath(file.name)) {
+      await hydrateProject(app, JSON.parse(await file.text()));
+      return "started";
+    }
     // An STL is scene geometry, not scene data: no format parser, no data
     // source, and no `mode` — the mesh is added to whatever is already
     // there. Routed before format inference because it has no `FileFormat`

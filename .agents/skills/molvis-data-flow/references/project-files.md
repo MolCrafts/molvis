@@ -4,6 +4,29 @@ A project (`molvis.project/v3`, `stage/src/project/`) is a document, not a
 GPU dump: data sources are the only molecular truth, the pipeline is a recipe
 replayed on top, and view state restores the camera and appearance.
 
+## What a project holds
+
+- `view`: camera and projection, representation, coloring, materials,
+  lighting, effects, background. `settings`: scene settings (the grid);
+  device settings (FXAA, hardware scaling, camera speeds) stay local.
+- `objects`: every `MolecularObject`, the primary first — its pipeline
+  rows, named selections, representation layers, playhead `frame`, `wrap`,
+  visibility and root transform.
+- Saving reads only committed state: data comes from data sources, never
+  from GPU buffers or an uncommitted edit overlay.
+
+## Loading
+
+`hydrateProject` upgrades and checks the whole document, then builds every
+object (`prepareObject` in `stage/src/project/object_state.ts`: sources from
+frames, modifiers from types, dry runs of selections and layers) before it
+replaces anything; a bad file leaves the scene as it was. Sources are added
+raw — the saved pipeline already holds the draws auto-attach once made — and
+the playhead is the first source unless a longer trajectory file follows.
+Other objects are dropped and rebuilt with `app.objects.create`. A file
+named `*.molvis.json` (`isProjectPath`) opened through the page's
+`loadFileSmart` replaces the scene.
+
 ## Modifier rows
 
 - A row records `type` — the modifier's stable type id (`Modifier.typeId`,

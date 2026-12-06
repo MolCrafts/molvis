@@ -19,8 +19,21 @@ import type {
 } from "../artist/representation";
 import type { CameraPosePayload, CameraProjection } from "../camera/control";
 import type { NamedSelection } from "../scene/named_selections";
-import type { EffectsSettings, LightingSettings } from "../settings";
+import type { LayerStyle } from "../scene/representation_layers";
+import type {
+  EffectsSettings,
+  GridConfig,
+  LightingSettings,
+} from "../settings";
 export const MOLVIS_PROJECT_FORMAT = "molvis.project/v3" as const;
+
+/** What a saved project file's name ends with. */
+export const PROJECT_FILE_SUFFIX = ".molvis.json";
+
+/** Whether `filename` names a project file rather than molecular data. */
+export function isProjectPath(filename: string): boolean {
+  return filename.trim().toLowerCase().endsWith(PROJECT_FILE_SUFFIX);
+}
 
 /** `type` of a pipeline row that is a data source, not a modifier. */
 export const DATA_SOURCE_TYPE = "data-source";
@@ -102,6 +115,45 @@ export interface ProjectViewState {
   background: string;
 }
 
+/** An object's placement: its root node's transform. */
+export interface ProjectTransform {
+  position: [number, number, number];
+  /** Unit quaternion, `[x, y, z, w]`. */
+  rotation: [number, number, number, number];
+  scaling: [number, number, number];
+}
+
+/** One representation layer (`object.layers`), in drawing order. */
+export interface ProjectLayer {
+  name: string;
+  selection: string | null;
+  representation: RepresentationStyle;
+  style: LayerStyle;
+  visible: boolean;
+}
+
+/** One molecular object: its data, recipe and how it is shown. */
+export interface ProjectObject {
+  id: string;
+  name: string;
+  visible: boolean;
+  transform: ProjectTransform;
+  /** Pipeline in execution order: data sources, then modifiers. */
+  pipeline: ProjectPipelineEntry[];
+  /** Named selections, in creation order. */
+  selections: NamedSelection[];
+  layers: ProjectLayer[];
+  /** Playhead: the frame shown when saved. */
+  frame: number;
+  /** Atoms wrapped into the periodic cell. */
+  wrap: boolean;
+}
+
+/** Scene-wide settings a project carries; device settings stay local. */
+export interface ProjectSettings {
+  grid: GridConfig;
+}
+
 /**
  * Full project document for local export/import (browser download / IDB).
  */
@@ -113,8 +165,7 @@ export interface MolvisProject {
   /** Human label (download basename stem). */
   title?: string;
   view: ProjectViewState;
-  /** Pipeline in execution order; at least one data source row. */
-  pipeline: ProjectPipelineEntry[];
-  /** The primary object's named selections, in creation order. */
-  selections?: NamedSelection[];
+  settings: ProjectSettings;
+  /** The scene's objects; the first is the primary. At least one. */
+  objects: ProjectObject[];
 }

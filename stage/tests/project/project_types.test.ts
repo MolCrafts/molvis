@@ -3,22 +3,23 @@ import "../setup_wasm";
 import { MolecularSurfaceModifier } from "../../src/modifiers/MolecularSurfaceModifier";
 import { SelectModifier } from "../../src/modifiers/SelectModifier";
 import { SliceModifier } from "../../src/modifiers/SliceModifier";
-import { MemoryDataSource } from "../../src/pipeline/data_source";
 import { ModifierRegistry } from "../../src/pipeline/modifier_registry";
 import type { ModifierSchema } from "../../src/pipeline/param_schema";
 import { hydrateProject } from "../../src/project/hydrate";
 import { serializeProject } from "../../src/project/serialize";
-import { argonFrame, emptyProject, fakeApp } from "./project_fixture";
+import {
+  addArgon,
+  emptyProject,
+  fakeApp,
+  modifiers,
+  v3Project,
+} from "./project_fixture";
 
 ModifierRegistry.initialize();
 
 afterEach(() => {
   rstest.restoreAllMocks();
 });
-
-function v3(pipeline: unknown[]) {
-  return { ...emptyProject(pipeline), format: "molvis.project/v3", version: 3 };
-}
 
 /** Run `body` with the Slice entry shown under another display name. */
 async function withSliceRenamed(body: () => Promise<void>): Promise<void> {
@@ -34,18 +35,18 @@ async function withSliceRenamed(body: () => Promise<void>): Promise<void> {
 
 describe("project modifier types", () => {
   it("saves each modifier's type id and parameter version", async () => {
-    const { app, entries } = fakeApp();
-    entries.push(new MemoryDataSource(argonFrame(), { filename: "ar" }));
+    const { app } = fakeApp();
+    addArgon(app);
     const slice = new SliceModifier("cut");
     slice.highlightColor = "#ff0000";
-    entries.push(slice);
+    app.modifierPipeline.addModifier(slice, { attachDraw: false });
     const project = await serializeProject(app);
     expect(project.format).toBe("molvis.project/v3");
-    expect(project.pipeline.map((e) => e.type)).toEqual([
+    expect(project.objects[0].pipeline.map((e) => e.type)).toEqual([
       "data-source",
       "slice",
     ]);
-    const saved = project.pipeline[1];
+    const saved = project.objects[0].pipeline[1];
     expect(saved.version).toBe(1);
     expect(saved.name).toBe("Slice");
     expect(saved.highlightColor).toBe("#ff0000");
@@ -54,10 +55,10 @@ describe("project modifier types", () => {
 
   it("restores by type when the display name has changed", async () => {
     await withSliceRenamed(async () => {
-      const { app, added } = fakeApp();
+      const { app } = fakeApp();
       await hydrateProject(
         app,
-        v3([
+        v3Project([
           {
             id: "cut",
             type: "slice",
@@ -69,10 +70,10 @@ describe("project modifier types", () => {
           },
         ]),
       );
-      expect(added).toHaveLength(1);
-      expect(added[0]).toBeInstanceOf(SliceModifier);
-      expect((added[0] as SliceModifier).offset).toBe(3);
-      expect(added[0].enabled).toBe(false);
+      expect(modifiers(app)).toHaveLength(1);
+      expect(modifiers(app)[0]).toBeInstanceOf(SliceModifier);
+      expect((modifiers(app)[0] as SliceModifier).offset).toBe(3);
+      expect(modifiers(app)[0].enabled).toBe(false);
     });
   });
 
@@ -80,7 +81,7 @@ describe("project modifier types", () => {
     // A v2 file named its modifiers by display name. The table of v2 names
     // keeps it loading after a rename.
     await withSliceRenamed(async () => {
-      const { app, added } = fakeApp();
+      const { app } = fakeApp();
       await hydrateProject(
         app,
         emptyProject([
@@ -94,14 +95,14 @@ describe("project modifier types", () => {
           },
         ]),
       );
-      expect(added[0]).toBeInstanceOf(SliceModifier);
-      expect((added[0] as SliceModifier).offset).toBe(2);
-      expect(added[0].highlightColor).toBe("#00ff00");
+      expect(modifiers(app)[0]).toBeInstanceOf(SliceModifier);
+      expect((modifiers(app)[0] as SliceModifier).offset).toBe(2);
+      expect(modifiers(app)[0].highlightColor).toBe("#00ff00");
     });
   });
 
   it("gives a v2 legacy surface name without parameters its preset", async () => {
-    const { app, added } = fakeApp();
+    const { app } = fakeApp();
     await hydrateProject(
       app,
       emptyProject([
@@ -114,21 +115,22 @@ describe("project modifier types", () => {
         },
       ]),
     );
-    const surface = added[0] as MolecularSurfaceModifier;
+    const surface = modifiers(app)[0] as MolecularSurfaceModifier;
     expect(surface).toBeInstanceOf(MolecularSurfaceModifier);
     expect(surface.algorithm).toBe("gaussian");
     expect(surface.gaussianParams.sigma).toBeCloseTo(1.2, 6);
   });
 
   it("rebuilds a manual canvas selection", async () => {
-    const { app, entries, added } = fakeApp();
-    entries.push(new MemoryDataSource(argonFrame(), { filename: "ar" }));
-    entries.push(new SelectModifier("Alpha", [0], "add"));
+    const { app } = fakeApp();
+    addArgon(app);
+    app.modifierPipeline.addModifier(new SelectModifier("Alpha", [0], "add"), {
+      attachDraw: false,
+    });
     const saved = await serializeProject(app);
-    const { app: fresh, added: rebuilt } = fakeApp();
+    const { app: fresh } = fakeApp();
     await hydrateProject(fresh, JSON.parse(JSON.stringify(saved)));
-    expect(added).toHaveLength(0);
-    const select = rebuilt[0] as SelectModifier;
+    const select = modifiers(fresh)[0] as SelectModifier;
     expect(select).toBeInstanceOf(SelectModifier);
     expect(select.selectionSource).toEqual([0]);
     expect(select.mode).toBe("add");
@@ -151,10 +153,10 @@ describe("project modifier types", () => {
       factory: () => new SliceV2("v2"),
     });
     try {
-      const { app, added } = fakeApp();
+      const { app } = fakeApp();
       await hydrateProject(
         app,
-        v3([
+        v3Project([
           {
             id: "old",
             type: "slice-v2",
@@ -166,7 +168,7 @@ describe("project modifier types", () => {
           },
         ]),
       );
-      expect((added[0] as SliceV2).offset).toBe(6);
+      expect((modifiers(app)[0] as SliceV2).offset).toBe(6);
     } finally {
       ModifierRegistry.unregister(SliceV2.TYPE);
     }
@@ -174,10 +176,10 @@ describe("project modifier types", () => {
 
   it("skips an unknown type with a warning naming it", async () => {
     const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
-    const { app, added } = fakeApp();
+    const { app } = fakeApp();
     await hydrateProject(
       app,
-      v3([
+      v3Project([
         {
           id: "r",
           type: "remote",
@@ -189,7 +191,7 @@ describe("project modifier types", () => {
         },
       ]),
     );
-    expect(added).toHaveLength(0);
+    expect(modifiers(app)).toHaveLength(0);
     expect(warn.mock.calls.flat().join(" ")).toMatch(
       /no modifier type "remote".*my function/,
     );
@@ -201,7 +203,7 @@ describe("project modifier types", () => {
     await expect(
       hydrateProject(
         app,
-        v3([
+        v3Project([
           {
             id: "cut",
             type: "slice",

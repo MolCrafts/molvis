@@ -2,9 +2,17 @@ import { ArcRotateCamera, NullEngine, Scene, Vector3 } from "@babylonjs/core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../../src/app";
 import { BALL_AND_STICK } from "../../src/artist/representation";
+import { StyleManager } from "../../src/artist/style_manager";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
+import { OverlayManager } from "../../src/overlays/overlay_manager";
+import { MemoryDataSource } from "../../src/pipeline/data_source";
 import type { Modifier } from "../../src/pipeline/modifier";
-import { NamedSelections } from "../../src/scene/named_selections";
+import {
+  MolecularObject,
+  type SceneServices,
+} from "../../src/scene/molecular_object";
+import { MolecularScene } from "../../src/scene/molecular_scene";
+import { DEFAULT_SETTING, Settings } from "../../src/settings";
 import { ViewportSettings } from "../../src/viewport_settings";
 
 const LIGHTING = { lightDir: [0, 0, -1], ambient: 0.3, diffuse: 0.5 };
@@ -27,61 +35,79 @@ export function argonFrame(): Frame {
   return frame;
 }
 
-/** Enough of an app for serialize → hydrate, around a real camera. */
+/**
+ * Enough of an app for serialize → hydrate: real objects, pipelines and
+ * style around a NullEngine scene; settings and background kept as values.
+ */
 export function fakeApp() {
   const scene = new Scene(new NullEngine());
   const camera = new ArcRotateCamera("cam", 0, 1, 20, Vector3.Zero(), scene);
-  const entries: unknown[] = [];
-  const added: Modifier[] = [];
-  const app = {
+  const values = {
+    lighting: LIGHTING,
+    effects: EFFECTS,
+    grid: DEFAULT_SETTING.grid,
+    background: "#000000",
+  };
+  const services = {
     events: new EventEmitter<MolvisEventMap>(),
-    system: { resetToEmpty() {}, trajectory: null },
     world: {
       camera,
       scene,
       viewportSettings: new ViewportSettings(scene, camera),
       renderOnce() {},
     },
-    modifierPipeline: {
-      getEntries: () => entries,
-      clear: () => {
-        entries.length = 0;
-      },
-      addSource: (ds: unknown) => entries.push(ds),
-      addModifier: (mod: Modifier) => {
-        entries.push(mod);
-        added.push(mod);
-      },
-    },
-    styleManager: {
-      getRepresentation: () => BALL_AND_STICK,
-      getShowBox: () => false,
-      getCategoricalTheme: () => "ovito",
-      getBondColorMode: () => "theme",
-      getElementPalette: () => "ovito",
-      getElementColors: () => ({}),
-      getMaterial: () => ({ shading: "lit", specular: 0, specularPower: 4 }),
-      setRepresentation() {},
-      setMaterial() {},
-      setCategoricalTheme() {},
-      setBondColorMode() {},
-      setElementPalette() {},
-      setElementColors() {},
-      setShowBox() {},
-    },
+    styleManager: new StyleManager(scene),
+    overlayManager: new OverlayManager(scene),
+    config: { useRightHandedSystem: false },
     settings: {
-      getLighting: () => LIGHTING,
-      getEffects: () => EFFECTS,
-      setLighting() {},
-      setEffects() {},
+      getLighting: () => values.lighting,
+      getEffects: () => values.effects,
+      getGrid: () => values.grid,
+      setLighting(next: typeof LIGHTING) {
+        values.lighting = next;
+      },
+      setEffects(next: typeof EFFECTS) {
+        values.effects = next;
+      },
+      setGrid(next: typeof values.grid) {
+        values.grid = Settings.resolveGrid(next, values.grid);
+      },
     },
-    getBackgroundColor: () => "#000000",
-    setBackgroundColor() {},
-    applyPipeline: async () => {},
-    addDataSource: async (ds: unknown) => entries.push(ds),
-    primary: { selections: new NamedSelections() },
+  };
+  const primary = new MolecularObject(
+    "primary",
+    "Molecule",
+    services as unknown as SceneServices,
+  );
+  const objects = new MolecularScene(services as unknown as SceneServices);
+  objects.adopt(primary);
+  const app = {
+    ...services,
+    primary,
+    objects,
+    system: primary.system,
+    modifierPipeline: primary.pipeline,
+    getBackgroundColor: () => values.background,
+    setBackgroundColor(color: string) {
+      values.background = color;
+    },
+    applyPipeline: async () => {
+      await primary.render();
+    },
   } as unknown as MolvisApp;
-  return { app, entries, added };
+  return { app, values };
+}
+
+/** The modifiers of `app`'s primary pipeline, in order. */
+export function modifiers(app: MolvisApp): Modifier[] {
+  return [...app.modifierPipeline.modifiers()];
+}
+
+/** Put an argon source in `app`'s primary pipeline. */
+export function addArgon(app: MolvisApp): MemoryDataSource {
+  const source = new MemoryDataSource(argonFrame(), { filename: "ar" });
+  app.modifierPipeline.addSource(source);
+  return source;
 }
 
 export function emptyProject(pipeline: unknown[] = []) {
@@ -110,5 +136,34 @@ export function emptyProject(pipeline: unknown[] = []) {
       effects: EFFECTS,
       background: "#000000",
     } as Record<string, unknown>,
+  };
+}
+
+/** A v3 document of one object holding `pipeline`, on {@link emptyProject}'s view. */
+export function v3Project(pipeline: unknown[] = [], object = {}) {
+  const { pipeline: _, ...head } = emptyProject();
+  return {
+    ...head,
+    format: "molvis.project/v3",
+    version: 3,
+    settings: { grid: {} },
+    objects: [
+      {
+        id: "primary",
+        name: "Molecule",
+        visible: true,
+        transform: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0, 1],
+          scaling: [1, 1, 1],
+        },
+        pipeline,
+        selections: [],
+        layers: [],
+        frame: 0,
+        wrap: false,
+        ...object,
+      },
+    ],
   };
 }

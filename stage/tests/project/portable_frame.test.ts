@@ -84,7 +84,7 @@ describe("upgradeProject", () => {
             },
           },
         ],
-      }).pipeline.map((entry) => entry.type),
+      }).objects[0].pipeline.map((entry) => entry.type),
     ).toEqual(["data-source"]);
   });
 

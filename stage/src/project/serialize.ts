@@ -1,102 +1,38 @@
 /**
  * Snapshot a live app into a {@link MolvisProject} document.
  *
- * Molecular data is taken **only** from DataSource modifiers (each source's
- * trajectory). Edit working tree that is not yet committed is not included —
- * call {@link MolvisApp.commitScene} first if that content must be saved.
+ * Molecular data is taken **only** from data sources (each source's
+ * trajectory). An edit working tree that is not yet committed is not
+ * included — call {@link MolvisApp.commitScene} first if that content must
+ * be saved.
  */
 
 import type { MolvisApp } from "../app";
 import { getCameraProjection, readCameraPose } from "../camera/control";
-import { DataSource } from "../pipeline/data_source";
-import type { Modifier } from "../pipeline/modifier";
-import { schemaVersion } from "../pipeline/param_schema";
-import { Session } from "../pipeline/session";
-import { frameToPortable } from "./portable_frame";
+import { captureObject } from "./object_state";
 import {
   DATA_SOURCE_TYPE,
   MOLVIS_PROJECT_FORMAT,
   type MolvisProject,
-  type ProjectDataSourcePayload,
-  type ProjectPipelineEntry,
 } from "./types";
 
-async function captureDataSource(
-  ds: DataSource,
-): Promise<ProjectDataSourcePayload> {
-  const n = ds.frameCount;
-  const frames = [];
-  for (let i = 0; i < n; i++) {
-    await ds.preload(i);
-    const frame = ds.cachedFrame;
-    frames.push(frameToPortable(frame));
-  }
-  return {
-    typeName: ds.constructor.name,
-    filename: ds.filename,
-    sourceType: ds.sourceType,
-    contributedBlocks: [...ds.contributedBlocks],
-    frames,
-  };
-}
-
-/**
- * Build a project snapshot from the current committed pipeline + view.
- */
+/** Build a project snapshot from every object's committed pipeline + view. */
 export async function serializeProject(
   app: MolvisApp,
   options?: { title?: string },
 ): Promise<MolvisProject> {
-  const entries = app.modifierPipeline.getEntries();
-  const pipeline: ProjectPipelineEntry[] = [];
-
-  for (const entry of entries) {
-    if (entry instanceof Session) {
-      continue;
-    }
-
-    if (entry instanceof DataSource) {
-      const dataSource = await captureDataSource(entry);
-      pipeline.push({
-        id: entry.id,
-        type: DATA_SOURCE_TYPE,
-        enabled: entry.enabled,
-        // A source consumes no selection and is owned by nothing; the keys
-        // stay in the format so every row has the same shape on the wire.
-        selection_scope_id: null,
-        source_owner_id: null,
-        dataSource,
-      });
-      continue;
-    }
-
-    const mod = entry as Modifier;
-    const params = mod.params();
-    pipeline.push({
-      id: mod.id,
-      type: mod.typeId,
-      version: schemaVersion(mod.schema),
-      name: mod.name,
-      enabled: mod.enabled,
-      selection_scope_id: mod.selectionScopeId,
-      source_owner_id: mod.sourceOwnerId,
-      ...(mod.highlightColor === null
-        ? {}
-        : { highlightColor: mod.highlightColor }),
-      ...(Object.keys(params).length > 0 ? { params } : {}),
-    });
+  const objects = [];
+  for (const object of app.objects.objects) {
+    objects.push(await captureObject(object));
   }
-
-  const hasDs = pipeline.some((e) => e.type === DATA_SOURCE_TYPE);
-  if (!hasDs) {
+  const primary = objects.find((object) => object.id === app.primary.id);
+  if (!primary?.pipeline.some((e) => e.type === DATA_SOURCE_TYPE)) {
     throw new Error(
-      "serializeProject: pipeline has no DataSource — single-path invariant broken",
+      "serializeProject: the primary pipeline has no data source — single-path invariant broken",
     );
   }
-
-  const camera = readCameraPose(app.world.camera);
-  const representation = app.styleManager.getRepresentation();
-  const showBox = app.styleManager.getShowBox();
+  // The primary first: it is the object a project's first entry rebuilds.
+  const ordered = [primary, ...objects.filter((o) => o !== primary)];
 
   return {
     format: MOLVIS_PROJECT_FORMAT,
@@ -104,10 +40,10 @@ export async function serializeProject(
     createdAt: new Date().toISOString(),
     title: options?.title,
     view: {
-      camera,
+      camera: readCameraPose(app.world.camera),
       projection: getCameraProjection(app),
-      representation,
-      showBox,
+      representation: app.styleManager.getRepresentation(),
+      showBox: app.styleManager.getShowBox(),
       coloring: {
         categoricalTheme: app.styleManager.getCategoricalTheme(),
         bondColorMode: app.styleManager.getBondColorMode(),
@@ -122,8 +58,8 @@ export async function serializeProject(
       effects: app.settings.getEffects(),
       background: app.getBackgroundColor(),
     },
-    pipeline,
-    selections: app.primary.selections.toSaved(),
+    settings: { grid: { ...app.settings.getGrid() } },
+    objects: ordered,
   };
 }
 

@@ -91,3 +91,19 @@ it("migrates legacy highlights once and rolls back unavailable effects", () => {
     /lighting parameter/,
   );
 });
+
+it("checks a grid whole, naming the field that is wrong", () => {
+  expect(Settings.resolveGrid({ enabled: true, opacity: 0.2 })).toMatchObject({
+    enabled: true,
+    opacity: 0.2,
+    size: 1000,
+  });
+  expect(() => Settings.resolveGrid({ opacity: 2 })).toThrow(/opacity/);
+  expect(() => Settings.resolveGrid({ mainColor: "grey" })).toThrow(
+    /mainColor/,
+  );
+  expect(() => Settings.resolveGrid({ size: 0 })).toThrow(/size/);
+  expect(() =>
+    Settings.resolveGrid({ ruler: true } as Record<string, unknown>),
+  ).toThrow(/Unknown grid parameter 'ruler'/);
+});

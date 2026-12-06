@@ -5,10 +5,9 @@ import {
   setCameraProjection,
 } from "../../src/camera/control";
 import { SliceModifier } from "../../src/modifiers/SliceModifier";
-import { MemoryDataSource } from "../../src/pipeline/data_source";
 import { hydrateProject } from "../../src/project/hydrate";
 import { serializeProject } from "../../src/project/serialize";
-import { argonFrame, emptyProject, fakeApp } from "./project_fixture";
+import { addArgon, emptyProject, fakeApp, modifiers } from "./project_fixture";
 
 afterEach(() => {
   rstest.restoreAllMocks();
@@ -17,7 +16,7 @@ afterEach(() => {
 describe("project named selections", () => {
   it("saves the primary object's named selections and restores them", async () => {
     const saved = fakeApp();
-    saved.entries.push(new MemoryDataSource(argonFrame(), { filename: "ar" }));
+    addArgon(saved.app);
     saved.app.primary.selections.create("argon", {
       kind: "expression",
       expression: "element Ar",
@@ -49,7 +48,7 @@ describe("project named selections", () => {
 describe("project camera projection", () => {
   it("saves the orthographic projection and restores it on load", async () => {
     const saved = fakeApp();
-    saved.entries.push(new MemoryDataSource(argonFrame(), { filename: "ar" }));
+    addArgon(saved.app);
     setCameraProjection(saved.app, "orthographic");
     const project = JSON.parse(
       JSON.stringify(await serializeProject(saved.app)),
@@ -94,12 +93,14 @@ describe("project Coordination polyhedra entry", () => {
 
   it("warns that a standalone entry from an older MolVis draws nothing", async () => {
     const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
-    const { app, added } = fakeApp();
+    const { app } = fakeApp();
     await hydrateProject(
       app,
       emptyProject([entry("old-cp", "Coordination polyhedra")]),
     );
-    expect(added.map((m) => m.name)).toEqual(["Coordination polyhedra"]);
+    expect(modifiers(app).map((m) => m.name)).toEqual([
+      "Coordination polyhedra",
+    ]);
     expect(warn.mock.calls.flat().join(" ")).toMatch(
       /Coordination polyhedra.*no "Create bonds" step and draws nothing/,
     );
@@ -107,7 +108,7 @@ describe("project Coordination polyhedra entry", () => {
 
   it("stays quiet for the companion of a Create bonds step", async () => {
     const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
-    const { app, added } = fakeApp();
+    const { app } = fakeApp();
     await hydrateProject(
       app,
       emptyProject([
@@ -115,7 +116,7 @@ describe("project Coordination polyhedra entry", () => {
         entry("cp", "Coordination polyhedra", "bonds"),
       ]),
     );
-    expect(added.map((m) => m.name)).toEqual([
+    expect(modifiers(app).map((m) => m.name)).toEqual([
       "Create bonds",
       "Coordination polyhedra",
     ]);
@@ -126,7 +127,7 @@ describe("project Coordination polyhedra entry", () => {
 describe("project modifier parameters", () => {
   it("restores saved parameters, keeping the default for a broken field", async () => {
     const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
-    const { app, added } = fakeApp();
+    const { app } = fakeApp();
     await hydrateProject(
       app,
       emptyProject([
@@ -140,7 +141,7 @@ describe("project modifier parameters", () => {
         },
       ]),
     );
-    const slice = added.find(
+    const slice = modifiers(app).find(
       (m) => m instanceof SliceModifier,
     ) as SliceModifier;
     expect(slice.offset).toBe(4);
@@ -152,14 +153,14 @@ describe("project modifier parameters", () => {
   });
 
   it("saves every declared parameter of a modifier", async () => {
-    const { app, entries } = fakeApp();
-    entries.push(new MemoryDataSource(argonFrame(), { filename: "ar" }));
+    const { app } = fakeApp();
+    addArgon(app);
     const slice = new SliceModifier("cut");
     slice.setParams({ offset: 2, invert: true });
-    entries.push(slice);
+    app.modifierPipeline.addModifier(slice, { attachDraw: false });
     const project = await serializeProject(app);
-    expect(project.pipeline.find((e) => e.id === "cut")?.params).toEqual(
-      slice.params(),
-    );
+    expect(
+      project.objects[0].pipeline.find((e) => e.id === slice.id)?.params,
+    ).toEqual(slice.params());
   });
 });

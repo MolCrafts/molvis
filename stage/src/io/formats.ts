@@ -10,6 +10,9 @@
  * writers register engine-side (`format_readers.ts`, `format_writers.ts`).
  */
 
+// project/types imports nothing at runtime: this adds no dependency.
+import { PROJECT_FILE_SUFFIX } from "../project/types";
+
 /**
  * A registered format id: a built-in (`"pdb"`, `"xyz"`, …) or one a plugin
  * added through {@link registerFileFormat} / `registerFormatReader`.
@@ -450,6 +453,8 @@ export function getAllAcceptExtensions(): string {
   // Scene geometry rather than a parsed format, for the same reason mrec is
   // listed here rather than in the registry.
   exts.push(STL_SUFFIX);
+  // A saved scene: opening one replaces the scene with it.
+  exts.push(PROJECT_FILE_SUFFIX);
   return exts.join(",");
 }
 

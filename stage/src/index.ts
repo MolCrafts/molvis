@@ -711,11 +711,15 @@ export {
   pluginIdLeaf,
 } from "./plugin_id";
 export {
+  DATA_SOURCE_TYPE,
   downloadProjectJson,
   hydrateProject,
+  isProjectPath,
   MOLVIS_PROJECT_FORMAT,
   type MolvisProject,
   type PortableFrame,
+  PROJECT_FILE_SUFFIX,
+  type ProjectObject,
   type ProjectPipelineEntry,
   serializeProject,
   serializeProjectJson,

@@ -16,9 +16,15 @@ it("normalizes legacy graphics effects with explicit new values taking precedenc
   expect(normalized.effects.ssao).toBe(false);
   expect(normalized.effects.dof).toBe(true);
   expect(normalized.graphics).toEqual({ fxaa: true, hardwareScaling: 1 });
-  expect(() =>
+  expect(
     defaultMolvisSettings({
       graphics: { shadows: true },
+    } as unknown as Parameters<typeof defaultMolvisSettings>[0]).effects
+      .shadows,
+  ).toBe(true);
+  expect(() =>
+    defaultMolvisSettings({
+      graphics: { bloom: true },
     } as unknown as Parameters<typeof defaultMolvisSettings>[0]),
   ).toThrow(/not supported/);
   expect(() =>

@@ -1,10 +1,7 @@
-import { Color4, Engine, Tools } from "@babylonjs/core";
+import { Color4, Engine } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { App } from "@molcrafts/molvis-core/app";
-import {
-  cropToContent,
-  reencodeImage,
-} from "@molcrafts/molvis-core/image-crop";
+import { cropToContent } from "@molcrafts/molvis-core/image-crop";
 import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
 import { frameHasStructure } from "./analysis/requirements";
 import type { Artist } from "./artist";
@@ -52,6 +49,7 @@ import type { PipelineEdit } from "./pipeline/pipeline_edit";
 import { Session } from "./pipeline/session";
 import type { FrameChangeKind } from "./pipeline/types";
 import { SelectionMask } from "./pipeline/types";
+import { captureImage, encodeImage } from "./render/capture";
 import { defaultSaveFile } from "./save_file";
 import { MolecularObject } from "./scene/molecular_object";
 import { MolecularScene } from "./scene/molecular_scene";
@@ -610,8 +608,11 @@ export class MolvisApp implements App {
   }
 
   /**
-   * Capture the current viewport as a data URL.
-   * Uses BabylonJS render-target screenshot for consistent quality.
+   * Capture the current view as a data URL, offscreen at any size: tiled,
+   * so 8K and beyond are not bound by the GPU's texture limit, and each pixel
+   * the mean of `samples` jittered renders — anti-aliasing, plus converged
+   * ambient occlusion and soft shadows when the viewport shows them (see
+   * {@link captureImage} for the defaults).
    *
    * `autoCrop` trims the output to the tight bounding box of non-transparent
    * pixels and implies `transparentBackground: true` (the alpha channel is the
@@ -620,6 +621,7 @@ export class MolvisApp implements App {
   public async screenshot(options?: {
     width?: number;
     height?: number;
+    samples?: number;
     transparentBackground?: boolean;
     format?: "png" | "webp";
     autoCrop?: boolean;
@@ -631,42 +633,39 @@ export class MolvisApp implements App {
     const format = options?.format ?? "png";
     const autoCrop = options?.autoCrop ?? false;
     const transparent = autoCrop || (options?.transparentBackground ?? false);
-    const savedAlpha = this._world.scene.clearColor.a;
-
-    if (transparent) {
-      this._world.scene.clearColor.a = 0;
+    const camera = this._world.scene.activeCamera;
+    if (!camera) {
+      throw new Error("Cannot capture screenshot without an active camera");
     }
-
-    try {
-      const activeCamera = this._world.scene.activeCamera;
-      if (!activeCamera) {
-        throw new Error("Cannot capture screenshot without an active camera");
-      }
-      const raw = await Tools.CreateScreenshotUsingRenderTargetAsync(
-        this._engine,
-        activeCamera,
-        { width, height },
-        "image/png",
-        4, // MSAA samples: the offscreen target is not the antialiased canvas
-        true,
-      );
-      const needsPostProcess = autoCrop || format !== "png";
-      if (!needsPostProcess) return raw;
-
-      const mimeType = format === "webp" ? "image/webp" : "image/png";
-      if (autoCrop) {
-        return await cropToContent(raw, {
-          padding: options?.cropPadding ?? 8,
-          mimeType,
-          quality: options?.quality ?? 0.92,
-        });
-      }
-      return await reencodeImage(raw, mimeType, options?.quality ?? 0.92);
-    } finally {
-      if (transparent) {
-        this._world.scene.clearColor.a = savedAlpha;
-      }
+    const effects = this.settings.getEffects();
+    const terms = { ao: effects.ssao, shadows: effects.shadows };
+    const image = await captureImage(
+      {
+        scene: this._world.scene,
+        camera,
+        objects: () => this.objects.objects,
+        occlusion:
+          terms.ao || terms.shadows
+            ? { renderer: this._world.occlusionRenderer(), terms }
+            : null,
+      },
+      {
+        width,
+        height,
+        samples: options?.samples,
+        transparent,
+      },
+    );
+    const mimeType = format === "webp" ? "image/webp" : "image/png";
+    const quality = options?.quality ?? 0.92;
+    if (autoCrop) {
+      return await cropToContent(encodeImage(image), {
+        padding: options?.cropPadding ?? 8,
+        mimeType,
+        quality,
+      });
     }
+    return encodeImage(image, mimeType, quality);
   }
 
   /**

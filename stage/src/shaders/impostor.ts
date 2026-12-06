@@ -127,6 +127,10 @@ vec3 linearToSrgb(vec3 c) {
 
 void main() {
     if (vColor.a < 0.01) discard;
+    #ifdef GBUFFER
+    // Only opaque geometry occludes and receives occlusion.
+    if (vColor.a < 0.99) discard;
+    #endif
     // Map uv [0,1] -> [-1,1]
     vec2 coord = vUV * 2.0 - 1.0;
 
@@ -188,6 +192,11 @@ void main() {
     // Normal Rendering
     // View-space normal consistent with P
     vec3 normal = normalize(P - vSphereCenter);
+    #ifdef GBUFFER
+    // View-space normal and depth for ambient occlusion and shadows.
+    gl_FragColor = vec4(normal, P.z);
+    return;
+    #endif
 
     // Lighting vectors in VIEW space
     vec3 L = normalize(lightDir);
@@ -465,6 +474,9 @@ bool intersectFiniteCylinder(
 
 void main() {
     if (vColor0.a < 0.01) discard;
+    #ifdef GBUFFER
+    if (vColor0.a < 0.99 || vColor1.a < 0.99) discard;
+    #endif
     // Ray from camera (origin) through this fragment position in view space.
     vec3 D = normalize(vPosView);
     vec3 A = normalize(vDirView);
@@ -517,6 +529,10 @@ void main() {
 
     // Normal Rendering
     vec3 normal = normalize(bestNormal);
+    #ifdef GBUFFER
+    gl_FragColor = vec4(normal, P.z);
+    return;
+    #endif
 
     // Lighting vectors in VIEW space
     vec3 L = normalize(lightDir);

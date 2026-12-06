@@ -300,6 +300,17 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
         min: 0,
         unit: "px",
       },
+      samples: {
+        kind: "number",
+        label: "Samples",
+        description:
+          "Jittered renders averaged per pixel offscreen; null: 4, or 16 with occlusion",
+        default: null,
+        nullable: true,
+        integer: true,
+        min: 1,
+        max: 256,
+      },
     },
     run: (app, p) => {
       const options = {
@@ -307,6 +318,7 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
         transparent: p.transparent ?? undefined,
         axes: p.axes,
         cropMargin: p.crop_margin,
+        samples: p.samples ?? undefined,
       };
       let command: TakeSnapshotCommand;
       try {

@@ -262,7 +262,8 @@ interface MolvisSetting {
     outlineEnabled: boolean;
     atomOutline: number;
     bondOutline: number;
-    ssao: boolean;
+    ssao: boolean; // ambient occlusion of atoms and bonds
+    shadows: boolean; // soft shadows from the key light
     dof: boolean;
   };
   graphics: {

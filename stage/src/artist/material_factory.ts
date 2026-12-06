@@ -1,6 +1,7 @@
 import {
   Color3,
   Engine,
+  type Matrix,
   type Mesh,
   type Scene,
   ShaderMaterial,
@@ -14,7 +15,7 @@ import {
   type ImpostorTarget,
 } from "./material_spec";
 
-type ImpostorMaterialHost = {
+export type ImpostorMaterialHost = {
   styleManager: Pick<MolvisApp["styleManager"], "getMaterial">;
   settings: Pick<MolvisApp["settings"], "getLighting" | "getEffects">;
   config: Pick<MolvisApp["config"], "useRightHandedSystem">;
@@ -32,12 +33,12 @@ export function createImpostorMaterial(
   target: ImpostorTarget,
   scene: Scene,
   app: ImpostorMaterialHost,
-  options: { far?: boolean } = {},
+  variant?: ImpostorVariant,
 ): ShaderMaterial {
   const spec = getImpostorMaterialSpec(target);
 
   const material = new ShaderMaterial(
-    options.far ? farMaterialName(target) : spec.materialName,
+    variant ? variantMaterialName(target, variant) : spec.materialName,
     scene,
     {
       vertex: spec.shaderName,
@@ -46,35 +47,63 @@ export function createImpostorMaterial(
     {
       attributes: spec.attributes,
       uniforms: spec.uniforms,
-      needAlphaBlending: true,
-      defines: options.far ? ["#define FAR_LOD"] : [],
+      // The G-buffer stores depth in alpha: blending would corrupt it.
+      needAlphaBlending: variant !== "gbuffer",
+      defines: variant ? [VARIANT_DEFINES[variant]] : [],
     },
   );
 
   material.backFaceCulling = false;
-  material.alphaMode = Engine.ALPHA_COMBINE;
+  material.alphaMode =
+    variant === "gbuffer" ? Engine.ALPHA_DISABLE : Engine.ALPHA_COMBINE;
   material.disableDepthWrite = false;
   material.forceDepthWrite = true;
 
   syncImpostorMaterialUniforms(material, scene, target, app);
 
+  // Straight to the bound effect: Babylon notifies onBind after it uploaded
+  // the material's stored uniforms (and skips that for the next mesh of the
+  // same material), so stored values would reach the draw after this one —
+  // a capture that sets a tile projection would render the previous one.
   material.onBindObservable.add(() => {
-    syncImpostorMaterialUniforms(material, scene, target, app);
+    const effect = material.getEffect();
+    if (effect) syncImpostorMaterialUniforms(effect, scene, target, app);
   });
 
   return material;
 }
 
 /**
- * The distant-LOD variant's name: same uniforms and buffers, no per-pixel
- * depth, outline or specular (see `FAR_LOD` in the impostor shaders).
+ * Variants of an impostor material — same uniforms and buffers:
+ * - `far`: the distant LOD, without per-pixel depth, outline or specular
+ *   (`FAR_LOD` in the impostor shaders);
+ * - `gbuffer`: writes the view-space normal and depth of opaque surfaces,
+ *   for ambient occlusion and shadows (`GBUFFER`).
  */
-export function farMaterialName(target: ImpostorTarget): string {
-  return `${getImpostorMaterialSpec(target).materialName}_far`;
+export type ImpostorVariant = "far" | "gbuffer";
+
+const VARIANT_DEFINES: Record<ImpostorVariant, string> = {
+  far: "#define FAR_LOD",
+  gbuffer: "#define GBUFFER",
+};
+
+export function variantMaterialName(
+  target: ImpostorTarget,
+  variant: ImpostorVariant,
+): string {
+  return `${getImpostorMaterialSpec(target).materialName}_${variant}`;
+}
+
+/** Where impostor uniforms go: a material's stored values or a bound effect. */
+interface UniformSink {
+  setFloat(name: string, value: number): unknown;
+  setMatrix(name: string, value: Matrix): unknown;
+  setColor3(name: string, value: Color3): unknown;
+  setVector3(name: string, value: Vector3): unknown;
 }
 
 export function syncImpostorMaterialUniforms(
-  material: ShaderMaterial,
+  material: UniformSink,
   scene: Scene,
   target: ImpostorTarget,
   app: ImpostorMaterialHost,
@@ -111,19 +140,25 @@ function shadingModeValue(mode: ShadingMode): number {
 }
 
 function applyLightingUniforms(
-  material: ShaderMaterial,
+  material: UniformSink,
   app: ImpostorMaterialHost,
 ): void {
   const lighting = app.settings.getLighting();
-  const zDir = app.config.useRightHandedSystem
-    ? -lighting.lightDir[2]
-    : lighting.lightDir[2];
-
-  TMP_LIGHT_DIR.set(lighting.lightDir[0], lighting.lightDir[1], zDir);
-
-  material.setVector3("lightDir", TMP_LIGHT_DIR);
+  material.setVector3("lightDir", viewLightDirection(app, TMP_LIGHT_DIR));
   material.setFloat("lightAmbient", lighting.ambient);
   material.setFloat("lightDiffuse", lighting.diffuse);
+}
+
+/**
+ * The key light's direction in view space (towards the light), as the
+ * impostor shaders and the occlusion pass light with it.
+ */
+export function viewLightDirection(
+  app: Pick<ImpostorMaterialHost, "settings" | "config">,
+  out = new Vector3(),
+): Vector3 {
+  const [x, y, z] = app.settings.getLighting().lightDir;
+  return out.set(x, y, app.config.useRightHandedSystem ? -z : z);
 }
 
 /**

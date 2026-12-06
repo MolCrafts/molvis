@@ -280,7 +280,8 @@ interface ScreenshotDialogProps {
 }
 
 const MIN_DIM = 16;
-const MAX_DIM = 8192;
+// Captures render in tiles, so the GPU texture limit does not cap them.
+const MAX_DIM = 16384;
 const AUTO_CROP_PADDING = 8;
 /** Default output aspect ratio (width / height). */
 const DEFAULT_ASPECT = 4 / 3;

@@ -190,6 +190,17 @@ write_video([png_bytes, ...], "out.mp4", fps=24)
 The page's screenshot dialog uses the same capture path and adds resampling,
 alpha-bounds cropping and DPI metadata for publication figures.
 
+An offscreen capture (`axes=False`) is rendered in tiles, so its size is not
+limited by the GPU's largest texture: a 7680 × 4320 image is four tiles. Each
+pixel is the mean of `samples` renders jittered inside it — anti-aliasing,
+and, when ambient occlusion or soft shadows are on, a converged occlusion
+term (the viewport refines the same terms over still frames). The default is
+4 samples, or 16 with occlusion; pass more for a cleaner print:
+
+```python
+png = mv.snapshot(axes=False, scale=4, samples=32)
+```
+
 Two constraints are worth knowing before scripting captures in a page:
 
 - **Capture is one frame behind an un-awaited change.** Anything that mutates

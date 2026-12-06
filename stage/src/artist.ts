@@ -32,8 +32,8 @@ import { LabelRenderer } from "./artist/label_renderer";
 import {
   compileShaderMaterial,
   createImpostorMaterial,
-  farMaterialName,
   syncImpostorMaterialUniforms,
+  variantMaterialName,
 } from "./artist/material_factory";
 import {
   getImpostorMaterialSpec,
@@ -1377,15 +1377,13 @@ export class Artist {
     // mesh that defaults to MAX_VALUE — surface, ribbon, halo, etc.
     mesh.alphaIndex = 1;
     // Large layers draw through spatial chunks (culling, distant LOD).
-    new ImpostorChunks(mesh, target, () => {
-      const far = scene.getMaterialByName(farMaterialName(target));
-      return (
-        far ??
-        createImpostorMaterial(target, scene, this.object.services, {
-          far: true,
-        })
-      );
-    });
+    new ImpostorChunks(
+      mesh,
+      target,
+      () =>
+        scene.getMaterialByName(variantMaterialName(target, "far")) ??
+        createImpostorMaterial(target, scene, this.object.services, "far"),
+    );
     return mesh;
   }
 

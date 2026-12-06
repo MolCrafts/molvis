@@ -1510,6 +1510,14 @@
             "title": "Crop margin",
             "description": "Crop to the content with this margin; null keeps all",
             "default": null
+          },
+          "samples": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 256,
+            "title": "Samples",
+            "description": "Jittered renders averaged per pixel offscreen; null: 4, or 16 with occlusion",
+            "default": null
           }
         },
         "additionalProperties": false

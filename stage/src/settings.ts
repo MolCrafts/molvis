@@ -26,7 +26,10 @@ export interface EffectsSettings {
   readonly outlineEnabled: boolean;
   readonly atomOutline: number;
   readonly bondOutline: number;
+  /** Ambient occlusion of atoms and bonds. */
   readonly ssao: boolean;
+  /** Soft shadows of atoms and bonds from the key light. */
+  readonly shadows: boolean;
   readonly dof: boolean;
 }
 
@@ -94,6 +97,7 @@ export const DEFAULT_SETTING: MolvisSetting = {
     atomOutline: 0,
     bondOutline: 0,
     ssao: false,
+    shadows: false,
     dof: false,
   },
   graphics: {
@@ -293,7 +297,7 @@ export class Settings {
       if (!Object.hasOwn(DEFAULT_SETTING.effects, key))
         throw new Error(`Unknown effect '${key}'`);
     const next = { ...base, ...input };
-    for (const key of ["outlineEnabled", "ssao", "dof"] as const)
+    for (const key of ["outlineEnabled", "ssao", "shadows", "dof"] as const)
       if (typeof next[key] !== "boolean")
         throw new Error(`${key} must be boolean`);
     for (const key of ["atomOutline", "bondOutline"] as const)
@@ -531,10 +535,11 @@ export function defaultMolvisSettings(
     | undefined;
   const { ssao, dof, shadows, bloom, ssr, postProcessing, ...graphics } =
     legacyGraphics ?? {};
-  if (shadows || bloom || ssr || postProcessing)
-    throw new Error("Shadows, bloom, SSR and postProcessing are not supported");
+  if (bloom || ssr || postProcessing)
+    throw new Error("Bloom, SSR and postProcessing are not supported");
   base.effects = Settings.resolveEffects({
     ...(ssao === undefined ? {} : { ssao }),
+    ...(shadows === undefined ? {} : { shadows }),
     ...(dof === undefined ? {} : { dof }),
     ...settings.effects,
   });

@@ -545,7 +545,22 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       headless 验证 12.5 万原子：拾取 15 点全部回投到点击像素 1 px 内，高亮经块正确显示，远近 LOD 画面一致。
       测试 `artist/impostor_chunks.test.ts`、`artist/atom_instances.test.ts`、`impostor_index_maps.test.ts`、
       `artist/slot_rows.test.ts`、`picker.test.ts`。
-- [ ] 渐进累积渲染（AO、软阴影、超采样）+ 分块超大截图；修正 impostor 的 SSAO 深度来源。
+- [x] 渐进累积渲染（AO、软阴影、超采样）+ 分块超大截图；修正 impostor 的 SSAO 深度来源。
+      ——删除 Babylon SSAO2：它读的是 billboard 四边形的深度，看不到 impostor 光线求交出的真实球面/圆柱面。
+      现由 impostor 的 `gbuffer` 材质变体（`#define GBUFFER`，不透明、无混合）把求交得到的视空间法线与视空间 z
+      写入浮点 G-buffer（`render/gbuffer.ts`，按拾取层与分块绘制），`OcclusionRenderer`（`render/occlusion.ts`、
+      `shaders/occlusion.ts`）从它计算一次带噪样本：12 个半球 AO 采样 + 沿抖动光方向 24 步屏幕空间光线步进的
+      软阴影，核旋转与光抖动随样本序号变化。视口（`OcclusionPass`）每帧累积一个样本到逐像素滑动均值（最多 64），
+      相机移动或像素深度变化时重启，作为相机首个后处理在线性空间合成；新开关 `effects.shadows`（页面 "Soft
+      shadows"，旧 `graphics.shadows` 映射过来）。截图走 `captureImage`（`render/capture.ts`）：按 ≤4096 px 分块，
+      每块是 Halton 抖动的 `samples` 次渲染均值（默认 4，开遮蔽时 16），强制近距 LOD；开遮蔽时每块多渲 256 px
+      保护带，避免块边缘缺遮挡物产生接缝。分块投影、抖动、写回为纯函数（`render/capture_plan.ts`）。
+      `snapshot.take` 与 Python `snapshot`/`capture` 新增 `samples`（1–256，仅 `axes=False`）；页面截图上限
+      提到 16384。顺带修复：impostor 材质在 `onBind` 里 `setFloat`/`setMatrix` 的值要到下一次绑定才上传
+      （现直接写入已绑定 effect）。实测：2627 原子团簇 AO/阴影使内部明显变暗；7680×4320 截图（4 块、
+      遮蔽 + 16 样本）5.5 s、无接缝；12.5 万原子回归检查拾取仍在 1 px 内。测试 `render/capture_plan.test.ts`、
+      `artist/material_factory.test.ts`、`settings.test.ts`、`commands/snapshot.test.ts`、
+      `python/tests/test_snapshot.py`。
 - [x] headless 在有 GPU 时使用 GPU。
       ——`python/src/molvis/headless.py` 不再强制 `--use-angle=swiftshader`：默认 `gpu="auto"` 用完整 Chromium 的
       headless 模式（`channel="chromium"`，headless shell 无 GPU 进程）并保留 `--enable-unsafe-swiftshader` 作回退；

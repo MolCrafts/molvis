@@ -13,6 +13,7 @@
  */
 
 import { installWorkloadHandler } from "@molcrafts/molvis-core/workload";
+import { buildMolecularSurface } from "../algo/surface/molecular_surface_build";
 import { runAnalysisJob } from "../analysis/job_runner";
 import { runOptimizeJob } from "../optimize/job_runner";
 import { optimizeResultTransferList } from "../optimize/protocol";
@@ -81,6 +82,19 @@ export function installComputeWorker(): void {
         // the payload is structured-cloned, i.e. copied once (RDF series are
         // `nBins` floats; the MSD series is `nAtoms` floats per frame).
         return { result: { kind: "analysis", result } };
+      }
+
+      if (job.kind === "surface") {
+        // One WASM call per stage, so a cancel lands between jobs, not
+        // inside one: the host stops waiting the moment it fires.
+        // Copied, not transferred: a mesh array that views WASM memory
+        // would detach the worker's whole heap.
+        return {
+          result: {
+            kind: "surface",
+            result: buildMolecularSurface(job.payload),
+          },
+        };
       }
 
       throw new Error(

@@ -1,4 +1,5 @@
 import type { DataSource } from "../pipeline/data_source";
+import { PipelineCancelledError } from "../pipeline/pipeline";
 import { MolecularObject, type SceneServices } from "./molecular_object";
 
 /** One atom of one object: the scene-wide identity of an atom. */
@@ -46,7 +47,12 @@ export class MolecularScene {
   async load(name: string, source: DataSource): Promise<MolecularObject> {
     const object = this.create(name);
     await object.addSource(source);
-    await object.render();
+    try {
+      await object.render();
+    } catch (error) {
+      // A render started meanwhile superseded this one and presents.
+      if (!(error instanceof PipelineCancelledError)) throw error;
+    }
     return object;
   }
 

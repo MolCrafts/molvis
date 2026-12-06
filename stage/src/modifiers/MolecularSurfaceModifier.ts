@@ -43,31 +43,14 @@ import { AtomSpecies } from "@molcrafts/molvis-core";
  * surface is opt-in Visualization.
  */
 
-import {
-  alphaShape,
-  atomRadii,
-  Box,
-  Cell,
-  cellCaps,
-  type Frame,
-  GaussianDensity,
-  type GaussianDensityResult,
-  gradientNormals,
-  hullSurface,
-  labelPores,
-  SurfaceMesh as MolrsSurfaceMesh,
-  majorityClasses,
-  marchingCubes,
-  type SolventField,
-  SolventSurface,
-  VoxelGrid,
-  vertexPores,
-} from "@molcrafts/molvis-core/molrs";
-import {
-  primaryPart,
-  type SurfaceMesh,
-  surfaceMeshOf,
-} from "../algo/surface_mesh";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type {
+  AtomInput,
+  SurfaceCell,
+  SurfaceReport,
+} from "../algo/surface/molecular_surface_build";
+import { buildSurfaceOnWorker } from "../algo/surface/surface_worker_client";
+import { primaryPart } from "../algo/surface_mesh";
 import { viewAtomCoords } from "../io/atom_coords";
 import { DrawSurfaceModifier } from "../pipeline/draw_surface";
 import {
@@ -111,36 +94,6 @@ export {
   type SurfaceDomain,
   type SurfacePhase,
 } from "./molecular_surface_params";
-
-/** The solvent family: van der Waals, solvent-accessible, solvent-excluded. */
-type SolventSurfaceMode = "vdw" | "sas" | "ses";
-
-/**
- * Delaunay runs on the main thread and costs about 2.8 s at this size on a
- * current laptop, rising steeply after; past it the freeze reads as a hang.
- * Measured on a uniform random cloud at protein density.
- */
-export const MAX_ALPHA_SHAPE_ATOMS = 20_000;
-
-/** What a builder hands back for meshing. */
-/** A scalar field on its grid; the grid is owned and freed by the caller. */
-interface SurfaceField {
-  grid: VoxelGrid;
-  values: Float64Array;
-  isovalue: number;
-  /** A void surface's solid field (positive inside the material). */
-  solidValues?: Float64Array;
-  /** A void surface's probe-centre field (≤ 0 where a centre fits). */
-  centres?: Float64Array;
-}
-
-interface AtomInput {
-  /** Interleaved xyz, Å. */
-  positions: Float64Array;
-  count: number;
-  /** Atomic numbers, 0 for an unknown species; absent without species. */
-  numbers?: Uint8Array;
-}
 
 export class MolecularSurfaceModifier
   extends BaseModifier
@@ -238,7 +191,12 @@ export class MolecularSurfaceModifier
     return atoms !== undefined && atoms.nRows > 0;
   }
 
-  apply(input: Frame, ctx: PipelineContext): Frame {
+  /**
+   * Builds the surface on the shared compute worker, so marching cubes or a
+   * Delaunay tetrahedralisation never blocks the UI; the pipeline's signal
+   * cancels it.
+   */
+  async apply(input: Frame, ctx: PipelineContext): Promise<Frame> {
     const atoms = input.has("atoms") ? input.get("atoms") : undefined;
     if (!atoms || atoms.nRows === 0) return input;
 
@@ -274,416 +232,42 @@ export class MolecularSurfaceModifier
       return input;
     }
 
-    const algorithm = this._algorithm;
-    try {
-      const mesh = isMeshAlgorithm(algorithm)
-        ? this.buildMeshAlgorithm(algorithm, atomInput)
-        : this.buildFieldMesh(algorithm, atomInput, input);
-      ctx.outputs.surfaces.set(this.id, mesh ? primaryPart(mesh) : []);
-    } catch (err) {
-      this._lastReport = { ...EMPTY_REPORT, degenerate: true };
-      logger.warn("[Molecular surface] compute failed", err as Error);
-      ctx.outputs.surfaces.set(this.id, []);
-    }
+    const { mesh, report } = await buildSurfaceOnWorker(
+      {
+        algorithm: this._algorithm,
+        solvent: this._solvent,
+        gaussian: this._gaussian,
+        alpha: this._alpha,
+        atoms: atomInput,
+        box: this._solvent.domain === "cell" ? surfaceCellOf(input) : null,
+      },
+      ctx.signal,
+    );
+    this._lastReport = report;
+    ctx.outputs.surfaces.set(this.id, mesh ? primaryPart(mesh) : []);
     return input;
   }
+}
 
-  /**
-   * Field algorithms mesh their own level set. Marching cubes runs here
-   * rather than in the renderer so that every algorithm hands the draw step
-   * the same thing — triangles — whatever it did upstream.
-   */
-  private buildFieldMesh(
-    algorithm: Exclude<SurfaceAlgorithm, MeshAlgorithm>,
-    atoms: AtomInput,
-    frame: Frame,
-  ): SurfaceMesh | null {
-    const field =
-      algorithm === "gaussian"
-        ? this.buildGaussianField(atoms)
-        : this.buildSolventField(atoms, algorithm, frame);
-    if (!field) return null;
-    const { grid } = field;
-    try {
-      // An atom-AABB grid is free, where a boundary-wrapping pass would seam
-      // the surface across empty space; a cell grid wraps.
-      const mesh = marchingCubes(
-        field.values,
-        grid.shape,
-        grid.cell(),
-        grid.origin,
-        field.isovalue,
-        grid.periodic,
-      );
-      if (!grid.periodic) {
-        try {
-          return surfaceMeshOf(mesh);
-        } finally {
-          mesh.free();
-        }
-      }
-      return this.finishCellMesh(mesh, field);
-    } finally {
-      grid.free();
-    }
-  }
-
-  /**
-   * On a cell: smooth normals from the field, caps on the cut faces, and —
-   * for a void surface painted by pore — the pore labels and their report.
-   * Takes ownership of `mesh`.
-   */
-  private finishCellMesh(
-    mesh: MolrsSurfaceMesh,
-    field: SurfaceField,
-  ): SurfaceMesh {
-    const { grid } = field;
-    mesh.setNormals(gradientNormals(mesh, grid, field.values));
-    let merged = mesh;
-    if (this._solvent.caps) {
-      const caps = cellCaps(grid, field.values, field.isovalue);
-      if (!caps.isEmpty) {
-        merged = MolrsSurfaceMesh.merge(mesh, caps);
-        mesh.free();
-      }
-      caps.free();
-    }
-    try {
-      if (field.solidValues && field.centres) {
-        this.paintPores(merged, field, field.solidValues, field.centres);
-      }
-      return surfaceMeshOf(merged);
-    } finally {
-      merged.free();
-    }
-  }
-
-  /**
-   * Pores are the connected parts of the probe-centre region: a probe gets
-   * through where its centre can. Their volumes are centre volumes (Zeo++'s
-   * accessible volume); the swept void is reported beside them. With
-   * `colorBy: "spanning"`, classes paint spanning pores apart from cavities.
-   */
-  private paintPores(
-    mesh: MolrsSurfaceMesh,
-    field: SurfaceField,
-    solidValues: Float64Array,
-    centres: Float64Array,
-  ): void {
-    const { grid } = field;
-    const pores = labelPores(grid, centres, 0);
-    const volumes = pores.volumes();
-    const dimensions = pores.dimensions();
-    const labels = pores.labels();
-    const accessibleFraction = pores.voidFraction;
-    pores.free();
-
-    let swept = 0;
-    for (const v of solidValues) if (v <= 0) swept++;
-    const steps = grid.steps;
-    const cellVolume = grid.voxelCount * steps[0] * steps[1] * steps[2];
-    const accessible = volumes.reduce((sum, v) => sum + v, 0);
-    const largest = volumes.length > 0 ? volumes[0] : 0;
-    let spanning = 0;
-    volumes.forEach((v, p) => {
-      if (dimensions[p] > 0) spanning += v;
-    });
-    this._lastReport = {
-      ...(this._lastReport ?? EMPTY_REPORT),
-      pores: {
-        probeRadius: this._solvent.probeRadius,
-        voidFraction: swept / grid.voxelCount,
-        accessibleFraction,
-        count: volumes.length,
-        largestVolumeFraction: largest / cellVolume,
-        largestShareOfAccessible: accessible > 0 ? largest / accessible : 0,
-        largestDimension: dimensions.length > 0 ? dimensions[0] : 0,
-        spanningVolumeFraction: spanning / cellVolume,
-      },
-    };
-    if (this._solvent.colorBy !== "spanning") return;
-    const owner = vertexPores(
-      mesh,
-      grid,
-      field.values,
-      labels,
-      this._solvent.probeRadius,
-    );
-    const raw = Int8Array.from(owner, (p) =>
-      p < 0 ? -1 : dimensions[p] > 0 ? 0 : 1,
-    );
-    mesh.setClasses(majorityClasses(mesh, raw, PORE_SMOOTHING_A));
-  }
-
-  private buildMeshAlgorithm(
-    algorithm: MeshAlgorithm,
-    atoms: AtomInput,
-  ): SurfaceMesh | null {
-    return algorithm === "alpha"
-      ? this.buildAlphaShape(atoms)
-      : this.buildHull(atoms);
-  }
-
-  private buildAlphaShape(atoms: AtomInput): SurfaceMesh | null {
-    if (atoms.count > MAX_ALPHA_SHAPE_ATOMS) {
-      this._lastReport = {
-        ...EMPTY_REPORT,
-        degenerate: true,
-        triangleCount: 0,
-        tooManyAtoms: atoms.count,
-      };
-      logger.warn(
-        `[Molecular surface] alpha shape needs a Delaunay tetrahedralisation; ${atoms.count} atoms exceeds the ${MAX_ALPHA_SHAPE_ATOMS} limit`,
-      );
-      return null;
-    }
-    const shape = alphaShape(
-      atoms.positions,
-      this._alpha.probeRadius,
-      Math.max(0, Math.floor(this._alpha.smoothing)),
-    );
-    const mesh = shape.mesh();
-    shape.free();
-    return this.reportMesh(
-      mesh,
-      false,
-      "no tetrahedron survived the alpha filter; raise the probe radius",
-    );
-  }
-
-  private buildHull(atoms: AtomInput): SurfaceMesh | null {
-    const numbers = atoms.numbers ?? new Uint8Array(atoms.count);
-    const radii = atomRadii(numbers, "tkatchenko", this._solvent.radiusScale);
-    return this.reportMesh(
-      hullSurface(atoms.positions, radii),
-      numbers.includes(0),
-      "atoms do not span a volume; convex hull has nothing to enclose",
-    );
-  }
-
-  /** Report a point-set mesh and take it out of WASM; `null` when empty. */
-  private reportMesh(
-    mesh: MolrsSurfaceMesh,
-    usedFallbackRadius: boolean,
-    emptyWarning: string,
-  ): SurfaceMesh | null {
-    try {
-      this._lastReport = {
-        ...EMPTY_REPORT,
-        usedFallbackRadius,
-        degenerate: mesh.isEmpty,
-        triangleCount: mesh.triangleCount,
-      };
-      if (mesh.isEmpty) {
-        logger.warn(`[Molecular surface] ${emptyWarning}`);
-        return null;
-      }
-      return surfaceMeshOf(mesh);
-    } finally {
-      mesh.free();
-    }
-  }
-
-  private buildSolventField(
-    atoms: AtomInput,
-    mode: SolventSurfaceMode,
-    frame: Frame,
-  ): SurfaceField | null {
-    const onCell = this._solvent.domain === "cell";
-    const box = onCell ? frame.box : undefined;
-    if (onCell && !box) {
-      this._lastReport = { ...EMPTY_REPORT, degenerate: true };
-      logger.warn(
-        '[Molecular surface] domain "cell" needs a periodic orthorhombic box: the frame has no box',
-      );
-      return null;
-    }
-    const surface = new SolventSurface(
-      mode,
-      this._solvent.resolution,
-      this._solvent.probeRadius,
-      this._solvent.radiusScale,
-      this._solvent.radiusSet,
-    );
-    let field: SolventField;
-    try {
-      field = box
-        ? surface.computeOnCell(atoms.positions, atoms.numbers, box)
-        : surface.compute(atoms.positions, atoms.numbers);
-    } finally {
-      surface.free();
-      box?.free();
-    }
-    try {
-      return this.readSolventField(field);
-    } finally {
-      field.free();
-    }
-  }
-
-  private readSolventField(field: SolventField): SurfaceField {
-    const missing = field.missingRadii();
-    if (missing.length > 0) {
-      logger.warn(
-        `[Molecular surface] no ${this._solvent.radiusSet} radius for ${missing.join(", ")}; used the Spacefill radius`,
-      );
-    }
-    const grid = field.grid;
-    const values = field.values();
-    this._lastReport = {
-      ...EMPTY_REPORT,
-      shape: shapeOf(grid),
-      spacing: grid.spacing,
-      resolutionClamped: grid.clamped,
-      usedFallbackRadius: field.usedFallbackRadius,
-    };
-    const voidPhase = grid.periodic && this._solvent.phase === "void";
+/**
+ * The frame's cell as plain arrays, or `null` without one. `frame.box` is a
+ * getter clone, freed here with its arrays.
+ */
+function surfaceCellOf(frame: Frame): SurfaceCell | null {
+  const box = frame.box;
+  if (!box) return null;
+  const h = box.h();
+  const origin = box.origin();
+  try {
+    const pbc = box.pbc();
     return {
-      grid,
-      values: voidPhase ? values.map((v) => -v) : values,
-      // The solvent envelopes are defined by their radii, not by a threshold.
-      isovalue: field.isovalue,
-      solidValues: voidPhase ? values : undefined,
-      centres: voidPhase ? field.centres() : undefined,
+      h: h.toCopy(),
+      origin: origin.toCopy(),
+      pbc: [pbc[0], pbc[1], pbc[2]],
     };
+  } finally {
+    h.free();
+    origin.free();
+    box.free();
   }
-
-  private buildGaussianField(atoms: AtomInput): SurfaceField | null {
-    const { resolution, sigma, cutoff } = this._gaussian;
-    const grid = VoxelGrid.around(
-      atoms.positions,
-      Math.max(3 * sigma, cutoff ?? 0, 1),
-      resolution,
-    );
-
-    let density: GaussianDensity | null = null;
-    let handle: GaussianDensityResult | null = null;
-    let simbox: Box | null = null;
-    let field: SurfaceField | null = null;
-    try {
-      // Same atom positions as Particles, on a non-periodic grid so the
-      // kernel never folds contributions into the crystal cell.
-      simbox = new Box(Cell.matrix(grid.cell()), grid.origin, [
-        false,
-        false,
-        false,
-      ]);
-      density = new GaussianDensity(grid.shape, sigma, cutoff ?? undefined);
-      handle = density.compute({ positions: atoms.positions, simbox });
-      const values = readGrid3(handle.toJSON());
-      if (!values) {
-        logger.warn(
-          "[Molecular surface] unexpected density payload; skip draw",
-        );
-        return null;
-      }
-      this._lastReport = {
-        ...EMPTY_REPORT,
-        shape: shapeOf(grid),
-        spacing: grid.spacing,
-        resolutionClamped: grid.clamped,
-      };
-      const isovalue = this._gaussian.isovalue ?? autoIsovalue(values.data);
-      field = { grid, values: values.data, isovalue };
-      return field;
-    } finally {
-      if (!field) grid.free();
-      handle?.free();
-      density?.free();
-      simbox?.free();
-    }
-  }
-}
-
-function shapeOf(grid: VoxelGrid): [number, number, number] {
-  const [nx, ny, nz] = grid.shape;
-  return [nx, ny, nz];
-}
-
-/** What the last run did, for the panel's derived caption and alerts. */
-export interface SurfaceReport {
-  /** Grid shape, or `null` for the algorithms that never build a grid. */
-  shape: [number, number, number] | null;
-  /** Voxel spacing in Å, or `null` when there is no grid. */
-  spacing: number | null;
-  resolutionClamped: boolean;
-  usedFallbackRadius: boolean;
-  /** True when the atoms could not span a volume, so nothing was drawn. */
-  degenerate: boolean;
-  /** Triangles drawn, for the algorithms that report a mesh directly. */
-  triangleCount: number | null;
-  /** Atom count when the run was refused for being too large; else null. */
-  tooManyAtoms: number | null;
-  /** Pores of a void surface on a cell; absent otherwise. */
-  pores?: PoreReport;
-}
-
-/** The connected pores a void surface found (fractions are of the cell). */
-export interface PoreReport {
-  /** Probe radius the void was built for, Å. */
-  probeRadius: number;
-  /** Volume the probe can sweep (the drawn void) / cell volume. */
-  voidFraction: number;
-  /** Volume where a probe centre fits / cell volume (Zeo++'s accessible volume). */
-  accessibleFraction: number;
-  /** Connected pores of the centre region, counted with the cell's periodicity. */
-  count: number;
-  /** Largest pore's centre volume / cell volume. */
-  largestVolumeFraction: number;
-  /** Largest pore's centre volume / all centre volume. */
-  largestShareOfAccessible: number;
-  /** Largest pore's spanning dimension: 0 closed, 1 channel, 2 sheet, 3 network. */
-  largestDimension: number;
-  /** Volume of every pore that spans the cell in ≥ 1 direction / cell volume. */
-  spanningVolumeFraction: number;
-}
-
-const EMPTY_REPORT: SurfaceReport = {
-  shape: null,
-  spacing: null,
-  resolutionClamped: false,
-  usedFallbackRadius: false,
-  degenerate: false,
-  triangleCount: null,
-  tooManyAtoms: null,
-};
-
-/**
- * Radius, Å, of the majority vote that cleans pore classes on a void surface:
- * small enough to keep a real pocket beside a channel, large enough to drop
- * the specks grid rounding leaves where two pores' swept spheres meet.
- */
-const PORE_SMOOTHING_A = 0.6;
-
-interface Grid3 {
-  data: Float64Array;
-  shape: [number, number, number];
-}
-
-/**
- * Validate `GaussianDensityResult.toJSON()`: its `density` field is the
- * `nx × ny × nz` grid as `{ dim, data }`.
- */
-function readGrid3(raw: unknown): Grid3 | null {
-  if (!raw || typeof raw !== "object") return null;
-  const density = (raw as { density?: { dim?: unknown; data?: unknown } })
-    .density;
-  if (!density || typeof density !== "object") return null;
-  const { dim, data } = density;
-  if (!Array.isArray(dim) || dim.length !== 3) return null;
-  if (!Array.isArray(data) && !ArrayBuffer.isView(data)) return null;
-  return {
-    data: Float64Array.from(data as ArrayLike<number>),
-    shape: dim as [number, number, number],
-  };
-}
-
-/** A tenth of the peak: dense enough to read as a molecule, not a blob. */
-function autoIsovalue(data: Float64Array): number {
-  let maxAbs = 0;
-  for (let i = 0; i < data.length; i++) {
-    const a = Math.abs(data[i]);
-    if (a > maxAbs) maxAbs = a;
-  }
-  return maxAbs > 0 ? maxAbs * 0.1 : 0.05;
 }

@@ -25,6 +25,7 @@ import {
   isSelectionProducer,
   isTopologyChanging,
 } from "./nato_ids";
+import type { PipelineOutputs } from "./outputs";
 import { Session } from "./session";
 import { revisionOf, STYLE_CATEGORICAL, StepCache } from "./step_cache";
 import {
@@ -73,6 +74,20 @@ export interface PipelineEventMap {
   "modifier-invalid": { modifierId: string; name: string; errors: string[] };
 }
 
+/** A pipeline run was superseded by a newer one or cancelled. */
+export class PipelineCancelledError extends Error {
+  constructor() {
+    super("Pipeline run cancelled");
+    this.name = "PipelineCancelledError";
+  }
+}
+
+/** One frame's evaluation: the frame and everything else it produced. */
+export interface PipelineResult {
+  readonly frame: Frame;
+  readonly outputs: PipelineOutputs;
+}
+
 export const PipelineEvents = {
   ENTRY_ADDED: "entry-added" as const,
   ENTRY_REMOVED: "entry-removed" as const,
@@ -106,6 +121,10 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   private entries: PipelineEntry[] = [];
   /** Each step's last run, reused while its inputs are unchanged. */
   private readonly stepCache = new StepCache();
+  /** Step runs of {@link evaluate}, apart from the presented frame's. */
+  private readonly evaluationCache = new StepCache();
+  /** The presenting run in flight; a newer {@link compute} aborts it. */
+  private running: AbortController | null = null;
   /** The last composed head and what it was composed from. */
   private lastHead: { key: string; frame: Frame } | null = null;
   /** Last announced validation failure per modifier id (dedupes the event). */
@@ -351,6 +370,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       if (index >= 0) {
         this.entries.splice(index, 1);
         this.stepCache.forget(entry.id);
+        this.evaluationCache.forget(entry.id);
         removed.push(entry);
         // Tear down side-effects (camera observers, overlays, …) before
         // the instance is dropped from the pipeline.
@@ -589,8 +609,10 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   }
 
   /**
-   * Compute the augment-composed frame at `frameIndex` and apply all enabled
-   * non-source modifiers in array order.
+   * Compute and present the frame at `frameIndex`: every enabled step in
+   * {@link executionOrder}, draws included. The newest call wins — starting
+   * one aborts the run in flight, which rejects with
+   * {@link PipelineCancelledError} before it paints anything more.
    *
    * Pass `precomposed` to skip a second compose when the caller already
    * ran {@link composeHead} (playback classification).
@@ -601,22 +623,87 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     changeKind: FrameChangeKind = "full",
     precomposed?: Frame,
   ): Promise<Frame> {
-    let frame = precomposed ?? (await this.composeHead(frameIndex));
+    this.running?.abort();
+    const controller = new AbortController();
+    this.running = controller;
+    try {
+      const head = precomposed ?? (await this.composeHead(frameIndex));
+      const { frame, context } = await this.runSteps(head, object, {
+        frameIndex,
+        changeKind,
+        signal: controller.signal,
+        present: true,
+        cache: this.stepCache,
+      });
+      this.emit(PipelineEvents.COMPUTED, { frame, context });
+      return frame;
+    } finally {
+      if (this.running === controller) this.running = null;
+    }
+  }
 
-    // --- Phase B: apply non-DS modifiers ---
-    // Pure TransformsData modifiers (Slice, …) always run before
-    // any Draws-capable modifier, even if the user reordered the list so a
-    // transform sits after Particles. Otherwise the visual would render
-    // un-transformed coordinates and the transform would appear broken.
-    // Relative order within each group is preserved (stable partition).
-    const context = createDefaultContext(frame, object, frameIndex, changeKind);
+  /**
+   * Compute the frame at `frameIndex` without presenting it: no draw step
+   * paints, no event fires, and the presented frame keeps its cached runs.
+   * What time series, cross-frame steps and analysis panels read.
+   */
+  async evaluate(
+    frameIndex: number,
+    object: MolecularObject,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<PipelineResult> {
+    const head = await this.composeHead(frameIndex);
+    const { frame, context } = await this.runSteps(head, object, {
+      frameIndex,
+      changeKind: "full",
+      signal,
+      present: false,
+      cache: this.evaluationCache,
+    });
+    return { frame, outputs: context.outputs };
+  }
+
+  /** Abort the run in flight; it rejects with {@link PipelineCancelledError}. */
+  cancel(): void {
+    this.running?.abort();
+  }
+
+  /**
+   * Apply every enabled step to `head`. With `present` false a draw step is
+   * skipped, except that a box provider still writes its cell.
+   */
+  private async runSteps(
+    head: Frame,
+    object: MolecularObject,
+    run: {
+      frameIndex: number;
+      changeKind: FrameChangeKind;
+      signal: AbortSignal;
+      present: boolean;
+      cache: StepCache;
+    },
+  ): Promise<{ frame: Frame; context: PipelineContext }> {
+    const { frameIndex, signal, cache } = run;
+    let frame = head;
+    const context = createDefaultContext(
+      frame,
+      object,
+      frameIndex,
+      run.changeKind,
+      signal,
+    );
     const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
     const atomCount = atomsBlock?.nRows ?? 0;
 
-    const applyOrder = executionOrder(this.modifiers());
-
-    for (const modifier of applyOrder) {
+    for (const modifier of executionOrder(this.modifiers())) {
       if (!modifier.enabled) continue;
+      if (signal.aborted) throw new PipelineCancelledError();
+      if (!run.present && modifier.capabilities.has(ModifierCapability.Draws)) {
+        if (isFrameBoxProvider(modifier)) {
+          frame = (modifier as DrawBoxModifier).withFrameBox(frame);
+        }
+        continue;
+      }
 
       let scope: SelectionMask | null = null;
       if (modifier.selectionScopeId !== null) {
@@ -642,7 +729,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       // reads is unchanged (see StepCache).
       const key = modifier.capabilities.has(ModifierCapability.Draws)
         ? null
-        : this.stepCache.key(
+        : cache.key(
             modifier,
             frame,
             scope,
@@ -657,26 +744,35 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
               ? object.services.styleManager.getCategoricalStrategy()
               : null,
           );
-      const run =
-        key === null ? undefined : this.stepCache.lookup(modifier.id, key);
-      if (run) {
-        frame = this.stepCache.replay(run, context);
+      const reused = key === null ? undefined : cache.lookup(modifier.id, key);
+      if (reused) {
+        frame = cache.replay(reused, context);
       } else {
         const validation = modifier.validate(frame, context);
         if (!validation.valid) {
-          this.stepCache.forget(modifier.id);
+          cache.forget(modifier.id);
           this.announceInvalid(modifier, validation.errors ?? []);
           continue;
         }
         this.announcedInvalid.delete(modifier.id);
 
-        const before = key === null ? null : this.stepCache.snapshot(context);
-        // `await` covers both sync (Frame) and async (Promise<Frame>)
-        // returns — see Modifier.apply doc. Draw modifiers rely on this
-        // to flush shader-compile awaits before applySceneIndexToMeshes.
-        frame = await modifier.apply(frame, context);
+        const before = key === null ? null : cache.snapshot(context);
+        let output: Frame;
+        try {
+          // `await` covers both sync (Frame) and async (Promise<Frame>)
+          // returns — see Modifier.apply doc. Draw modifiers rely on this
+          // to flush shader-compile awaits before applySceneIndexToMeshes.
+          output = await modifier.apply(frame, context);
+        } catch (error) {
+          if (signal.aborted) throw new PipelineCancelledError();
+          throw error;
+        }
+        // A step that finished after its run was superseded hands back a
+        // result nobody will present; keep it out of the cache too.
+        if (signal.aborted) throw new PipelineCancelledError();
+        frame = output;
         if (key !== null && before !== null) {
-          this.stepCache.record(modifier.id, key, frame, context, before);
+          cache.record(modifier.id, key, frame, context, before);
         }
       }
 
@@ -684,9 +780,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
         context.outputs.selections.set(modifier.id, context.currentSelection);
       }
     }
-
-    this.emit(PipelineEvents.COMPUTED, { frame, context });
-    return frame;
+    return { frame, context };
   }
 
   private announceInvalid(modifier: Modifier, errors: string[]): void {
@@ -729,6 +823,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
         continue;
       }
       this.stepCache.forget(entry.id);
+      this.evaluationCache.forget(entry.id);
       try {
         entry.onRemoved?.();
       } catch (err) {

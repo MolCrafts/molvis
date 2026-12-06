@@ -1,11 +1,16 @@
 /**
  * Shared compute-worker job envelope.
  *
- * One Dedicated Worker hosts all heavy molrs workloads (optimize, analysis).
+ * One Dedicated Worker hosts all heavy molrs workloads (optimize, analysis,
+ * molecular surfaces).
  * Domain payloads stay in their own modules; this file only discriminates job
  * kinds.
  */
 
+import type {
+  SurfaceBuild,
+  SurfaceJob,
+} from "../algo/surface/molecular_surface_build";
 import type {
   AnalysisJobPayload,
   AnalysisJobProgress,
@@ -25,12 +30,14 @@ import type {
  */
 export type ComputeJob =
   | { kind: "optimize"; payload: OptimizeJobPayload }
-  | { kind: "analysis"; payload: AnalysisJobPayload };
+  | { kind: "analysis"; payload: AnalysisJobPayload }
+  | { kind: "surface"; payload: SurfaceJob };
 
 /** What a finished job answers with; `kind` echoes the job's own. */
 export type ComputeResult =
   | { kind: "optimize"; result: OptimizeJobResult }
-  | { kind: "analysis"; result: AnalysisJobResult };
+  | { kind: "analysis"; result: AnalysisJobResult }
+  | { kind: "surface"; result: SurfaceBuild };
 
 /** Anything a running job streams back before it finishes. */
 export type ComputeProgress =

@@ -17,6 +17,7 @@ function testContext(): PipelineContext {
     currentSelection: SelectionMask.all(0),
     postRenderEffects: [],
     outputs: new PipelineOutputs(),
+    signal: new AbortController().signal,
     object: stubApp,
     changeKind: "full",
   };

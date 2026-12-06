@@ -151,6 +151,16 @@ export class DrawBoxModifier extends BaseModifier {
       : null;
   }
 
+  /**
+   * The data half of this step: `input` with the manual cell, or `input`
+   * itself without one. {@link apply} paints on top of it; an evaluation
+   * that paints nothing runs only this.
+   */
+  withFrameBox(input: Frame): Frame {
+    const owned = this.createManualBox();
+    return owned ? frameWithBox(input, owned) : input;
+  }
+
   apply(input: Frame, ctx: PipelineContext): Frame {
     // Manual box is frame data first, wireframe second. Always write
     // `frame.box` when the user defined a cell — even if the box mesh is
@@ -159,8 +169,7 @@ export class DrawBoxModifier extends BaseModifier {
     // Only free a Box we constructed ourselves. `input.box` is a
     // frame-owned getter handle — free() corrupts the frame's shared box
     // data for later reads (see memory: project_molrs_handle_ownership).
-    const owned = this.createManualBox();
-    const frame = owned ? frameWithBox(input, owned) : input;
+    const frame = this.withFrameBox(input);
 
     // Visibility of this step is solely `this.enabled` + applyVisibility
     // (pipeline skips apply when disabled). No parallel "shouldDraw" gate.

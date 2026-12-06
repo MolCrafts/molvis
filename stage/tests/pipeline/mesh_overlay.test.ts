@@ -32,6 +32,7 @@ function context(frameIndex: number): PipelineContext {
     currentSelection: SelectionMask.none(0),
     postRenderEffects: [],
     outputs: new PipelineOutputs(),
+    signal: new AbortController().signal,
     frameIndex,
     object: undefined as never,
     changeKind: "full",

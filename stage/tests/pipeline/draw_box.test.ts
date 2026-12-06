@@ -30,6 +30,7 @@ function testContext(showBox = true): PipelineContext {
     currentSelection: undefined as never,
     postRenderEffects: [],
     outputs: new PipelineOutputs(),
+    signal: new AbortController().signal,
     object,
     changeKind: "full",
   } as unknown as PipelineContext;

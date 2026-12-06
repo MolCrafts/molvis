@@ -355,7 +355,15 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       上游重算但输入帧与作用域未变的步骤照样复用。数据源合成头按源帧身份记忆化，同帧重算时整条管线
       命中（`stage/tests/pipeline/pipeline_cache.test.ts`：改末级参数只重跑末级、未变不重跑、换帧全重跑、
       未作用域步骤不随上游选区重跑、`$name` 依赖与分类主题切换触发重算）。
-- [ ] compute 与 present 分离；重 compute 在 worker 中运行，可取消，最新请求优先。
+- [x] compute 与 present 分离；重 compute 在 worker 中运行，可取消，最新请求优先。
+      ——`ModifierPipeline.compute` 只在本次仍是最新请求时呈现：新调用中止进行中的运行
+      （`context.signal`），被取代的运行在下一步前以 `PipelineCancelledError` 结束、不再绘制，
+      `app.applyPipeline` 返回 `null`；`pipeline.cancel()` 供页面管线面板的“停止计算”按钮调用。
+      `pipeline.evaluate(k, object)` 只算不画（box provider 仍写入晶胞），使用独立步骤缓存，
+      不扰动当前帧。Molecular surface 的构建抽为纯函数 `algo/surface/molecular_surface_build.ts`，
+      在共享 compute worker 上作为 `surface` 作业运行，取消即放弃等待并撤销排队作业
+      （`stage/tests/pipeline/pipeline_present.test.ts`：被取代运行不绘制、evaluate 不绘制且不破坏缓存、
+      worker 表面可取消）。
 - [ ] `evaluate(frame=k)`：跨帧 modifier、时序面板、分析面板消费管线输出。
 - [x] 由 schema 自动生成 modifier 属性面板；手写面板只保留确需定制的少数。
       ——`page/src/ui/modes/view/modifiers/SchemaParamsPanel.tsx` + `SchemaParamField.tsx` 按参数种类生成

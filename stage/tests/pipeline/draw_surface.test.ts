@@ -59,6 +59,7 @@ function context(
     currentSelection: SelectionMask.none(0),
     postRenderEffects: [],
     outputs: Object.assign(new PipelineOutputs(), { surfaces: parts }),
+    signal: new AbortController().signal,
     frameIndex: 0,
     object: { artist } as never,
     changeKind: "full",

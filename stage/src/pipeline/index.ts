@@ -69,7 +69,12 @@ export {
   NATO_ALPHABET,
 } from "./nato_ids";
 // Pipeline execution
-export { ModifierPipeline, PipelineEvents } from "./pipeline";
+export {
+  ModifierPipeline,
+  PipelineCancelledError,
+  PipelineEvents,
+  type PipelineResult,
+} from "./pipeline";
 export { Session } from "./session";
 export {
   StreamDataSource,

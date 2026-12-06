@@ -1,7 +1,9 @@
 import { Vector3 } from "@babylonjs/core";
 import { toDomainUint } from "@molcrafts/molvis-core";
 import { Frame } from "@molcrafts/molvis-core/molrs";
-import { describe, expect, it } from "@rstest/core";
+import { afterEach, describe, expect, it } from "@rstest/core";
+import { setComputeRuntimeForTests } from "../../src/compute/runtime";
+import { installInProcessSurfaceHost } from "../workload_test_helpers";
 import "../setup_wasm";
 import { BALL_AND_STICK } from "../../src/artist/representation";
 import { DeleteSelectedModifier } from "../../src/modifiers/DeleteSelectedModifier";
@@ -90,6 +92,8 @@ function residuesOf(object: MolecularObject, frame: Frame, name: string) {
   return [...new Set(rows.map((row) => Number(resIds[row])))];
 }
 
+afterEach(() => setComputeRuntimeForTests(null));
+
 describe("M2 acceptance: protein and ligand as two objects", () => {
   it("draws cartoon, ball-and-stick and a pocket surface, each placed and kept", async () => {
     const scene = new MolecularScene(services());
@@ -118,6 +122,7 @@ describe("M2 acceptance: protein and ligand as two objects", () => {
       expression: "byres $near",
     });
     const pocket = new ExpressionSelectionModifier("pocket-step", "$pocket");
+    installInProcessSurfaceHost();
     const surface = new MolecularSurfaceModifier("pocket-surface");
     prot.pipeline.addModifier(pocket);
     prot.pipeline.addModifier(surface);

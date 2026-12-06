@@ -243,6 +243,13 @@ export interface PipelineContext {
   readonly outputs: PipelineOutputs;
 
   /**
+   * Aborted when a newer run supersedes this one or the pipeline is
+   * cancelled. A step that waits (a worker job) passes it on; the pipeline
+   * checks it between steps and never presents an aborted run.
+   */
+  readonly signal: AbortSignal;
+
+  /**
    * Frame index in trajectory (if applicable).
    */
   frameIndex?: number;
@@ -268,6 +275,7 @@ export function createDefaultContext(
   object: MolecularObject,
   frameIndex?: number,
   changeKind: FrameChangeKind = "full",
+  signal: AbortSignal = new AbortController().signal,
 ): PipelineContext {
   const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
   const atomCount = atomsBlock?.nRows ?? 0;
@@ -275,6 +283,7 @@ export function createDefaultContext(
     currentSelection: SelectionMask.all(atomCount),
     postRenderEffects: [],
     outputs: new PipelineOutputs(),
+    signal,
     frameIndex,
     object,
     changeKind,

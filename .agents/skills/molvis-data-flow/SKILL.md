@@ -31,6 +31,14 @@ description: Maintain MolVis source ingestion, trajectory streaming, mrec reader
   (`<step id>.<name>`, one value per frame), tables, surfaces and polyhedra
   go in `outputs`, keyed by the publishing step. Add no other side channel
   to `PipelineContext`.
+- `pipeline.compute` presents: the newest call aborts the run in flight
+  (`context.signal`), which rejects with `PipelineCancelledError` before it
+  paints; `app.applyPipeline` then returns `null`. `pipeline.evaluate(k,
+  object)` computes frame k without draws (a box provider still writes its
+  cell) and with its own step cache. Heavy steps run on the shared compute
+  worker (`compute/protocol.ts`; Molecular surface is the `surface` job,
+  built by `algo/surface/molecular_surface_build.ts`) and pass the signal
+  on.
 - Use `DType` from `stage/src/utils/dtype.ts` for column dispatch. Preserve
   concrete storage widths, domain IDs, and metadata rather than guessing types.
 - Keep derived transforms immutable. For WASM ownership, read

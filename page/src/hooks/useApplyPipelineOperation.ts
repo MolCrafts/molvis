@@ -20,7 +20,12 @@ export function useApplyPipelineOperation(
     (options?: Parameters<Molvis["applyPipeline"]>[0]) => {
       onUpdate();
       if (!app) return;
-      void run(() => app.applyPipeline(options), copy);
+      void run(async () => {
+        // `null`: the run was cancelled or superseded before it presented.
+        if ((await app.applyPipeline(options)) === null) {
+          throw new DOMException("Pipeline run cancelled", "AbortError");
+        }
+      }, copy);
     },
     [app, copy, onUpdate, run],
   );

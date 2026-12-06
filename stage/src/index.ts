@@ -45,6 +45,11 @@ export {
   gridChannels,
   hasMeshableGrid,
 } from "./algo/surface/grid_field";
+export {
+  MAX_ALPHA_SHAPE_ATOMS,
+  type PoreReport,
+  type SurfaceReport,
+} from "./algo/surface/molecular_surface_build";
 export type {
   SurfaceMesh,
   SurfacePart,
@@ -423,10 +428,8 @@ export {
   DEFAULT_SOLVENT_PARAMS,
   type GaussianSurfaceParams,
   isMeshAlgorithm,
-  MAX_ALPHA_SHAPE_ATOMS,
   type MeshAlgorithm,
   MolecularSurfaceModifier,
-  type PoreReport,
   RADIUS_SETS,
   type RadiusSet,
   type SolventSurfaceParams,
@@ -437,7 +440,6 @@ export {
   type SurfaceColoring,
   type SurfaceDomain,
   type SurfacePhase,
-  type SurfaceReport,
 } from "./modifiers/MolecularSurfaceModifier";
 export { RadiusOfGyrationModifier } from "./modifiers/RadiusOfGyrationModifier";
 export { ReplicateModifier } from "./modifiers/ReplicateModifier";
@@ -545,7 +547,12 @@ export type {
   VectorFieldProps,
 } from "./overlays/types";
 export { VectorFieldOverlay } from "./overlays/vector_field";
-export { ModifierPipeline, PipelineEvents } from "./pipeline";
+export {
+  ModifierPipeline,
+  PipelineCancelledError,
+  PipelineEvents,
+  type PipelineResult,
+} from "./pipeline";
 export { applyAutoAttach } from "./pipeline/auto_attach";
 export {
   type BondColumnMapping,

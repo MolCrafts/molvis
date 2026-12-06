@@ -42,7 +42,11 @@ import { ComputeBondsModifier } from "./modifiers/ComputeBondsModifier";
 import { SelectModifier } from "./modifiers/SelectModifier";
 import { OverlayManager } from "./overlays/overlay_manager";
 import type { AtomAnchored, Overlay } from "./overlays/types";
-import { type ModifierPipeline, PipelineEvents } from "./pipeline";
+import {
+  type ModifierPipeline,
+  PipelineCancelledError,
+  PipelineEvents,
+} from "./pipeline";
 import { DataSource, type DataSourceOptions } from "./pipeline/data_source";
 import type { PipelineEntry } from "./pipeline/entry";
 import { type Modifier, ModifierCapability } from "./pipeline/modifier";
@@ -1543,10 +1547,15 @@ export class MolvisApp implements App {
     // `MolvisApp.seekFrame`, using the cache would keep drawing frame 0
     // (topology + DCD augment looks loaded but next/play do nothing).
     this._currentFrame = this.primary.system.trajectory.currentIndex;
-    const { frame: computed, context: ctx } = await this.primary.render(
-      changeKind,
-      options?.composed,
-    );
+    let rendered: Awaited<ReturnType<MolecularObject["render"]>>;
+    try {
+      rendered = await this.primary.render(changeKind, options?.composed);
+    } catch (error) {
+      // A newer pass superseded this one; that pass presents.
+      if (error instanceof PipelineCancelledError) return null;
+      throw error;
+    }
+    const { frame: computed, context: ctx } = rendered;
     const renderTarget = computed;
     this.events.emit("frame-rendered", {
       frame: renderTarget,

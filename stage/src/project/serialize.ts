@@ -131,6 +131,7 @@ export async function serializeProject(
       background: app.getBackgroundColor(),
     },
     pipeline,
+    selections: app.primary.selections.toSaved(),
   };
 }
 

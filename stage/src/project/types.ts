@@ -18,6 +18,7 @@ import type {
   ElementPaletteId,
 } from "../artist/style_manager";
 import type { CameraPosePayload, CameraProjection } from "../camera/control";
+import type { NamedSelection } from "../scene/named_selections";
 import type { EffectsSettings, LightingSettings } from "../settings";
 export const MOLVIS_PROJECT_FORMAT = "molvis.project/v2" as const;
 
@@ -100,6 +101,11 @@ export interface MolvisProject {
   view: ProjectViewState;
   /** Pipeline in execution order; at least one DataSource entry. */
   pipeline: ProjectPipelineEntry[];
+  /**
+   * The primary object's named selections, in creation order; absent in
+   * projects saved before they were kept.
+   */
+  selections?: NamedSelection[];
 }
 
 /** The original format stored combined representation fields only. */

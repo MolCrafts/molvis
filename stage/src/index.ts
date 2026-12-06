@@ -664,7 +664,19 @@ export {
   type ObjectRender,
   type SceneServices,
 } from "./scene/molecular_object";
-export { MolecularScene } from "./scene/molecular_scene";
+export { type AtomRef, MolecularScene } from "./scene/molecular_scene";
+export {
+  type NamedSelection,
+  NamedSelections,
+  type SelectionDefinition,
+} from "./scene/named_selections";
+export {
+  type LayerPatch,
+  type LayerSpec,
+  type LayerStyle,
+  type RepresentationLayer,
+  RepresentationLayers,
+} from "./scene/representation_layers";
 export {
   type Point2D,
   pointInPolygon,

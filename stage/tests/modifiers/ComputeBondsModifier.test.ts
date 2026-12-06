@@ -11,6 +11,7 @@ import { DrawBondModifier } from "../../src/pipeline/draw_bond";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
+import { NamedSelections } from "../../src/scene/named_selections";
 
 /**
  * Build a frame from explicit per-atom coordinates and element symbols.
@@ -390,6 +391,7 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
       services: {
         styleManager: { getAtomStyle: () => ({ color: "#808080" }) },
       },
+      selections: new NamedSelections(),
     } as unknown as MolecularObject;
     await pipeline.compute(0, app);
 

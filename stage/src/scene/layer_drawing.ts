@@ -14,13 +14,17 @@ import type { MolecularObject, SceneServices } from "./molecular_object";
 import type { RepresentationLayer } from "./representation_layers";
 
 /** Rows of `frame`'s atoms a layer selects, in row order. */
-function layerRows(frame: Frame, selection: string | null): Uint32Array {
+function layerRows(
+  frame: Frame,
+  selection: string | null,
+  named: ReadonlyMap<string, SelectionMask>,
+): Uint32Array {
   if (selection === null) {
     const count = frame.get("atoms").nRows;
     return Uint32Array.from({ length: count }, (_, i) => i);
   }
   return Uint32Array.from(
-    SelectionMask.byExpression(frame, selection).getIndices(),
+    SelectionMask.byExpression(frame, selection, named).getIndices(),
   );
 }
 
@@ -76,7 +80,12 @@ export class LayerDrawing implements ArtistOwner {
       this.artist.bondMesh.setEnabled(false);
       return;
     }
-    const part = frame.subset("atoms", layerRows(frame, layer.selection));
+    const rows = layerRows(
+      frame,
+      layer.selection,
+      this.object.selections.masks(frame),
+    );
+    const part = frame.subset("atoms", rows);
     try {
       if (layer.style.color) paint(part, layer.style.color);
       // A full pass: the topology is the pass's, not a layer's.

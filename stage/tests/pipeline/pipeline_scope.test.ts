@@ -9,6 +9,7 @@ import { BaseModifier, ModifierCapability } from "../../src/pipeline/modifier";
 import { ModifierPipeline, PipelineEvents } from "../../src/pipeline/pipeline";
 import type { PipelineContext } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
+import { NamedSelections } from "../../src/scene/named_selections";
 
 function frame(): Frame {
   const frame = new Frame();
@@ -34,7 +35,9 @@ class SpyModifier extends BaseModifier {
   }
 }
 
-const mockApp = {} as MolecularObject;
+const mockApp = {
+  selections: new NamedSelections(),
+} as unknown as MolecularObject;
 
 describe("pipeline selection scopes", () => {
   it("selectionScopeId controls consumed selection", async () => {

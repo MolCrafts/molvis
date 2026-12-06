@@ -15,6 +15,11 @@ import { SelectionManager } from "../selection_manager";
 import type { Settings } from "../settings";
 import { System } from "../system";
 import { LayerDrawing } from "./layer_drawing";
+import {
+  type NamedSelection,
+  NamedSelections,
+  renameReference,
+} from "./named_selections";
 import { RepresentationLayers } from "./representation_layers";
 
 /**
@@ -70,6 +75,8 @@ export class MolecularObject implements ArtistOwner {
   readonly highlighter: Highlighter;
   /** Extra drawings of selected atoms, over the pipeline's default one. */
   readonly layers = new RepresentationLayers();
+  /** Named selections `$name` refers to in this object's expressions. */
+  readonly selections = new NamedSelections();
   private readonly drawings = new Map<string, LayerDrawing>();
 
   constructor(
@@ -93,6 +100,24 @@ export class MolecularObject implements ArtistOwner {
   /** The default drawing's representation: the scene's global one. */
   representation(): RepresentationStyle {
     return this.services.styleManager.getRepresentation();
+  }
+
+  /**
+   * Rename a named selection, following every `$reference` to it in the
+   * object's other selections and its layers.
+   */
+  renameSelection(id: string, name: string): NamedSelection {
+    const from = this.selections.get(id)?.name;
+    const renamed = this.selections.rename(id, name);
+    if (from === undefined || from === name) return renamed;
+    for (const layer of this.layers.list()) {
+      if (layer.selection === null) continue;
+      const selection = renameReference(layer.selection, from, name);
+      if (selection !== layer.selection) {
+        this.layers.update(layer.id, { selection });
+      }
+    }
+    return renamed;
   }
 
   /** The meshes a representation layer drew, after a {@link render}. */

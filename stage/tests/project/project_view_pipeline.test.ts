@@ -13,6 +13,7 @@ import { MemoryDataSource } from "../../src/pipeline/data_source";
 import type { Modifier } from "../../src/pipeline/modifier";
 import { hydrateProject } from "../../src/project/hydrate";
 import { serializeProject } from "../../src/project/serialize";
+import { NamedSelections } from "../../src/scene/named_selections";
 import { ViewportSettings } from "../../src/viewport_settings";
 
 const LIGHTING = { lightDir: [0, 0, -1], ambient: 0.3, diffuse: 0.5 };
@@ -87,6 +88,7 @@ function fakeApp() {
     setBackgroundColor() {},
     applyPipeline: async () => {},
     addDataSource: async (ds: unknown) => entries.push(ds),
+    primary: { selections: new NamedSelections() },
   } as unknown as MolvisApp;
   return { app, entries, added };
 }
@@ -122,6 +124,38 @@ function emptyProject(pipeline: unknown[] = []) {
 
 afterEach(() => {
   rstest.restoreAllMocks();
+});
+
+describe("project named selections", () => {
+  it("saves the primary object's named selections and restores them", async () => {
+    const saved = fakeApp();
+    saved.entries.push(new MemoryDataSource(argonFrame(), { filename: "ar" }));
+    saved.app.primary.selections.create("argon", {
+      kind: "expression",
+      expression: "element Ar",
+    });
+    saved.app.primary.selections.create("first", { kind: "atoms", atoms: [0] });
+    const project = JSON.parse(
+      JSON.stringify(await serializeProject(saved.app)),
+    );
+
+    const loaded = fakeApp();
+    loaded.app.primary.selections.create("stale", { kind: "atoms", atoms: [] });
+    await hydrateProject(loaded.app, project);
+    expect(
+      loaded.app.primary.selections.list().map((s) => [s.name, s.definition]),
+    ).toEqual([
+      ["argon", { kind: "expression", expression: "element Ar" }],
+      ["first", { kind: "atoms", atoms: [0] }],
+    ]);
+  });
+
+  it("loads a project saved without named selections with none", async () => {
+    const { app } = fakeApp();
+    app.primary.selections.create("stale", { kind: "atoms", atoms: [] });
+    await hydrateProject(app, emptyProject());
+    expect(app.primary.selections.list()).toEqual([]);
+  });
 });
 
 describe("project camera projection", () => {

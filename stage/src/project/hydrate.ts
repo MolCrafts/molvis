@@ -54,6 +54,8 @@ export async function hydrateProject(
   const preparedSources = project.pipeline
     .filter((entry) => entry.type === "DataSource")
     .map((entry) => ({ entry, ds: materializeDataSource(entry) }));
+  // Validated whole before anything is replaced; absent in older projects.
+  app.primary.selections.restore(project.selections ?? []);
 
   bootstrapEmptyPipeline(app.system, app.modifierPipeline);
   app.styleManager.setRepresentation(view.representation);

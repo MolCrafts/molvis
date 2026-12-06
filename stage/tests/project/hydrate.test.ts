@@ -2,6 +2,7 @@ import { expect, it, rstest } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
 import { BALL_AND_STICK } from "../../src/artist/representation";
 import { hydrateProject } from "../../src/project/hydrate";
+import { NamedSelections } from "../../src/scene/named_selections";
 
 rstest.mock("../../src/camera/control", () => ({
   setCameraPose: (camera: { saved?: unknown }, pose: unknown) => {
@@ -75,6 +76,7 @@ async function hydrateInto(
   } = {};
   let draws = 0;
   const app = {
+    primary: { selections: new NamedSelections() },
     system: { resetToEmpty() {} },
     modifierPipeline: { clear() {} },
     styleManager: {

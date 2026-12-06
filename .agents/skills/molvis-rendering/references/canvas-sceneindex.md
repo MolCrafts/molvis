@@ -22,6 +22,12 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
 - Select mode acts on the hit's object (a replace clears the others); Edit,
   Manipulate, Measure and View treat hits on non-primary objects as empty.
   The active named region belongs to the primary object.
+- `object.selections` (`NamedSelections`) are the object's named selections:
+  an expression (molrs language, may use `$earlier_name`) or a fixed atom-id
+  list. They seed every pipeline pass's `selectionSet` and resolve `$name`
+  in layer selections. `object.renameSelection` follows every reference;
+  removing a referenced selection throws. Projects save the primary's list
+  as `selections`.
 
 ## Selection and export
 

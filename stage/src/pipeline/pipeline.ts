@@ -590,6 +590,10 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     // un-transformed coordinates and the transform would appear broken.
     // Relative order within each group is preserved (stable partition).
     const context = createDefaultContext(frame, object, frameIndex, changeKind);
+    // The object's named selections are there for `$name` from the start.
+    for (const [name, mask] of object.selections.masks(frame)) {
+      context.selectionSet.set(name, mask);
+    }
     const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
     const atomCount = atomsBlock?.nRows ?? 0;
 

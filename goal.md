@@ -308,7 +308,12 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       molrs `Frame.subset`（molpy `8ae1fb98` WASM 绑定）取选中原子与其间键绘制。表示改为绘制参数：
       `ArtistOwner.representation()`、`StyleManager.getAtomStyle(element, representation)`。
       层仅用于显示，拾取/选区/编辑仍在默认绘制上（`stage/tests/scene/representation_layers.test.ts`）。
-- [ ] 命名选区作为对象/场景级一等实体（创建、重命名、引用、持久化）。
+- [x] 命名选区作为对象/场景级一等实体（创建、重命名、引用、持久化）。
+      ——`object.selections`（`stage/src/scene/named_selections.ts`）：表达式或原子 id 列表，
+      按创建顺序求值，`$名称` 只能引用更早的选区（无环）；重命名改写所有 `$引用`（含表示层），
+      被引用时删除报错；每次管线计算预置进 `selectionSet`，表示层选区可用 `$名称`；
+      工程文件 `selections` 字段保存/恢复（`stage/tests/scene/named_selections.test.ts`、
+      `tests/project/project_view_pipeline.test.ts`）。
 - [ ] Hide/Delete/commit 不再改变用户可见身份；选区跨编辑、跨帧保持。
 - 验收：分别加载蛋白与配体为两个对象，蛋白 cartoon + 配体 ball-and-stick + 口袋表面同屏，
   各自着色与平移；删除若干原子后既有命名选区仍指向原原子。

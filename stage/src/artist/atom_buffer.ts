@@ -1,6 +1,6 @@
 import { Color3 } from "@babylonjs/core";
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block } from "@molcrafts/molvis-core/molrs";
 import { readAtomTypeKeys } from "../atom_type";
 import {
   COLOR_OVERRIDE_B,
@@ -10,10 +10,7 @@ import {
 import { viewAtomCoords } from "../io/atom_coords";
 import { encodePickingColorInto, PICK_TARGET } from "../picker";
 import { isMetalElement } from "../system/elements";
-import {
-  shouldSkipOriginSentinels,
-  shouldSkipOriginSentinelsForFrame,
-} from "../system/occupancy";
+import { shouldSkipOriginSentinels } from "../system/occupancy";
 import { buildCategoricalColorLookup, type LinearRGB } from "./palette";
 import type { StyleManager } from "./style_manager";
 
@@ -55,9 +52,6 @@ export function buildAtomBuffers(
   atomsBlock: Block,
   styleManager: StyleManager,
   options?: AtomBufferOptions,
-  /** Owning frame, when known — lets the origin-sentinel scan reuse the
-   *  per-frame occupancy memo. */
-  frame?: Frame,
 ): AtomBufferBuild {
   const atomCount = atomsBlock.nRows;
   const coords = viewAtomCoords(atomsBlock);
@@ -107,15 +101,13 @@ export function buildAtomBuffers(
   const radiusScale = options?.radiusScale ?? 1.0;
   const visibleArr = options?.visible;
   const representation = styleManager.getRepresentation();
-  const dropSentinels = frame
-    ? shouldSkipOriginSentinelsForFrame(
-        frame,
-        xCoords,
-        yCoords,
-        zCoords,
-        atomCount,
-      )
-    : shouldSkipOriginSentinels(xCoords, yCoords, zCoords, atomCount);
+  // Counted on every build: a frame's coordinates may be rewritten in place.
+  const dropSentinels = shouldSkipOriginSentinels(
+    xCoords,
+    yCoords,
+    zCoords,
+    atomCount,
+  );
   const instanceMap = dropSentinels ? new Uint32Array(atomCount) : undefined;
   let written = 0;
 

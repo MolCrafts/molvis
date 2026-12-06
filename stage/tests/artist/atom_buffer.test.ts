@@ -1,5 +1,5 @@
 import { toDomainUint } from "@molcrafts/molvis-core";
-import { Block } from "@molcrafts/molvis-core/molrs";
+import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import {
   buildAtomBuffers,
@@ -106,6 +106,26 @@ describe("buildAtomBuffers", () => {
     expect(built.instanceMap).toEqual(new Uint32Array([0, 1]));
     expect(data[0]).toBeCloseTo(1.4);
     expect(data[4]).toBeCloseTo(2.8);
+  });
+
+  it("re-judges origin sentinels when the frame's coordinates are rewritten in place", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", new Float64Array([1.4, 2.8, 0, 0]));
+    atoms.set("y", new Float64Array(4));
+    atoms.set("z", new Float64Array(4));
+    atoms.set("element", ["C", "C", "C", "C"]);
+    frame.set("atoms", atoms);
+    const block = frame.get("atoms");
+    expect(
+      buildAtomBuffers(block, makeStyleManager()).buffers.get("instanceData")!
+        .length / 4,
+    ).toBe(2);
+    // Now only one atom sits on the origin: a real atom, drawn like the rest.
+    block.set("x", new Float64Array([1.4, 2.8, 4.2, 0]));
+    const rebuilt = buildAtomBuffers(block, makeStyleManager());
+    expect(rebuilt.buffers.get("instanceData")!.length / 4).toBe(4);
+    expect(rebuilt.instanceMap).toBeUndefined();
   });
 
   it("encodes render slots when origin sentinels precede occupied atoms", () => {

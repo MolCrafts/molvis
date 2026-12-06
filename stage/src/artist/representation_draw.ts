@@ -105,12 +105,7 @@ export async function drawAtomsRepresentation(
     }),
   );
 
-  const built = buildAtomBuffers(
-    atomsBlock,
-    host.app.styleManager,
-    options,
-    frame,
-  );
+  const built = buildAtomBuffers(atomsBlock, host.app.styleManager, options);
 
   announceOriginSentinelDrop(
     host.app,

@@ -1,5 +1,3 @@
-import type { Frame } from "@molcrafts/molvis-core/molrs";
-
 /**
  * Origin-sentinel occupancy — a **molpack convention**, not a general rule.
  *
@@ -53,39 +51,4 @@ export function shouldSkipOriginSentinels(
   n: number,
 ): boolean {
   return originSentinelCount(x, y, z, n) > 1;
-}
-
-// The origin scan walks all three coordinate columns; during playback the same
-// immutable Frame is scanned again by every draw. Memoize the occupied count
-// weakly on the Frame. Entries are collected when the Frame is GC'd / freed.
-const occupiedCountCache = new WeakMap<Frame, number>();
-
-/**
- * {@link occupiedAtomCount} memoized on `frame`. Callers that hold the owning
- * Frame (draw path, frame diff, perceive) share one scan across the several
- * comparisons a single playback step performs.
- */
-export function occupiedAtomCountForFrame(
-  frame: Frame,
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
-  n: number,
-): number {
-  const cached = occupiedCountCache.get(frame);
-  if (cached !== undefined) return cached;
-  const count = occupiedAtomCount(x, y, z, n);
-  occupiedCountCache.set(frame, count);
-  return count;
-}
-
-/** Frame-memoized {@link shouldSkipOriginSentinels}. */
-export function shouldSkipOriginSentinelsForFrame(
-  frame: Frame,
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
-  n: number,
-): boolean {
-  return occupiedAtomCountForFrame(frame, x, y, z, n) < n;
 }

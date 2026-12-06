@@ -572,182 +572,20 @@
     {
       "name": "overlay.add",
       "title": "Add overlay",
-      "description": "Draw an arrow, a text label or a vector field over the scene; answers with its id",
+      "description": "Draw an overlay of a registered type (arrow3d, arrow2d, text_label, vector_field, or a plugin's) over the scene; answers with its id",
       "params": {
         "type": "object",
         "properties": {
           "type": {
             "type": "string",
-            "enum": ["arrow3d", "arrow2d", "text_label", "vector_field"],
-            "title": "Type"
+            "title": "Type",
+            "description": "A registered overlay type"
           },
-          "from": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "title": "From",
-            "description": "Arrow start, Å (arrow3d, arrow2d)",
-            "default": []
-          },
-          "to": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "title": "To",
-            "description": "Arrow end, Å (arrow3d, arrow2d)",
-            "default": []
-          },
-          "position": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "title": "Position",
-            "description": "Label anchor, Å (text_label)",
-            "default": []
-          },
-          "text": {
-            "type": ["string", "null"],
-            "title": "Text",
-            "description": "Label text (text_label)",
-            "default": null
-          },
-          "offset": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "title": "Offset",
-            "description": "Label offset from its anchor, Å (text_label)",
-            "default": []
-          },
-          "anchorAtomId": {
-            "type": ["integer", "null"],
-            "minimum": 0,
-            "title": "Anchor atom",
-            "description": "Atom the label follows",
-            "default": null
-          },
-          "positions": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "title": "Positions",
-            "description": "Flat N×3 arrow origins, Å (vector_field)",
-            "default": []
-          },
-          "vectors": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "title": "Vectors",
-            "description": "Flat N×3 arrow vectors (vector_field)",
-            "default": []
-          },
-          "color": {
-            "type": ["string", "null"],
-            "title": "Color",
-            "description": "Hex for arrows, CSS for labels",
-            "default": null
-          },
-          "opacity": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "maximum": 1,
-            "title": "Opacity",
-            "description": "0 to 1 (arrow3d)",
-            "default": null
-          },
-          "shaftRadius": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "title": "Shaft radius",
-            "description": "Å (arrow3d, vector_field)",
-            "default": null
-          },
-          "headRatio": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "maximum": 1,
-            "title": "Head ratio",
-            "description": "Share of length in the head",
-            "default": null
-          },
-          "headRadius": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "title": "Head radius",
-            "description": "Å (arrow3d)",
-            "default": null
-          },
-          "strokeWidth": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "title": "Stroke width",
-            "description": "Å (arrow2d)",
-            "default": null
-          },
-          "headSize": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "title": "Head size",
-            "description": "Times the stroke width (arrow2d)",
-            "default": null
-          },
-          "dashed": {
-            "format": "boolean",
-            "title": "Dashed",
-            "description": "Dashed line (arrow2d)",
-            "default": null
-          },
-          "billboard": {
-            "format": "boolean",
-            "title": "Billboard",
-            "description": "Face the camera (arrow2d, text_label)",
-            "default": null
-          },
-          "fontSize": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "title": "Font size",
-            "description": "Pixels (text_label)",
-            "default": null
-          },
-          "background": {
-            "type": ["string", "null"],
-            "title": "Background",
-            "description": "CSS color (text_label)",
-            "default": null
-          },
-          "scale": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "title": "Scale",
-            "description": "Arrow length multiplier (vector_field)",
-            "default": null
-          },
-          "colorMode": {
-            "type": ["string", "null"],
-            "title": "Color mode",
-            "description": "uniform, magnitude or direction (vector_field)",
-            "default": null
-          },
-          "maxArrows": {
-            "type": ["integer", "null"],
-            "minimum": 1,
-            "title": "Max arrows",
-            "description": "Arrows drawn (vector_field)",
-            "default": null
-          },
-          "name": {
-            "type": ["string", "null"],
-            "title": "Name",
-            "description": "Display name",
-            "default": null
+          "props": {
+            "format": "overlay-props",
+            "title": "Props",
+            "description": "The props the type takes, checked against its params",
+            "default": {}
           }
         },
         "required": ["type"],
@@ -1353,21 +1191,8 @@
         "properties": {
           "format": {
             "type": "string",
-            "enum": [
-              "pdb",
-              "xyz",
-              "cif",
-              "lammps",
-              "lammps-dump",
-              "dcd",
-              "cube",
-              "gro",
-              "mol2",
-              "poscar",
-              "trr",
-              "xtc"
-            ],
-            "title": "Format"
+            "title": "Format",
+            "description": "A writable format: a built-in such as pdb or xyz, or one a plugin registered"
           }
         },
         "required": ["format"],
@@ -1752,8 +1577,8 @@
         "properties": {
           "palette": {
             "type": "string",
-            "enum": ["ovito", "cpk", "vivid", "vesta"],
-            "title": "Palette"
+            "title": "Palette",
+            "description": "A registered element palette id: ovito, cpk, vivid, vesta, or a plugin's"
           }
         },
         "required": ["palette"],
@@ -1827,18 +1652,8 @@
         "properties": {
           "representation": {
             "type": "string",
-            "enum": [
-              "ball-and-stick",
-              "ball-and-tube",
-              "tube",
-              "metal-tube",
-              "wireframe",
-              "bubble",
-              "spacefill",
-              "skeletal",
-              "graph"
-            ],
-            "title": "Representation"
+            "title": "Representation",
+            "description": "A registered representation id: ball-and-stick, ball-and-tube, tube, metal-tube, wireframe, bubble, spacefill, skeletal, graph, or a plugin's"
           }
         },
         "required": ["representation"],
@@ -1905,8 +1720,8 @@
         "properties": {
           "theme": {
             "type": "string",
-            "enum": ["tab10", "ovito"],
-            "title": "Theme"
+            "title": "Theme",
+            "description": "A registered categorical theme id: tab10, ovito, or a plugin's"
           }
         },
         "required": ["theme"],

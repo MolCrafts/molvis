@@ -7,16 +7,16 @@
  * buffers.
  */
 
+import type { CategoricalThemeId } from "../artist/categorical_theme";
+import type {
+  ElementColors,
+  ElementPaletteId,
+} from "../artist/element_palette";
 import type { MaterialStyle } from "../artist/material";
 import type {
   BondColorMode,
   RepresentationStyle,
 } from "../artist/representation";
-import type {
-  CategoricalThemeId,
-  ElementColors,
-  ElementPaletteId,
-} from "../artist/style_manager";
 import type { CameraPosePayload, CameraProjection } from "../camera/control";
 import type { NamedSelection } from "../scene/named_selections";
 import type { EffectsSettings, LightingSettings } from "../settings";

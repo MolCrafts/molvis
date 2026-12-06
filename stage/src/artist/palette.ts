@@ -4,15 +4,15 @@
  *   `ovito-elements`
  * - categorical type colors (`ovito`, nine OVITO default type swatches)
  *
- * Tab10 / Ovito assignment algorithms live in {@link Tab10Strategy} /
+ * Tab10 / Ovito assignment algorithms live in {@link CycleStrategy} /
  * {@link OvitoStrategy}. Numeric property coloring uses a single internal
  * continuous ramp (`viridis`).
  */
 
 import {
   bindOvitoElementHex,
+  CycleStrategy,
   OVITO_TYPE_COLORS,
-  Tab10Strategy,
 } from "./categorical_theme";
 import {
   compareNaturalKeys,
@@ -761,13 +761,13 @@ export function listContinuousColorMaps(): string[] {
 }
 
 export interface CategoricalLookupOptions {
-  /** Product theme strategy. Defaults to {@link Tab10Strategy}. */
+  /** Product theme strategy. Defaults to {@link CycleStrategy}. */
   strategy?: import("./categorical_theme").CategoricalColorStrategy;
   /** Optional type-id map for {@link OvitoStrategy}. */
   numericIds?: ReadonlyMap<string, number>;
 }
 
-const DEFAULT_TAB10 = new Tab10Strategy();
+const DEFAULT_TAB10 = new CycleStrategy();
 
 /**
  * Assign one colour per distinct key via the current categorical strategy.
@@ -835,6 +835,24 @@ function registerLookup(
     entries,
   });
 }
+
+/**
+ * Built-in element colour tables: symbol → hex, and the colour of elements
+ * a table does not list. The element palette registry
+ * (`element_palette.ts`) registers each under its palette id.
+ */
+export const BUILT_IN_ELEMENT_TABLES = {
+  // OVITO's 118-element CPK table, the default palette.
+  ovito: { colors: OVITO_RECORD, fallback: "#CCCCCC" },
+  // Unmapped elements fall back to white rather than the default magenta —
+  // a neutral atom reads better against the dark canvas than a saturated
+  // "missing" marker.
+  cpk: { colors: CPK_RECORD, fallback: "#FFFFFF" },
+  // Brighter, livelier element colours; unknown elements are a bright grey.
+  vivid: { colors: VIVID_RECORD, fallback: "#CDD2DA" },
+  // VESTA's crystal palette covers 108 elements; the rest are neutral grey.
+  vesta: { colors: VESTA_RECORD, fallback: "#CCCCCC" },
+} as const;
 
 // ============================================================================
 // Initialization: register all palettes
@@ -962,16 +980,23 @@ const ELEMENT_ORDER = [
   "Og",
 ];
 
-// Register cpk (118 elements). Unknown/unmapped elements fall back to white
-// rather than the default magenta — a neutral atom reads better against the
-// dark canvas than a saturated "missing" marker.
-registerLookup("cpk", CPK_RECORD, "#FFFFFF", ELEMENT_ORDER);
+registerLookup(
+  "cpk",
+  BUILT_IN_ELEMENT_TABLES.cpk.colors,
+  BUILT_IN_ELEMENT_TABLES.cpk.fallback,
+  ELEMENT_ORDER,
+);
 
 export const OVITO_ELEMENT_HEX = OVITO_RECORD;
 bindOvitoElementHex(OVITO_ELEMENT_HEX);
 
 // Internal 118-element OVITO CPK table — not a public palette name.
-registerLookup("ovito-elements", OVITO_RECORD, "#CCCCCC", ELEMENT_ORDER);
+registerLookup(
+  "ovito-elements",
+  BUILT_IN_ELEMENT_TABLES.ovito.colors,
+  BUILT_IN_ELEMENT_TABLES.ovito.fallback,
+  ELEMENT_ORDER,
+);
 PUBLIC_COLOR_MAPS.delete("ovito-elements");
 PUBLIC_PALETTE_DEFINITIONS.delete("ovito-elements");
 
@@ -986,18 +1011,18 @@ PUBLIC_PALETTE_DEFINITIONS.set("ovito", {
   })),
 });
 
-// Register vesta (VESTA's element colours). The table covers 108 elements;
-// the rest fall back to a neutral grey.
 registerLookup(
   "vesta",
-  VESTA_RECORD,
-  "#CCCCCC",
+  BUILT_IN_ELEMENT_TABLES.vesta.colors,
+  BUILT_IN_ELEMENT_TABLES.vesta.fallback,
   ELEMENT_ORDER.filter((symbol) => symbol in VESTA_RECORD),
 );
-
-// Register vivid (brighter, livelier default element palette). Unknown
-// elements fall back to a bright neutral grey rather than white.
-registerLookup("vivid", VIVID_RECORD, "#CDD2DA", ELEMENT_ORDER);
+registerLookup(
+  "vivid",
+  BUILT_IN_ELEMENT_TABLES.vivid.colors,
+  BUILT_IN_ELEMENT_TABLES.vivid.fallback,
+  ELEMENT_ORDER,
+);
 
 // Register viridis (internal, continuous, not public)
 register(

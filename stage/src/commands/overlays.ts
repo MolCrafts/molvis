@@ -6,56 +6,31 @@
  */
 
 import type { MolvisApp } from "../app";
-import { Arrow2DOverlay } from "../overlays/arrow2d";
-import { Arrow3DOverlay } from "../overlays/arrow3d";
-import { TextLabelOverlay } from "../overlays/text_label";
-import type {
-  Arrow2DProps,
-  Arrow3DProps,
-  Overlay,
-  TextLabelProps,
-  VectorFieldProps,
-} from "../overlays/types";
-import { VectorFieldOverlay } from "../overlays/vector_field";
+import { getOverlayType, listOverlayTypes } from "../overlays/overlay_types";
+import type { Overlay } from "../overlays/types";
 import { Command } from "./base";
 
-// ── Factory helper ────────────────────────────────────────────────────────────
-//
-// `add_overlay` handles the generic decoration overlays. Atom marks have their
-// own first-class commands — see commands/mark_atom.ts. Keeping those out of
-// this union means a caller who wants to mark an atom cannot accidentally
-// reach for `add_overlay({ type: "mark_atom" })`: there is one door per concept.
+// `overlay.add` builds the decoration overlays registered in
+// overlays/overlay_types.ts. Atom marks have their own first-class commands —
+// see commands/mark_atom.ts — and are not a registered type, so a caller who
+// wants to mark an atom cannot reach for `overlay.add({ type: "mark_atom" })`:
+// there is one door per concept.
 
-type OverlaySpec =
-  | ({ type: "arrow3d" } & Arrow3DProps)
-  | ({ type: "arrow2d" } & Arrow2DProps)
-  | ({ type: "text_label" } & TextLabelProps)
-  | ({ type: "vector_field" } & VectorFieldProps);
+/** A registered overlay type and the props its `create` takes. */
+export interface OverlaySpec {
+  readonly type: string;
+  readonly props: object;
+}
 
 function buildOverlay(app: MolvisApp, spec: OverlaySpec): Overlay {
-  const scene = app.scene;
-  switch (spec.type) {
-    case "arrow3d":
-      return Arrow3DOverlay.create(scene, spec);
-    case "arrow2d":
-      return Arrow2DOverlay.create(scene, spec);
-    case "text_label":
-      return TextLabelOverlay.create(
-        scene,
-        spec,
-        app.overlayManager.labelTexture,
-      );
-    case "vector_field":
-      return VectorFieldOverlay.create(scene, spec);
-  }
+  return getOverlayType(spec.type).create(app, spec.props);
 }
 
 /** The spec that rebuilds `overlay`, or `null` for a kind add cannot build. */
 function specOf(overlay: Overlay): OverlaySpec | null {
-  const kinds = ["arrow3d", "arrow2d", "text_label", "vector_field"];
-  const props = (overlay as unknown as { props?: object }).props;
-  return kinds.includes(overlay.type) && props
-    ? ({ type: overlay.type, ...props } as OverlaySpec)
+  const registered = listOverlayTypes().some((t) => t.type === overlay.type);
+  return registered && overlay.props
+    ? { type: overlay.type, props: overlay.props }
     : null;
 }
 
@@ -78,7 +53,7 @@ function removeOverlay(app: MolvisApp, id: string): void {
 
 /**
  * Add an overlay. Undo removes it; redo builds it again from the spec.
- * By name: `overlay.add` with `{ type: "arrow3d", from: [...], to: [...] }`.
+ * By name: `overlay.add` with `{ type: "arrow3d", props: { from, to } }`.
  */
 export class AddOverlayCommand extends Command<Overlay> {
   private _added: Overlay | null = null;
@@ -104,7 +79,8 @@ export class AddOverlayCommand extends Command<Overlay> {
 
 /**
  * Remove an overlay by id. Removal disposes it, so undo builds it again from
- * its type and props (an overlay kind add cannot build stays removed).
+ * its type and props through the overlay type registry (an overlay of a type
+ * that was not registered at removal stays removed).
  * By name: `overlay.remove` with `{ id: "arrow3d_1" }`.
  */
 export class RemoveOverlayCommand extends Command<void> {

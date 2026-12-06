@@ -301,12 +301,12 @@ def test_set_style_theme_loop_matches_catalogs() -> None:
     assert style_calls[0]["style"] == scene.STYLE[0]
 
 
-def test_set_theme_rejects_unknown() -> None:
-    import pytest
-
-    scene = Molvis(name="bad-theme", transport=FakeTransport())
-    with pytest.raises(ValueError, match="unknown theme"):
-        scene.set_theme("neon")
+def test_set_theme_sends_a_plugin_theme() -> None:
+    # A plugin may register more themes; the frontend checks the id.
+    fake = FakeTransport()
+    scene = Molvis(name="plugin-theme", transport=fake)
+    scene.set_theme("plugin.acme.neon")
+    assert fake.sent[0][:2] == ("view.set_theme", {"theme": "plugin.acme.neon"})
 
 
 def test_set_style_rejects_unknown() -> None:
@@ -744,25 +744,26 @@ def test_complete_material_preserves_shading_and_power_parameter_names() -> None
     }
 
 
-def test_set_element_palette_sends_lowercased_name() -> None:
+def test_set_element_palette_sends_the_name() -> None:
     assert Molvis.ELEMENT_PALETTE == ("ovito", "cpk", "vivid", "vesta")
     fake = FakeTransport()
     scene = Molvis(name="vesta-colors", transport=fake)
-    scene.set_element_palette("VESTA")
+    scene.set_element_palette("vesta")
 
     method, params, _meta = fake.sent[0]
     assert method == "view.set_element_palette"
     assert params == {"palette": "vesta"}
 
 
-def test_set_element_palette_rejects_unknown() -> None:
-    import pytest
-
+def test_set_element_palette_and_representation_send_plugin_ids() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="bad-palette", transport=fake)
-    with pytest.raises(ValueError, match="unknown element palette"):
-        scene.set_element_palette("jmol")
-    assert fake.sent == []
+    scene = Molvis(name="plugin-palette", transport=fake)
+    scene.set_element_palette("plugin.acme.jmol")
+    scene.set_representation("plugin.acme.cartoon")
+    assert [call[:2] for call in fake.sent] == [
+        ("view.set_element_palette", {"palette": "plugin.acme.jmol"}),
+        ("view.set_representation", {"representation": "plugin.acme.cartoon"}),
+    ]
 
 
 def test_set_element_colors_sends_normalised_patch() -> None:

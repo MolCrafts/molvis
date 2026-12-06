@@ -2,14 +2,18 @@ import type { MolvisApp } from "../../app";
 import { type LoadMode, loadFileContent } from "../../io";
 import {
   describeFormat,
-  FILE_FORMAT_REGISTRY,
   type FileFormat,
   inferFormatFromFilename,
   isMrecZipPath,
   isStlPath,
+  listFileFormats,
   mrecStoreRootPath,
 } from "../../io/formats";
-import { exportFrame, writableFormats } from "../../io/writer";
+import {
+  exportFrame,
+  isWritableFormat,
+  writableFormats,
+} from "../../io/writer";
 import { ParamError } from "../../pipeline/param_schema";
 import { BinaryResult, type CommandSpec } from "../registry";
 
@@ -32,13 +36,13 @@ function loadFormat(filename: string, format: string | null): FileFormat {
     ]);
   }
   if (format !== null) {
-    const known = FILE_FORMAT_REGISTRY.find((d) => d.format === format);
-    if (!known) {
+    const known = listFileFormats().map((d) => d.format);
+    if (!known.includes(format)) {
       throw new ParamError([
-        `format: unknown format '${format}'; one of ${FILE_FORMAT_REGISTRY.map((d) => d.format).join(", ")}`,
+        `format: unknown format '${format}'; one of ${known.join(", ")}`,
       ]);
     }
-    return known.format;
+    return format;
   }
   const inferred = inferFormatFromFilename(filename);
   if (!inferred) {
@@ -146,15 +150,21 @@ export const IO_COMMANDS: readonly CommandSpec[] = [
       "Write the staged scene in a file format: text formats as text, binary ones as buffer 0",
     params: {
       format: {
-        kind: "enum",
+        kind: "string",
         label: "Format",
-        options: writableFormats(),
+        description:
+          "A writable format: a built-in such as pdb or xyz, or one a plugin registered",
         default: "pdb",
         required: true,
       },
     },
     run: (app, p) => {
-      const format = p.format as FileFormat;
+      const format = p.format as string;
+      if (!isWritableFormat(format)) {
+        throw new ParamError([
+          `format: '${format}' has no writer; one of ${writableFormats().join(", ")}`,
+        ]);
+      }
       // The source frame carries the loaded file's other atom columns and
       // its box into the written file, as scene.export_frame does.
       const payload = exportFrame(app.world.sceneIndex, {

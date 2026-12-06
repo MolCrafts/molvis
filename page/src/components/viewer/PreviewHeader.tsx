@@ -3,8 +3,8 @@ import { productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
 
 import {
   getCameraProjection,
+  listRepresentations,
   type Molvis,
-  REPRESENTATIONS,
   type RepresentationId,
   setCameraProjection,
 } from "@molcrafts/molvis-stage";
@@ -264,7 +264,7 @@ export const PreviewHeader: React.FC<{ app: Molvis | null }> = ({ app }) => {
         icon: "style",
         group: "inspect",
         disabled: !ready,
-        items: REPRESENTATIONS.map((style) => ({
+        items: listRepresentations().map((style) => ({
           id: style.id,
           label: style.name,
           checked: style.id === representation,

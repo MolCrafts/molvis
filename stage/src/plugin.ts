@@ -8,7 +8,19 @@
  */
 
 export type { MolvisApp as StageApp } from "./app";
+// Vocabularies a plugin extends: file formats, representations, palettes.
+export type { CategoricalThemeDescriptor } from "./artist/categorical_theme";
+export type { ElementPaletteDescriptor } from "./artist/element_palette";
+export type { RepresentationStyle } from "./artist/representation";
+export type {
+  FileFormatDescriptor,
+  FormatReader,
+  FormatWriter,
+  MultiFrameReader,
+} from "./io";
+export { SingleFrameReader } from "./io";
 export type { PluginMode, PluginModeFactory } from "./mode";
+export type { OverlayTypeDescriptor } from "./overlays/overlay_types";
 export type { AtomAnchored, Overlay, Vec3 } from "./overlays/types";
 export { DataSource } from "./pipeline/data_source";
 export type { PipelineEntry } from "./pipeline/entry";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@rstest/core";
 import type { MolvisApp } from "../../../src/app";
-import type { CategoricalThemeId } from "../../../src/artist/style_manager";
+import type { CategoricalThemeId } from "../../../src/artist/categorical_theme";
 import { RPCRouter } from "../../../src/transport/rpc/router";
 
 function request(method: string, params: Record<string, unknown>) {

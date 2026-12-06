@@ -6,7 +6,15 @@ import {
   namespacePluginId,
   type Overlay,
   type PluginModeFactory,
+  registerCategoricalTheme,
+  registerElementPalette,
+  registerOverlayType,
+  registerRepresentation,
 } from "@molcrafts/molvis-stage";
+import {
+  registerFormatReader,
+  registerFormatWriter,
+} from "@molcrafts/molvis-stage/io";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
   PLUGIN_MODIFIER_TYPE_ID,
@@ -217,6 +225,39 @@ export function createPluginAPI(
             /* already gone */
           }
         });
+      },
+      registerType(descriptor) {
+        const type = ns(pluginId, descriptor.type);
+        track(registerOverlayType({ ...descriptor, type }));
+      },
+    },
+
+    formats: {
+      registerReader(descriptor, reader) {
+        const format = ns(pluginId, descriptor.format);
+        track(registerFormatReader({ ...descriptor, format }, reader));
+      },
+      registerWriter(format, writer) {
+        track(registerFormatWriter(ns(pluginId, format), writer));
+      },
+    },
+
+    representations: {
+      register(style) {
+        track(registerRepresentation({ ...style, id: ns(pluginId, style.id) }));
+      },
+    },
+
+    palettes: {
+      registerElementPalette(palette) {
+        track(
+          registerElementPalette({ ...palette, id: ns(pluginId, palette.id) }),
+        );
+      },
+      registerCategoricalTheme(theme) {
+        track(
+          registerCategoricalTheme({ ...theme, id: ns(pluginId, theme.id) }),
+        );
       },
     },
 

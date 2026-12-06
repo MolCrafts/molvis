@@ -1,5 +1,5 @@
 import type { MolvisApp } from "../app";
-import { FILE_FORMAT_REGISTRY } from "../io/formats";
+import { defaultExtensionForFormat, writableFormats } from "../io/writer";
 import type { MenuItem, SceneHit } from "./types";
 
 /**
@@ -34,9 +34,9 @@ export class CommonMenuItems {
 
   /** Export — writable formats as .ext labels. */
   static export(app: MolvisApp): MenuItem {
-    const formats = FILE_FORMAT_REGISTRY.filter((d) => d.writable).map((d) => ({
-      format: d.format,
-      label: `.${d.extensions[0]}`,
+    const formats = writableFormats().map((format) => ({
+      format,
+      label: `.${defaultExtensionForFormat(format)}`,
     }));
     return {
       type: "folder",

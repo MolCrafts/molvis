@@ -181,9 +181,25 @@ export {
 } from "./artist/categorical_palette";
 export {
   type CategoricalColorStrategy,
+  type CategoricalTheme,
+  type CategoricalThemeDescriptor,
+  type CategoricalThemeId,
+  CycleStrategy,
+  findCategoricalTheme,
+  listCategoricalThemes,
   OvitoStrategy,
-  Tab10Strategy,
+  registerCategoricalTheme,
 } from "./artist/categorical_theme";
+export {
+  type ElementColors,
+  type ElementColorsPatch,
+  type ElementPalette,
+  type ElementPaletteDescriptor,
+  type ElementPaletteId,
+  findElementPalette,
+  listElementPalettes,
+  registerElementPalette,
+} from "./artist/element_palette";
 export {
   DEFAULT_LABEL_CONFIG,
   type LabelConfig,
@@ -232,9 +248,9 @@ export {
   BUBBLE,
   findRepresentation,
   GRAPH,
+  listRepresentations,
   METAL_TUBE,
-  REPRESENTATION_IDS,
-  REPRESENTATIONS,
+  registerRepresentation,
   SKELETAL,
   SPACEFILL,
   TUBE,
@@ -244,13 +260,6 @@ export type {
   RibbonColorMode,
   RibbonStyle,
 } from "./artist/ribbon/ribbon_style";
-export {
-  type CategoricalThemeId,
-  ELEMENT_PALETTES,
-  type ElementColors,
-  type ElementColorsPatch,
-  type ElementPaletteId,
-} from "./artist/style_manager";
 export {
   DEFAULT_SURFACE_DRAW_STYLE,
   type SurfaceDrawStyle,
@@ -325,6 +334,7 @@ export {
 export { MarkAtomCommand, UnmarkAtomCommand } from "./commands/mark_atom";
 export {
   AddOverlayCommand,
+  type OverlaySpec,
   RemoveOverlayCommand,
   UpdateOverlayCommand,
 } from "./commands/overlays";
@@ -528,6 +538,12 @@ export { LineSystemOverlay } from "./overlays/line_system";
 export { MarkAtomOverlay } from "./overlays/mark_atom";
 // Overlay system
 export { OverlayManager } from "./overlays/overlay_manager";
+export {
+  getOverlayType,
+  listOverlayTypes,
+  type OverlayTypeDescriptor,
+  registerOverlayType,
+} from "./overlays/overlay_types";
 export {
   type PointMarker,
   PointMarkersOverlay,

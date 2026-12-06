@@ -1,47 +1,21 @@
-import {
-  Frame,
-  fillSymbols,
-  writeCif,
-  writeCube,
-  writeDcd,
-  writeGro,
-  writeLammpsData,
-  writeLammpsDump,
-  writeMol2,
-  writePdb,
-  writePoscar,
-  writeTrr,
-  writeXtc,
-  writeXyz,
-} from "@molcrafts/molvis-core/molrs";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { SceneIndex } from "../scene_index";
 import { buildFrameFromScene } from "../scene_sync";
 import { logger } from "../utils/logger";
+import "./builtin_formats";
+import { formatWriter, type WriteFrameOptions } from "./format_writers";
 import {
-  FILE_FORMAT_REGISTRY,
+  describeFormat,
   type FileFormat,
   inferFormatFromFilename,
+  listFileFormats,
 } from "./formats";
 
-/**
- * Formats molvis can export — exactly the registry entries whose `writable`
- * flag is set, i.e. every format molrs (via WASM) has a writer for. Text
- * formats serialize to a string; binary trajectory formats (DCD/TRR/XTC)
- * serialize to a `Uint8Array`.
- */
-export type ExportFormat = FileFormat;
-
-export interface WriteFrameOptions {
-  format?: string;
-  filename?: string;
-  /**
-   * Source frame whose non-coordinate atom columns (charge, mol_id, residue
-   * fields, ...) ride into the export. Without it the written file carries
-   * only what the scene itself stages (x/y/z/element + bond topology) — the
-   * whitelist drop this option exists to close. The frame is read-only here.
-   */
-  sourceFrame?: Frame;
-}
+export {
+  type FormatWriter,
+  registerFormatWriter,
+  type WriteFrameOptions,
+} from "./format_writers";
 
 export interface ExportPayload {
   /** String for text formats, raw bytes for binary formats (DCD/TRR/XTC). */
@@ -50,35 +24,16 @@ export interface ExportPayload {
   suggestedName: string;
 }
 
-/**
- * The molrs writer of every writable format: text formats serialize to a
- * string, binary trajectory formats to bytes.
- */
-export const MOLRS_WRITERS: Partial<
-  Record<FileFormat, (frame: Frame) => string | Uint8Array>
-> = {
-  pdb: writePdb,
-  xyz: writeXyz,
-  cif: writeCif,
-  lammps: writeLammpsData,
-  "lammps-dump": (frame) => writeLammpsDump(frame),
-  dcd: writeDcd,
-  cube: writeCube,
-  gro: writeGro,
-  mol2: writeMol2,
-  poscar: writePoscar,
-  trr: writeTrr,
-  xtc: writeXtc,
-};
-
-/** The formats with a molrs writer, in registry order. */
+/** The formats with a registered writer, in format-registry order. */
 export function writableFormats(): FileFormat[] {
-  return FILE_FORMAT_REGISTRY.filter((d) => d.writable).map((d) => d.format);
+  return listFileFormats()
+    .map((d) => d.format)
+    .filter((format) => formatWriter(format) !== undefined);
 }
 
-/** Whether `format` can be exported (molrs has a writer for it). */
-export function isWritableFormat(format: string): format is FileFormat {
-  return FILE_FORMAT_REGISTRY.some((d) => d.format === format && d.writable);
+/** Whether `format` can be exported (a writer is registered for it). */
+export function isWritableFormat(format: string): boolean {
+  return writableFormats().includes(format);
 }
 
 /**
@@ -99,34 +54,28 @@ export function exportFrame(
 /** Preferred filename extension for a format (its first registry extension). */
 export function defaultExtensionForFormat(format: string): string {
   return (
-    FILE_FORMAT_REGISTRY.find((d) => d.format === format)?.extensions[0] ??
-    "txt"
+    listFileFormats().find((d) => d.format === format)?.extensions[0] ?? "txt"
   );
 }
 
-const MIME_BY_FORMAT: Partial<Record<FileFormat, string>> = {
-  pdb: "chemical/x-pdb",
-  xyz: "chemical/x-xyz",
-  cif: "chemical/x-cif",
-  mol2: "chemical/x-mol2",
-  gro: "chemical/x-gro",
-};
-
-/** Download MIME type for a serialized format. */
+/**
+ * Download MIME type for a serialized format: the writer's own, else
+ * `application/octet-stream` for binary formats and `text/plain` for text.
+ */
 export function mimeForFormat(format: string): string {
-  const desc = FILE_FORMAT_REGISTRY.find((d) => d.format === format);
-  if (desc?.payload === "binary") return "application/octet-stream";
-  return MIME_BY_FORMAT[format as FileFormat] ?? "text/plain";
+  const mime = formatWriter(format)?.mime;
+  if (mime) return mime;
+  const desc = listFileFormats().find((d) => d.format === format);
+  return desc?.payload === "binary" ? "application/octet-stream" : "text/plain";
 }
 
 /**
- * Serialize a frame in the requested format via the molrs WASM writer.
+ * Serialize a frame through the registered writer of the requested format.
  *
- * Text formats (PDB/XYZ/CIF/Cube/GRO/mol2/POSCAR/LAMMPS) return a string;
- * binary trajectory formats (DCD/TRR/XTC) return a `Uint8Array`. The format
- * is taken from `options.format`, else inferred from `options.filename`, else
- * defaults to PDB. Throws when the resolved format has no molrs writer (e.g.
- * SDF, CHGCAR) — those are read-only.
+ * Text formats return a string; binary formats (DCD/TRR/XTC) return a
+ * `Uint8Array`. The format is taken from `options.format`, else inferred
+ * from `options.filename`, else defaults to PDB. Throws when the resolved
+ * format has no writer (e.g. SDF, CHGCAR) — those are read-only.
  */
 export function writeFrame(
   frame: Frame,
@@ -139,44 +88,25 @@ export function writeFrame(
   }
   if (!format) format = "pdb";
 
-  if (!isWritableFormat(format)) {
+  const writer = isWritableFormat(format) ? formatWriter(format) : undefined;
+  if (!writer) {
     throw new Error(
-      `Format "${format}" is not writable — molrs has no writer for it. ` +
+      `Format "${format}" is not writable — no writer is registered for it. ` +
         `Writable formats: ${writableFormats().join(", ")}.`,
     );
   }
-
-  const write = MOLRS_WRITERS[format];
-  if (!write) {
-    throw new Error(
-      `Format "${format}" is writable but has no molrs writer wired up.`,
-    );
-  }
-  // Writers that spell species require symbols, even when chemistry produced Z.
-  // Convert an owned copy: fillSymbols invalidates its block borrows.
-  let prepared: Frame | undefined;
   let content: string | Uint8Array;
   try {
-    if (
-      frame.has("atoms") &&
-      frame.get("atoms").has("atomic_number") &&
-      ["pdb", "xyz", "cif", "gro", "poscar"].includes(format)
-    ) {
-      prepared = new Frame();
-      for (const key of frame.keys()) prepared.set(key, frame.get(key));
-      for (const key of frame.metaKeys()) {
-        const value = frame.getMeta(key);
-        if (value !== undefined) prepared.setMeta(key, value);
-      }
-      prepared.box = frame.box;
-      fillSymbols(prepared);
-    }
-    content = write(prepared ?? frame);
+    content = writer.write(frame, options);
   } catch (e) {
-    logger.error(`[writer] Error writing ${format} frame via WASM:`, e);
+    logger.error(`[writer] Error writing ${format} frame:`, e);
     throw e;
-  } finally {
-    prepared?.free();
+  }
+  const payload = describeFormat(format).payload;
+  if ((typeof content === "string") !== (payload === "text")) {
+    throw new Error(
+      `${format} writer returned ${typeof content === "string" ? "text" : "bytes"} for a ${payload} format.`,
+    );
   }
 
   const ext = defaultExtensionForFormat(format);

@@ -1,16 +1,14 @@
 import type { MolvisApp } from "../../app";
+import { listCategoricalThemes } from "../../artist/categorical_theme";
+import {
+  listElementPalettes,
+  parseElementColorsPatch,
+} from "../../artist/element_palette";
 import { Material, type MaterialTarget } from "../../artist/material";
 import {
   findRepresentation,
-  REPRESENTATION_IDS,
-  type RepresentationId,
+  listRepresentations,
 } from "../../artist/representation";
-import {
-  type CategoricalThemeId,
-  ELEMENT_PALETTES,
-  type ElementPaletteId,
-  parseElementColorsPatch,
-} from "../../artist/style_manager";
 import {
   findVisualPreset,
   VISUAL_PRESETS,
@@ -30,7 +28,6 @@ import {
   type VisualStyleChange,
 } from "../representation";
 
-const CATEGORICAL_THEMES: readonly CategoricalThemeId[] = ["tab10", "ovito"];
 const MATERIAL_TARGETS: readonly MaterialTarget[] = ["atom", "bond"];
 const STYLE_IDS = VISUAL_PRESETS.map((preset) => preset.id);
 
@@ -44,6 +41,25 @@ function checked<T>(field: string, run: () => T, suffix = ""): T {
   } catch (error) {
     throw new ParamError([`${field}: ${(error as Error).message}${suffix}`]);
   }
+}
+
+/**
+ * `value` when it names an entry of a registry read now — plugins add and
+ * remove entries at run time, so these params are strings checked here
+ * rather than enums frozen when the command was defined.
+ */
+function registeredId(
+  field: string,
+  value: unknown,
+  registered: readonly { readonly id: string }[],
+): string {
+  if (!registered.some((entry) => entry.id === value)) {
+    const ids = registered.map((entry) => entry.id).join(", ");
+    throw new ParamError([
+      `${field}: must be one of ${ids}; got ${JSON.stringify(value)}`,
+    ]);
+  }
+  return value as string;
 }
 
 function radiusLayer(label: string): ParamSpec {
@@ -155,16 +171,17 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
       "Change geometry while keeping materials, colours and scene effects",
     params: {
       representation: {
-        kind: "enum",
+        kind: "string",
         label: "Representation",
-        options: REPRESENTATION_IDS,
-        default: REPRESENTATION_IDS[0],
+        description:
+          "A registered representation id: ball-and-stick, ball-and-tube, tube, metal-tube, wireframe, bubble, spacefill, skeletal, graph, or a plugin's",
+        default: "ball-and-stick",
         required: true,
       },
     },
     run: async (app, p) => {
       const representation = findRepresentation(
-        p.representation as RepresentationId,
+        registeredId("representation", p.representation, listRepresentations()),
       );
       await app.commandManager.execute(
         new SetVisualStyleCommand(app, { representation }),
@@ -289,15 +306,16 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
       "Pick the categorical palette for types and clusters; the background is untouched",
     params: {
       theme: {
-        kind: "enum",
+        kind: "string",
         label: "Theme",
-        options: CATEGORICAL_THEMES,
-        default: CATEGORICAL_THEMES[0],
+        description:
+          "A registered categorical theme id: tab10, ovito, or a plugin's",
+        default: "tab10",
         required: true,
       },
     },
     run: async (app, p) => {
-      const theme = p.theme as CategoricalThemeId;
+      const theme = registeredId("theme", p.theme, listCategoricalThemes());
       // Palette only — never couple theme to clearColor.
       app.styleManager.setCategoricalTheme(theme);
       app.events.emit("coloring-change", undefined);
@@ -323,15 +341,16 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
       "Pick the element colour table atoms and their polyhedra are drawn in",
     params: {
       palette: {
-        kind: "enum",
+        kind: "string",
         label: "Palette",
-        options: ELEMENT_PALETTES,
-        default: ELEMENT_PALETTES[0],
+        description:
+          "A registered element palette id: ovito, cpk, vivid, vesta, or a plugin's",
+        default: "ovito",
         required: true,
       },
     },
     run: async (app, p) => {
-      const palette = p.palette as ElementPaletteId;
+      const palette = registeredId("palette", p.palette, listElementPalettes());
       await app.setElementPalette(palette);
       app.world.renderOnce();
       return { success: true, palette };

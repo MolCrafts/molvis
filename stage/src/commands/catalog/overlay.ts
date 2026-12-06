@@ -1,4 +1,5 @@
 import { getCameraProjection } from "../../camera/control";
+import { getOverlayType } from "../../overlays/overlay_types";
 import type { MarkAtomProps } from "../../overlays/types";
 import {
   ParamError,
@@ -15,8 +16,6 @@ import {
 } from "../overlays";
 import type { CommandSpec } from "../registry";
 import { TakeSnapshotCommand } from "../snapshot";
-
-type Vec3 = [number, number, number];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -72,14 +71,6 @@ const optionalString = (label: string, description: string): ParamSpec => ({
   nullable: true,
 });
 
-const point = (label: string, description: string): ParamSpec => ({
-  kind: "list",
-  label,
-  description,
-  default: [],
-  item: { kind: "number", label: "Component", default: 0 },
-});
-
 // ── overlay.mark_atom ────────────────────────────────────────────────────────
 
 const MARK_SHAPE_FIELDS: ParamFields = {
@@ -119,183 +110,6 @@ const MARK_LABEL_FIELDS: ParamFields = {
     default: [0, 0, 0],
   },
 };
-
-// ── overlay.add ──────────────────────────────────────────────────────────────
-
-const OVERLAY_TYPES = [
-  "arrow3d",
-  "arrow2d",
-  "text_label",
-  "vector_field",
-] as const;
-type OverlayType = (typeof OVERLAY_TYPES)[number];
-
-/** The props each overlay type takes; starred ones it needs. */
-const OVERLAY_PROPS: Record<OverlayType, readonly string[]> = {
-  arrow3d: [
-    "from*",
-    "to*",
-    "color",
-    "opacity",
-    "shaftRadius",
-    "headRatio",
-    "headRadius",
-    "name",
-  ],
-  arrow2d: [
-    "from*",
-    "to*",
-    "color",
-    "strokeWidth",
-    "headSize",
-    "dashed",
-    "billboard",
-    "name",
-  ],
-  text_label: [
-    "position*",
-    "text*",
-    "color",
-    "fontSize",
-    "background",
-    "billboard",
-    "anchorAtomId",
-    "offset",
-    "name",
-  ],
-  vector_field: [
-    "positions*",
-    "vectors*",
-    "scale",
-    "colorMode",
-    "color",
-    "maxArrows",
-    "shaftRadius",
-    "headRatio",
-    "name",
-  ],
-};
-
-const VECTOR_COLOR_MODES = ["uniform", "magnitude", "direction"];
-
-const flatList = (label: string, description: string): ParamSpec => ({
-  kind: "list",
-  label,
-  description,
-  default: [],
-  item: { kind: "number", label: "Value", default: 0 },
-});
-
-const optionalFlag = (label: string, description: string): ParamSpec => ({
-  kind: "json",
-  label,
-  description,
-  default: null,
-  format: "boolean",
-});
-
-/** Every prop of every overlay type; `run` keeps the ones `type` takes. */
-const OVERLAY_ADD_FIELDS: ParamFields = {
-  type: {
-    kind: "enum",
-    label: "Type",
-    options: OVERLAY_TYPES,
-    default: OVERLAY_TYPES[0],
-    required: true,
-  },
-  from: point("From", "Arrow start, Å (arrow3d, arrow2d)"),
-  to: point("To", "Arrow end, Å (arrow3d, arrow2d)"),
-  position: point("Position", "Label anchor, Å (text_label)"),
-  text: optionalString("Text", "Label text (text_label)"),
-  offset: point("Offset", "Label offset from its anchor, Å (text_label)"),
-  anchorAtomId: optionalNumber("Anchor atom", "Atom the label follows", {
-    min: 0,
-    integer: true,
-  }),
-  positions: flatList("Positions", "Flat N×3 arrow origins, Å (vector_field)"),
-  vectors: flatList("Vectors", "Flat N×3 arrow vectors (vector_field)"),
-  color: optionalString("Color", "Hex for arrows, CSS for labels"),
-  opacity: optionalNumber("Opacity", "0 to 1 (arrow3d)", { min: 0, max: 1 }),
-  shaftRadius: optionalNumber("Shaft radius", "Å (arrow3d, vector_field)", {
-    min: 0,
-  }),
-  headRatio: optionalNumber("Head ratio", "Share of length in the head", {
-    min: 0,
-    max: 1,
-  }),
-  headRadius: optionalNumber("Head radius", "Å (arrow3d)", { min: 0 }),
-  strokeWidth: optionalNumber("Stroke width", "Å (arrow2d)", { min: 0 }),
-  headSize: optionalNumber("Head size", "Times the stroke width (arrow2d)", {
-    min: 0,
-  }),
-  dashed: optionalFlag("Dashed", "Dashed line (arrow2d)"),
-  billboard: optionalFlag("Billboard", "Face the camera (arrow2d, text_label)"),
-  fontSize: optionalNumber("Font size", "Pixels (text_label)", { min: 0 }),
-  background: optionalString("Background", "CSS color (text_label)"),
-  scale: optionalNumber("Scale", "Arrow length multiplier (vector_field)", {
-    min: 0,
-  }),
-  colorMode: optionalString(
-    "Color mode",
-    "uniform, magnitude or direction (vector_field)",
-  ),
-  maxArrows: optionalNumber("Max arrows", "Arrows drawn (vector_field)", {
-    min: 1,
-    integer: true,
-  }),
-  name: optionalString("Name", "Display name"),
-};
-
-function isGiven(value: unknown): boolean {
-  return value !== null && !(Array.isArray(value) && value.length === 0);
-}
-
-/** The props of `p` its overlay type takes, checked and converted. */
-function overlayProps(type: OverlayType, p: ParamValues): ParamValues {
-  const allowed = OVERLAY_PROPS[type];
-  const keys = new Set(allowed.map((k) => k.replace("*", "")));
-  const problems: string[] = [];
-  for (const k of allowed) {
-    if (k.endsWith("*") && !isGiven(p[k.slice(0, -1)])) {
-      problems.push(`${k.slice(0, -1)}: required for ${type}`);
-    }
-  }
-  const props: ParamValues = {};
-  for (const [key, value] of Object.entries(p)) {
-    if (key === "type" || !isGiven(value)) continue;
-    if (!keys.has(key)) {
-      problems.push(`${key}: ${type} does not take it`);
-    } else if (["from", "to", "position", "offset"].includes(key)) {
-      if ((value as number[]).length !== 3) {
-        problems.push(`${key}: must hold three numbers`);
-      }
-      props[key] = value as Vec3;
-    } else if (key === "dashed" || key === "billboard") {
-      if (typeof value !== "boolean")
-        problems.push(`${key}: must be a boolean`);
-      props[key] = value;
-    } else if (
-      key === "colorMode" &&
-      !VECTOR_COLOR_MODES.includes(value as string)
-    ) {
-      problems.push(
-        `colorMode: must be one of ${VECTOR_COLOR_MODES.join(", ")}`,
-      );
-    } else if (key === "positions" || key === "vectors") {
-      props[key] = Float32Array.from(value as number[]);
-    } else {
-      props[key] = value;
-    }
-  }
-  if (type === "vector_field") {
-    const [n, m] = [p.positions, p.vectors].map((v) => (v as number[]).length);
-    if (n % 3 !== 0 || n !== m) {
-      problems.push("positions, vectors: must be equal-length flat N×3 lists");
-    }
-  }
-  if (problems.length > 0) throw new ParamError(problems);
-  return props;
-}
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
@@ -379,21 +193,30 @@ export const OVERLAY_COMMANDS: readonly CommandSpec[] = [
     name: "overlay.add",
     title: "Add overlay",
     description:
-      "Draw an arrow, a text label or a vector field over the scene; answers with its id",
-    params: OVERLAY_ADD_FIELDS,
+      "Draw an overlay of a registered type (arrow3d, arrow2d, text_label, vector_field, or a plugin's) over the scene; answers with its id",
+    params: {
+      type: {
+        kind: "string",
+        label: "Type",
+        description: "A registered overlay type",
+        default: "",
+        required: true,
+      },
+      props: {
+        kind: "json",
+        label: "Props",
+        description: "The props the type takes, checked against its params",
+        default: {},
+        format: "overlay-props",
+      },
+    },
     run: async (app, p) => {
-      const type = p.type as OverlayType;
-      const spec = { type, ...overlayProps(type, p) };
-      return {
-        id: (
-          await app.commandManager.execute(
-            new AddOverlayCommand(
-              app,
-              spec as ConstructorParameters<typeof AddOverlayCommand>[1],
-            ),
-          )
-        ).id,
-      };
+      const type = getOverlayType(p.type as string);
+      const props = nested(type.params, p.props, "props");
+      const overlay = await app.commandManager.execute(
+        new AddOverlayCommand(app, { type: type.type, props }),
+      );
+      return { id: overlay.id };
     },
   },
   {

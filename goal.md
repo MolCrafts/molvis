@@ -445,8 +445,18 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M5 开放词汇与插件运行时
 
-- [ ] 格式读写、表示、调色板、overlay 类型改为注册表，插件 API 暴露对应注册方法；
+- [x] 格式读写、表示、调色板、overlay 类型改为注册表，插件 API 暴露对应注册方法；
       内置项也经同一注册表注册。
+      ——`registerFormatReader`/`registerFormatWriter`（`stage/src/io/format_readers.ts`、`format_writers.ts`，
+      内置 molrs 格式在 `builtin_formats.ts` 经同一调用注册；`formats.ts` 仍无依赖供 VS Code 激活包使用）、
+      `registerRepresentation`、`registerElementPalette`、`registerCategoricalTheme`、`registerOverlayType`，均返回
+      注销函数、重复 id 抛错；`FileFormat`/表示/调色板 id 改为 `string`。打开与导出对话框、View 页选择器、
+      `scene.load_file`/`scene.export`/`view.set_*`/`overlay.add`（改为 `{type, props}`，props 按类型 schema 校验）
+      全部在运行时读注册表，撤销移除 overlay 也经注册表重建。插件 API 新增 `api.formats.registerReader/
+      registerWriter`、`api.representations.register`、`api.palettes.registerElementPalette/
+      registerCategoricalTheme`、`api.overlays.registerType`，id 统一加 `plugin.<id>.` 命名空间并在卸载时注销。
+      Python 不再用固定列表预先拒绝主题/调色板/表示 id，由前端校验。限制：插件格式只走整读，不进流式 worker；
+      项目文件尚不保存 overlay（M7）。
 - [ ] 插件 manifest 的 `molvis` semver 范围强制校验；替换正则 import 改写为可靠的
       import map 或打包约定。
 - [ ] VS Code 宿主加载插件，与 Web、Jupyter 行为一致。

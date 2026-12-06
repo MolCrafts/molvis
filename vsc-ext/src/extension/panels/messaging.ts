@@ -1,5 +1,8 @@
 import * as path from "node:path";
-import { FILE_FORMAT_REGISTRY } from "@molcrafts/molvis-stage/io/formats";
+import {
+  describeFormat,
+  inferFormatFromFilename,
+} from "@molcrafts/molvis-stage/io/formats";
 import * as vscode from "vscode";
 import type {
   HostToWebviewMessage,
@@ -319,12 +322,13 @@ function saveDialogFilters(suggestedName: string): Record<string, string[]> {
   const extension = suggestedName.split(".").pop()?.toLowerCase();
   if (extension === "svg") return { "SVG image": ["svg"] };
   if (extension === "png") return { "PNG image": ["png"] };
-  return {
-    // Every extension molrs can write, straight from the format registry.
-    "Molecular files": FILE_FORMAT_REGISTRY.filter(
-      (descriptor) => descriptor.writable,
-    ).flatMap((descriptor) => descriptor.extensions),
-  };
+  // The webview names the file after the format it wrote, so the filter
+  // offers that format's extensions. Writers register in the webview, and a
+  // plugin format is unknown here, so its file falls back to all files.
+  const format = inferFormatFromFilename(suggestedName);
+  if (format === null) return { "All files": ["*"] };
+  const descriptor = describeFormat(format);
+  return { [descriptor.label]: [...descriptor.extensions] };
 }
 
 /**

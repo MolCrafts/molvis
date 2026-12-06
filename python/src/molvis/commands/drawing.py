@@ -49,11 +49,12 @@ STYLE: tuple[str, ...] = (
     "graph",
 )
 
-#: Catalog of **color-palette** theme ids accepted by ``view.set_theme``
-#: (atom/bond colours only — not viewport background).
+#: Built-in **color-palette** theme ids for ``view.set_theme`` (atom/bond
+#: colours only — not viewport background). Plugins may register more.
 THEME: tuple[str, ...] = ("tab10", "ovito")
-#: Catalog of **element** colour tables accepted by ``view.set_element_palette``
-#: (``ovito`` is the default; ``vesta`` is VESTA's crystal palette).
+#: Built-in **element** colour tables for ``view.set_element_palette``
+#: (``ovito`` is the default; ``vesta`` is VESTA's crystal palette). Plugins
+#: may register more.
 ELEMENT_PALETTE: tuple[str, ...] = ("ovito", "cpk", "vivid", "vesta")
 REPRESENTATION: tuple[str, ...] = tuple(value for value in STYLE if value != "flat")
 MATERIAL: tuple[str, ...] = ("matte", "glossy", "illustrative", "unlit")
@@ -427,13 +428,10 @@ class DrawingCommandsMixin:
     def set_representation(self: Molvis, representation: str) -> Molvis:
         """Change geometry while preserving material, colors and scene effects.
 
-        Accepted IDs are listed on :attr:`REPRESENTATION`. For the complete
-        flat look, use ``set_style("flat")``; flat is not a geometry.
+        The built-in IDs are listed on :attr:`REPRESENTATION`; a plugin may
+        register more, and the frontend refuses an unknown one. For the
+        complete flat look, use ``set_style("flat")``; flat is not a geometry.
         """
-        if representation not in REPRESENTATION:
-            raise ValueError(
-                f"unknown representation {representation!r}; expected {list(REPRESENTATION)}"
-            )
         self.send_cmd(
             "view.set_representation",
             {"representation": representation},
@@ -480,8 +478,9 @@ class DrawingCommandsMixin:
     def set_theme(self: Molvis, theme: ColorTheme | str) -> Molvis:
         """Set the global **color palette** (atom/bond colours only).
 
-        Accepted values are listed on :attr:`THEME`
-        (``tab10`` / ``ovito``). This does **not** change the
+        The built-in values are listed on :attr:`THEME` (``tab10`` /
+        ``ovito``); a plugin may register more, and the frontend refuses an
+        unknown one. This does **not** change the
         viewport background, selection chrome, or representation geometry —
         use the host/UI for background and :meth:`set_style` for geometry.
 
@@ -493,12 +492,9 @@ class DrawingCommandsMixin:
             for theme in stage.THEME:
                 stage.set_theme(theme)
         """
-        name = str(theme).strip().lower()
-        if name not in THEME:
-            raise ValueError(f"unknown theme {theme!r}; expected one of {list(THEME)}")
         self.send_cmd(
             "view.set_theme",
-            {"theme": name},
+            {"theme": str(theme)},
             wait_for_response=True,
         )
         return self
@@ -506,9 +502,10 @@ class DrawingCommandsMixin:
     def set_element_palette(self: Molvis, palette: str) -> Molvis:
         """Set the **element** colour table atoms are drawn in.
 
-        Accepted values are listed on :attr:`ELEMENT_PALETTE`: ``ovito``
+        The built-in values are listed on :attr:`ELEMENT_PALETTE`: ``ovito``
         (default), ``cpk``, ``vivid`` and ``vesta`` (VESTA's colours, e.g. Li
-        green, O red, Zr bright green). Coordination polyhedra take the colour
+        green, O red, Zr bright green); a plugin may register more, and the
+        frontend refuses an unknown one. Coordination polyhedra take the colour
         of their central atom, so they follow the palette. Independent of
         :meth:`set_theme`, which picks the categorical palette for types and
         clusters.
@@ -519,15 +516,9 @@ class DrawingCommandsMixin:
 
             stage.set_element_palette("vesta")
         """
-        name = str(palette).strip().lower()
-        if name not in ELEMENT_PALETTE:
-            raise ValueError(
-                f"unknown element palette {palette!r}; "
-                f"expected one of {list(ELEMENT_PALETTE)}"
-            )
         self.send_cmd(
             "view.set_element_palette",
-            {"palette": name},
+            {"palette": palette},
             wait_for_response=True,
         )
         return self

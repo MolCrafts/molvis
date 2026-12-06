@@ -1,9 +1,10 @@
+import { findCategoricalTheme } from "../artist/categorical_theme";
+import {
+  findElementPalette,
+  parseElementColorsPatch,
+} from "../artist/element_palette";
 import { Material } from "../artist/material";
 import { Representation } from "../artist/representation";
-import {
-  isElementPaletteId,
-  parseElementColorsPatch,
-} from "../artist/style_manager";
 import { isCameraProjection } from "../camera/control";
 import { Settings } from "../settings";
 import { logger } from "../utils/logger";
@@ -97,13 +98,14 @@ export class ProjectView implements ProjectViewState {
       throw new Error("Invalid project box visibility");
     if (
       !value.coloring ||
-      !["tab10", "ovito"].includes(value.coloring.categoricalTheme) ||
       !["split", "theme"].includes(value.coloring.bondColorMode)
     )
       throw new Error("Invalid project coloring");
+    // Both name a registry entry: a project saved with a plugin's theme or
+    // palette loads only while that plugin is registered.
+    findCategoricalTheme(value.coloring.categoricalTheme);
     const { elementPalette, elementColors } = value.coloring;
-    if (elementPalette !== undefined && !isElementPaletteId(elementPalette))
-      throw new Error("Invalid project element palette");
+    if (elementPalette !== undefined) findElementPalette(elementPalette);
     const colors =
       elementColors === undefined
         ? undefined

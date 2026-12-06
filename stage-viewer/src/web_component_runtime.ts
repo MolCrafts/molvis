@@ -7,9 +7,9 @@ import {
 } from "@molcrafts/molvis-stage";
 import {
   describeFormat,
-  FILE_FORMAT_REGISTRY,
   type FileFormat,
   inferFormatFromFilename,
+  listFileFormats,
   loadFileContent,
 } from "@molcrafts/molvis-stage/io";
 import type {
@@ -36,10 +36,10 @@ function resolveFormat(
       `Unable to infer a molecular format from "${filename}"; add format explicitly.`,
     );
   }
-  if (!FILE_FORMAT_REGISTRY.some((item) => item.format === candidate)) {
+  if (!listFileFormats().some((item) => item.format === candidate)) {
     throw new Error(`Unsupported molecular format: ${candidate}.`);
   }
-  return candidate as FileFormat;
+  return candidate;
 }
 
 function filenameFromUrl(src: string): string {

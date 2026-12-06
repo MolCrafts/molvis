@@ -3,12 +3,12 @@ import {
   canStream,
   describeFormat,
   directoryFormats,
-  FILE_FORMAT_REGISTRY,
   getAllAcceptExtensions,
   inferFormatFromFilename,
   isBinaryFormat,
   isMrecZipPath,
   isStlPath,
+  listFileFormats,
   MREC_ZIP_SUFFIX,
   matchBondEndpointColumns,
   mrecStoreRootPath,
@@ -85,14 +85,14 @@ describe("inferFormatFromFilename", () => {
 
 describe("format registry flags", () => {
   it("registers gro, mol2, poscar, trr, xtc", () => {
-    const formats = FILE_FORMAT_REGISTRY.map((d) => d.format);
+    const formats = listFileFormats().map((d) => d.format);
     for (const f of ["gro", "mol2", "poscar", "trr", "xtc"]) {
       expect(formats).toContain(f);
     }
   });
 
   it("does not treat mrec as a FileFormat", () => {
-    const formats = FILE_FORMAT_REGISTRY.map((d) => d.format);
+    const formats = listFileFormats().map((d) => d.format);
     expect(formats).not.toContain("mrec");
     expect(inferFormatFromFilename("run.mrec")).toBeNull();
     expect(directoryFormats.every((d) => d.product === "mrec")).toBe(true);
@@ -123,7 +123,7 @@ describe("getAllAcceptExtensions", () => {
   it("emits a dotted comma-separated list of every registered extension", () => {
     const result = getAllAcceptExtensions();
     const parts = result.split(",");
-    for (const entry of FILE_FORMAT_REGISTRY) {
+    for (const entry of listFileFormats()) {
       for (const ext of entry.extensions) {
         expect(parts).toContain(`.${ext}`);
       }
@@ -142,7 +142,7 @@ describe("getAllAcceptExtensions", () => {
 
 describe("describeFormat", () => {
   it("returns the descriptor for every canonical format", () => {
-    for (const entry of FILE_FORMAT_REGISTRY) {
+    for (const entry of listFileFormats()) {
       expect(describeFormat(entry.format)).toBe(entry);
     }
   });
@@ -150,7 +150,7 @@ describe("describeFormat", () => {
 
 describe("cube / chgcar inference", () => {
   it("registers cube and chgcar entries", () => {
-    const formats = FILE_FORMAT_REGISTRY.map((d) => d.format);
+    const formats = listFileFormats().map((d) => d.format);
     expect(formats).toContain("cube");
     expect(formats).toContain("chgcar");
   });

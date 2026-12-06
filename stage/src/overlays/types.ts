@@ -15,6 +15,11 @@ export interface Overlay {
   readonly id: string;
   readonly type: string;
   visible: boolean;
+  /**
+   * What the overlay was built from. An overlay of a registered type exposes
+   * it so undoing its removal can build it again through the type's `create`.
+   */
+  readonly props?: object;
   /** Release BabylonJS resources held by this overlay. */
   dispose(): void;
   /**

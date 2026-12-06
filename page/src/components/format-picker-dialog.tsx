@@ -20,7 +20,6 @@ import {
   BondMappingCancelledError,
   CancellationError,
   decideIngest,
-  FILE_FORMAT_REGISTRY,
   type FileContent,
   type FileFormat,
   inferFormatFromFilename,
@@ -29,6 +28,7 @@ import {
   type LoadFileStreamOptions,
   type LoadFileStreamResult,
   type LoadMode,
+  listFileFormats,
   loadFileContent,
   loadFileStream,
   loadMeshOverlay,
@@ -506,8 +506,10 @@ const FormatPickerDialog: React.FC<FormatPickerDialogProps> = ({
   const styles = useStyles();
 
   const guessed = useMemo(() => guessFormatFromBasename(filename), [filename]);
+  // Read at render so formats a plugin registered are offered too.
+  const formats = listFileFormats();
   const [selected, setSelected] = useState<FileFormat | "">(
-    guessed ?? FILE_FORMAT_REGISTRY[0]?.format ?? "",
+    guessed ?? formats[0]?.format ?? "",
   );
 
   const handleConfirm = useCallback(() => {
@@ -551,7 +553,7 @@ const FormatPickerDialog: React.FC<FormatPickerDialogProps> = ({
                   id="file-format-select"
                   className={styles.select}
                 >
-                  {FILE_FORMAT_REGISTRY.map((d) => (
+                  {formats.map((d) => (
                     <option key={d.format} value={d.format}>
                       {d.label}
                     </option>

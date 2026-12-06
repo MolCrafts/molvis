@@ -3,20 +3,24 @@ import {
   getVanDerWaalsRadius,
   isMetalElement,
   normalizeElement,
-  PeriodicTable,
 } from "../system/elements";
 import {
   type CategoricalColorStrategy,
-  OvitoStrategy,
-  Tab10Strategy,
+  type CategoricalThemeId,
+  findCategoricalTheme,
 } from "./categorical_theme";
+import {
+  type ElementColors,
+  type ElementPaletteId,
+  findElementPalette,
+  parseElementColorsPatch,
+} from "./element_palette";
 import {
   Material,
   type MaterialInput,
   type MaterialStyle,
   type MaterialTarget,
 } from "./material";
-import { getColorMap } from "./palette";
 import { ModernTheme } from "./presets/modern";
 import type { BondColorMode } from "./representation";
 import {
@@ -27,80 +31,13 @@ import {
 } from "./representation";
 import type { AtomStyle, BondStyle, Theme } from "./theme";
 
-/** Product categorical theme id (`view.set_theme`). */
-export type CategoricalThemeId = "tab10" | "ovito";
-
-/**
- * Element colour tables a scene can use (`view.set_element_palette`).
- * `ovito` is the default; `vesta` is VESTA's crystal palette.
- */
-export const ELEMENT_PALETTES = ["ovito", "cpk", "vivid", "vesta"] as const;
-export type ElementPaletteId = (typeof ELEMENT_PALETTES)[number];
-
-/** Registered lookup colour map behind each element palette id. */
-const ELEMENT_COLOR_MAP: Readonly<Record<ElementPaletteId, string>> = {
-  ovito: "ovito-elements",
-  cpk: "cpk",
-  vivid: "vivid",
-  vesta: "vesta",
-};
-
-export function isElementPaletteId(value: unknown): value is ElementPaletteId {
-  return (
-    typeof value === "string" &&
-    (ELEMENT_PALETTES as readonly string[]).includes(value)
-  );
-}
-
-/** Per-element colour overrides, `{ "Zr": "#3b8fc4" }` (`#rrggbb`). */
-export type ElementColors = Readonly<Record<string, string>>;
-
-/**
- * A patch to the overrides: a `#rrggbb` colour sets an element's colour,
- * `null` drops its override (back to the palette's colour).
- */
-export type ElementColorsPatch = Readonly<Record<string, string | null>>;
-
-const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
-
-/**
- * Validate an override patch from untrusted input (RPC, saved project,
- * panel). Element symbols are normalised (`"zr"` → `"Zr"`), colours
- * lower-cased. Throws on the first invalid entry, naming it, so a bad patch
- * changes nothing.
- */
-export function parseElementColorsPatch(value: unknown): ElementColorsPatch {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(
-      `element colors must be an object like {"Zr": "#3b8fc4"}; got ${JSON.stringify(value)}`,
-    );
-  }
-  const patch: Record<string, string | null> = {};
-  for (const [key, color] of Object.entries(value)) {
-    const element = normalizeElement(key.trim());
-    if (!PeriodicTable[element]) {
-      throw new Error(`unknown element ${JSON.stringify(key)}`);
-    }
-    if (color === null) {
-      patch[element] = null;
-      continue;
-    }
-    if (typeof color !== "string" || !HEX_COLOR.test(color.trim())) {
-      throw new Error(
-        `color for ${element} must be #rrggbb or null; got ${JSON.stringify(color)}`,
-      );
-    }
-    patch[element] = color.trim().toLowerCase();
-  }
-  return patch;
-}
-
 export class StyleManager {
   private currentTheme: Theme;
   private categoricalId: CategoricalThemeId = "tab10";
   private elementPaletteId: ElementPaletteId = "ovito";
   private elementColors: ElementColors = {};
-  private categoricalStrategy: CategoricalColorStrategy = new Tab10Strategy();
+  private categoricalStrategy: CategoricalColorStrategy =
+    findCategoricalTheme("tab10").strategy;
   private scene: Scene;
   private materialCache: Map<string, StandardMaterial> = new Map();
 
@@ -145,33 +82,25 @@ export class StyleManager {
   }
 
   /**
-   * @description Select the product categorical theme (`tab10` or `ovito`).
-   * Element CPK stays on {@link ModernTheme}.
-   * @param id - Theme id. Other strings throw.
+   * @description Select a registered categorical theme (`tab10`, `ovito`
+   * or a plugin's). Element colours stay on {@link ModernTheme}.
+   * @param id - Registered theme id. Other strings throw.
    */
   public setCategoricalTheme(id: CategoricalThemeId): void {
-    if (id !== "tab10" && id !== "ovito") {
-      throw new Error(`theme must be one of 'tab10', 'ovito'; got '${id}'`);
-    }
+    this.categoricalStrategy = findCategoricalTheme(id).strategy;
     this.categoricalId = id;
-    this.categoricalStrategy =
-      id === "ovito" ? new OvitoStrategy() : new Tab10Strategy();
     this.materialCache.clear();
   }
 
   /**
-   * @description Select the element colour table atoms (and the polyhedra
-   * around them) are drawn in. Callers re-run the pipeline to repaint.
-   * @param id - One of {@link ELEMENT_PALETTES}. Other strings throw.
+   * @description Select the registered element palette atoms (and the
+   * polyhedra around them) are drawn in. Callers re-run the pipeline to
+   * repaint.
+   * @param id - Registered palette id. Other strings throw.
    */
   public setElementPalette(id: ElementPaletteId): void {
-    if (!isElementPaletteId(id)) {
-      throw new Error(
-        `element palette must be one of ${ELEMENT_PALETTES.map((p) => `'${p}'`).join(", ")}; got '${String(id)}'`,
-      );
-    }
+    this.currentTheme = new ModernTheme(findElementPalette(id).colorMap);
     this.elementPaletteId = id;
-    this.currentTheme = new ModernTheme(getColorMap(ELEMENT_COLOR_MAP[id]));
     this.materialCache.clear();
   }
 

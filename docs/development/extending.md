@@ -290,6 +290,7 @@ class ComMarker implements Overlay, AtomAnchored {
   readonly type = "com-marker";
   visible = true;
   constructor(readonly id: string, private atomId: number /* , mesh … */) {}
+  get props() { return { atomId: this.atomId }; }
   getAnchorAtomId() { return this.atomId; }
   syncToAtomPosition(x: number, y: number, z: number) { /* move mesh */ }
   dispose() { /* mesh.dispose() */ }
@@ -299,18 +300,111 @@ app.overlayManager.add(new ComMarker("com", 0));
 ```
 
 Overlays never go through `ImpostorState` and are not part of the
-pipeline. Adding through `overlayManager.add` (or the `overlay.add` command,
-which RPC calls use) is not undoable. For an undoable add of a
-built-in kind (`arrow3d`, `arrow2d`, `text_label`, `vector_field`), run the
+pipeline. Adding through `overlayManager.add` is not undoable.
+
+### Overlay types
+
+An overlay kind that callers build by name is a registered **overlay
+type**: a `type` name, a `params` schema (the same `ParamSpec` kinds
+modifiers declare) and a `create(app, props)` factory. The built-in types
+`arrow3d`, `arrow2d`, `text_label` and `vector_field` register through the
+same `registerOverlayType` call a plugin uses; `listOverlayTypes()` lists
+every registered type with its schema.
+
+```typescript
+import { registerOverlayType } from "@molcrafts/molvis-stage";
+
+const unregister = registerOverlayType<{ atomId: number }>({
+  type: "com-marker",
+  label: "COM marker",
+  params: {
+    atomId: { kind: "number", label: "Atom", default: 0, integer: true, required: true },
+  },
+  create: (app, props) => new ComMarker(`com_${props.atomId}`, props.atomId),
+});
+```
+
+Registering a type that is already registered throws; the returned
+function unregisters it. A plugin registers through
+`api.overlays.registerType(descriptor)`, which namespaces the type
+(`plugin.<pluginId>.<type>`) and unregisters it when the plugin unloads.
+
+The `overlay.add` command builds a registered type and is undoable:
+`{ type, props }`, with `props` checked against the type's `params` (an
+unknown type or a bad prop is an invalid-params error over RPC). To undo
+`overlay.remove`, the type's `create` is called again with the removed
+overlay's `props`, so an overlay of a registered type exposes the props it
+was built from as `props`, and `create` accepts them. From code, run the
 command through the command manager:
 
 ```typescript
 import { AddOverlayCommand } from "@molcrafts/molvis-stage";
 
 await app.commandManager.execute(
-  new AddOverlayCommand(app, { type: "arrow3d", from: [0, 0, 0], to: [0, 0, 2] }),
+  new AddOverlayCommand(app, {
+    type: "arrow3d",
+    props: { from: [0, 0, 0], to: [0, 0, 2] },
+  }),
 );
 ```
+
+Atom marks are not an overlay type: `overlay.mark_atom` and
+`overlay.unmark_atom` own them.
+
+## Representations and palettes
+
+Representations, element palettes and categorical themes are registries.
+The built-ins register through the same calls a plugin uses, and every
+consumer — `view.set_representation`, `view.set_element_palette`,
+`view.set_theme`, the View tab and the preview Style menu — reads the
+registry when it runs, so a registered entry is selectable at once.
+
+```typescript
+import {
+  BALL_AND_STICK,
+  registerCategoricalTheme,
+  registerElementPalette,
+  registerRepresentation,
+} from "@molcrafts/molvis-stage";
+
+const disposers = [
+  registerRepresentation({ ...BALL_AND_STICK, id: "dots", name: "Dots", showBonds: false }),
+  registerElementPalette({
+    id: "mono",
+    label: "Monochrome",
+    colors: { O: "#d03c3c" }, // element symbol → #rrggbb
+    fallback: "#b0b0b0",      // every unlisted element
+  }),
+  registerCategoricalTheme({ id: "pair", label: "Pair", colors: ["#1f77b4", "#ff7f0e"] }),
+];
+```
+
+Each call validates the descriptor whole, refuses an id that is already
+registered, and returns a function that unregisters the entry.
+`listRepresentations()`, `listElementPalettes()` and
+`listCategoricalThemes()` return the live lists; `findRepresentation`,
+`findElementPalette` and `findCategoricalTheme` throw for an unknown id. A
+categorical theme's colours are cycled over the keys in natural sort order.
+A saved project that names a plugin's theme or palette loads only while that
+plugin is registered.
+
+A plugin registers these through `api.representations.register(style)`,
+`api.palettes.registerElementPalette(palette)` and
+`api.palettes.registerCategoricalTheme(theme)`; the host namespaces the id
+(`plugin.<pluginId>.<id>`) and unregisters the entry when the plugin unloads.
+
+## File formats
+
+Reading and writing are registries too. `registerFormatReader(descriptor,
+reader)` adds a whole readable format — extensions, payload and the reader —
+and `registerFormatWriter(format, writer)` adds export; both come from
+`@molcrafts/molvis-stage/io` and return disposers. The built-in molrs formats
+register through the same calls (`stage/src/io/builtin_formats.ts`). Plugin
+formats are eager-only: the streaming worker runs molrs streams alone. A
+plugin uses `api.formats.registerReader(descriptor, reader)` and
+`api.formats.registerWriter(format, writer)` (its own relative format id);
+the format id is namespaced like every plugin id. See
+[Registering a file format](../api/typescript.md#registering-a-file-format).
 
 ## Checklist for a new feature
 

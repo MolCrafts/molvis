@@ -31,6 +31,7 @@ import {
   CancellationError,
   type IndexProgressCallback,
 } from "../transport/trajectory_worker";
+import { isStreamFormat } from "../transport/trajectory_worker/streams";
 import { fingerprintFile } from "./cache";
 import {
   mrecStoreGroups,
@@ -86,10 +87,10 @@ export {
   describeFormat,
   dropLoadMode,
   extractMessage,
-  FILE_FORMAT_REGISTRY,
   type FileFormat,
   type FileFormatDescriptor,
   type FormatPayload,
+  type FormatReader,
   getAllAcceptExtensions,
   type IngestDecision,
   type IngestKind,
@@ -98,9 +99,14 @@ export {
   isBinaryFormat,
   isStlPath,
   isStreamingOnly,
+  listFileFormats,
   loadBinaryTrajectory,
   loadTextTrajectory,
+  type MultiFrameReader,
   readFrames,
+  registerFileFormat,
+  registerFormatReader,
+  SingleFrameReader,
   STL_SUFFIX,
   STREAMING_FILE_THRESHOLD_BYTES,
   type StreamingCapability,
@@ -117,11 +123,12 @@ export {
 export { parseStl, StlParseError } from "./stl";
 export {
   defaultExtensionForFormat,
-  type ExportFormat,
   type ExportPayload,
   exportFrame,
+  type FormatWriter,
   isWritableFormat,
   mimeForFormat,
+  registerFormatWriter,
   type WriteFrameOptions,
   writableFormats,
   writeFrame,
@@ -997,9 +1004,9 @@ export async function loadFileStream(
   mode: LoadMode = "replace",
   pickBondMapping?: PickBondMapping,
 ): Promise<LoadFileStreamResult> {
-  if (!canStream(format)) {
+  if (!canStream(format) || !isStreamFormat(format)) {
     throw new Error(
-      `Format "${format}" cannot stream (descriptor.streaming = "eager-only"). Route this load through loadFileContent / loadFileSmart's eager path instead.`,
+      `Format "${format}" cannot stream (no molrs worker stream, or descriptor.streaming = "eager-only"). Route this load through loadFileContent / loadFileSmart's eager path instead.`,
     );
   }
   // HUD first on replace — emit before spawning so a stuck worker still
@@ -1012,8 +1019,7 @@ export async function loadFileStream(
       indexComplete: false,
     });
   }
-  // canStream narrows `format` to the worker's `Format` type, so
-  // the spawn accepts it without a cast.
+  // isStreamFormat narrows `format` to the worker's stream formats.
   const runtime = await spawnTrajectoryWorker(format);
   const source = isTrajectorySource(file) ? file : new BlobRangeSource(file);
   // Real Files have stable identity (size + lastModified) so we can

@@ -5,7 +5,10 @@ import {
   buildAtomBuffers,
   refreshAtomPositions,
 } from "../../src/artist/atom_buffer";
-import { Tab10Strategy } from "../../src/artist/categorical_theme";
+import {
+  type CategoricalColorStrategy,
+  CycleStrategy,
+} from "../../src/artist/categorical_theme";
 import {
   BALL_AND_STICK,
   type RepresentationStyle,
@@ -39,7 +42,7 @@ function makeStyleManager(): StyleManager {
       alpha: 1,
     }),
     getRepresentation: (): RepresentationStyle => BALL_AND_STICK,
-    getCategoricalStrategy: () => new Tab10Strategy(),
+    getCategoricalStrategy: (): CategoricalColorStrategy => new CycleStrategy(),
   } as StyleManager;
 }
 

@@ -24,15 +24,16 @@ import {
 import type { Molvis } from "@molcrafts/molvis-stage";
 import {
   defaultExtensionForFormat,
+  describeFormat,
   exportFrame,
-  FILE_FORMAT_REGISTRY,
   type FileFormat,
   inferFormatFromFilename,
   isWritableFormat,
+  writableFormats,
 } from "@molcrafts/molvis-stage/io";
 
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ViewerOperationState } from "@/components/viewer/ViewerOperationState";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
@@ -70,9 +71,6 @@ interface ExportDialogProps {
 
 const DEFAULT_FORMAT: FileFormat = "pdb";
 
-/** Writable formats only — same set as the right-click Export submenu. */
-const WRITABLE_FORMATS = FILE_FORMAT_REGISTRY.filter((d) => d.writable);
-
 const swapExtension = (name: string, newExt: string): string => {
   const m = name.match(/^(.*?)(\.[^./\\]+)?$/);
   const stem = m?.[1] ?? name;
@@ -103,14 +101,12 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     reset: resetExport,
   } = useViewerOperation();
 
-  const formatOptions = useMemo(
-    () =>
-      WRITABLE_FORMATS.map((d) => ({
-        format: d.format,
-        label: `${d.label} (.${d.extensions[0]})`,
-      })),
-    [],
-  );
+  // Writable formats only — same set as the right-click Export submenu. Read
+  // at render so a writer a plugin registered is offered too.
+  const formatOptions = writableFormats().map((format) => {
+    const d = describeFormat(format);
+    return { format, label: `${d.label} (.${d.extensions[0]})` };
+  });
 
   useEffect(() => {
     if (!app) return;

@@ -129,8 +129,14 @@ preset, supply all three fields. Values are validated before any state changes;
 highlight coefficients and exponents must be finite and non-negative. These
 controls apply to atoms and bonds; surfaces and ribbons keep their own styles.
 
-Geometry IDs are `ball-and-stick`, `ball-and-tube`, `tube`, `metal-tube`,
-`wireframe`, `bubble`, `spacefill`, `skeletal` and `graph`. The `flat` complete
+The built-in geometry IDs are `ball-and-stick`, `ball-and-tube`, `tube`,
+`metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal` and `graph`;
+`registerRepresentation` adds more and `listRepresentations()` lists them all.
+Element palettes (`ovito`, `cpk`, `vivid`, `vesta`) and categorical themes
+(`tab10`, `ovito`) are registries the same way: `registerElementPalette`,
+`registerCategoricalTheme`, `listElementPalettes()`, `listCategoricalThemes()`
+(see [Extending MolVis](../development/extending.md#representations-and-palettes)).
+The `flat` complete
 look uses ball-and-stick geometry with unlit materials and outlines.
 `metal-tube` describes metal-element visibility, not metallic reflection.
 
@@ -525,6 +531,43 @@ const { trajectory, dispose } = loadTextTrajectory(dumpText, "traj.dump");
 await app.setTrajectory(trajectory);
 // later: dispose();
 ```
+
+### Registering a file format
+
+File formats are registries. The built-in formats register through the same
+calls, and the open dialog's accept list, drop inference, the format picker,
+the Export dialog, `scene.load_file` and `scene.export` read them when they
+run, so a registered format is usable at once.
+
+```typescript
+import {
+  registerFormatReader,
+  registerFormatWriter,
+  SingleFrameReader,
+} from "@molcrafts/molvis-stage/io";
+
+const disposeReader = registerFormatReader(
+  {
+    format: "toy",
+    label: "Toy coords",
+    description: "One `element x y z` line per atom (.toy)",
+    extensions: ["toy"], // lowercase, undotted, not claimed by another format
+    payload: "text",     // "binary" readers receive a Uint8Array
+    streaming: "eager-only",
+    ingest: "structure",
+  },
+  { payload: "text", open: (content) => new SingleFrameReader(parseToy(content)) },
+);
+const disposeWriter = registerFormatWriter("toy", {
+  write: (frame) => serializeToy(frame), // string for text, Uint8Array for binary
+});
+```
+
+A reader's `open` returns any `MultiFrameReader` (`len`, `readFrame`, `free`).
+Each call refuses a duplicate id and returns a function that unregisters the
+entry. Plugin formats are eager-only: the streaming worker runs molrs streams
+alone. `listFileFormats()` and `writableFormats()` return the live lists;
+`registerFileFormat` (from `/io/formats`) adds a descriptor alone.
 
 ### mrec stores
 

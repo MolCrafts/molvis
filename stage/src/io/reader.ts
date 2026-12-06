@@ -1,23 +1,10 @@
-import {
-  type Block,
-  CifReader,
-  type Frame,
-  GroReader,
-  Mol2Reader,
-  readChgcar,
-  readCube,
-  VaspPoscarReader,
-} from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { type FrameProvider, Trajectory } from "../system/trajectory";
-import {
-  type MolrsTrajStream,
-  makeStream,
-  takeFrameOffsets,
-  writeStreamInput,
-} from "../transport/trajectory_worker/streams";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
 import { normalizeFrameBox } from "./box_presence";
+import "./builtin_formats";
+import { formatReader, type MultiFrameReader } from "./format_readers";
 import {
   DUMP_LOCAL_BONDS_LABEL,
   describeFormat,
@@ -30,11 +17,16 @@ import { toIoError } from "./load_error";
 import { normalizeAtomCoords, normalizeAtomElements } from "./normalize_coords";
 
 export {
+  type FormatReader,
+  type MultiFrameReader,
+  registerFormatReader,
+  SingleFrameReader,
+} from "./format_readers";
+export {
   canStream,
   decideIngest,
   describeFormat,
   dropLoadMode,
-  FILE_FORMAT_REGISTRY,
   type FileFormat,
   type FileFormatDescriptor,
   type FormatPayload,
@@ -46,6 +38,8 @@ export {
   isBinaryFormat,
   isStlPath,
   isStreamingOnly,
+  listFileFormats,
+  registerFileFormat,
   STL_SUFFIX,
   STREAMING_FILE_THRESHOLD_BYTES,
   type StreamingCapability,
@@ -54,87 +48,6 @@ export {
   wholeFileTrajectoryReason,
 } from "./formats";
 export { extractMessage, toIoError } from "./load_error";
-
-/** The molrs per-format reader surface (`CifReader`, `GroReader`, …). */
-interface MultiFrameReader {
-  len(): number;
-  readFrame(index: number): Frame | undefined;
-  free(): void;
-}
-
-/**
- * A whole in-memory file read through its molrs `*Stream`: molrs indexes the
- * frame boundaries once, then decodes one frame per `readFrame`. The formats
- * molrs reads as streams have no per-format reader class.
- */
-class StreamFrameReader implements MultiFrameReader {
-  private readonly offsets: Array<{ byteOffset: number; byteLen: number }>;
-  private readonly parser: MolrsTrajStream;
-
-  constructor(
-    private readonly bytes: Uint8Array,
-    makeParser: () => MolrsTrajStream,
-  ) {
-    const indexer = makeParser();
-    try {
-      indexer.hintTotalBytes(bytes.byteLength);
-      writeStreamInput(indexer, bytes);
-      this.offsets = [
-        ...takeFrameOffsets(indexer.feedIndexChunk(0, bytes.byteLength)),
-        ...takeFrameOffsets(indexer.finishIndex()),
-      ];
-      this.parser = makeParser();
-      // DCD decodes against the header the indexer saw; text formats and
-      // XTC / TRR report an empty state.
-      const decoderState = indexer.decoderState();
-      if (decoderState && decoderState.length > 0) {
-        this.parser.setDecoderState(decoderState);
-      }
-    } finally {
-      indexer.free();
-    }
-  }
-
-  len(): number {
-    return this.offsets.length;
-  }
-
-  readFrame(index: number): Frame | undefined {
-    const pos = this.offsets[index];
-    if (!pos) return undefined;
-    writeStreamInput(
-      this.parser,
-      this.bytes.subarray(pos.byteOffset, pos.byteOffset + pos.byteLen),
-    );
-    return this.parser.parseRangeInInput(0, pos.byteLen);
-  }
-
-  free(): void {
-    this.parser.free();
-  }
-}
-
-/** A single-frame file already read into its one `Frame`. */
-class SingleFrameReader implements MultiFrameReader {
-  constructor(private frame: Frame | null) {}
-
-  len(): number {
-    return 1;
-  }
-
-  /** Hands the frame over once; the trajectory cache owns it from then on. */
-  readFrame(index: number): Frame | undefined {
-    if (index !== 0 || !this.frame) return undefined;
-    const frame = this.frame;
-    this.frame = null;
-    return frame;
-  }
-
-  free(): void {
-    this.frame?.free();
-    this.frame = null;
-  }
-}
 
 const FRAME_CACHE_SIZE = 16;
 
@@ -163,62 +76,25 @@ function callReader<T>(format: FileFormat, op: string, fn: () => T): T {
   }
 }
 
-function openTextReader(content: string, format: FileFormat): MultiFrameReader {
-  return callReader(format, "open", () => {
-    switch (format) {
-      case "pdb":
-      case "xyz":
-      case "lammps":
-      case "lammps-dump":
-      case "sdf":
-        return new StreamFrameReader(new TextEncoder().encode(content), () =>
-          makeStream(format),
-        );
-      case "cif":
-        return new CifReader(content);
-      case "gro":
-        return new GroReader(content);
-      case "mol2":
-        return new Mol2Reader(content);
-      case "poscar":
-        return new VaspPoscarReader(content);
-      case "cube":
-        return new SingleFrameReader(readCube(content));
-      case "chgcar":
-        return new SingleFrameReader(readChgcar(content));
-      default:
-        // Unreachable in practice: loadTextTrajectory rejects
-        // payload="binary" formats before reaching this dispatch. Kept
-        // explicit so adding a new text format and forgetting to wire its
-        // WASM reader fails loudly rather than mis-parsing or returning
-        // undefined.
-        throw new Error(
-          `Format "${format}" declares payload="text" but has no WASM reader wired up in openTextReader.`,
-        );
-    }
-  });
-}
-
-function openBinaryReader(
-  bytes: Uint8Array,
+/**
+ * Open `content` with the registered reader of `format`. The content's shape
+ * (string or bytes) must match the reader's payload.
+ */
+function openReader(
+  content: string | Uint8Array,
   format: FileFormat,
 ): MultiFrameReader {
+  const reader = formatReader(format);
   return callReader(format, "open", () => {
-    switch (format) {
-      case "dcd":
-      case "trr":
-      case "xtc":
-        return new StreamFrameReader(bytes, () => makeStream(format));
-      default:
-        // Unreachable in practice: loadBinaryTrajectory rejects non-binary
-        // formats via descriptor.payload before reaching this dispatch.
-        // Kept as an explicit guard so adding a new binary format and
-        // forgetting to wire its WASM reader fails loudly rather than
-        // silently mis-parsing.
-        throw new Error(
-          `Format "${format}" declares payload="binary" but has no WASM reader wired up in openBinaryReader.`,
-        );
+    if (reader.payload === "text" && typeof content === "string") {
+      return reader.open(content);
     }
+    if (reader.payload === "binary" && content instanceof Uint8Array) {
+      return reader.open(content);
+    }
+    throw new Error(
+      `Format "${format}" reads ${reader.payload} content, not ${typeof content === "string" ? "text" : "bytes"}.`,
+    );
   });
 }
 
@@ -297,8 +173,8 @@ function resolveFormat(filename: string, format?: FileFormat): FileFormat {
 }
 
 /**
- * Wrap a `MultiFrameReader` (returned by either `openTextReader` or
- * `openBinaryReader`) into a {@link Trajectory} backed by an
+ * Wrap a `MultiFrameReader` (returned by {@link openReader}) into a
+ * {@link Trajectory} backed by an
  * LRU-cached lazy frame provider. The reader is kept alive for the
  * lifetime of the trajectory and freed by `dispose()`.
  *
@@ -310,6 +186,7 @@ function buildLazyTrajectory(
   format: FileFormat,
 ): ReaderLoadResult {
   const label = formatLabel(format);
+  const requiresAtoms = formatReader(format).requiresAtoms !== false;
   let frameCount: number;
   try {
     frameCount = callReader(format, "index", () => reader.len());
@@ -377,7 +254,7 @@ function buildLazyTrajectory(
       // molrs data/dump readers can return a "success" empty frame when the
       // content does not match the chosen format. Fail loud with format context
       // instead of letting the pipeline die later as "Failed to load <name>".
-      if (formatRequiresAtoms(format)) {
+      if (requiresAtoms) {
         const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
         const n = atoms?.nRows ?? 0;
         // A `dump local` bond overlay has no atoms block at all — it is the
@@ -405,21 +282,6 @@ function buildLazyTrajectory(
       return frame;
     },
   };
-
-  function formatRequiresAtoms(format: FileFormat): boolean {
-    switch (format) {
-      case "cube":
-      case "chgcar":
-      case "dcd":
-      case "trr":
-      case "xtc":
-        // Volumetric / pure-trajectory formats may ship without a rebuilt
-        // atoms block at open time (topology comes from a paired structure).
-        return false;
-      default:
-        return true;
-    }
-  }
 
   const trajectory = Trajectory.fromProvider(provider);
   // Teardown-only free. `evictOldest` above refuses to free a mid-life frame
@@ -465,19 +327,19 @@ export function loadTextTrajectory(
       `Format "${resolved}" is binary; pass a Uint8Array to loadBinaryTrajectory instead of a string to loadTextTrajectory.`,
     );
   }
-  return buildLazyTrajectory(openTextReader(content, resolved), resolved);
+  return buildLazyTrajectory(openReader(content, resolved), resolved);
 }
 
 /**
  * Open a binary-format trajectory lazily.
  *
  * Mirror of {@link loadTextTrajectory} for formats whose descriptor
- * declares `payload: "binary"`. The eager dispatch in
- * {@link loadFileContent} routes `Uint8Array` payloads here once a
- * binary reader has been registered (DCD is the first such format).
+ * declares `payload: "binary"` (DCD, TRR, XTC, or a plugin format). The
+ * eager dispatch in {@link loadFileContent} routes `Uint8Array` payloads
+ * here.
  *
- * Throws if no format with `payload: "binary"` is registered yet, or
- * if the caller passed a binary buffer for a text format.
+ * Throws if the resolved format has no registered reader, or if the caller
+ * passed a binary buffer for a text format.
  */
 export function loadBinaryTrajectory(
   bytes: Uint8Array,
@@ -491,7 +353,7 @@ export function loadBinaryTrajectory(
       `Format "${resolved}" is text; pass a string to loadTextTrajectory instead of a Uint8Array to loadBinaryTrajectory.`,
     );
   }
-  return buildLazyTrajectory(openBinaryReader(bytes, resolved), resolved);
+  return buildLazyTrajectory(openReader(bytes, resolved), resolved);
 }
 
 /**
@@ -526,7 +388,7 @@ export function readFrames(
       `readFrames only supports text formats; "${resolved}" is binary.`,
     );
   }
-  const reader = openTextReader(content, resolved);
+  const reader = openReader(content, resolved);
   const frames: Frame[] = [];
   try {
     const count = reader.len();

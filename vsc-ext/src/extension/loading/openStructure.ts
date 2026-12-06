@@ -1,5 +1,5 @@
 import {
-  FILE_FORMAT_REGISTRY,
+  listFileFormats,
   MREC_DIR_SUFFIX,
   MREC_ZIP_SUFFIX,
 } from "@molcrafts/molvis-stage/io/formats";
@@ -18,9 +18,7 @@ export function molecularOpenDialogFilters(): {
   const filters: { [name: string]: string[] } = {};
 
   for (const entry of FORMAT_MENU) {
-    const registry = FILE_FORMAT_REGISTRY.find(
-      (d) => d.format === entry.format,
-    );
+    const registry = listFileFormats().find((d) => d.format === entry.format);
     const exts = registry
       ? [...registry.extensions]
       : entry.suffixes.map((s) => (s.startsWith(".") ? s.slice(1) : s));

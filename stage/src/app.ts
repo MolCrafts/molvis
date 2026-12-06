@@ -1209,12 +1209,13 @@ export class MolvisApp implements App {
   }
 
   /**
-   * @description Product categorical theme (`tab10` or `ovito`). Element CPK
-   * stays on ModernTheme. Triggers a full pipeline rebuild so type colours
-   * refresh (`changeKind: "full"`).
+   * @description Registered categorical theme (`tab10`, `ovito` or a
+   * plugin's); unknown ids throw. Element colours stay on ModernTheme.
+   * Triggers a full pipeline rebuild so type colours refresh
+   * (`changeKind: "full"`).
    */
   public setCategoricalTheme(
-    id: import("./artist/style_manager").CategoricalThemeId,
+    id: import("./artist/categorical_theme").CategoricalThemeId,
   ): void {
     this._styleManager.setCategoricalTheme(id);
     this.events.emit("coloring-change", undefined);
@@ -1223,17 +1224,18 @@ export class MolvisApp implements App {
     });
   }
 
-  public getCategoricalTheme(): import("./artist/style_manager").CategoricalThemeId {
+  public getCategoricalTheme(): import("./artist/categorical_theme").CategoricalThemeId {
     return this._styleManager.getCategoricalTheme();
   }
 
   /**
-   * @description Element colour table (`ovito` default, `cpk`, `vivid`,
-   * `vesta`). Repaints atoms placed in the edit pool at once and the
-   * pipeline's layers on a full rebuild.
+   * @description Registered element palette (`ovito` default, `cpk`,
+   * `vivid`, `vesta` or a plugin's); unknown ids throw. Repaints atoms
+   * placed in the edit pool at once and the pipeline's layers on a full
+   * rebuild.
    */
   public async setElementPalette(
-    id: import("./artist/style_manager").ElementPaletteId,
+    id: import("./artist/element_palette").ElementPaletteId,
   ): Promise<void> {
     this._styleManager.setElementPalette(id);
     this.events.emit("coloring-change", undefined);
@@ -1241,7 +1243,7 @@ export class MolvisApp implements App {
     await this.applyPipeline({ changeKind: "full" });
   }
 
-  public getElementPalette(): import("./artist/style_manager").ElementPaletteId {
+  public getElementPalette(): import("./artist/element_palette").ElementPaletteId {
     return this._styleManager.getElementPalette();
   }
 
@@ -1252,7 +1254,7 @@ export class MolvisApp implements App {
    * @param replace - Drop every override not in `patch` first.
    */
   public async setElementColors(
-    patch: import("./artist/style_manager").ElementColorsPatch,
+    patch: import("./artist/element_palette").ElementColorsPatch,
     replace = false,
   ): Promise<void> {
     this._styleManager.setElementColors(patch, replace);
@@ -1262,7 +1264,7 @@ export class MolvisApp implements App {
   }
 
   /** Copy of the per-element colour overrides. */
-  public getElementColors(): import("./artist/style_manager").ElementColors {
+  public getElementColors(): import("./artist/element_palette").ElementColors {
     return this._styleManager.getElementColors();
   }
 

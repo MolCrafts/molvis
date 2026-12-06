@@ -1,6 +1,10 @@
 import { Field, makeStyles, Select, tokens } from "@fluentui/react-components";
 
-import { type Molvis, REPRESENTATIONS } from "@molcrafts/molvis-stage";
+import {
+  listRepresentations,
+  type Molvis,
+  type RepresentationStyle,
+} from "@molcrafts/molvis-stage";
 
 import type React from "react";
 import { useEffect, useState } from "react";
@@ -65,7 +69,7 @@ export const RepresentationSelectRow: React.FC<
     if (!app) return;
     const current = app.styleManager.getRepresentation();
     setId(current.id);
-    const onChange = (repr: (typeof REPRESENTATIONS)[number]) => {
+    const onChange = (repr: RepresentationStyle) => {
       setId(repr.id);
     };
     app.events.on("representation-change", onChange);
@@ -90,14 +94,14 @@ export const RepresentationSelectRow: React.FC<
           appearance="underline"
           value={id}
           onChange={(_, { value: v }) => {
-            const next = REPRESENTATIONS.find((r) => r.id === v);
+            const next = listRepresentations().find((r) => r.id === v);
             if (!next) return;
             void run(() => app.setRepresentation(next.id), REPRESENTATION_COPY);
           }}
           className={styles.select}
           aria-label="Representation"
         >
-          {REPRESENTATIONS.map((r) => (
+          {listRepresentations().map((r) => (
             <option key={r.id} value={r.id}>
               {r.name}
             </option>

@@ -60,6 +60,7 @@ export const SELECTION_COMMANDS: readonly CommandSpec[] = [
     name: "selection.clear",
     title: "Clear selection",
     description: "Deselect everything and empty the active selection step",
+    palette: true,
     params: {},
     run: (app) => {
       app.primary.selection.clearSelection();

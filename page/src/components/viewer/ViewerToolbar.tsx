@@ -33,9 +33,10 @@ import {
   TargetRegular,
 } from "@fluentui/react-icons";
 import { productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
-import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
+import { getModifierName } from "@molcrafts/molvis-core/platform";
 import type { Molvis } from "@molcrafts/molvis-stage";
 import React from "react";
+import { useCommandShortcuts } from "@/hooks/useCommandShortcuts";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { reportStatus } from "@/lib/status-report";
 import {
@@ -126,45 +127,11 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
 
     app.events.on("history-change", updateHistory);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target;
-      const isEditingText =
-        target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          target.matches("input, textarea, select") ||
-          target.closest('[contenteditable="true"]') !== null);
-      if (e.defaultPrevented || isEditingText) return;
-
-      const mod = isCtrlOrMeta(e);
-      if (!mod) return;
-
-      const key = e.key.toLowerCase();
-      // Global save — any mode, even when focus is outside the canvas
-      // (sidebar, dialog chrome). Mirrors Office: Save is not mode-gated.
-      if (hasStructure && key === "s" && !e.shiftKey) {
-        app.commitScene();
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      if (key === "z") {
-        if (e.shiftKey) {
-          app.commandManager.redo();
-        } else {
-          app.commandManager.undo();
-        }
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-
     return () => {
       app.events.off("history-change", updateHistory);
-      window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [app, hasStructure]);
+  }, [app]);
+  useCommandShortcuts(app);
 
   const handleSave = () => {
     if (!app) return;
@@ -236,8 +203,6 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
         app={app}
         onOpenFile={onOpenFile}
         canSave={hasStructure}
-        canUndo={canUndo}
-        canRedo={canRedo}
       />
       <Toolbar
         aria-label="Viewer commands"

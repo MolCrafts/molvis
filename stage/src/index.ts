@@ -314,7 +314,13 @@ export {
   type CommandDescription,
   CommandRegistry,
   type CommandSpec,
+  commandForKey,
   commands,
+  formatShortcut,
+  type KeyChord,
+  matchesShortcut,
+  type PaletteCommand,
+  paletteCommands,
 } from "./commands";
 export { MarkAtomCommand, UnmarkAtomCommand } from "./commands/mark_atom";
 export {

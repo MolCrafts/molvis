@@ -25,6 +25,12 @@ export interface CommandSpec<R = unknown> {
    * plugin's command, whose schema the host does not know.
    */
   readonly unchecked?: boolean;
+  /** Key chord that runs it, `Mod` the platform modifier: `Mod+Shift+Z`. */
+  readonly shortcut?: string;
+  /** Offered in the command palette (it then takes no required param). */
+  readonly palette?: boolean;
+  /** Whether it can run now (undo with an empty history cannot). */
+  available?(app: MolvisApp): boolean;
   run(
     app: MolvisApp,
     params: ParamValues,
@@ -51,6 +57,7 @@ export interface CommandDescription {
   readonly description: string;
   /** JSON Schema of the params object. */
   readonly params: Record<string, unknown>;
+  readonly shortcut?: string;
 }
 
 /**
@@ -70,6 +77,14 @@ export class CommandRegistry {
     }
     if (this.specs.has(spec.name)) {
       throw new Error(`Command '${spec.name}' is already registered`);
+    }
+    if (
+      spec.palette &&
+      Object.values(spec.params).some((field) => field.required)
+    ) {
+      throw new Error(
+        `Command '${spec.name}' takes a required param, so the palette cannot run it`,
+      );
     }
     this.specs.set(spec.name, spec as CommandSpec);
     return () => {
@@ -116,6 +131,7 @@ export class CommandRegistry {
       title: spec.title,
       description: spec.description,
       params: spec.unchecked ? { type: "object" } : toJsonSchema(spec.params),
+      ...(spec.shortcut ? { shortcut: spec.shortcut } : {}),
     };
   }
 

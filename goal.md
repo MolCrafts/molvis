@@ -396,7 +396,13 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       会话门与错误码映射（`ParamError` → -32602）。原仅 `app.execute` 可达的 overlay 增删改、相机转台、
       属性设置现以 `overlay.add/update/remove`、`camera.animate`、`scene.set_attribute` 经 RPC 可达；插件命令与插件
       RPC 方法注册进同一注册表（`stage/tests/commands/command_registry.test.ts`）。
-- [ ] RPC router、命令面板、快捷键由注册表派生；`rpc.describe` 返回完整 schema。
+- [x] RPC router、命令面板、快捷键由注册表派生；`rpc.describe` 返回完整 schema。
+      ——`CommandSpec` 增加 `shortcut`（`Mod+Shift+Z`）、`palette`、`available(app)`；新增 `history.undo/redo`，
+      `scene.commit` 绑定 `Mod+S`。`stage/src/commands/shortcut.ts` 提供 `matchesShortcut`/`commandForKey`/
+      `formatShortcut`/`paletteCommands`。页面 `useCommandShortcuts` 取代 ViewerToolbar 手写的 Ctrl+S/Z 处理；命令面板
+      的保存/撤销/重做条目改由注册表生成（含快捷键与可用性）；快捷键对话框的 “Commands” 一节由注册表列出。
+      router 自 M4 第 1 项起即只经注册表分派，`rpc.describe` 含每个命令的 JSON Schema 与快捷键
+      （`stage/tests/commands/command_surfaces.test.ts`）。
 - [ ] Python 绑定由注册表生成（构建时产物），删除手写 catalog 与文本扫描式一致性测试。
 - [ ] 所有改变场景的命令（含管线增删/重排、数据源、拖拽结束、RPC 调用）进入同一有界、
       可合并的撤销栈；撤销/重做可经 RPC 调用。

@@ -371,8 +371,10 @@ await app.execute("camera.fit", { view: "+z" });
 Every command takes a params object checked against its schema. Send
 `rpc.describe` (or call `commands.describeAll()`) for the full list with each
 command's params as JSON Schema; the groups are `scene.*`, `selection.*`,
-`pipeline.*`, `view.*`, `camera.*`, `overlay.*`, `snapshot.*`, `state.*` and
-`rpc.*`.
+`pipeline.*`, `view.*`, `camera.*`, `overlay.*`, `history.*`, `snapshot.*`,
+`state.*` and `rpc.*`. A command's description carries its key `shortcut`
+when it has one; `commandForKey(commands, event)` and
+`paletteCommands(commands, app)` give the page's keymap and palette.
 
 ### Undo
 

@@ -12,6 +12,14 @@ export {
   CommandRegistry,
   type CommandSpec,
 } from "./registry";
+export {
+  commandForKey,
+  formatShortcut,
+  type KeyChord,
+  matchesShortcut,
+  type PaletteCommand,
+  paletteCommands,
+} from "./shortcut";
 
 import { SetAttributeCommand } from "./attributes";
 import { CameraAnimateCommand } from "./camera";

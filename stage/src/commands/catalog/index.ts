@@ -1,6 +1,7 @@
 import { ParamError } from "../../pipeline/param_schema";
 import { CommandRegistry, type CommandSpec } from "../registry";
 import { CAMERA_COMMANDS } from "./camera";
+import { HISTORY_COMMANDS } from "./history";
 import { OVERLAY_COMMANDS } from "./overlay";
 import { PIPELINE_COMMANDS } from "./pipeline";
 import { SCENE_COMMANDS } from "./scene";
@@ -54,6 +55,7 @@ for (const spec of [
   ...VIEW_COMMANDS,
   ...CAMERA_COMMANDS,
   ...OVERLAY_COMMANDS,
+  ...HISTORY_COMMANDS,
   ...RPC_COMMANDS,
 ]) {
   commands.register(spec);

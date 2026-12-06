@@ -179,9 +179,20 @@ await app.execute("camera.spin", { angle: Math.PI / 2 });
 ```
 
 The built-in commands live in `stage/src/commands/catalog/`, one module per
-group (`scene`, `selection`, `pipeline`, `view`, `camera`, `overlay`). A
-command that fails on the caller's input throws `ParamError`, which RPC
-answers as invalid params.
+group (`scene`, `selection`, `pipeline`, `view`, `camera`, `overlay`,
+`history`). A command that fails on the caller's input throws `ParamError`,
+which RPC answers as invalid params.
+
+Three optional fields put a command on the page's surfaces, so nothing is
+wired twice:
+
+- `shortcut: "Mod+Shift+Z"` binds a key chord (`Mod` is Command on macOS,
+  Ctrl elsewhere). The page runs the bound command from anywhere outside a
+  text field, and the shortcuts dialog lists it.
+- `palette: true` lists it in the command palette, which runs it with no
+  params — so a palette command may not take a `required` param.
+- `available(app)` says whether it can run now; the palette shows it
+  disabled and its shortcut does nothing while it returns false.
 
 ### `changeKind`: buffer update vs full rebuild
 

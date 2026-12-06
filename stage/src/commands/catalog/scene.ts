@@ -1,5 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
 import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { frameHasStructure } from "../../analysis/requirements";
 import type { MolvisApp } from "../../app";
 import type { BackendStateSyncPipelineEntry } from "../../events";
 import { loadMeshOverlay } from "../../io";
@@ -334,9 +335,12 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
   },
   {
     name: "scene.commit",
-    title: "Commit scene",
-    description: "Write the edit working tree into HEAD, as Ctrl+S does",
+    title: "Save scene",
+    description: "Write the edit working tree into HEAD",
     params: {},
+    shortcut: "Mod+S",
+    palette: true,
+    available: (app) => frameHasStructure(app.system.frame),
     run: async (app) => {
       await app.commitScene();
       return { success: true };

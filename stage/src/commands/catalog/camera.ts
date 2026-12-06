@@ -133,6 +133,7 @@ export const CAMERA_COMMANDS: readonly CommandSpec[] = [
     title: "Fit view",
     description:
       "Frame the scene: iso, auto, current, or looking along an axis (+x … -z)",
+    palette: true,
     params: {
       view: {
         kind: "enum",
@@ -221,6 +222,7 @@ export const CAMERA_COMMANDS: readonly CommandSpec[] = [
     name: "camera.reset",
     title: "Reset camera",
     description: "Back to the default view of the scene",
+    palette: true,
     params: {},
     run: (app) => {
       const pose = resetCameraView(app);
@@ -309,6 +311,7 @@ export const CAMERA_COMMANDS: readonly CommandSpec[] = [
     name: "camera.stop_track",
     title: "Stop camera track",
     description: "Remove every camera-track step",
+    palette: true,
     params: {},
     run: async (app) => {
       const pipeline = app.modifierPipeline;

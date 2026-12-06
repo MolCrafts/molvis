@@ -215,10 +215,7 @@ export function buildSubBondInstanceBuffers(
   if (configKey > 1) completePerpFrame(TMP_DIR, offsetAxis);
 
   const subRadius = baseRadius * config.radiusScale;
-  const scale = distance + subRadius * 2;
   const offsetDist = MULTI_BOND_SPACING;
-
-  const matrix = new Float32Array(16 * subCount);
   const data0 = new Float32Array(4 * subCount);
   const data1 = new Float32Array(4 * subCount);
   const col0 = new Float32Array(4 * subCount);
@@ -235,16 +232,7 @@ export function buildSubBondInstanceBuffers(
       cy += (TMP_PERP1.y * ox + TMP_PERP2.y * oy) * offsetDist;
       cz += (TMP_PERP1.z * ox + TMP_PERP2.z * oy) * offsetDist;
     }
-
-    const mOff = s * 16;
     const idx4 = s * 4;
-    matrix[mOff + 0] = scale;
-    matrix[mOff + 5] = scale;
-    matrix[mOff + 10] = scale;
-    matrix[mOff + 15] = 1;
-    matrix[mOff + 12] = cx;
-    matrix[mOff + 13] = cy;
-    matrix[mOff + 14] = cz;
 
     data0[idx4 + 0] = cx;
     data0[idx4 + 1] = cy;
@@ -262,7 +250,6 @@ export function buildSubBondInstanceBuffers(
   }
 
   const buffers = new Map<string, Float32Array>();
-  buffers.set("matrix", matrix);
   buffers.set("instanceData0", data0);
   buffers.set("instanceData1", data1);
   buffers.set("instanceColor0", col0);
@@ -343,8 +330,6 @@ export function buildBondBuffers(
     orderMode === "multiple" && topology.hasMultipleSticks
       ? topology.plane(atomsBlock.nRows)
       : undefined;
-
-  const bondMatrix = new Float32Array(maxInstances * 16);
   const bondData0 = new Float32Array(maxInstances * 4);
   const bondData1 = new Float32Array(maxInstances * 4);
   const bondCol0 = new Float32Array(maxInstances * 4);
@@ -411,18 +396,7 @@ export function buildBondBuffers(
             cy += (TMP_PERP1.y * ox + TMP_PERP2.y * oy) * offsetDist;
             cz += (TMP_PERP1.z * ox + TMP_PERP2.z * oy) * offsetDist;
           }
-
-          const scale = dist + subRadius * 2;
-          const matOffset = renderIdx * 16;
           const idx4 = renderIdx * 4;
-
-          bondMatrix[matOffset + 0] = scale;
-          bondMatrix[matOffset + 5] = scale;
-          bondMatrix[matOffset + 10] = scale;
-          bondMatrix[matOffset + 15] = 1;
-          bondMatrix[matOffset + 12] = cx;
-          bondMatrix[matOffset + 13] = cy;
-          bondMatrix[matOffset + 14] = cz;
 
           bondData0[idx4 + 0] = cx;
           bondData0[idx4 + 1] = cy;
@@ -472,7 +446,6 @@ export function buildBondBuffers(
       : (arr.slice(0, totalInstances * stride) as T);
 
   const buffers = new Map<string, Float32Array>();
-  buffers.set("matrix", trim(bondMatrix, 16));
   buffers.set("instanceData0", trim(bondData0, 4));
   buffers.set("instanceData1", trim(bondData1, 4));
   buffers.set("instanceColor0", trim(bondCol0, 4));
@@ -491,9 +464,7 @@ export function buildBondBuffers(
  * Handles multi-instance bonds via order column.
  *
  * Only `instanceData0` / `instanceData1` are rewritten and uploaded: the bond
- * impostor shader derives centre, axis and length from those and never reads
- * the thin-instance `matrix`, which therefore keeps the layout the full build
- * gave it (its length is what sets Babylon's thin-instance count).
+ * impostor shader derives centre, axis and length from those alone.
  *
  * `topology` is the {@link BondTopology} the full build derived for this
  * bonds block; passing it skips the per-frame endpoint / order / plane work.

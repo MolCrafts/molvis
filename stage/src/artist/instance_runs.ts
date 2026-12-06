@@ -39,14 +39,17 @@ export function instanceRuns(
 
 interface ThinInstanceStorage {
   _userThinInstanceBuffersStorage?: {
+    data?: Record<string, Float32Array>;
     vertexBuffers?: Record<string, unknown>;
   };
 }
 
 /**
  * Upload `runs` of the thin-instance buffer `name` (`stride` floats per
- * instance) to the GPU buffer in place. A buffer the GPU does not hold yet
- * is uploaded whole, creating it.
+ * instance) to the GPU buffer in place. The GPU buffer is persistent: it is
+ * created from `data` (whole, so at `data`'s capacity) only when the mesh
+ * does not hold `data` itself yet — the first upload, or after the owner
+ * replaced the array to grow it.
  */
 export function uploadInstanceRuns(
   mesh: Mesh,
@@ -56,9 +59,9 @@ export function uploadInstanceRuns(
   runs: readonly InstanceRun[],
 ): void {
   if (runs.length === 0) return;
-  const onGpu = (mesh as unknown as ThinInstanceStorage)
-    ._userThinInstanceBuffersStorage?.vertexBuffers?.[name];
-  if (!onGpu) {
+  const storage = (mesh as unknown as ThinInstanceStorage)
+    ._userThinInstanceBuffersStorage;
+  if (storage?.data?.[name] !== data || !storage.vertexBuffers?.[name]) {
     mesh.thinInstanceSetBuffer(name, data, stride, false);
     return;
   }

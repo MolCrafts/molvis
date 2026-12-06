@@ -22,6 +22,13 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
   mesh and render slot. No instance buffer carries pick ids: a render slot
   is the draw's instance index. Ribbon hits resolve the object from the
   mesh's ancestor `root`.
+- Impostor meshes carry no instance matrix: atoms are `instanceData` (centre,
+  radius), `instanceColor`, `instanceStyle` (12 floats); bonds add
+  `instanceData0/1`, `instanceColor0/1`, `instanceSplit`. The draw count is
+  `mesh.forcedInstanceCount` (never `thinInstanceCount`, which derives from
+  a matrix buffer). `ImpostorState` keeps an eighth of headroom over the
+  frame, and its GPU buffers persist at that capacity: `uploadBuffer`
+  updates them in place and recreates one only after its array grew.
 - Highlight edits upload only the changed instances (`instanceRuns` +
   `uploadInstanceRuns` in `artist/instance_runs.ts`: contiguous runs via
   `thinInstancePartialBufferUpdate`, one spanning range past 32 runs).

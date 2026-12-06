@@ -76,7 +76,7 @@ describe("pick layers", () => {
     let next = 0;
     for (const layer of assigned) {
       expect(layer.base).toBe(next);
-      expect(layer.count).toBe(layer.mesh.thinInstanceCount);
+      expect(layer.count).toBe(layer.mesh.forcedInstanceCount);
       next += layer.count;
     }
 

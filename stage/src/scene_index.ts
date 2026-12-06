@@ -2,6 +2,7 @@ import type { Mesh, Vector3 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
 import { type Block, type Frame, IdGraph } from "@molcrafts/molvis-core/molrs";
 import { BondPlaneAxis } from "./artist/bond_plane";
+import { uploadInstanceRuns } from "./artist/instance_runs";
 import { ATOM_IMPOSTOR_SPEC, BOND_IMPOSTOR_SPEC } from "./artist/material_spec";
 import {
   type AtomMeta,
@@ -106,9 +107,11 @@ export class ImpostorState {
     this.frameIdToIndex.clear();
     this.logicalToAllIndices.clear();
 
-    // 1. Ensure capacity
+    // 1. Ensure capacity. Headroom for edits is an eighth of the frame, not
+    // a second copy of it: at 10^7 atoms doubling cost gigabytes. Edits past
+    // it grow the arrays (and recreate the GPU buffers) as they come.
     if (this.capacity < frameCount) {
-      this.capacity = Math.max(frameCount * 2, 64);
+      this.capacity = frameCount + Math.max(64, frameCount >>> 3);
       for (const [_, desc] of this.buffers) {
         const newData = new Float32Array(this.capacity * desc.stride);
         desc.data = newData;
@@ -432,15 +435,15 @@ export class ImpostorState {
   }
 
   /**
-   * Force-upload a named buffer to the GPU via thinInstanceSetBuffer.
-   * This is the single reliable path — thinInstanceBufferUpdated is unreliable.
+   * Upload the drawn instances of a named buffer. The GPU buffer persists at
+   * this state's capacity and is updated in place; it is recreated only
+   * after the CPU array grew (a new array the mesh does not hold yet).
    */
   uploadBuffer(name: string): void {
     const desc = this.buffers.get(name);
     if (!desc) return;
     const total = this.frameOffset + this.count;
-    const view = desc.data.subarray(0, total * desc.stride);
-    this.mesh.thinInstanceSetBuffer(name, view, desc.stride, false);
+    uploadInstanceRuns(this.mesh, name, desc.data, desc.stride, [[0, total]]);
   }
 
   private grow(): void {

@@ -23,7 +23,6 @@ export interface PreviewColor {
 }
 
 export class PreviewAtomBuffers {
-  readonly matrix = new Float32Array(16);
   readonly instanceData = new Float32Array(4);
   readonly instanceColor = new Float32Array(4);
   /** visible, reveal, pick-hidden, reserved. Visible stays on. */
@@ -35,25 +34,6 @@ export class PreviewAtomBuffers {
     color: PreviewColor,
     opacity: number,
   ): void {
-    const scale = radius * 2;
-    const matrix = this.matrix;
-    matrix[0] = scale;
-    matrix[1] = 0;
-    matrix[2] = 0;
-    matrix[3] = 0;
-    matrix[4] = 0;
-    matrix[5] = scale;
-    matrix[6] = 0;
-    matrix[7] = 0;
-    matrix[8] = 0;
-    matrix[9] = 0;
-    matrix[10] = scale;
-    matrix[11] = 0;
-    matrix[12] = position.x;
-    matrix[13] = position.y;
-    matrix[14] = position.z;
-    matrix[15] = 1;
-
     this.instanceData[0] = position.x;
     this.instanceData[1] = position.y;
     this.instanceData[2] = position.z;
@@ -68,7 +48,6 @@ export class PreviewAtomBuffers {
 }
 
 export class PreviewBondBuffers {
-  readonly matrix = new Float32Array(16);
   readonly instanceData0 = new Float32Array(4);
   readonly instanceData1 = new Float32Array(4);
   readonly instanceColor0 = new Float32Array(4);
@@ -101,25 +80,6 @@ export class PreviewBondBuffers {
     const cx = (start.x + end.x) * 0.5;
     const cy = (start.y + end.y) * 0.5;
     const cz = (start.z + end.z) * 0.5;
-    const scale = length + radius * 2;
-
-    const matrix = this.matrix;
-    matrix[0] = scale;
-    matrix[1] = 0;
-    matrix[2] = 0;
-    matrix[3] = 0;
-    matrix[4] = 0;
-    matrix[5] = scale;
-    matrix[6] = 0;
-    matrix[7] = 0;
-    matrix[8] = 0;
-    matrix[9] = 0;
-    matrix[10] = scale;
-    matrix[11] = 0;
-    matrix[12] = cx;
-    matrix[13] = cy;
-    matrix[14] = cz;
-    matrix[15] = 1;
 
     this.instanceData0[0] = cx;
     this.instanceData0[1] = cy;

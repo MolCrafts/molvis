@@ -132,7 +132,6 @@ const STUB_CAPACITY = 8;
 class StubAtomImpostorState {
   readonly mesh = { uniqueId: ATOM_MESH_ID };
   readonly buffers = new Map<string, BufferDesc>([
-    ["matrix", { data: new Float32Array(STUB_CAPACITY * 16), stride: 16 }],
     ["instanceData", { data: new Float32Array(STUB_CAPACITY * 4), stride: 4 }],
   ]);
   /** Forbidden call: wipes the edit pool and resets frameOffset. */

@@ -866,21 +866,10 @@ export class Artist {
       this.object.representation(),
     );
     const radius = options.radius || style.radius;
-    const scale = radius * 2;
 
     const c = Color3.FromHexString(style.color).toLinearSpace();
 
     const values = new Map<string, Float32Array>();
-
-    const matrix = new Float32Array(16);
-    matrix[0] = scale;
-    matrix[5] = scale;
-    matrix[10] = scale;
-    matrix[15] = 1;
-    matrix[12] = position.x;
-    matrix[13] = position.y;
-    matrix[14] = position.z;
-    values.set("matrix", matrix);
 
     values.set(
       "instanceData",
@@ -1059,10 +1048,10 @@ export class Artist {
         bondCount: 1,
       }),
     );
-    // Infer subCount from matrix buffer length (16 floats per render instance).
-    const matrix = buffers.get("matrix");
-    const matrixLen = Array.isArray(matrix) ? matrix.length : matrix?.length;
-    const subCount = Math.max(1, Math.floor((matrixLen ?? 16) / 16));
+    // One render instance per 4 floats of the bond's centre/radius buffer.
+    const data = buffers.get("instanceData0");
+    const dataLen = Array.isArray(data) ? data.length : data?.length;
+    const subCount = Math.max(1, Math.floor((dataLen ?? 4) / 4));
     this.object.sceneIndex.createBond(meta, buffers, subCount);
     this.applySceneIndexToMeshes();
   }
@@ -1365,7 +1354,7 @@ export class Artist {
     mesh.parent = this.object.root;
     mesh.isVisible = false;
     mesh.setEnabled(false);
-    mesh.thinInstanceCount = 0;
+    mesh.forcedInstanceCount = 0;
     // Thin-instanced impostor host mesh — the host plane is 1×1 in
     // model space; thin-instance bounding info should track all
     // instances after `thinInstanceRefreshBoundingInfo`, but the
@@ -1439,7 +1428,7 @@ export class Artist {
     if (totalCount === 0) {
       mesh.isVisible = false;
       mesh.setEnabled(false);
-      mesh.thinInstanceCount = 0;
+      mesh.forcedInstanceCount = 0;
       state?.markUploaded();
       return;
     }
@@ -1451,33 +1440,17 @@ export class Artist {
     }
 
     if (state?.needsUpload) {
-      // Upload only the buffers marked dirty. The position-only playback path
-      // mutates just matrix + instanceData, so the (unchanged) color and
-      // picking buffers — by far the largest — are skipped. Structural changes
-      // mark everything dirty (isAllDirty) and re-upload all buffers.
-      const matrixDesc = state.buffers.get("matrix");
-      if (matrixDesc && state.isBufferDirty("matrix")) {
-        const view = matrixDesc.data.subarray(
-          0,
-          totalCount * matrixDesc.stride,
-        );
-        mesh.thinInstanceSetBuffer("matrix", view, matrixDesc.stride, false);
+      // Upload only the buffers marked dirty, into the persistent GPU buffers
+      // (see ImpostorState.uploadBuffer). The position-only playback path
+      // dirties just the centres, so the unchanged color and style buffers
+      // are skipped. Structural changes mark everything dirty.
+      for (const name of state.buffers.keys()) {
+        if (state.isBufferDirty(name)) state.uploadBuffer(name);
       }
-
-      for (const [name, desc] of state.buffers) {
-        if (name === "matrix") continue;
-        if (!state.isBufferDirty(name)) continue;
-        const view = desc.data.subarray(0, totalCount * desc.stride);
-        mesh.thinInstanceSetBuffer(name, view, desc.stride, false);
-      }
-
-      // thinInstanceCount/picking are idempotent; bounds must refresh whenever
-      // matrices moved (which is the case on every dirty cycle that touches
-      // positions). Keep these unconditional — they are cheap relative to the
-      // buffer uploads we just gated.
-      mesh.thinInstanceCount = totalCount;
-      mesh.thinInstanceEnablePicking = true;
-      mesh.thinInstanceRefreshBoundingInfo(true);
+      // No matrix buffer: the impostor shaders never read one, so the draw
+      // count is forced rather than derived from it, and the host meshes opt
+      // out of culling (alwaysSelectAsActiveMesh), which needs no bounds.
+      mesh.forcedInstanceCount = totalCount;
       state.markUploaded();
     }
 

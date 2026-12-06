@@ -38,7 +38,7 @@ function radii(object: MolecularObject, layerId: string): number[] {
     .getAtomState()
     ?.buffers.get("instanceData")?.data;
   if (!state || !data) throw new Error(`layer ${layerId} drew no atoms`);
-  const count = state.thinInstanceCount;
+  const count = state.forcedInstanceCount;
   return Array.from({ length: count }, (_, i) => data[i * 4 + 3]);
 }
 
@@ -78,7 +78,7 @@ describe("representation layers", () => {
     });
     await object.render();
     expect(
-      object.layerDrawing(left.id)?.artist.bondMesh.thinInstanceCount,
+      object.layerDrawing(left.id)?.artist.bondMesh.forcedInstanceCount,
     ).toBe(1);
   });
 

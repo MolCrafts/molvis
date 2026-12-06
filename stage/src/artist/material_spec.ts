@@ -46,7 +46,6 @@ export const ATOM_IMPOSTOR_SPEC: ImpostorMaterialSpec = {
   ],
   uniforms: COMMON_UNIFORMS,
   bufferDefs: [
-    { name: "matrix", stride: 16 },
     { name: "instanceData", stride: 4 },
     { name: "instanceColor", stride: 4 },
     { name: "instanceStyle", stride: 4 },
@@ -85,7 +84,6 @@ export const BOND_IMPOSTOR_SPEC: ImpostorMaterialSpec = {
   ],
   uniforms: COMMON_UNIFORMS,
   bufferDefs: [
-    { name: "matrix", stride: 16 },
     { name: "instanceData0", stride: 4 },
     { name: "instanceData1", stride: 4 },
     { name: "instanceColor0", stride: 4 },

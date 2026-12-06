@@ -107,7 +107,9 @@ describe("ImpostorState compressed frame mapping", () => {
   it("resolves frame and edit slots without collisions or phantom IDs", () => {
     const s = makeState();
     s.setFrameData(
-      new Map([["matrix", Float32Array.from({ length: 32 }, (_, i) => i)]]),
+      new Map([
+        ["instanceData", Float32Array.from({ length: 8 }, (_, i) => i)],
+      ]),
       2,
       Uint32Array.of(1, 2),
     );
@@ -117,11 +119,11 @@ describe("ImpostorState compressed frame mapping", () => {
     expect(s.getIdByIndex(0)).toBe(1);
     expect(s.getIdByIndex(1)).toBe(2);
     expect(s.getIdByIndex(2)).toBe(9);
-    expect(s.read(2, "matrix")?.[0]).toBe(16);
-    expect(s.readAll(2, "matrix")?.[0]).toBe(16);
+    expect(s.read(2, "instanceData")?.[0]).toBe(4);
+    expect(s.readAll(2, "instanceData")?.[0]).toBe(4);
     expect(s.getIdByIndex(-1)).toBeUndefined();
-    s.updateMulti(2, new Map([["matrix", Float32Array.of(123)]]));
-    expect(s.read(2, "matrix")?.[0]).toBe(123);
+    s.updateMulti(2, new Map([["instanceData", Float32Array.of(123)]]));
+    expect(s.read(2, "instanceData")?.[0]).toBe(123);
   });
 
   it("keeps every existing multi-slot edit mapped when promoting a frame", () => {

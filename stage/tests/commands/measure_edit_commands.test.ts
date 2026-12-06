@@ -25,9 +25,9 @@ function atomBuffers([x, y, z]: Point): Map<string, Float32Array> {
   return new Map([["instanceData", Float32Array.of(x, y, z, ATOM_RADIUS)]]);
 }
 
-/** A bond's render buffers: one matrix per drawn stick, as the Artist builds. */
+/** A bond's render buffers: one centre/radius per drawn stick, as the Artist builds. */
 function bondBuffers(sticks: number): Map<string, Float32Array> {
-  return new Map([["matrix", new Float32Array(16 * sticks)]]);
+  return new Map([["instanceData0", new Float32Array(4 * sticks)]]);
 }
 
 function sceneApp(atoms: Point[], bonds: Array<[number, number]> = []) {
@@ -82,7 +82,7 @@ function sceneApp(atoms: Point[], bonds: Array<[number, number]> = []) {
         meta: Omit<BondMeta, "type">,
         buffers: Map<string, Float32Array>,
       ) {
-        const sticks = (buffers.get("matrix")?.length ?? 16) / 16;
+        const sticks = (buffers.get("instanceData0")?.length ?? 4) / 4;
         index.createBond(meta, buffers, sticks);
       },
       async drawBond(

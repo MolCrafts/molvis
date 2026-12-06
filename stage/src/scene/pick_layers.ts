@@ -44,7 +44,7 @@ export class PickLayers {
       mesh: Mesh | undefined,
     ) => {
       if (!mesh) return;
-      const count = mesh.thinInstanceCount;
+      const count = mesh.forcedInstanceCount;
       if (next + count > MAX_PICK_INSTANCES) {
         throw new RangeError(
           `Picking supports ${MAX_PICK_INSTANCES} instances; the scene has more`,

@@ -82,8 +82,6 @@ export function buildAtomBuffers(
     ? (atomsBlock.view(COLOR_OVERRIDE_B) as Float64Array)
     : undefined;
   const hasColorOverride = overrideR && overrideG && overrideB;
-
-  const atomMatrix = new Float32Array(atomCount * 16);
   const atomData = new Float32Array(atomCount * 4);
   const atomColor = new Float32Array(atomCount * 4);
   // x = normally visible, y = reveal highlight, z = pick while hidden.
@@ -122,18 +120,7 @@ export function buildAtomBuffers(
     );
 
     const radius = (customRadii?.[i] ?? style.radius) * radiusScale;
-    const scale = radius * 2;
-    const matOffset = written * 16;
     const idx4 = written * 4;
-
-    // Matrix (scale + translation)
-    atomMatrix[matOffset + 0] = scale;
-    atomMatrix[matOffset + 5] = scale;
-    atomMatrix[matOffset + 10] = scale;
-    atomMatrix[matOffset + 15] = 1;
-    atomMatrix[matOffset + 12] = xCoords[i];
-    atomMatrix[matOffset + 13] = yCoords[i];
-    atomMatrix[matOffset + 14] = zCoords[i];
 
     // Instance data (position + radius)
     atomData[idx4 + 0] = xCoords[i];
@@ -171,7 +158,6 @@ export function buildAtomBuffers(
   }
 
   const buffers = new Map<string, Float32Array>();
-  buffers.set("matrix", atomMatrix.subarray(0, written * 16));
   buffers.set("instanceData", atomData.subarray(0, written * 4));
   buffers.set("instanceColor", atomColor.subarray(0, written * 4));
   buffers.set("instanceStyle", atomStyle.subarray(0, written * 4));
@@ -186,16 +172,14 @@ export function buildAtomBuffers(
  * draw path when the atom layer hasn't been registered yet
  * (e.g. user disabled `DrawAtomModifier` but kept `DrawBondModifier`),
  * so the bond bicolor pass still has a per-atom color source without
- * paying the matrix / instanceData / picking allocations.
+ * paying the instanceData / style allocations.
  */
 /**
  * In-place position refresh for the frame + edit atom segments.
  *
- * Only `instanceData` (xyz, radius) is rewritten and uploaded: the impostor
- * vertex shader reads the sphere centre from `instanceData` and never touches
- * the thin-instance `matrix` (`world0..3`), so the 16-float matrix stays as
- * the full build left it. That keeps the per-frame upload at 4 floats per
- * atom instead of 20 and drops the matrix re-upload entirely.
+ * Only `instanceData` (xyz, radius) is rewritten and uploaded — the sphere
+ * centre is all that moves between frames — so the per-frame upload is 4
+ * floats per atom into the persistent GPU buffer.
  */
 export function refreshAtomPositions(
   x: ArrayLike<number>,

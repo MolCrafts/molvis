@@ -132,7 +132,7 @@ describe("named selections", () => {
       0, 2,
     ]);
     expect(
-      object.layerDrawing(layer.id)?.artist.atomMesh.thinInstanceCount,
+      object.layerDrawing(layer.id)?.artist.atomMesh.forcedInstanceCount,
     ).toBe(2);
   });
 

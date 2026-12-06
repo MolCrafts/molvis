@@ -54,13 +54,11 @@ interface BufferDef {
 
 /** Subset of ATOM_IMPOSTOR_SPEC.bufferDefs a position write touches. */
 const ATOM_BUFFER_DEFS: readonly BufferDef[] = [
-  { name: "matrix", stride: 16 },
   { name: "instanceData", stride: 4 },
 ];
 
 /** Subset of BOND_IMPOSTOR_SPEC.bufferDefs; a bond rebuild needs the mesh id. */
 const BOND_BUFFER_DEFS: readonly BufferDef[] = [
-  { name: "matrix", stride: 16 },
   { name: "instanceData0", stride: 4 },
   { name: "instanceData1", stride: 4 },
 ];

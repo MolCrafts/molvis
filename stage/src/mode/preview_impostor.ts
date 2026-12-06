@@ -122,14 +122,14 @@ export class PreviewManager {
     mesh.alwaysSelectAsActiveMesh = true;
     mesh.alphaIndex = 1;
     mesh.freezeWorldMatrix();
-    mesh.thinInstanceCount = 0;
+    mesh.forcedInstanceCount = 0;
     mesh.isVisible = false;
     mesh.setEnabled(false);
     return mesh;
   }
 
   private reveal(mesh: Mesh): void {
-    mesh.thinInstanceCount = 1;
+    mesh.forcedInstanceCount = 1;
     mesh.isVisible = true;
     mesh.setEnabled(true);
   }
@@ -142,7 +142,6 @@ export class PreviewManager {
 
   private flushAtom(mesh: Mesh): void {
     const buffers = this.atomBuffers;
-    this.flush(mesh, "matrix", buffers.matrix, 16);
     this.flush(mesh, "instanceData", buffers.instanceData, 4);
     this.flush(mesh, "instanceColor", buffers.instanceColor, 4);
     this.flush(mesh, "instanceStyle", buffers.instanceStyle, 4);
@@ -150,7 +149,6 @@ export class PreviewManager {
 
   private flushBond(mesh: Mesh): void {
     const buffers = this.bondBuffers;
-    this.flush(mesh, "matrix", buffers.matrix, 16);
     this.flush(mesh, "instanceData0", buffers.instanceData0, 4);
     this.flush(mesh, "instanceData1", buffers.instanceData1, 4);
     this.flush(mesh, "instanceColor0", buffers.instanceColor0, 4);

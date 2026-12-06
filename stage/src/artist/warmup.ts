@@ -20,18 +20,12 @@ export function createWarmupMesh(
   mesh.material = material;
   mesh.isPickable = false;
   mesh.isVisible = false;
-
-  const matrix = new Float32Array(16);
-  matrix[0] = 1;
-  matrix[5] = 1;
-  matrix[10] = 1;
-  matrix[15] = 1;
-  mesh.thinInstanceSetBuffer("matrix", matrix, 16, false);
-
   for (const buffer of spec.warmupBuffers) {
     mesh.thinInstanceSetBuffer(buffer.name, buffer.data, buffer.stride, false);
   }
 
-  mesh.thinInstanceCount = 1;
+  // No matrix buffer: the impostor shaders never read one, so the draw
+  // count is forced instead of derived from it.
+  mesh.forcedInstanceCount = 1;
   return mesh;
 }

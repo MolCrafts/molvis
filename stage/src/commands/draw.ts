@@ -92,24 +92,14 @@ export class SetAtomElementCommand extends Command<void> {
 
     const style = this.app.styleManager.getAtomStyle(element);
     const radius = style.radius;
-    const scale = radius * 2;
     const color = Color3.FromHexString(style.color).toLinearSpace();
     const p = meta.position;
-    const matrix = new Float32Array(16);
-    matrix[0] = scale;
-    matrix[5] = scale;
-    matrix[10] = scale;
-    matrix[15] = 1;
-    matrix[12] = p.x;
-    matrix[13] = p.y;
-    matrix[14] = p.z;
 
     index.updateAtom(
       state.mesh.uniqueId,
       this.atomId,
       { element },
       new Map([
-        ["matrix", matrix],
         ["instanceData", new Float32Array([p.x, p.y, p.z, radius])],
         [
           "instanceColor",
@@ -213,12 +203,7 @@ export class DeleteAtomCommand extends Command<void> {
 
     // Save atom buffers
     this.savedAtomData = {};
-    for (const bufName of [
-      "matrix",
-      "instanceData",
-      "instanceColor",
-      "instanceStyle",
-    ]) {
+    for (const bufName of ["instanceData", "instanceColor", "instanceStyle"]) {
       const data = atomState.read(this.atomId, bufName);
       if (data) this.savedAtomData[bufName] = new Float32Array(data);
     }
@@ -244,7 +229,6 @@ export class DeleteAtomCommand extends Command<void> {
       if (bondState) {
         const bondData: Record<string, Float32Array> = {};
         for (const bufName of [
-          "matrix",
           "instanceData0",
           "instanceData1",
           "instanceColor0",
@@ -390,7 +374,6 @@ export class DeleteBondCommand extends Command<void> {
     // Save bond buffers and metadata before deletion
     this.savedData = {};
     for (const bufName of [
-      "matrix",
       "instanceData0",
       "instanceData1",
       "instanceColor0",

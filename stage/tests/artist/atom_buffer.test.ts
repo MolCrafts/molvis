@@ -146,20 +146,15 @@ describe("buildAtomBuffers", () => {
 describe("refreshAtomPositions", () => {
   function makeAtomState(count: number, rowForSlot?: readonly number[]) {
     const uploads: string[] = [];
-    const matrix = new Float32Array(count * 16).fill(7);
     const instanceData = new Float32Array(count * 4);
     for (let i = 0; i < count; i++) instanceData[i * 4 + 3] = 0.5; // radius
     return {
       uploads,
-      matrix,
       instanceData,
       state: {
         getTotalCount: () => count,
         getIdByIndex: (slot: number) => rowForSlot?.[slot] ?? slot,
-        buffers: new Map([
-          ["matrix", { data: matrix }],
-          ["instanceData", { data: instanceData }],
-        ]),
+        buffers: new Map([["instanceData", { data: instanceData }]]),
         uploadBuffer(name: string) {
           uploads.push(name);
         },
@@ -168,8 +163,7 @@ describe("refreshAtomPositions", () => {
   }
 
   it("writes xyz into instanceData, keeps the radius, and uploads only that buffer", () => {
-    const { uploads, matrix, instanceData, state } = makeAtomState(2);
-    const before = matrix.slice();
+    const { uploads, instanceData, state } = makeAtomState(2);
 
     refreshAtomPositions(
       new Float64Array([1, 4]),
@@ -179,7 +173,6 @@ describe("refreshAtomPositions", () => {
     );
 
     expect(Array.from(instanceData)).toEqual([1, 2, 3, 0.5, 4, 5, 6, 0.5]);
-    expect(Array.from(matrix)).toEqual(Array.from(before));
     expect(uploads).toEqual(["instanceData"]);
   });
 

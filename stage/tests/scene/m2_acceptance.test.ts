@@ -134,8 +134,8 @@ describe("M2 acceptance: protein and ligand as two objects", () => {
     expect(meshesUnder(prot, "ribbon_").length).toBeGreaterThan(0);
     expect(meshesUnder(prot, "surface_").length).toBeGreaterThan(0);
     const drawing = lig.layerDrawing(sticks.id);
-    expect(drawing?.artist.atomMesh.thinInstanceCount).toBe(3);
-    expect(drawing?.artist.bondMesh.thinInstanceCount).toBe(2);
+    expect(drawing?.artist.atomMesh.forcedInstanceCount).toBe(3);
+    expect(drawing?.artist.bondMesh.forcedInstanceCount).toBe(2);
     expect(drawing?.artist.atomMesh.parent).toBe(lig.root);
     expect(residuesOf(prot, frame, "pocket")).toEqual([4, 5, 6]);
 

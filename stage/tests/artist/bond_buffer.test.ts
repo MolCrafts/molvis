@@ -231,7 +231,7 @@ describe("buildBondBuffers with bond order", () => {
     const atomColor = makeAtomColor(4);
     const result = buildBondBuffers(bonds, atoms, atomColor);
     expect(result?.instanceCount).toBe(6);
-    expect(result?.buffers.get("matrix")?.length).toBe(6 * 16);
+    expect(result?.buffers.has("matrix")).toBe(false);
     expect(result?.buffers.get("instanceData0")?.length).toBe(6 * 4);
   });
 
@@ -393,11 +393,9 @@ describe("refreshBondPositions", () => {
     atoms.set("z", new Float64Array([0, 0]));
     const built = buildBondBuffers(bonds, atoms, makeAtomColor(2));
     expect(built).toBeDefined();
-    const matrix = built!.buffers.get("matrix")!;
     const d0 = built!.buffers.get("instanceData0")!;
     const d1 = built!.buffers.get("instanceData1")!;
     // Seed with stale geometry (center at origin, wrong length).
-    matrix.fill(0);
     d0.fill(0);
     d1.fill(0);
     d0[3] = 0.1; // radius slot
@@ -407,7 +405,6 @@ describe("refreshBondPositions", () => {
       count: 0,
       frameOffset: 1,
       buffers: new Map([
-        ["matrix", { data: matrix }],
         ["instanceData0", { data: d0 }],
         ["instanceData1", { data: d1 }],
       ]),
@@ -426,47 +423,12 @@ describe("refreshBondPositions", () => {
     expect(uploads).toEqual(["instanceData0", "instanceData1"]);
   });
 
-  it("leaves the thin-instance matrix untouched on a position-only refresh", () => {
-    // The impostor shader never reads world0..3; re-uploading 16 floats per
-    // bond every frame was pure bandwidth. The matrix keeps the full build's
-    // layout (its length is Babylon's thin-instance count).
-    const { atoms, bonds } = makeBlocks(2, [{ i: 0, j: 1, order: 1 }]);
-    const built = buildBondBuffers(bonds, atoms, makeAtomColor(2));
-    const matrix = built!.buffers.get("matrix")!;
-    const before = matrix.slice();
-    const uploads: string[] = [];
-    const bondState = {
-      count: 0,
-      frameOffset: 1,
-      buffers: new Map([
-        ["matrix", { data: matrix }],
-        ["instanceData0", { data: built!.buffers.get("instanceData0")! }],
-        ["instanceData1", { data: built!.buffers.get("instanceData1")! }],
-      ]),
-      uploadBuffer(name: string) {
-        uploads.push(name);
-      },
-    };
-
-    refreshBondPositions(
-      bonds,
-      new Float64Array([1, 9]),
-      new Float64Array([2, 2]),
-      new Float64Array([3, 3]),
-      bondState,
-    );
-
-    expect(Array.from(matrix)).toEqual(Array.from(before));
-    expect(uploads).not.toContain("matrix");
-  });
-
   it("holds benzene double bonds in the ring plane across a frame advance", () => {
     // Regression: the refresh path derived its own perpendicular frame, so a
     // trajectory step swung every double-bond stroke out of the ring plane
     // that the initial draw had put it in.
     const { atoms, bonds, normal } = makeBenzene();
     const built = buildBondBuffers(bonds, atoms, makeAtomColor(6));
-    const matrix = built!.buffers.get("matrix")!;
     const d0 = built!.buffers.get("instanceData0")!;
     const d1 = built!.buffers.get("instanceData1")!;
 
@@ -474,7 +436,6 @@ describe("refreshBondPositions", () => {
       count: 0,
       frameOffset: built!.instanceCount,
       buffers: new Map([
-        ["matrix", { data: matrix }],
         ["instanceData0", { data: d0 }],
         ["instanceData1", { data: d1 }],
       ]),

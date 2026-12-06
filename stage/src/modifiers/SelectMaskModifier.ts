@@ -1,9 +1,9 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { idColumnRowMap } from "../pipeline/atom_identity";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
-import type { ProjectParams } from "../project/params";
 import {
   type MaskFileParseResult,
   parseMaskFile,
@@ -34,9 +34,62 @@ export class SelectMaskModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      ids: {
+        kind: "list",
+        label: "Atom ids",
+        description: "Atom ids (molrs id column) the mask selects",
+        default: [],
+        item: {
+          kind: "number",
+          label: "Id",
+          default: 0,
+          min: 0,
+          integer: true,
+        },
+      },
+      expectedCount: {
+        kind: "number",
+        label: "Declared atoms",
+        description:
+          "Atom count the mask's @atoms directive declares; null when it declares none",
+        default: null,
+        nullable: true,
+        min: 0,
+        integer: true,
+      },
+      sourceLabel: {
+        kind: "string",
+        label: "Source",
+        description: "File the mask was read from; null when unknown",
+        default: null,
+        nullable: true,
+      },
+    },
+    io: { reads: ["atoms.id"], writes: [], produces: ["selection"] },
+  };
+
+  override params(): ParamValues {
+    return {
+      ids: [...this._ids],
+      expectedCount: this._expectedCount,
+      sourceLabel: this._sourceLabel,
+    };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.ids = values.ids as number[];
+    this._expectedCount = values.expectedCount as number | null;
+    this._sourceLabel = values.sourceLabel as string | null;
+  }
+
   /** Selected atom ids (molrs `id` column), sorted ascending and deduplicated. */
   get ids(): readonly number[] {
     return this._ids;
+  }
+  set ids(value: readonly number[]) {
+    this._ids = [...new Set(value)].sort((a, b) => a - b);
   }
 
   /** Value of the optional `@atoms` directive, or null. */
@@ -63,39 +116,6 @@ export class SelectMaskModifier extends BaseModifier {
     this._expectedCount = parsed.expectedCount;
     this._sourceLabel = opts?.sourceName ?? null;
     return parsed;
-  }
-
-  /** @see {@link ../project/params ProjectParamsCarrier} */
-  toProjectParams(): ProjectParams {
-    return {
-      ids: [...this._ids],
-      expectedCount: this._expectedCount,
-      sourceLabel: this._sourceLabel,
-    };
-  }
-
-  /** Hydration-only setter used by project load. */
-  fromProjectParams(params: {
-    ids?: unknown;
-    expectedCount?: unknown;
-    sourceLabel?: unknown;
-  }): void {
-    if (Array.isArray(params.ids)) {
-      const valid = params.ids.filter(
-        (value): value is number =>
-          typeof value === "number" &&
-          Number.isSafeInteger(value) &&
-          value >= 0,
-      );
-      this._ids = [...new Set(valid)].sort((a, b) => a - b);
-    }
-    this._expectedCount =
-      typeof params.expectedCount === "number" &&
-      Number.isSafeInteger(params.expectedCount)
-        ? params.expectedCount
-        : null;
-    this._sourceLabel =
-      typeof params.sourceLabel === "string" ? params.sourceLabel : null;
   }
 
   validate(input: Frame, _context: PipelineContext): ValidationResult {

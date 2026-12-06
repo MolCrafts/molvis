@@ -2,10 +2,13 @@ import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
-export type ExpandSelectionMode = "cutoff" | "bonds" | "both";
+const MODES = ["cutoff", "bonds", "both"] as const;
+
+export type ExpandSelectionMode = (typeof MODES)[number];
 
 /**
  * OVITO-style **Expand Selection**: grow the current selection by
@@ -31,6 +34,32 @@ export class ExpandSelectionModifier extends BaseModifier {
       ]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      mode: {
+        kind: "enum",
+        label: "Mode",
+        description:
+          "Grow by atoms within the cutoff, by bonded neighbours, or both",
+        options: MODES,
+        default: "cutoff",
+      },
+      cutoff: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Neighbour distance of the cutoff and both modes",
+        default: 3,
+        min: 0,
+        unit: "Å",
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z", "bonds.atomi", "bonds.atomj"],
+      writes: [],
+      produces: ["selection"],
+    },
+  };
 
   get mode(): ExpandSelectionMode {
     return this._mode;

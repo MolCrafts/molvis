@@ -6,6 +6,7 @@
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
@@ -23,10 +24,33 @@ export class SmoothTrajectoryModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      windowHalf: {
+        kind: "number",
+        label: "Half window",
+        description:
+          "Frames averaged on each side of the current one; 0 turns smoothing off",
+        default: 1,
+        min: 0,
+        integer: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: ["atoms.x", "atoms.y", "atoms.z"],
+      produces: [],
+    },
+  };
+
   get windowHalf(): number {
     return this._windowHalf;
   }
+  set windowHalf(value: number) {
+    this._windowHalf = value;
+  }
 
+  /** Lenient: floored and raised to at least 0. */
   setWindowHalf(v: number): void {
     this._windowHalf = Math.max(0, Math.floor(v));
   }

@@ -18,7 +18,13 @@ import {
 } from "@molcrafts/molvis-core/molrs";
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { hexToLinearRgb } from "../artist/palette";
+import {
+  COLOR_OVERRIDE_B,
+  COLOR_OVERRIDE_G,
+  COLOR_OVERRIDE_R,
+} from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 import {
@@ -60,6 +66,90 @@ export class SolidLiquidModifier extends BaseModifier {
       SolidLiquidModifier.NAME,
       new Set([ModifierCapability.TransformsData]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      l: {
+        kind: "number",
+        label: "ℓ",
+        description: "Spherical-harmonic order of the bond order parameter",
+        default: 6,
+        min: 0,
+        max: 20,
+        integer: true,
+      },
+      cutoff: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Neighbor search radius",
+        default: 3,
+        min: 0.1,
+        unit: "Å",
+      },
+      qThreshold: {
+        kind: "number",
+        label: "q threshold",
+        description:
+          "Smallest bond score that counts as a solid bond; null uses molrs' default",
+        default: null,
+        nullable: true,
+      },
+      nThreshold: {
+        kind: "number",
+        label: "Solid bonds",
+        description:
+          "Solid bonds an atom needs to count as solid; null uses molrs' default",
+        default: null,
+        nullable: true,
+        min: 0,
+        integer: true,
+      },
+      normalizeQ: {
+        kind: "boolean",
+        label: "Normalize q_ℓm",
+        description: "Score bonds on normalized q_ℓm vectors",
+        default: true,
+      },
+      colorScene: {
+        kind: "boolean",
+        label: "Color atoms",
+        description: "Color atoms solid or liquid",
+        default: true,
+      },
+      liquidColor: {
+        kind: "color",
+        label: "Liquid color",
+        default: "#4E79A7",
+      },
+      solidColor: {
+        kind: "color",
+        label: "Solid color",
+        default: "#E15759",
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [
+        `atoms.${SOLID_LIQUID_COLUMN}`,
+        `atoms.${SOLID_LIQUID_N_BONDS_COLUMN}`,
+        `atoms.${COLOR_OVERRIDE_R}`,
+        `atoms.${COLOR_OVERRIDE_G}`,
+        `atoms.${COLOR_OVERRIDE_B}`,
+      ],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setL(values.l as number);
+    this.setCutoff(values.cutoff as number);
+    this.setQThreshold(values.qThreshold as number | null);
+    this.setNThreshold(values.nThreshold as number | null);
+    this.setNormalizeQ(values.normalizeQ as boolean);
+    this.setColorScene(values.colorScene as boolean);
+    this.setLiquidColor(values.liquidColor as string);
+    this.setSolidColor(values.solidColor as string);
   }
 
   get l(): number {

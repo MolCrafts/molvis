@@ -16,8 +16,11 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { VectorFieldOverlay } from "../overlays/vector_field";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
+
+const COLOR_MODES = ["uniform", "magnitude", "direction"] as const;
 
 export interface VectorFieldModifierConfig {
   /** Column name for X coordinates (default: "x"). */
@@ -35,7 +38,7 @@ export interface VectorFieldModifierConfig {
   /** Arrow scale. Default: 1. */
   scale?: number;
   /** Color mode. Default: "magnitude". */
-  colorMode?: "uniform" | "magnitude" | "direction";
+  colorMode?: (typeof COLOR_MODES)[number];
   /** Base color for "uniform" mode. Default: "#4488ff". */
   color?: string;
   /** Max arrows. Default: 5000. */
@@ -71,6 +74,64 @@ export class VectorFieldModifier extends BaseModifier {
       color: config?.color ?? "#4488ff",
       maxArrows: config?.maxArrows ?? 5000,
       shaftRadius: config?.shaftRadius ?? 0.03,
+    };
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      xCol: column("Position X", "x"),
+      yCol: column("Position Y", "y"),
+      zCol: column("Position Z", "z"),
+      vxCol: column("Vector X", "fx"),
+      vyCol: column("Vector Y", "fy"),
+      vzCol: column("Vector Z", "fz"),
+      scale: {
+        kind: "number",
+        label: "Scale",
+        description: "Arrow length per unit of the vector",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+      },
+      colorMode: {
+        kind: "enum",
+        label: "Color mode",
+        options: COLOR_MODES,
+        default: "magnitude",
+      },
+      color: {
+        kind: "color",
+        label: "Color",
+        description: "Arrow colour of the uniform mode",
+        default: "#4488ff",
+      },
+      maxArrows: {
+        kind: "number",
+        label: "Max arrows",
+        default: 5000,
+        min: 1,
+        integer: true,
+      },
+      shaftRadius: {
+        kind: "number",
+        label: "Shaft radius",
+        default: 0.03,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+    },
+    // The columns are parameters, so any atom column may be read.
+    io: { reads: ["atoms.*"], writes: [], produces: ["drawing"] },
+  };
+
+  override params(): ParamValues {
+    return { ...this._cfg };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this._cfg = {
+      ...(values as unknown as Required<VectorFieldModifierConfig>),
     };
   }
 
@@ -212,4 +273,14 @@ export class VectorFieldModifier extends BaseModifier {
       this._overlayId = null;
     }
   }
+}
+
+/** A float column of the atoms block, named by a parameter. */
+function column(label: string, name: string) {
+  return {
+    kind: "string",
+    label,
+    description: "Float column of the atoms block",
+    default: name,
+  } as const;
 }

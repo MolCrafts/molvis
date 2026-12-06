@@ -62,8 +62,9 @@ export interface ProjectPipelineEntry {
   /** Present when type === "DataSource". */
   dataSource?: ProjectDataSourcePayload;
   /**
-   * Optional modifier-specific params (v1: empty for most; filled when a
-   * modifier exposes a stable `toProjectParams()` later).
+   * The modifier's declared parameters (`Modifier.params()`), plus its
+   * `highlightColor` when it has one. Restored leniently: a field that
+   * breaks the schema keeps its default, with a warning.
    */
   params?: Record<string, unknown>;
 }

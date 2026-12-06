@@ -10,6 +10,7 @@ import { Frame } from "@molcrafts/molvis-core/molrs";
 import { micDisplacements } from "../coords/mic";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
@@ -28,6 +29,32 @@ export class DisplacementVectorsModifier extends BaseModifier {
       DisplacementVectorsModifier.NAME,
       new Set([ModifierCapability.TransformsData]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      referenceFrame: {
+        kind: "number",
+        label: "Reference frame",
+        description: "Trajectory frame the displacements are measured from",
+        default: 0,
+        min: 0,
+        integer: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [
+        `atoms.${DISPLACEMENT_X}`,
+        `atoms.${DISPLACEMENT_Y}`,
+        `atoms.${DISPLACEMENT_Z}`,
+      ],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setReferenceFrame(values.referenceFrame as number);
   }
 
   get referenceFrame(): number {

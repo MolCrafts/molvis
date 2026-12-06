@@ -1,5 +1,12 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolecularObject } from "../scene/molecular_object";
+import {
+  type ModifierSchema,
+  ParamError,
+  type ParamValues,
+  sanitizeParams,
+  validateParams,
+} from "./param_schema";
 import type {
   PipelineContext,
   SelectionMask as SelectionMaskType,
@@ -202,6 +209,24 @@ export interface Modifier {
    * Side-effect modifiers (e.g. Camera track) stop observers here.
    */
   onRemoved?(): void;
+
+  /** Declared parameters and data flow (see `param_schema.ts`). */
+  readonly schema: ModifierSchema;
+
+  /** Current value of every declared parameter; a fresh copy. */
+  params(): ParamValues;
+
+  /**
+   * Apply a partial parameter record. Throws a `ParamError` naming every
+   * field that breaks the schema, applying nothing.
+   */
+  setParams(patch: unknown): void;
+
+  /**
+   * Apply a saved record leniently: each field that breaks the schema keeps
+   * its value. Returns the problems with the dropped fields.
+   */
+  restoreParams(saved: unknown): string[];
 }
 
 /**
@@ -266,6 +291,64 @@ export abstract class BaseModifier implements Modifier {
   /** Optional teardown; see {@link Modifier.onRemoved}. */
   onRemoved(): void {
     // no-op
+  }
+
+  /** Every modifier declares its parameters and data flow. */
+  abstract readonly schema: ModifierSchema;
+
+  /**
+   * Reads each declared parameter from the property of the same name.
+   * A modifier whose state is not shaped that way overrides this and
+   * {@link assignParams} together.
+   */
+  params(): ParamValues {
+    const self = this as unknown as ParamValues;
+    const values: ParamValues = {};
+    for (const key of Object.keys(this.schema.params)) {
+      values[key] = structuredClone(self[key]);
+    }
+    return values;
+  }
+
+  setParams(patch: unknown): void {
+    const next = validateParams(this.schema.params, patch, this.params());
+    const problems = this.checkParams(next);
+    if (problems.length > 0) throw new ParamError(problems);
+    this.assignParams(next);
+  }
+
+  restoreParams(saved: unknown): string[] {
+    const current = this.params();
+    const { values, dropped } = sanitizeParams(
+      this.schema.params,
+      saved,
+      current,
+    );
+    // A field a cross-field check refuses keeps its current value too.
+    const problems = this.checkParams(values);
+    for (const problem of problems) {
+      const key = /^\w+/.exec(problem)?.[0];
+      if (key !== undefined && key in values) values[key] = current[key];
+    }
+    this.assignParams(values);
+    return [...dropped, ...problems];
+  }
+
+  /**
+   * Checks the schema cannot state field by field (`min` ≤ `max`). Returns
+   * problems as `path: reason`, the path starting with the field it
+   * concerns. Default: none.
+   */
+  protected checkParams(_values: ParamValues): string[] {
+    return [];
+  }
+
+  /** Writes checked values back; see {@link params}. */
+  protected assignParams(values: ParamValues): void {
+    const self = this as unknown as ParamValues;
+    for (const key of Object.keys(this.schema.params)) {
+      self[key] = values[key];
+    }
   }
 
   /**

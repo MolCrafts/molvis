@@ -1,5 +1,6 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
@@ -24,6 +25,11 @@ export class InvertSelectionModifier extends BaseModifier {
       ]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {},
+    io: { reads: [], writes: [], produces: ["selection"] },
+  };
 
   apply(input: Frame, context: PipelineContext): Frame {
     const atomsBlock = input.has("atoms") ? input.get("atoms") : undefined;

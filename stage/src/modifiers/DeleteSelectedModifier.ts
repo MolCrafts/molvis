@@ -2,6 +2,7 @@ import { toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { keptIdentities } from "../pipeline/atom_identity";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
 import { DType } from "../utils/dtype";
@@ -22,6 +23,11 @@ export class DeleteSelectedModifier extends BaseModifier {
       ]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {},
+    io: { reads: [], writes: ["atoms", "bonds", "atoms.id"], produces: [] },
+  };
 
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;

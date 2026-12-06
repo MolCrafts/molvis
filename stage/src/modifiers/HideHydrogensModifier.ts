@@ -1,6 +1,7 @@
 import { AtomSpecies, toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
 import { DType } from "../utils/dtype";
@@ -15,6 +16,22 @@ export class HideHydrogensModifier extends BaseModifier {
   constructor(id = "hide-hydrogens-default") {
     super(id, "Hide Hydrogens", new Set([ModifierCapability.TransformsData]));
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      hideHydrogens: {
+        kind: "boolean",
+        label: "Hide hydrogens",
+        description: "Drop hydrogen atoms and their bonds",
+        default: true,
+      },
+    },
+    io: {
+      reads: ["atoms.element", "atoms.atomic_number"],
+      writes: ["atoms", "bonds"],
+      produces: [],
+    },
+  };
 
   get hideHydrogens(): boolean {
     return this._hideHydrogens;

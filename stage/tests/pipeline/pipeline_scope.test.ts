@@ -23,6 +23,10 @@ function frame(): Frame {
 }
 
 class SpyModifier extends BaseModifier {
+  readonly schema = {
+    params: {},
+    io: { reads: [], writes: [], produces: [] },
+  };
   seen: number[] = [];
 
   constructor() {

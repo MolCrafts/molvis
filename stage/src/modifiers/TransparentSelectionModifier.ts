@@ -1,7 +1,7 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
-import { type ProjectParams, readNumber } from "../project/params";
 
 /**
  * Modifier that applies a persistent alpha override to selected atoms.
@@ -23,19 +23,22 @@ export class TransparentSelectionModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      opacity: {
+        kind: "number",
+        label: "Opacity",
+        description: "Alpha of the selected atoms and their bonds",
+        default: 0.35,
+        min: 0,
+        max: 1,
+      },
+    },
+    io: { reads: [], writes: [], produces: ["drawing"] },
+  };
+
   get selectedCount(): number {
     return this._lastCount;
-  }
-
-  toProjectParams(): ProjectParams {
-    return { opacity: this.opacity };
-  }
-
-  fromProjectParams(params: ProjectParams): void {
-    this.opacity = Math.max(
-      0,
-      Math.min(1, readNumber(params.opacity, this.opacity)),
-    );
   }
 
   apply(input: Frame, context: PipelineContext): Frame {

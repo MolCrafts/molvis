@@ -26,11 +26,24 @@ describe("TransparentSelectionModifier", () => {
     const source = new TransparentSelectionModifier();
     source.opacity = 0.085;
     const restored = new TransparentSelectionModifier();
-    restored.fromProjectParams(source.toProjectParams());
-    restored.fromProjectParams({});
+    expect(restored.restoreParams(source.params())).toEqual([]);
+    expect(restored.restoreParams({})).toEqual([]);
     expect(restored.opacity).toBe(0.085);
-    restored.fromProjectParams({ opacity: 2 });
-    expect(restored.opacity).toBe(1);
+    // Out of range: reported and dropped, the restored opacity kept.
+    expect(restored.restoreParams({ opacity: 2 })).toEqual([
+      "opacity: must be <= 1, got 2",
+    ]);
+    expect(restored.opacity).toBe(0.085);
+  });
+
+  it("refuses an opacity outside [0, 1] when set", () => {
+    const mod = new TransparentSelectionModifier();
+    mod.setParams({ opacity: 0.5 });
+    expect(mod.opacity).toBe(0.5);
+    expect(() => mod.setParams({ opacity: -0.1 })).toThrow(
+      /opacity: must be >= 0/,
+    );
+    expect(mod.opacity).toBe(0.5);
   });
 
   it("should pass through when selection is empty", () => {

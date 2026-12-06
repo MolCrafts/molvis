@@ -15,17 +15,12 @@ import {
   ModifierCapability,
   type SharedDrawUser,
 } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type {
   CoordinationPolyhedron,
   PipelineContext,
 } from "../pipeline/types";
-import {
-  type ProjectParams,
-  type ProjectParamsCarrier,
-  readEnum,
-  readNumber,
-} from "../project/params";
-import { normalizeElement, PeriodicTable } from "../system/elements";
+import { normalizeElement } from "../system/elements";
 import { logger } from "../utils/logger";
 import { isBoundaryCluster } from "./BoundaryModifier";
 import { CoordinationPolyhedraModifier } from "./CoordinationPolyhedraModifier";
@@ -77,7 +72,7 @@ const UNKNOWN_COVALENT_SPECIES = "C";
  */
 export class ComputeBondsModifier
   extends BaseModifier
-  implements GeometryProducer, SharedDrawUser, ProjectParamsCarrier
+  implements GeometryProducer, SharedDrawUser
 {
   criterion: BondCriterion = "covalent";
   /** Longest bond of the `distance` criterion, Å. */
@@ -97,6 +92,93 @@ export class ComputeBondsModifier
         ModifierCapability.ProducesGeometry,
         ModifierCapability.PerceivesBonds,
       ]),
+    );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      criterion: {
+        kind: "enum",
+        label: "Criterion",
+        description:
+          "covalent: summed covalent radii × tolerance; distance: one cutoff; pairs: per element-pair windows",
+        options: CRITERIA,
+        default: "covalent",
+      },
+      cutoff: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Longest bond of the distance criterion",
+        default: 1.8,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+      tolerance: {
+        kind: "number",
+        label: "Tolerance",
+        description: "Scale on the summed covalent radii",
+        default: 1.2,
+        min: 0,
+        minExclusive: true,
+      },
+      minDistance: {
+        kind: "number",
+        label: "Min distance",
+        description: "Pairs closer than this never bond",
+        default: 0.4,
+        min: 0,
+        unit: "Å",
+      },
+      pairs: {
+        kind: "list",
+        label: "Pairs",
+        description: "Element-pair bond windows of the pairs criterion",
+        default: [],
+        item: {
+          kind: "record",
+          label: "Pair",
+          fields: {
+            a1: { kind: "element", label: "Element 1", default: "C" },
+            a2: { kind: "element", label: "Element 2", default: "C" },
+            min: {
+              kind: "number",
+              label: "Min",
+              default: 0,
+              min: 0,
+              unit: "Å",
+            },
+            max: {
+              kind: "number",
+              label: "Max",
+              default: 2,
+              min: 0,
+              minExclusive: true,
+              unit: "Å",
+            },
+            polyhedra: {
+              kind: "boolean",
+              label: "Polyhedra",
+              description:
+                "Draw coordination polyhedra around the first element",
+              default: false,
+            },
+          },
+        },
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z", "atoms.element"],
+      writes: ["bonds"],
+      produces: ["polyhedra"],
+    },
+  };
+
+  protected override checkParams(values: ParamValues): string[] {
+    return (values.pairs as BondPairSpec[]).flatMap((spec, i) =>
+      spec.min > spec.max
+        ? [`pairs[${i}]: min (${spec.min} Å) exceeds max (${spec.max} Å)`]
+        : [],
     );
   }
 
@@ -125,45 +207,6 @@ export class ComputeBondsModifier
   /** Whether a pair spec asks for coordination polyhedra. */
   get drawsPolyhedra(): boolean {
     return this.criterion === "pairs" && this.specs.some((s) => s.polyhedra);
-  }
-
-  toProjectParams(): ProjectParams {
-    return {
-      criterion: this.criterion,
-      cutoff: this.cutoff,
-      tolerance: this.tolerance,
-      minDistance: this.minDistance,
-      pairs: this.pairs.map((spec) => ({ ...spec })),
-    };
-  }
-
-  /**
-   * Restore from a saved record or an RPC patch. Unknown or invalid scalars
-   * keep their value; a refused pair spec is dropped and logged, and the
-   * record {@link toProjectParams} returns shows which specs were accepted.
-   */
-  fromProjectParams(params: ProjectParams): void {
-    this.criterion = readEnum(params.criterion, CRITERIA, this.criterion);
-    this.cutoff = readPositive(params.cutoff, this.cutoff);
-    this.tolerance = readPositive(params.tolerance, this.tolerance);
-    const minDistance = readNumber(params.minDistance, this.minDistance);
-    if (minDistance >= 0) this.minDistance = minDistance;
-    // Only a list replaces the specs; anything else (a malformed patch such
-    // as `{pairs: {a1: "Zr"}}`) keeps them, as every other invalid field does.
-    if (Array.isArray(params.pairs)) {
-      const specs: BondPairSpec[] = [];
-      params.pairs.forEach((raw, index) => {
-        const reason = pairSpecRefusal(raw);
-        if (reason)
-          logger.warn(`Create bonds: ignored pairs[${index}]: ${reason}`);
-        else specs.push(pairSpecOf(raw as Record<string, unknown>));
-      });
-      this.specs = specs;
-    } else if (params.pairs !== undefined) {
-      logger.warn(
-        `Create bonds: ignored pairs ${JSON.stringify(params.pairs)}: must be a list of {a1, a2, min, max}`,
-      );
-    }
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
@@ -290,50 +333,4 @@ export class ComputeBondsModifier
     perception.minDistance = this.minDistance;
     return perception;
   }
-}
-
-/** A pair spec from an entry {@link pairSpecRefusal} accepted. */
-function pairSpecOf(entry: Record<string, unknown>): BondPairSpec {
-  return {
-    a1: normalizeElement(entry.a1 as string),
-    a2: normalizeElement(entry.a2 as string),
-    min: entry.min === undefined ? 0 : (entry.min as number),
-    max: entry.max as number,
-    polyhedra: entry.polyhedra === true,
-  };
-}
-
-/** Why `raw` is no pair spec `{a1, a2, min?, max, polyhedra?}`, or `null`. */
-function pairSpecRefusal(raw: unknown): string | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return "expected an object {a1, a2, min, max, polyhedra}";
-  }
-  const entry = raw as Record<string, unknown>;
-  for (const key of ["a1", "a2"] as const) {
-    const symbol = entry[key];
-    if (
-      typeof symbol !== "string" ||
-      !PeriodicTable[normalizeElement(symbol)]
-    ) {
-      return `${key} must be an element symbol, got ${JSON.stringify(symbol)}`;
-    }
-  }
-  const min = entry.min === undefined ? 0 : entry.min;
-  const max = entry.max;
-  if (typeof min !== "number" || !Number.isFinite(min) || min < 0) {
-    return `min must be a length ≥ 0 Å, got ${JSON.stringify(entry.min)}`;
-  }
-  if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) {
-    return `max must be a length > 0 Å, got ${JSON.stringify(max)}`;
-  }
-  if (min > max) return `min (${min} Å) exceeds max (${max} Å)`;
-  if (entry.polyhedra !== undefined && typeof entry.polyhedra !== "boolean") {
-    return `polyhedra must be true or false, got ${JSON.stringify(entry.polyhedra)}`;
-  }
-  return null;
-}
-
-function readPositive(value: unknown, fallback: number): number {
-  const n = readNumber(value, fallback);
-  return n > 0 ? n : fallback;
 }

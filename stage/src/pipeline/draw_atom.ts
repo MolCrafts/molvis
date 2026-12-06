@@ -1,6 +1,7 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -18,6 +19,21 @@ export class DrawAtomModifier extends BaseModifier {
   constructor(id = "draw-atom") {
     super(id, DrawAtomModifier.NAME, new Set([ModifierCapability.Draws]));
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      radiusScale: {
+        kind: "number",
+        label: "Radius scale",
+        description: "Multiplier on the per-element style radius",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+        unit: "×",
+      },
+    },
+    io: { reads: ["atoms.*"], writes: [], produces: ["drawing"] },
+  };
 
   matches(frame: Frame): boolean {
     const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;

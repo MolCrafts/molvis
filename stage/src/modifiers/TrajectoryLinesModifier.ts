@@ -8,6 +8,7 @@ import { buildTrajectoryLines } from "../algo/trajectory_lines";
 import { viewAtomCoords } from "../io/atom_coords";
 import { LineSystemOverlay } from "../overlays/line_system";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import type { MolecularObject } from "../scene/molecular_object";
 import { logger } from "../utils/logger";
@@ -28,6 +29,55 @@ export class TrajectoryLinesModifier extends BaseModifier {
       TrajectoryLinesModifier.NAME,
       new Set([ModifierCapability.Draws]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      onlySelection: {
+        kind: "boolean",
+        label: "Only selection",
+        description:
+          "Trace the selected atoms (the first ones when nothing is selected)",
+        default: true,
+      },
+      maxAtoms: {
+        kind: "number",
+        label: "Max atoms",
+        description: "Most atoms traced",
+        default: 200,
+        min: 1,
+        integer: true,
+      },
+      frameStride: {
+        kind: "number",
+        label: "Frame stride",
+        description: "Take every Nth trajectory frame",
+        default: 1,
+        min: 1,
+        integer: true,
+      },
+      color: { kind: "color", label: "Color", default: "#ffaa44" },
+      opacity: {
+        kind: "number",
+        label: "Opacity",
+        default: 0.9,
+        min: 0,
+        max: 1,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [],
+      produces: ["drawing"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setOnlySelection(values.onlySelection as boolean);
+    this.setMaxAtoms(values.maxAtoms as number);
+    this.setFrameStride(values.frameStride as number);
+    this.setColor(values.color as string);
+    this.setOpacity(values.opacity as number);
   }
 
   get onlySelection(): boolean {

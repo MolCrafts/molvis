@@ -17,6 +17,7 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 import { cloneFrameWithAtoms } from "./structure_order_shared";
@@ -43,6 +44,53 @@ export class ClusterModifier extends BaseModifier {
       ]),
     );
     this._slot = Math.max(1, Math.floor(slot));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      slot: {
+        kind: "number",
+        label: "Mask",
+        description: "Mask number N of the written column cluster_N",
+        default: 1,
+        min: 1,
+        integer: true,
+      },
+      mode: {
+        kind: "enum",
+        label: "Connectivity",
+        description:
+          "cutoff: atoms within rMax are connected; bonds: atoms sharing a bond are",
+        options: ["cutoff", "bonds"],
+        default: "cutoff",
+      },
+      rMax: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Connection distance of the cutoff mode",
+        default: 3.2,
+        min: 0.05,
+        unit: "Å",
+      },
+      colorScene: {
+        kind: "boolean",
+        label: "Color atoms",
+        description: "Color atoms by cluster",
+        default: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z", "bonds"],
+      writes: ["atoms.*"],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setSlot(values.slot as number);
+    this.setMode(values.mode as ConnectivityMode);
+    this.setRMax(values.rMax as number);
+    this.setColorScene(values.colorScene as boolean);
   }
 
   override get name(): string {

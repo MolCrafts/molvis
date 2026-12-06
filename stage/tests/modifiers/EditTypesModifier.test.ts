@@ -24,4 +24,15 @@ describe("EditTypesModifier", () => {
     expect(els[1]).toBe("N");
     expect(els[2]).toBe("H");
   });
+
+  test("params carry a blank field as null and check the element", () => {
+    const mod = new EditTypesModifier();
+    mod.setParams({ element: "zr", typeValue: null });
+    expect(mod.element).toBe("Zr");
+    expect(mod.typeValue).toBeNull();
+    mod.setParams({ element: null });
+    expect(mod.params()).toEqual({ element: null, typeValue: null });
+    expect(() => mod.setParams({ element: "Qq" })).toThrow(/element/);
+    expect(() => mod.setParams({ element: "" })).toThrow(/element/);
+  });
 });

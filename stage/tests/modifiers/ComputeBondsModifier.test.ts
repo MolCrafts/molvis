@@ -212,7 +212,7 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
 
   function pairsModifier(pairs: object[]): ComputeBondsModifier {
     const mod = new ComputeBondsModifier();
-    mod.fromProjectParams({ criterion: "pairs", pairs });
+    mod.setParams({ criterion: "pairs", pairs });
     return mod;
   }
 
@@ -317,30 +317,39 @@ describe("ComputeBondsModifier element pairs (VESTA)", () => {
     const mod = pairsModifier([ZR_O, LA_O]);
     mod.minDistance = 0.3;
     const restored = new ComputeBondsModifier();
-    restored.fromProjectParams(
-      JSON.parse(JSON.stringify(mod.toProjectParams())),
-    );
-    expect(restored.toProjectParams()).toEqual(mod.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(mod.params()))),
+    ).toEqual([]);
+    expect(restored.params()).toEqual(mod.params());
     expect(restored.criterion).toBe("pairs");
     expect(restored.pairs).toEqual([ZR_O, LA_O]);
   });
 
-  it("drops invalid pair specs and keeps the valid ones", () => {
-    const mod = pairsModifier([
-      ZR_O,
-      { a1: "Xx", a2: "O", max: 2 },
-      { a1: "La", a2: "O", min: 3, max: 2 },
-      { a1: "La", a2: "O" },
-    ]);
+  it("refuses invalid pair specs, naming each, and keeps the current ones", () => {
+    const mod = pairsModifier([ZR_O]);
+    expect(() =>
+      mod.setParams({
+        pairs: [
+          ZR_O,
+          { a1: "Xx", a2: "O", max: 2 },
+          { a1: "La", a2: "O", min: 3, max: 2 },
+        ],
+      }),
+    ).toThrow(/pairs\[1\]\.a1: must be an element symbol/);
+    expect(() =>
+      mod.setParams({ pairs: [{ a1: "La", a2: "O", min: 3, max: 2 }] }),
+    ).toThrow(/pairs\[0\]: min \(3 Å\) exceeds max \(2 Å\)/);
     expect(mod.pairs).toEqual([ZR_O]);
   });
 
   it("keeps unrelated fields when patched", () => {
     const mod = pairsModifier([ZR_O]);
-    mod.fromProjectParams({ ...mod.toProjectParams(), tolerance: 1.4 });
+    mod.setParams({ tolerance: 1.4 });
     expect(mod.pairs).toEqual([ZR_O]);
     expect(mod.tolerance).toBe(1.4);
-    mod.fromProjectParams({ criterion: "bogus", cutoff: -1 });
+    expect(() => mod.setParams({ criterion: "bogus", cutoff: -1 })).toThrow(
+      /criterion.*cutoff/s,
+    );
     expect(mod.criterion).toBe("pairs");
     expect(mod.cutoff).toBe(1.8);
   });
@@ -432,7 +441,7 @@ describe("ComputeBondsModifier pairs in a thin cell", () => {
 
   function pairsModifier(pairs: object[]): ComputeBondsModifier {
     const mod = new ComputeBondsModifier();
-    mod.fromProjectParams({ criterion: "pairs", pairs });
+    mod.setParams({ criterion: "pairs", pairs });
     return mod;
   }
 
@@ -496,7 +505,7 @@ describe("ComputeBondsModifier pairs in a thin cell", () => {
       [true, true, true],
     );
     const mod = new ComputeBondsModifier();
-    mod.fromProjectParams({ criterion: "covalent" });
+    mod.setParams({ criterion: "covalent" });
     const bonds = mod
       .apply(frame, createDefaultContext(frame, mockApp))
       .get("bonds");
@@ -525,15 +534,16 @@ describe("ComputeBondsModifier pairs in a thin cell", () => {
 });
 
 describe("ComputeBondsModifier pair patches", () => {
-  it("keeps its pair specs on a patch whose pairs is not a list", () => {
+  it("refuses a patch whose pairs is not a list, keeping its specs", () => {
     const mod = new ComputeBondsModifier();
-    mod.fromProjectParams({ criterion: "pairs", pairs: [ZR_O] });
-    mod.fromProjectParams({ pairs: { a1: "Zr" } });
-    expect(mod.pairs).toEqual([ZR_O]);
-    mod.fromProjectParams({ pairs: "Zr-O" });
+    mod.setParams({ criterion: "pairs", pairs: [ZR_O] });
+    expect(() => mod.setParams({ pairs: { a1: "Zr" } })).toThrow(
+      /pairs: must be a list/,
+    );
+    expect(() => mod.setParams({ pairs: "Zr-O" })).toThrow(/must be a list/);
     expect(mod.pairs).toEqual([ZR_O]);
     // A list replaces them, an empty one included.
-    mod.fromProjectParams({ pairs: [] });
+    mod.setParams({ pairs: [] });
     expect(mod.pairs).toEqual([]);
   });
 });
@@ -550,7 +560,7 @@ describe("ComputeBondsModifier on a Boundary cluster", () => {
     );
     const clusterRows = shown.get("atoms").nRows;
     const mod = new ComputeBondsModifier();
-    mod.fromProjectParams({
+    mod.setParams({
       criterion: "pairs",
       pairs: [{ a1: "Si", a2: "Si", min: 0, max: 4.1, polyhedra: true }],
     });

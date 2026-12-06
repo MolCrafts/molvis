@@ -64,7 +64,7 @@ function withBoundaryLigands(
 ): Frame {
   frame.setMeta(BOUNDARY_REACH_META, 0.01);
   const bonds = new ComputeBondsModifier();
-  bonds.fromProjectParams({ criterion: "pairs", pairs: [...specs] });
+  bonds.setParams({ criterion: "pairs", pairs: [...specs] });
   return bonds.apply(frame, createDefaultContext(frame, {} as MolecularObject));
 }
 
@@ -145,7 +145,7 @@ describe("Create bonds on a Boundary cluster (VESTA boundary mode 2)", () => {
       createDefaultContext(frame, app),
     );
     const bonds = new ComputeBondsModifier();
-    bonds.fromProjectParams({ criterion: "pairs", pairs: [ZR_O, LI_O] });
+    bonds.setParams({ criterion: "pairs", pairs: [ZR_O, LI_O] });
     const context = createDefaultContext(shown, app);
     const out = bonds.apply(shown, context);
 
@@ -160,7 +160,7 @@ describe("Create bonds on a Boundary cluster (VESTA boundary mode 2)", () => {
   it("leaves a periodic frame to minimum-image search", () => {
     const frame = zrNearFace();
     const bonds = new ComputeBondsModifier();
-    bonds.fromProjectParams({ criterion: "pairs", pairs: [ZR_O] });
+    bonds.setParams({ criterion: "pairs", pairs: [ZR_O] });
     const out = bonds.apply(
       frame,
       createDefaultContext(frame, {} as MolecularObject),

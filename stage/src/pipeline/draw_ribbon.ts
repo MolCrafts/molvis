@@ -16,9 +16,17 @@ import { assignSecondaryStructureAuto } from "../artist/ribbon/secondary_structu
 import { shouldDrawBox } from "../io/box_presence";
 import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 const BACKBONE_NAMES = new Set(["N", "CA", "C", "O"]);
+
+const RIBBON_COLOR_MODES: readonly RibbonColorMode[] = [
+  "ss",
+  "spectrum",
+  "chain",
+  "uniform",
+];
 
 function parseDisplayColor(
   value: string | readonly [number, number, number],
@@ -207,6 +215,94 @@ export class DrawRibbonModifier extends BaseModifier {
       DrawRibbonModifier.NAME,
       new Set([ModifierCapability.TransformsData, ModifierCapability.Draws]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      colorMode: {
+        kind: "enum",
+        label: "Color by",
+        description:
+          "ss: secondary structure; spectrum: N to C; chain; uniform: one color",
+        options: RIBBON_COLOR_MODES,
+        default: DEFAULT_RIBBON_STYLE.colorMode,
+      },
+      uniformColor: {
+        kind: "vector3",
+        label: "Uniform color",
+        description: "Display RGB in [0, 1] of the uniform mode",
+        default: DEFAULT_RIBBON_STYLE.uniformColor,
+      },
+      helixColor: {
+        kind: "vector3",
+        label: "Helix color",
+        description: "Display RGB in [0, 1] of helices",
+        default: DEFAULT_RIBBON_STYLE.helixColor,
+      },
+      sheetColor: {
+        kind: "vector3",
+        label: "Sheet color",
+        description: "Display RGB in [0, 1] of sheets",
+        default: DEFAULT_RIBBON_STYLE.sheetColor,
+      },
+      coilColor: {
+        kind: "vector3",
+        label: "Coil color",
+        description: "Display RGB in [0, 1] of coils",
+        default: DEFAULT_RIBBON_STYLE.coilColor,
+      },
+      widthScale: {
+        kind: "number",
+        label: "Width",
+        description: "Multiplier on each profile's nominal width",
+        default: DEFAULT_RIBBON_STYLE.widthScale,
+        min: 0.1,
+        max: 5,
+        unit: "×",
+      },
+      smoothness: {
+        kind: "number",
+        label: "Smoothness",
+        description: "Spline subdivisions per residue",
+        default: DEFAULT_RIBBON_STYLE.smoothness,
+        min: 2,
+        max: 24,
+        integer: true,
+      },
+      opacity: {
+        kind: "number",
+        label: "Opacity",
+        default: DEFAULT_RIBBON_STYLE.opacity,
+        min: 0,
+        max: 1,
+      },
+    },
+    io: {
+      reads: [
+        "atoms.x",
+        "atoms.y",
+        "atoms.z",
+        "atoms.name",
+        "atoms.res_name",
+        "atoms.res_id",
+        "atoms.chain",
+      ],
+      writes: ["residues"],
+      produces: ["drawing"],
+    },
+  };
+
+  /** Through the setters: the secondary-structure ones clamp to [0, 1]. */
+  protected override assignParams(values: ParamValues): void {
+    type Rgb = readonly [number, number, number];
+    this.colorMode = values.colorMode as RibbonColorMode;
+    this.setUniformColor(values.uniformColor as Rgb);
+    this.setHelixColor(values.helixColor as Rgb);
+    this.setSheetColor(values.sheetColor as Rgb);
+    this.setCoilColor(values.coilColor as Rgb);
+    this.widthScale = values.widthScale as number;
+    this.smoothness = values.smoothness as number;
+    this.opacity = values.opacity as number;
   }
 
   get colorMode(): RibbonColorMode {

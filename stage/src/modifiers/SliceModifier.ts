@@ -2,6 +2,7 @@ import { Vector3 } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { calculateBoundingBox } from "../utils/bbox";
 import { logger } from "../utils/logger";
@@ -34,6 +35,56 @@ export class SliceModifier extends BaseModifier {
 
   constructor(id = "slice-default") {
     super(id, "Slice", new Set([ModifierCapability.TransformsData]));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      offset: {
+        kind: "number",
+        label: "Offset",
+        description:
+          "Distance of the slicing plane from the origin along its normal",
+        default: 0,
+        unit: "Å",
+      },
+      normal: {
+        kind: "vector3",
+        label: "Normal",
+        description: "Normal of the slicing plane",
+        default: [1, 0, 0],
+      },
+      invert: {
+        kind: "boolean",
+        label: "Invert",
+        description: "Keep the other side of the plane",
+        default: false,
+      },
+      isSlab: {
+        kind: "boolean",
+        label: "Slab",
+        description: "Keep a slab around the plane instead of a half-space",
+        default: false,
+      },
+      slabThickness: {
+        kind: "number",
+        label: "Slab width",
+        default: 5,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [],
+      produces: ["drawing"],
+    },
+  };
+
+  /** Saved or patched values are the plane: no auto-placement after. */
+  protected override assignParams(values: ParamValues): void {
+    super.assignParams(values);
+    this._initialized = true;
   }
 
   /**

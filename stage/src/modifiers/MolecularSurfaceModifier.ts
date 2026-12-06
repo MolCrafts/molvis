@@ -75,119 +75,45 @@ import {
   type GeometryProducer,
   ModifierCapability,
 } from "../pipeline/modifier";
+import type { ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
-import { type ProjectParams, readEnum, readNumber } from "../project/params";
 import { logger } from "../utils/logger";
+import {
+  type AlphaShapeParams,
+  DEFAULT_ALPHA_PARAMS,
+  DEFAULT_GAUSSIAN_PARAMS,
+  DEFAULT_SOLVENT_PARAMS,
+  type GaussianSurfaceParams,
+  isMeshAlgorithm,
+  type MeshAlgorithm,
+  MOLECULAR_SURFACE_SCHEMA,
+  type SolventSurfaceParams,
+  type SurfaceAlgorithm,
+} from "./molecular_surface_params";
 
-export const SURFACE_ALGORITHMS = [
-  "vdw",
-  "sas",
-  "ses",
-  "gaussian",
-  "hull",
-  "alpha",
-] as const;
-
-export type SurfaceAlgorithm = (typeof SURFACE_ALGORITHMS)[number];
-
-/** Algorithms that emit triangles directly, with no grid in between. */
-export type MeshAlgorithm = "hull" | "alpha";
-
-export function isMeshAlgorithm(
-  algorithm: SurfaceAlgorithm,
-): algorithm is MeshAlgorithm {
-  return algorithm === "hull" || algorithm === "alpha";
-}
-
-/** The per-element radius tables molrs `SolventSurface` offers. */
-export const RADIUS_SETS = ["tkatchenko", "bondi"] as const;
-export type RadiusSet = (typeof RADIUS_SETS)[number];
+export {
+  type AlphaShapeParams,
+  DEFAULT_ALPHA_PARAMS,
+  DEFAULT_GAUSSIAN_PARAMS,
+  DEFAULT_SOLVENT_PARAMS,
+  type GaussianSurfaceParams,
+  isMeshAlgorithm,
+  type MeshAlgorithm,
+  RADIUS_SETS,
+  type RadiusSet,
+  type SolventSurfaceParams,
+  SURFACE_ALGORITHMS,
+  SURFACE_COLORINGS,
+  SURFACE_DOMAINS,
+  SURFACE_PHASES,
+  type SurfaceAlgorithm,
+  type SurfaceColoring,
+  type SurfaceDomain,
+  type SurfacePhase,
+} from "./molecular_surface_params";
 
 /** The solvent family: van der Waals, solvent-accessible, solvent-excluded. */
 type SolventSurfaceMode = "vdw" | "sas" | "ses";
-
-export const SURFACE_DOMAINS = ["atoms", "cell"] as const;
-
-/**
- * Where a solvent-family field lives: `atoms` — the atom AABB, closed
- * around a molecule; `cell` — the periodic orthorhombic `frame.box`, for a
- * bulk material whose surface runs through the faces.
- */
-export type SurfaceDomain = (typeof SURFACE_DOMAINS)[number];
-
-/**
- * Which side of a cell-domain envelope is meshed: the material (`solid`,
- * the default) or the space a probe of `probeRadius` can occupy (`void`).
- * The void is the pore figure: the polymer is left out and the pores are
- * drawn as closed bodies, capped where the cell faces cut them.
- */
-export const SURFACE_PHASES = ["solid", "void"] as const;
-export type SurfacePhase = (typeof SURFACE_PHASES)[number];
-
-/**
- * How a void surface is painted: one color, or by whether a pore spans the
- * cell — a pore that a probe centre can follow through the cell (a channel,
- * sheet or network: spanning dimension ≥ 1) in the draw step's `color`, a
- * closed cavity in its `secondaryColor`. Pores are the connected parts of
- * the probe-centre region, found with the cell's periodicity, so one that
- * crosses a face is one pore.
- */
-export const SURFACE_COLORINGS = ["uniform", "spanning"] as const;
-export type SurfaceColoring = (typeof SURFACE_COLORINGS)[number];
-
-/** Shared by `vdw` / `sas` / `ses`; `vdw` ignores `probeRadius`. */
-export interface SolventSurfaceParams {
-  /** Voxel spacing, Å. */
-  readonly resolution: number;
-  /** Solvent probe radius, Å. 1.4 is water. */
-  readonly probeRadius: number;
-  /** Multiplier on tabulated van der Waals radii. */
-  readonly radiusScale: number;
-  /** Radius table: Spacefill's (`tkatchenko`) or `bondi`. */
-  readonly radiusSet: RadiusSet;
-  readonly domain: SurfaceDomain;
-  /** With `domain: "cell"`, close the solid where the faces cut it. */
-  readonly caps: boolean;
-  /** With `domain: "cell"`, mesh the material or the probe-occupiable void. */
-  readonly phase: SurfacePhase;
-  /** With `phase: "void"`, paint uniformly or by connected pore. */
-  readonly colorBy: SurfaceColoring;
-}
-
-export interface GaussianSurfaceParams {
-  /** Voxel spacing, Å. */
-  readonly resolution: number;
-  /** Gaussian kernel width, Å. */
-  readonly sigma: number;
-  /** Kernel truncation radius, Å. `null` lets molrs choose. */
-  readonly cutoff: number | null;
-  /**
-   * Level set to mesh. `null` picks a tenth of the peak on each run.
-   *
-   * A compute parameter, not a style one: moving it moves the geometry. The
-   * solvent and geometric algorithms have no equivalent — their surface is
-   * defined by radii, not by a threshold.
-   */
-  readonly isovalue: number | null;
-}
-
-export const DEFAULT_SOLVENT_PARAMS: SolventSurfaceParams = {
-  resolution: 0.5,
-  probeRadius: 1.4,
-  radiusScale: 1,
-  radiusSet: "tkatchenko",
-  domain: "atoms",
-  caps: true,
-  phase: "solid",
-  colorBy: "uniform",
-};
-
-export interface AlphaShapeParams {
-  /** Probe sphere radius α, Å. Tetrahedra smaller than this are solid. */
-  readonly probeRadius: number;
-  /** Smoothing passes over the extracted surface. 0 leaves raw facets. */
-  readonly smoothing: number;
-}
 
 /**
  * Delaunay runs on the main thread and costs about 2.8 s at this size on a
@@ -195,18 +121,6 @@ export interface AlphaShapeParams {
  * Measured on a uniform random cloud at protein density.
  */
 export const MAX_ALPHA_SHAPE_ATOMS = 20_000;
-
-export const DEFAULT_ALPHA_PARAMS: AlphaShapeParams = {
-  probeRadius: 3,
-  smoothing: 2,
-};
-
-export const DEFAULT_GAUSSIAN_PARAMS: GaussianSurfaceParams = {
-  resolution: 0.5,
-  sigma: 1,
-  cutoff: null,
-  isovalue: null,
-};
 
 /** What a builder hands back for meshing. */
 /** A scalar field on its grid; the grid is owned and freed by the caller. */
@@ -293,12 +207,12 @@ export class MolecularSurfaceModifier
   }
 
   /**
-   * Persisted across project save/load and backend state-sync. Without this
-   * the modifier would rebuild from the registry defaults, so a surface saved
-   * as SES would reload as the default algorithm — see
-   * {@link ../project/params}.
+   * Persisted across project save/load and backend state-sync, so a surface
+   * saved as SES does not reload as the default algorithm.
    */
-  toProjectParams(): ProjectParams {
+  readonly schema = MOLECULAR_SURFACE_SCHEMA;
+
+  override params(): ParamValues {
     return {
       algorithm: this._algorithm,
       solvent: { ...this._solvent },
@@ -307,55 +221,11 @@ export class MolecularSurfaceModifier
     };
   }
 
-  fromProjectParams(params: ProjectParams): void {
-    this._algorithm = readEnum(
-      params.algorithm,
-      SURFACE_ALGORITHMS,
-      this._algorithm,
-    );
-
-    const solvent = asRecord(params.solvent);
-    this._solvent = {
-      resolution: readNumber(solvent.resolution, this._solvent.resolution),
-      probeRadius: readNumber(solvent.probeRadius, this._solvent.probeRadius),
-      radiusScale: readNumber(solvent.radiusScale, this._solvent.radiusScale),
-      radiusSet: readEnum(
-        solvent.radiusSet,
-        RADIUS_SETS,
-        this._solvent.radiusSet,
-      ),
-      domain: readEnum(solvent.domain, SURFACE_DOMAINS, this._solvent.domain),
-      caps:
-        typeof solvent.caps === "boolean" ? solvent.caps : this._solvent.caps,
-      phase: readEnum(solvent.phase, SURFACE_PHASES, this._solvent.phase),
-      colorBy: readEnum(
-        solvent.colorBy,
-        SURFACE_COLORINGS,
-        this._solvent.colorBy,
-      ),
-    };
-
-    const gaussian = asRecord(params.gaussian);
-    this._gaussian = {
-      resolution: readNumber(gaussian.resolution, this._gaussian.resolution),
-      sigma: readNumber(gaussian.sigma, this._gaussian.sigma),
-      cutoff:
-        typeof gaussian.cutoff === "number" && Number.isFinite(gaussian.cutoff)
-          ? gaussian.cutoff
-          : null,
-      // null is meaningful: it means "keep picking automatically".
-      isovalue:
-        typeof gaussian.isovalue === "number" &&
-        Number.isFinite(gaussian.isovalue)
-          ? gaussian.isovalue
-          : null,
-    };
-
-    const alpha = asRecord(params.alpha);
-    this._alpha = {
-      probeRadius: readNumber(alpha.probeRadius, this._alpha.probeRadius),
-      smoothing: readNumber(alpha.smoothing, this._alpha.smoothing),
-    };
+  protected override assignParams(values: ParamValues): void {
+    this._algorithm = values.algorithm as SurfaceAlgorithm;
+    this._solvent = { ...(values.solvent as SolventSurfaceParams) };
+    this._gaussian = { ...(values.gaussian as GaussianSurfaceParams) };
+    this._alpha = { ...(values.alpha as AlphaShapeParams) };
   }
 
   /** Surfaces are opt-in Visualization, never a default layer. */
@@ -816,10 +686,4 @@ function autoIsovalue(data: Float64Array): number {
     if (a > maxAbs) maxAbs = a;
   }
   return maxAbs > 0 ? maxAbs * 0.1 : 0.05;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : {};
 }

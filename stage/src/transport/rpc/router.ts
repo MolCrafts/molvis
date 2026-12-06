@@ -65,8 +65,8 @@ import {
 import type { PipelineEntry } from "../../pipeline/entry";
 import type { Modifier } from "../../pipeline/modifier";
 import { ModifierRegistry } from "../../pipeline/modifier_registry";
+import { ParamError } from "../../pipeline/param_schema";
 import { SESSION_CATEGORY, Session } from "../../pipeline/session";
-import { carriesProjectParams } from "../../project/params";
 import { Trajectory } from "../../system/trajectory";
 import { listRpcMethods, RPC_METHODS } from "./catalog";
 import {
@@ -1699,11 +1699,11 @@ export class RPCRouter {
   };
 
   /**
-   * Set a modifier's parameters through the same record project save and
-   * state-sync use ({@link carriesProjectParams}), so whatever a saved
-   * project can hold an agent can set — and nothing else. Fields left out
-   * keep their value; the reply is the modifier's full record after the
-   * change, so the caller sees what was actually accepted.
+   * Set a modifier's declared parameters (its schema, the same record
+   * project save uses), so whatever a saved project can hold an agent can
+   * set — and nothing else. Fields left out keep their value; a patch that
+   * breaks the schema is refused whole, naming every problem. The reply is
+   * the modifier's full record after the change.
    */
   private handlePipelineSetParams: RPCHandler = async (params) => {
     const id = requireString(params.id, "id");
@@ -1715,18 +1715,19 @@ export class RPCRouter {
       throw invalidParams("pipeline.set_params requires a 'params' object");
     }
     const modifier = this.app.modifierPipeline
-      .getEntries()
-      .find((e) => e.id === id);
+      .modifiers()
+      .find((m) => m.id === id);
     if (!modifier) {
       throw invalidParams(`No modifier with id '${id}'`);
     }
-    if (!carriesProjectParams(modifier)) {
-      throw invalidParams(`Modifier '${id}' has no settable parameters`);
+    try {
+      modifier.setParams(patch);
+    } catch (error) {
+      if (error instanceof ParamError) {
+        throw invalidParams(`Modifier '${id}': ${error.message}`);
+      }
+      throw error;
     }
-    modifier.fromProjectParams({
-      ...modifier.toProjectParams(),
-      ...(patch as Record<string, unknown>),
-    });
     await this.app.applyPipeline({ fullRebuild: true });
     // A modifier that reports on its last run (a surface's grid, its pores)
     // hands that back with the parameters it accepted.
@@ -1736,7 +1737,7 @@ export class RPCRouter {
         : undefined;
     return {
       success: true,
-      params: modifier.toProjectParams(),
+      params: modifier.params(),
       ...(report != null ? { report } : {}),
     };
   };

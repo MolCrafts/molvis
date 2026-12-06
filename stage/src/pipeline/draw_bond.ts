@@ -1,6 +1,7 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -18,6 +19,32 @@ export class DrawBondModifier extends BaseModifier {
 
   constructor(id = "draw-bond") {
     super(id, DrawBondModifier.NAME, new Set([ModifierCapability.Draws]));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      radius: {
+        kind: "number",
+        label: "Radius",
+        description:
+          "Bond radius of this layer; null follows the representation default",
+        default: null,
+        nullable: true,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+    },
+    io: { reads: ["atoms.*", "bonds.*"], writes: [], produces: ["drawing"] },
+  };
+
+  /** `undefined` (follow the representation) is saved as `0`. */
+  override params(): ParamValues {
+    return { radius: this._radius ?? null };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.radius = (values.radius as number | null) ?? undefined;
   }
 
   matches(frame: Frame): boolean {

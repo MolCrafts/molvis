@@ -4,6 +4,7 @@ import { matchBondEndpointColumns } from "../io/formats";
 import { DType } from "../utils/dtype";
 import { idColumnRowMap } from "./atom_identity";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -46,6 +47,41 @@ export class BondColumnRemapModifier extends BaseModifier {
     );
     this._mapping = mapping ?? { atomiSource: "", atomjSource: "", offset: 0 };
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      mapping: {
+        kind: "record",
+        label: "Mapping",
+        description: "Bond columns holding the endpoint atom ids",
+        fields: {
+          atomiSource: {
+            kind: "string",
+            label: "First atom column",
+            default: "",
+          },
+          atomjSource: {
+            kind: "string",
+            label: "Second atom column",
+            default: "",
+          },
+          offset: {
+            kind: "number",
+            label: "Offset",
+            description:
+              "Added to the ids to give rows when the atoms have no id column",
+            default: 0,
+            integer: true,
+          },
+        },
+      },
+    },
+    io: {
+      reads: ["bonds.*", "atoms.id"],
+      writes: ["bonds.atomi", "bonds.atomj"],
+      produces: [],
+    },
+  };
 
   get mapping(): BondColumnMapping {
     return this._mapping;

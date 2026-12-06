@@ -9,6 +9,7 @@ import {
   setCameraProjection,
 } from "../../src/camera/control";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
+import { SliceModifier } from "../../src/modifiers/SliceModifier";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import type { Modifier } from "../../src/pipeline/modifier";
 import { hydrateProject } from "../../src/project/hydrate";
@@ -232,5 +233,46 @@ describe("project Coordination polyhedra entry", () => {
       "Coordination polyhedra",
     ]);
     expect(warn.mock.calls.flat().join(" ")).not.toMatch(/draws nothing/);
+  });
+});
+
+describe("project modifier parameters", () => {
+  it("restores saved parameters, keeping the default for a broken field", async () => {
+    const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
+    const { app, added } = fakeApp();
+    await hydrateProject(
+      app,
+      emptyProject([
+        {
+          id: "cut",
+          type: "Slice",
+          enabled: true,
+          selection_scope_id: null,
+          source_owner_id: null,
+          params: { offset: 4, slabThickness: -2, highlightColor: "#ff0000" },
+        },
+      ]),
+    );
+    const slice = added.find(
+      (m) => m instanceof SliceModifier,
+    ) as SliceModifier;
+    expect(slice.offset).toBe(4);
+    expect(slice.slabThickness).toBe(5);
+    expect(slice.highlightColor).toBe("#ff0000");
+    expect(warn.mock.calls.flat().join(" ")).toMatch(
+      /Slice: kept the default for slabThickness: must be > 0/,
+    );
+  });
+
+  it("saves every declared parameter of a modifier", async () => {
+    const { app, entries } = fakeApp();
+    entries.push(new MemoryDataSource(argonFrame(), { filename: "ar" }));
+    const slice = new SliceModifier("cut");
+    slice.setParams({ offset: 2, invert: true });
+    entries.push(slice);
+    const project = await serializeProject(app);
+    expect(project.pipeline.find((e) => e.id === "cut")?.params).toEqual(
+      slice.params(),
+    );
   });
 });

@@ -17,6 +17,7 @@ import {
   type UnwrapState,
 } from "../coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
@@ -37,8 +38,28 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      moleculeAware: {
+        kind: "boolean",
+        label: "Molecule aware",
+        description:
+          "Reserved: keep bonded atoms on one image (unwrapping is per atom today)",
+        default: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: ["atoms.x", "atoms.y", "atoms.z"],
+      produces: [],
+    },
+  };
+
   get moleculeAware(): boolean {
     return this._moleculeAware;
+  }
+  set moleculeAware(v: boolean) {
+    this._moleculeAware = v;
   }
 
   setMoleculeAware(v: boolean): void {

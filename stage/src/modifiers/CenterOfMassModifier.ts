@@ -13,6 +13,7 @@ import {
   PointMarkersOverlay,
 } from "../overlays/point_markers";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import type { MolecularObject } from "../scene/molecular_object";
 
@@ -44,6 +45,41 @@ export class CenterOfMassModifier extends BaseModifier {
 
   constructor(id = "com-default") {
     super(id, CenterOfMassModifier.NAME, new Set([ModifierCapability.Draws]));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      maskColumn: {
+        kind: "string",
+        label: "Mask column",
+        description: "cluster_N column to read; blank takes the latest one",
+        default: "",
+      },
+      useMassColumn: {
+        kind: "boolean",
+        label: "Mass weighted",
+        description: "Weight by the atoms' mass column when present",
+        default: true,
+      },
+      markerRadius: {
+        kind: "number",
+        label: "Marker radius",
+        default: 0.4,
+        min: 0.05,
+        unit: "Å",
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: [],
+      produces: ["drawing"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setMaskColumn(values.maskColumn as string);
+    this.setUseMassColumn(values.useMassColumn as boolean);
+    this.setMarkerRadius(values.markerRadius as number);
   }
 
   get maskColumn(): string {

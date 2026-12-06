@@ -22,29 +22,43 @@ than a *mode*, and a *command* composes better than direct mutation.
 ## Modifiers
 
 A `Modifier` is a pure function `(frame, context) → frame`. It never
-mutates the input; it returns a new `Frame` derived from the last
-block of columns it was handed.
+mutates the input; it returns a new `Frame` derived from it. Extend
+`BaseModifier` and declare a `schema`: its parameters and what the step
+reads, writes and produces.
 
 ```typescript
-import type { Modifier, PipelineContext } from "@molcrafts/molvis-stage";
-import { ModifierCategory, nextModifierId } from "@molcrafts/molvis-stage";
-import { Frame } from "@molcrafts/molvis-stage";
+import {
+  BaseModifier,
+  Frame,
+  ModifierCapability,
+  type ModifierSchema,
+  type PipelineContext,
+} from "@molcrafts/molvis-stage";
 
-interface ScaleXOptions {
-  factor: number;
-}
+export class ScaleXModifier extends BaseModifier {
+  factor = 1;
 
-export class ScaleXModifier implements Modifier<ScaleXOptions> {
-  readonly id = nextModifierId();
-  readonly kind = "scale-x";
-  readonly category = ModifierCategory.Data;
-  readonly label = "Scale X";
-  enabled = true;
-  options: ScaleXOptions = { factor: 1 };
+  constructor(id = "scale-x") {
+    super(id, "Scale X", new Set([ModifierCapability.TransformsData]));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      factor: {
+        kind: "number",
+        label: "Factor",
+        description: "Multiplies every x coordinate",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+      },
+    },
+    io: { reads: ["atoms.x"], writes: ["atoms.x"], produces: [] },
+  };
 
   apply(frame: Frame, _ctx: PipelineContext): Frame {
     const x = frame.get("atoms").copy("x") as Float64Array;
-    for (let i = 0; i < x.length; i++) x[i] *= this.options.factor;
+    for (let i = 0; i < x.length; i++) x[i] *= this.factor;
 
     // `Frame.set` stores a deep copy, so `next` never aliases the input.
     const next = new Frame();
@@ -53,12 +67,26 @@ export class ScaleXModifier implements Modifier<ScaleXOptions> {
     next.get("atoms").set("x", x);
     return next;
   }
-
-  inspect(): Record<string, unknown> {
-    return { factor: this.options.factor };
-  }
 }
 ```
+
+The schema is the one contract for the step's parameters:
+
+- `params()` reads each declared field from the same-named property, and
+  `setParams(patch)` validates the patch and assigns it. RPC
+  `pipeline.set_params` calls `setParams`; a bad value throws a
+  `ParamError` that lists every problem, and the step keeps its old values.
+- A project saves `params()` and loads with `restoreParams(saved)`, which
+  keeps the default for each bad field and reports it instead of failing.
+- The pipeline panel draws a form from the schema when the step has no
+  hand-written panel.
+- Kinds: `number`, `boolean`, `enum`, `string`, `expression` (parsed as a
+  selection), `element`, `color`, `vector3`, `list`, `record`. Number,
+  string, element and color fields take `nullable: true` for "none" or
+  "automatic".
+- Override `checkParams` for rules across fields (`min` ≤ `max`), and
+  `params()` / `assignParams` when the state is not stored as one property
+  per field.
 
 Register it at startup:
 

@@ -2,6 +2,7 @@ import { toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { keptIdentities } from "../pipeline/atom_identity";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
 import { DType } from "../utils/dtype";
@@ -24,6 +25,11 @@ export class HideSelectionModifier extends BaseModifier {
       ]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {},
+    io: { reads: [], writes: ["atoms", "bonds", "atoms.id"], produces: [] },
+  };
 
   /** Atoms hidden by the last pipeline run (0 before the first run). */
   get hiddenCount(): number {

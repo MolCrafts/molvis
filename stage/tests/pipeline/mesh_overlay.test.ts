@@ -118,7 +118,9 @@ describe("MeshOverlayModifier", () => {
     const saved = new MeshOverlayModifier();
     saved.setMesh(triangle(), "cavity.stl");
     const restored = new MeshOverlayModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
 
     expect(restored.sourceName).toBe("cavity.stl");
     expect(restored.hasMesh).toBe(false);

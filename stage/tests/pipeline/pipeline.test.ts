@@ -24,6 +24,10 @@ function makeTestModifier(
     apply: (frame: Frame) => frame,
     validate: () => ({ valid: true }),
     applyVisibility: () => {},
+    schema: { params: {}, io: { reads: [], writes: [], produces: [] } },
+    params: () => ({}),
+    setParams: () => {},
+    restoreParams: () => [],
   };
 }
 

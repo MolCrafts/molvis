@@ -449,6 +449,10 @@ class StubStyleManager {
 
 /** Draw-capable no-op so runOptimize skips registry auto-attach. */
 class StubDrawModifier extends BaseModifier {
+  readonly schema = {
+    params: {},
+    io: { reads: [], writes: [], produces: [] },
+  };
   constructor() {
     super(
       "stub-draw",

@@ -1,13 +1,9 @@
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { hMatrixFromLammps } from "../io/box_lammps";
 import { hasPresentBox, shouldDrawBox } from "../io/box_presence";
-import {
-  type ProjectParams,
-  type ProjectParamsCarrier,
-  readNumber,
-} from "../project/params";
 import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 export { hMatrixFromLammps } from "../io/box_lammps";
@@ -56,10 +52,7 @@ export interface DrawBoxSpec {
  */
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
-export class DrawBoxModifier
-  extends BaseModifier
-  implements ProjectParamsCarrier
-{
+export class DrawBoxModifier extends BaseModifier {
   /** OVITO-style visual-element name (not "Draw …"). */
   static readonly NAME = "Simulation cell";
   private _thicknessScale = 1.0;
@@ -73,6 +66,32 @@ export class DrawBoxModifier
     super(id, DrawBoxModifier.NAME, new Set([ModifierCapability.Draws]));
     this.manualBox = manualBox ?? null;
   }
+
+  /**
+   * Edge look only. A manual lattice is not a parameter: it is frame data the
+   * cell panel and `SetSceneBoxCommand` own.
+   */
+  readonly schema: ModifierSchema = {
+    params: {
+      thicknessScale: {
+        kind: "number",
+        label: "Edge thickness",
+        description: "Multiplier on the camera-aware edge width",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+        unit: "×",
+      },
+      color: {
+        kind: "color",
+        label: "Color",
+        description: "Edge colour; null follows the theme",
+        default: null,
+        nullable: true,
+      },
+    },
+    io: { reads: [], writes: [], produces: ["drawing"] },
+  };
 
   matches(frame: Frame): boolean {
     // Attach whenever a cell exists (including EM 1×1×1 placeholders).
@@ -108,20 +127,6 @@ export class DrawBoxModifier
       throw new Error(`Simulation cell: color must be #RRGGBB, got ${value}`);
     }
     this._color = value === null ? null : value.toLowerCase();
-  }
-
-  /** Edge look only; a manual lattice is not part of the record. */
-  toProjectParams(): ProjectParams {
-    return { thicknessScale: this._thicknessScale, color: this._color };
-  }
-
-  /** Untrusted input: invalid fields keep their current value. */
-  fromProjectParams(params: ProjectParams): void {
-    const scale = readNumber(params.thicknessScale, this._thicknessScale);
-    if (scale > 0) this._thicknessScale = scale;
-    if (params.color === null) this._color = null;
-    else if (typeof params.color === "string" && HEX_COLOR.test(params.color))
-      this._color = params.color.toLowerCase();
   }
 
   get manualBox(): DrawBoxSpec | null {

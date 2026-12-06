@@ -1,9 +1,12 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
-export type SelectModifierMode = "replace" | "add" | "remove" | "toggle";
+const MODES = ["replace", "add", "remove", "toggle"] as const;
+
+export type SelectModifierMode = (typeof MODES)[number];
 
 /**
  * Selection modifier that creates or updates a named selection.
@@ -29,6 +32,90 @@ export class SelectModifier extends BaseModifier {
         ModifierCapability.ProducesSelection,
       ]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      expression: {
+        kind: "expression",
+        label: "Expression",
+        description:
+          "Atoms to select, in the molrs selection language; empty selects the atoms list",
+        default: "",
+      },
+      atoms: {
+        kind: "list",
+        label: "Atoms",
+        description:
+          "Atom rows of a manual selection (used when no expression)",
+        default: [],
+        item: {
+          kind: "number",
+          label: "Row",
+          default: 0,
+          min: 0,
+          integer: true,
+        },
+      },
+      bonds: {
+        kind: "list",
+        label: "Bonds",
+        description: "Bond ids carried with the selection",
+        default: [],
+        item: {
+          kind: "number",
+          label: "Id",
+          default: 0,
+          min: 0,
+          integer: true,
+        },
+      },
+      mode: {
+        kind: "enum",
+        label: "Mode",
+        description: "How the selection combines with the incoming one",
+        options: MODES,
+        default: "replace",
+      },
+      highlight: {
+        kind: "boolean",
+        label: "Highlight",
+        description: "Highlight the selection on the canvas",
+        default: true,
+      },
+    },
+    io: { reads: ["atoms.*"], writes: [], produces: ["selection"] },
+  };
+
+  /**
+   * The source splits into `expression` and `atoms`: a manual selection
+   * reports `expression: ""`, an expression-backed one `atoms: []`.
+   */
+  override params(): ParamValues {
+    const manual = Array.isArray(this._expression);
+    return {
+      expression: manual ? "" : this._expression,
+      atoms: manual ? [...(this._expression as number[])] : [],
+      bonds: [...this.bondIds],
+      mode: this.mode,
+      highlight: this.highlight,
+    };
+  }
+
+  protected override checkParams(values: ParamValues): string[] {
+    return values.expression !== "" && (values.atoms as number[]).length > 0
+      ? ["atoms: a selection takes an expression or atom rows, not both"]
+      : [];
+  }
+
+  /** A non-empty expression makes the selection expression-backed. */
+  protected override assignParams(values: ParamValues): void {
+    const expression = values.expression as string;
+    this._expression =
+      expression !== "" ? expression : [...(values.atoms as number[])];
+    this.bondIds = [...(values.bonds as number[])];
+    this.mode = values.mode as SelectModifierMode;
+    this.highlight = values.highlight as boolean;
   }
 
   /** The selection source: atom indices array or expression string. */
@@ -202,6 +289,11 @@ export class ClearSelectionModifier extends BaseModifier {
       new Set([ModifierCapability.ProducesSelection]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {},
+    io: { reads: [], writes: [], produces: ["selection"] },
+  };
 
   apply(input: Frame, context: PipelineContext): Frame {
     const atomsBlock = input.has("atoms") ? input.get("atoms") : undefined;

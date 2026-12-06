@@ -14,6 +14,7 @@ import {
 } from "../overlays/point_markers";
 import { RegionWireframeOverlay } from "../overlays/region_wireframe";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import type { MolecularObject } from "../scene/molecular_object";
 
@@ -52,6 +53,57 @@ export class RadiusOfGyrationModifier extends BaseModifier {
       RadiusOfGyrationModifier.NAME,
       new Set([ModifierCapability.Draws]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      maskColumn: {
+        kind: "string",
+        label: "Mask column",
+        description: "cluster_N column to read; blank takes the latest one",
+        default: "",
+      },
+      useMassColumn: {
+        kind: "boolean",
+        label: "Mass weighted",
+        description: "Weight by the atoms' mass column when present",
+        default: true,
+      },
+      showCenters: {
+        kind: "boolean",
+        label: "Show centers",
+        description: "Mark each cluster's center of mass",
+        default: true,
+      },
+      markerRadius: {
+        kind: "number",
+        label: "Marker radius",
+        default: 0.3,
+        min: 0.05,
+        unit: "Å",
+      },
+      wireOpacity: {
+        kind: "number",
+        label: "Sphere opacity",
+        description: "Opacity of the radius-of-gyration wireframe spheres",
+        default: 0.55,
+        min: 0,
+        max: 1,
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: [],
+      produces: ["drawing"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setMaskColumn(values.maskColumn as string);
+    this.setUseMassColumn(values.useMassColumn as boolean);
+    this.setShowCenters(values.showCenters as boolean);
+    this.setMarkerRadius(values.markerRadius as number);
+    this.setWireOpacity(values.wireOpacity as number);
   }
 
   get maskColumn(): string {

@@ -20,13 +20,13 @@
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { SurfaceMesh, SurfacePart } from "../algo/surface_mesh";
-import type { ProjectParams } from "../project/params";
 import { DrawSurfaceModifier } from "./draw_surface";
 import {
   BaseModifier,
   type GeometryProducer,
   ModifierCapability,
 } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -63,6 +63,26 @@ export class MeshOverlayModifier
     );
   }
 
+  /**
+   * The file name only: the geometry is file bytes, not a parameter, and a
+   * restored row paints nothing until that file is opened again.
+   */
+  readonly schema: ModifierSchema = {
+    params: {
+      sourceName: {
+        kind: "string",
+        label: "Source file",
+        description: "Name of the file the mesh was read from",
+        default: "",
+      },
+    },
+    io: { reads: [], writes: [], produces: ["surface"] },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this._sourceName = values.sourceName as string;
+  }
+
   createDraw(): DrawSurfaceModifier {
     return new DrawSurfaceModifier("draw-surface", this.id);
   }
@@ -87,16 +107,6 @@ export class MeshOverlayModifier
     this._parts =
       mesh.indices.length > 0 ? [{ mesh, role: "primary" as const }] : [];
     this._sourceName = sourceName;
-  }
-
-  toProjectParams(): ProjectParams {
-    return { sourceName: this._sourceName };
-  }
-
-  fromProjectParams(params: ProjectParams): void {
-    if (typeof params.sourceName === "string") {
-      this._sourceName = params.sourceName;
-    }
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {

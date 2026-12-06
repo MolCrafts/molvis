@@ -6,6 +6,7 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 
 /**
@@ -26,6 +27,34 @@ export class AssignColorModifier extends BaseModifier {
         ModifierCapability.TransformsData,
       ]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      primaryColor: {
+        kind: "color",
+        label: "Color",
+        description: "Color given to the selected atoms",
+        default: "#FF4444",
+      },
+    },
+    io: {
+      reads: [
+        `atoms.${COLOR_OVERRIDE_R}`,
+        `atoms.${COLOR_OVERRIDE_G}`,
+        `atoms.${COLOR_OVERRIDE_B}`,
+      ],
+      writes: [
+        `atoms.${COLOR_OVERRIDE_R}`,
+        `atoms.${COLOR_OVERRIDE_G}`,
+        `atoms.${COLOR_OVERRIDE_B}`,
+      ],
+      produces: [],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setPrimaryColor(values.primaryColor as string);
   }
 
   get selectedCount(): number {

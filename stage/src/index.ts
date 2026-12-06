@@ -624,6 +624,27 @@ export {
   isSelectionProducer,
   isTopologyChanging,
 } from "./pipeline/nato_ids";
+export {
+  type BooleanParam,
+  type ColorParam,
+  type DataKind,
+  defaultOf,
+  defaultParams,
+  type ElementParam,
+  type EnumParam,
+  type ExpressionParam,
+  type ListParam,
+  type ModifierIO,
+  type ModifierSchema,
+  type NumberParam,
+  ParamError,
+  type ParamFields,
+  type ParamSpec,
+  type ParamValues,
+  type RecordParam,
+  type StringParam,
+  type Vector3Param,
+} from "./pipeline/param_schema";
 export { Session } from "./pipeline/session";
 export {
   StreamDataSource,

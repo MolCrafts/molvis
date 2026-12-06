@@ -8,6 +8,7 @@
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
@@ -41,18 +42,64 @@ export class AffineTransformationModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      matrix: {
+        kind: "list",
+        label: "Matrix",
+        description: "Linear map M of x' = M·x + t, row-major 3×3",
+        default: IDENTITY,
+        item: { kind: "number", label: "Element", default: 0 },
+      },
+      translation: {
+        kind: "vector3",
+        label: "Translation",
+        description: "Translation t of x' = M·x + t",
+        default: [0, 0, 0],
+      },
+      transformCell: {
+        kind: "boolean",
+        label: "Transform cell",
+        description: "Also map the simulation cell vectors and origin",
+        default: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: ["atoms.x", "atoms.y", "atoms.z"],
+      produces: [],
+    },
+  };
+
+  protected override checkParams(values: ParamValues): string[] {
+    const { length } = values.matrix as number[];
+    return length === 9
+      ? []
+      : [`matrix: must hold 9 numbers (row-major 3×3), got ${length}`];
+  }
+
   get matrix(): Readonly<AffineMatrix3> {
     return this._matrix;
+  }
+  set matrix(m: Readonly<AffineMatrix3>) {
+    this._matrix = [...m];
   }
 
   get translation(): readonly [number, number, number] {
     return this._translation;
   }
+  set translation(t: readonly [number, number, number]) {
+    this._translation = [t[0], t[1], t[2]];
+  }
 
   get transformCell(): boolean {
     return this._transformCell;
   }
+  set transformCell(v: boolean) {
+    this._transformCell = v;
+  }
 
+  /** Lenient: a list that is not 9 long is ignored. */
   setMatrix(m: ReadonlyArray<number>): void {
     if (m.length !== 9) return;
     this._matrix = [m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]];

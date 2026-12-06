@@ -21,15 +21,11 @@ import {
   type SurfaceDrawStyle,
 } from "../artist/surface/surface_mesh_renderer";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type {
   CoordinationPolyhedron,
   PipelineContext,
 } from "../pipeline/types";
-import {
-  type ProjectParams,
-  type ProjectParamsCarrier,
-  readNumber,
-} from "../project/params";
 import type { MolecularObject } from "../scene/molecular_object";
 
 /** How the polyhedra look. */
@@ -51,12 +47,7 @@ export const DEFAULT_POLYHEDRA_STYLE: Readonly<PolyhedraStyle> = {
   edgeColor: "#333333",
 };
 
-const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
-
-export class CoordinationPolyhedraModifier
-  extends BaseModifier
-  implements ProjectParamsCarrier
-{
+export class CoordinationPolyhedraModifier extends BaseModifier {
   static readonly NAME = "Coordination polyhedra";
 
   private _style: PolyhedraStyle = { ...DEFAULT_POLYHEDRA_STYLE };
@@ -70,51 +61,56 @@ export class CoordinationPolyhedraModifier
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      opacity: {
+        kind: "number",
+        label: "Opacity",
+        description: "Face opacity, 0 (invisible) to 1 (opaque)",
+        default: DEFAULT_POLYHEDRA_STYLE.opacity,
+        min: 0,
+        max: 1,
+      },
+      showEdges: {
+        kind: "boolean",
+        label: "Edges",
+        description: "Draw the polyhedron edges",
+        default: DEFAULT_POLYHEDRA_STYLE.showEdges,
+      },
+      edgeWidth: {
+        kind: "number",
+        label: "Edge width",
+        default: DEFAULT_POLYHEDRA_STYLE.edgeWidth,
+        min: 0,
+        unit: "Å",
+      },
+      edgeColor: {
+        kind: "color",
+        label: "Edge color",
+        default: DEFAULT_POLYHEDRA_STYLE.edgeColor,
+      },
+    },
+    io: { reads: [], writes: [], produces: ["drawing"] },
+  };
+
+  override params(): ParamValues {
+    return { ...this._style };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this._style = { ...(values as unknown as PolyhedraStyle) };
+  }
+
   get style(): PolyhedraStyle {
     return { ...this._style };
   }
 
-  /** Change part of the style. Throws on a value it cannot draw. */
+  /**
+   * Change part of the style. Throws a `ParamError` on a value it cannot
+   * draw, changing nothing.
+   */
   setStyle(patch: Partial<PolyhedraStyle>): void {
-    const next = { ...this._style, ...patch };
-    if (!(next.opacity >= 0 && next.opacity <= 1)) {
-      throw new Error(
-        `Coordination polyhedra: opacity must be in [0, 1], got ${next.opacity}`,
-      );
-    }
-    if (!(next.edgeWidth >= 0) || !Number.isFinite(next.edgeWidth)) {
-      throw new Error(
-        `Coordination polyhedra: edge width must be ≥ 0 Å, got ${next.edgeWidth}`,
-      );
-    }
-    if (!HEX_COLOR.test(next.edgeColor)) {
-      throw new Error(
-        `Coordination polyhedra: edge colour must be #RRGGBB, got ${next.edgeColor}`,
-      );
-    }
-    this._style = next;
-  }
-
-  toProjectParams(): ProjectParams {
-    return { ...this._style };
-  }
-
-  /** Untrusted input: invalid fields keep their current value. */
-  fromProjectParams(params: ProjectParams): void {
-    const opacity = readNumber(params.opacity, this._style.opacity);
-    const edgeWidth = readNumber(params.edgeWidth, this._style.edgeWidth);
-    this._style = {
-      opacity: opacity >= 0 && opacity <= 1 ? opacity : this._style.opacity,
-      showEdges:
-        typeof params.showEdges === "boolean"
-          ? params.showEdges
-          : this._style.showEdges,
-      edgeWidth: edgeWidth >= 0 ? edgeWidth : this._style.edgeWidth,
-      edgeColor:
-        typeof params.edgeColor === "string" && HEX_COLOR.test(params.edgeColor)
-          ? params.edgeColor
-          : this._style.edgeColor,
-    };
+    this.setParams(patch);
   }
 
   /** The polyhedra this step paints for `context`: its producer's, scoped. */

@@ -129,7 +129,9 @@ describe("MolecularSurfaceModifier", () => {
     saved.setAlphaParams({ probeRadius: 4.5, smoothing: 7 });
 
     const restored = new MolecularSurfaceModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
 
     expect(restored.algorithm).toBe("sas");
     expect(restored.solventParams).toEqual(saved.solventParams);
@@ -141,13 +143,14 @@ describe("MolecularSurfaceModifier", () => {
     // Project files come off disk and may be older or hand-edited.
     const mod = new MolecularSurfaceModifier();
     const defaults = mod.solventParams;
-    mod.fromProjectParams({
+    const dropped = mod.restoreParams({
       algorithm: "not-an-algorithm",
       solvent: "nonsense",
       gaussian: null,
       alpha: 42,
     });
 
+    expect(dropped).toHaveLength(4);
     expect(mod.algorithm).toBe("ses");
     expect(mod.solventParams).toEqual(defaults);
   });
@@ -160,8 +163,46 @@ describe("MolecularSurfaceModifier", () => {
 
     saved.setGaussianParams({ isovalue: 0.42 });
     const restored = new MolecularSurfaceModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
     expect(restored.gaussianParams.isovalue).toBeCloseTo(0.42, 6);
+
+    const automatic = new MolecularSurfaceModifier();
+    expect(
+      automatic.restoreParams(
+        JSON.parse(JSON.stringify(new MolecularSurfaceModifier().params())),
+      ),
+    ).toEqual([]);
+    expect(automatic.gaussianParams.isovalue).toBeNull();
+    expect(automatic.gaussianParams.cutoff).toBeNull();
+  });
+
+  it("loads a project that saved an automatic value as null", () => {
+    // Saved before the schema: `null` stood for "molrs chooses".
+    const mod = new MolecularSurfaceModifier();
+    expect(
+      mod.restoreParams({
+        algorithm: "gaussian",
+        gaussian: { resolution: 0.6, sigma: 1, cutoff: null, isovalue: null },
+      }),
+    ).toEqual([]);
+    expect(mod.gaussianParams).toEqual({
+      resolution: 0.6,
+      sigma: 1,
+      cutoff: null,
+      isovalue: null,
+    });
+  });
+
+  it("refuses a strict patch that breaks a nested field", () => {
+    const mod = new MolecularSurfaceModifier();
+    expect(() => mod.setParams({ solvent: { resolution: 0 } })).toThrow(
+      /solvent.resolution: must be > 0/,
+    );
+    mod.setParams({ solvent: { probeRadius: 2 } });
+    expect(mod.solventParams.probeRadius).toBe(2);
+    expect(mod.solventParams.resolution).toBe(0.5);
   });
 
   it("computes geometry rather than drawing it", () => {
@@ -185,7 +226,9 @@ describe("MolecularSurfaceModifier", () => {
     const saved = new MolecularSurfaceModifier();
     saved.setSolventParams({ domain: "cell", caps: false, radiusSet: "bondi" });
     const restored = new MolecularSurfaceModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
     expect(restored.solventParams.domain).toBe("cell");
     expect(restored.solventParams.caps).toBe(false);
     expect(restored.solventParams.radiusSet).toBe("bondi");
@@ -333,7 +376,7 @@ describe("MolecularSurfaceModifier — void phase", () => {
     const a = new MolecularSurfaceModifier("a");
     a.setSolventParams({ phase: "void", colorBy: "spanning" });
     const b = new MolecularSurfaceModifier("b");
-    b.fromProjectParams(a.toProjectParams());
+    expect(b.restoreParams(JSON.parse(JSON.stringify(a.params())))).toEqual([]);
     expect(b.solventParams.phase).toBe("void");
     expect(b.solventParams.colorBy).toBe("spanning");
   });

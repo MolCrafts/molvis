@@ -5,6 +5,7 @@
 
 import { type Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
@@ -27,6 +28,27 @@ export class FreezePropertyModifier extends BaseModifier {
       FreezePropertyModifier.NAME,
       new Set([ModifierCapability.TransformsData]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      column: {
+        kind: "string",
+        label: "Column",
+        description:
+          "Atom column snapshotted on the first frame and written back on later ones; blank does nothing",
+        default: "",
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: ["atoms.*"],
+      produces: [],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setColumn(values.column as string);
   }
 
   get column(): string {

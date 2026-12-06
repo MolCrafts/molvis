@@ -56,4 +56,16 @@ describe("ComputePropertyModifier", () => {
       0, 1,
     ]);
   });
+
+  test("refuses a formula that does not parse and a blank output column", () => {
+    const mod = new ComputePropertyModifier();
+    mod.setParams({ expression: "x * 2", outputColumn: "double_x" });
+    expect(mod.params()).toEqual({
+      expression: "x * 2",
+      outputColumn: "double_x",
+    });
+    expect(() => mod.setParams({ expression: "x +" })).toThrow(/expression/);
+    expect(() => mod.setParams({ outputColumn: " " })).toThrow(/outputColumn/);
+    expect(mod.expression).toBe("x * 2");
+  });
 });

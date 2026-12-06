@@ -83,6 +83,17 @@ describe("SteinhardtOrderModifier", () => {
     if (out !== frame) out.free();
     frame.free();
   });
+
+  it("refuses a color ℓ outside the computed ℓ values", () => {
+    const mod = new SteinhardtOrderModifier();
+    mod.setParams({ lValues: [4, 6], colorL: 4 });
+    expect(mod.params()).toMatchObject({ lValues: [4, 6], colorL: 4 });
+    expect(() => mod.setParams({ colorL: 8 })).toThrow(/colorL/);
+    expect(() => mod.setParams({ lValues: [] })).toThrow(/lValues/);
+    // A saved colorL outside the saved lValues falls back to the first ℓ.
+    expect(mod.restoreParams({ lValues: [6], colorL: 4 })).toHaveLength(1);
+    expect(mod.params()).toMatchObject({ lValues: [6], colorL: 6 });
+  });
 });
 
 describe("applyColumnColors", () => {

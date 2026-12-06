@@ -32,6 +32,7 @@ import {
   type GeometryProducer,
   ModifierCapability,
 } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 export class IsosurfaceModifier
@@ -50,6 +51,71 @@ export class IsosurfaceModifier
       IsosurfaceModifier.NAME,
       new Set([ModifierCapability.ProducesGeometry]),
     );
+  }
+
+  /**
+   * `null` stands for "not chosen yet": the next run picks the channel and
+   * the isovalue from the frame, as a fresh step does.
+   */
+  readonly schema: ModifierSchema = {
+    params: {
+      channel: {
+        kind: "string",
+        label: "Channel",
+        description: "Grid channel to mesh; null picks density or total",
+        default: null,
+        nullable: true,
+      },
+      isovalue: {
+        kind: "number",
+        label: "Isovalue",
+        description:
+          "Level set to mesh; null picks one from the channel's data",
+        default: null,
+        nullable: true,
+        min: 0,
+        minExclusive: true,
+      },
+      showNegative: {
+        kind: "boolean",
+        label: "Negative lobe",
+        description: "Also mesh the level set at minus the isovalue",
+        default: false,
+      },
+    },
+    io: { reads: ["grid"], writes: [], produces: ["surface"] },
+  };
+
+  override params(): ParamValues {
+    return {
+      channel: this._channel,
+      isovalue: this._isovalue,
+      showNegative: this.showNegative,
+    };
+  }
+
+  /**
+   * Writes only the fields that changed, so a patch that leaves the sign
+   * choice alone keeps it automatic, and a new channel without an isovalue
+   * of its own gets a fresh one (see {@link setChannel}).
+   */
+  protected override assignParams(values: ParamValues): void {
+    const current = this.params();
+    if (values.channel !== current.channel) {
+      const channel = values.channel as string | null;
+      if (channel === null) {
+        this._channel = null;
+        this._isovalue = null;
+      } else {
+        this.setChannel(channel);
+      }
+    }
+    if (values.isovalue !== current.isovalue) {
+      this._isovalue = values.isovalue as number | null;
+    }
+    if (values.showNegative !== current.showNegative) {
+      this._showNegative = values.showNegative as boolean;
+    }
   }
 
   createDraw(): DrawSurfaceModifier {

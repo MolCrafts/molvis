@@ -1,5 +1,6 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
@@ -19,6 +20,39 @@ export class ExpressionSelectionModifier extends BaseModifier {
       `Expression Select: ${expression}`,
       new Set([ModifierCapability.ProducesSelection]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      expression: {
+        kind: "expression",
+        label: "Expression",
+        description:
+          "Atoms to select, in the molrs selection language; $name reads an earlier selection",
+        default: "",
+      },
+      selectionName: {
+        kind: "string",
+        label: "Name",
+        description:
+          "Name later steps read this selection by ($name); empty uses the step id",
+        default: "",
+      },
+    },
+    io: { reads: ["atoms.*"], writes: [], produces: ["selection"] },
+  };
+
+  /** An unset {@link selectionName} reads as `""`. */
+  override params(): ParamValues {
+    return {
+      expression: this.expression,
+      selectionName: this.selectionName ?? "",
+    };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.expression = values.expression as string;
+    this.selectionName = (values.selectionName as string) || undefined;
   }
 
   /** Display name: user-set selectionName or NATO ID (e.g. "Alpha"). */

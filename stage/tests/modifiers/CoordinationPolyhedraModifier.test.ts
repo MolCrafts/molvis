@@ -187,10 +187,14 @@ describe("CoordinationPolyhedraModifier", () => {
     const draw = new CoordinationPolyhedraModifier();
     draw.setStyle({ opacity: 0.8, edgeWidth: 0.1, edgeColor: "#112233" });
     const restored = new CoordinationPolyhedraModifier();
-    restored.fromProjectParams(draw.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(draw.params()))),
+    ).toEqual([]);
     expect(restored.style).toEqual(draw.style);
 
-    restored.fromProjectParams({ opacity: 7, edgeColor: "blue" });
+    expect(
+      restored.restoreParams({ opacity: 7, edgeColor: "blue" }),
+    ).toHaveLength(2);
     expect(restored.style).toEqual(draw.style);
   });
 });

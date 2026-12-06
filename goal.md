@@ -330,7 +330,15 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ### M3 管线引擎 v2
 
-- [ ] modifier 声明参数 schema 与输入/输出（读写的列、产出的数据类型）。
+- [x] modifier 声明参数 schema 与输入/输出（读写的列、产出的数据类型）。
+      ——`stage/src/pipeline/param_schema.ts`：参数种类 number/boolean/enum/string/expression/element/
+      color/vector3/list/record（数字、字符串、元素、颜色可 `nullable`），`io = {reads, writes, produces}`。
+      `BaseModifier` 以 `schema` 派生 `params()`/`setParams()`（严格，`ParamError` 列出全部问题）/
+      `restoreParams()`（宽松，坏字段保留原值并报告），`checkParams` 做跨字段校验。全部内置
+      modifier 已声明（`stage/tests/pipeline/modifier_schema.test.ts` 逐个断言 io 非空、键一致、
+      往返与拒绝未知键）；工程保存/加载与 RPC `pipeline.set_params` 改走 schema，删除
+      `ProjectParamsCarrier`（`tests/transport/rpc/set_params.test.ts`、
+      `tests/project/project_view_pipeline.test.ts`）。
 - [ ] 类型化数据容器：逐原子属性、全局属性（逐帧标量）、表格、网格、体数据；移除
       `PipelineContext` 中的 ad hoc 通道与 `context.app` 直接访问。
 - [ ] 逐级缓存 `(上游 revision, 参数 hash, 帧号)` + 依赖驱动的增量失效。

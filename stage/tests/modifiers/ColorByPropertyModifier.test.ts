@@ -85,4 +85,17 @@ describe("ColorByPropertyModifier", () => {
     expect(diff145_146).toBeGreaterThan(0.1);
     expect(diff146_147).toBeGreaterThan(0.1);
   });
+
+  it("keeps a manual range as params and refuses an inverted one", () => {
+    const mod = new ColorByPropertyModifier();
+    mod.setParams({ columnName: "charge", autoRange: false, rangeMin: -1 });
+    expect(mod.range).toEqual({ min: -1, max: 1 });
+    mod.range = null;
+    // The last manual range is kept while the range is automatic.
+    expect(mod.params()).toMatchObject({ autoRange: true, rangeMin: -1 });
+    expect(() =>
+      mod.setParams({ autoRange: false, rangeMin: 2, rangeMax: 1 }),
+    ).toThrow(/rangeMin/);
+    expect(mod.range).toBeNull();
+  });
 });

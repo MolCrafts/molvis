@@ -20,7 +20,6 @@ import type { Modifier } from "../pipeline/modifier";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { Trajectory } from "../system/trajectory";
 import { logger } from "../utils/logger";
-import { carriesProjectParams } from "./params";
 import { portableToFrame } from "./portable_frame";
 import { isMolvisProject } from "./serialize";
 import type { ProjectPipelineEntry } from "./types";
@@ -113,8 +112,14 @@ export async function hydrateProject(
     ) {
       mod.highlightColor = entry.params.highlightColor;
     }
-    if (carriesProjectParams(mod) && entry.params) {
-      mod.fromProjectParams(entry.params);
+    if (entry.params) {
+      // `highlightColor` rides in the same record but is no parameter.
+      const { highlightColor: _, ...saved } = entry.params;
+      for (const problem of mod.restoreParams(saved)) {
+        console.warn(
+          `[molvis.project] ${entry.type}: kept the default for ${problem}`,
+        );
+      }
     }
     if (entry.selection_scope_id) {
       mod.selectionScopeId =

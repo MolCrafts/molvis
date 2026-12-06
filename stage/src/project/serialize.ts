@@ -11,7 +11,6 @@ import { getCameraProjection, readCameraPose } from "../camera/control";
 import { DataSource } from "../pipeline/data_source";
 import type { Modifier } from "../pipeline/modifier";
 import { Session } from "../pipeline/session";
-import { carriesProjectParams } from "./params";
 import { frameToPortable } from "./portable_frame";
 import {
   MOLVIS_PROJECT_FORMAT,
@@ -88,10 +87,7 @@ export async function serializeProject(
     };
     const colorParams =
       mod.highlightColor !== null ? { highlightColor: mod.highlightColor } : {};
-    const params = {
-      ...(carriesProjectParams(mod) ? mod.toProjectParams() : {}),
-      ...colorParams,
-    };
+    const params = { ...mod.params(), ...colorParams };
     pipeline.push(Object.keys(params).length > 0 ? { ...base, params } : base);
   }
 

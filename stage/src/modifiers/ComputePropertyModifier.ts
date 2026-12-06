@@ -6,6 +6,7 @@
 
 import { Formula, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 
 export class ComputePropertyModifier extends BaseModifier {
@@ -20,6 +21,50 @@ export class ComputePropertyModifier extends BaseModifier {
       ComputePropertyModifier.NAME,
       new Set([ModifierCapability.TransformsData]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      expression: {
+        kind: "string",
+        label: "Expression",
+        description:
+          "Per-atom formula in the molrs selection language, e.g. sqrt(x^2 + y^2); blank writes nothing",
+        default: "0",
+      },
+      outputColumn: {
+        kind: "string",
+        label: "Output column",
+        description: "Atom column the values are written to",
+        default: "Compute",
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: ["atoms.*"],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override checkParams(values: ParamValues): string[] {
+    const problems: string[] = [];
+    const expression = values.expression as string;
+    if (expression.trim()) {
+      try {
+        new Formula(expression).free();
+      } catch (error) {
+        problems.push(`expression: ${(error as Error).message}`);
+      }
+    }
+    if (!(values.outputColumn as string).trim()) {
+      problems.push("outputColumn: must not be blank");
+    }
+    return problems;
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.setExpression(values.expression as string);
+    this.setOutputColumn(values.outputColumn as string);
   }
 
   get expression(): string {

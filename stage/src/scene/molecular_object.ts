@@ -1,11 +1,18 @@
-import { type Camera, type Scene, TransformNode } from "@babylonjs/core";
+import {
+  type Camera,
+  type Scene,
+  TransformNode,
+  Vector3,
+} from "@babylonjs/core";
 import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { Artist, type ArtistOwner } from "../artist";
 import type { RepresentationStyle } from "../artist/representation";
 import type { StyleManager } from "../artist/style_manager";
 import type { EventEmitter, MolvisEventMap } from "../events";
 import { Highlighter } from "../highlighter";
+import { viewAtomCoords } from "../io/atom_coords";
 import type { OverlayManager } from "../overlays/overlay_manager";
+import { atomIdentities } from "../pipeline/atom_identity";
 import { applyAutoAttach } from "../pipeline/auto_attach";
 import type { DataSource } from "../pipeline/data_source";
 import { ModifierPipeline, PipelineEvents } from "../pipeline/pipeline";
@@ -156,6 +163,43 @@ export class MolecularObject implements ArtistOwner {
       snapshot,
       this.drawnAtoms(),
     );
+  }
+
+  /**
+   * The drawn atoms' identities and world positions (xyz per atom, this
+   * object's transform applied); empty before the first render.
+   */
+  worldAtoms(): { identities: number[]; positions: Float64Array } {
+    const atoms = this.drawnAtoms();
+    const coords = atoms ? viewAtomCoords(atoms) : undefined;
+    if (!atoms || !coords) {
+      return { identities: [], positions: new Float64Array() };
+    }
+    const count = atoms.nRows;
+    // Copy out of WASM memory before any further WASM call can grow it.
+    const local = new Float64Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      local[3 * i] = coords.x[i];
+      local[3 * i + 1] = coords.y[i];
+      local[3 * i + 2] = coords.z[i];
+    }
+    const identities = atomIdentities(atoms);
+    const world = this.root.computeWorldMatrix(true);
+    const point = new Vector3();
+    const positions = new Float64Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      Vector3.TransformCoordinatesFromFloatsToRef(
+        local[3 * i],
+        local[3 * i + 1],
+        local[3 * i + 2],
+        world,
+        point,
+      );
+      positions[3 * i] = point.x;
+      positions[3 * i + 1] = point.y;
+      positions[3 * i + 2] = point.z;
+    }
+    return { identities, positions };
   }
 
   /** The atoms block of the frame the default drawing shows. */

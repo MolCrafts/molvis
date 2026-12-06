@@ -82,6 +82,42 @@ export class MolecularScene {
     }
   }
 
+  /**
+   * Identities of `of`'s drawn atoms within `cutoff` Å of any drawn atom of
+   * `around`, in world space (each object's own transform applied), in
+   * ascending order. The two may be one object.
+   */
+  atomsNear(
+    of: MolecularObject,
+    around: MolecularObject,
+    cutoff: number,
+  ): number[] {
+    if (!(cutoff >= 0)) {
+      throw new Error(
+        `atomsNear: cutoff must be a non-negative number, got ${cutoff}`,
+      );
+    }
+    const target = of.worldAtoms();
+    const probe = around.worldAtoms().positions;
+    const cutoffSq = cutoff * cutoff;
+    const near: number[] = [];
+    for (let i = 0; i < target.identities.length; i++) {
+      const x = target.positions[3 * i];
+      const y = target.positions[3 * i + 1];
+      const z = target.positions[3 * i + 2];
+      for (let j = 0; j < probe.length; j += 3) {
+        const dx = probe[j] - x;
+        const dy = probe[j + 1] - y;
+        const dz = probe[j + 2] - z;
+        if (dx * dx + dy * dy + dz * dz <= cutoffSq) {
+          near.push(target.identities[i]);
+          break;
+        }
+      }
+    }
+    return near.sort((a, b) => a - b);
+  }
+
   /** Dispose an object's layers and drop it. `false` if it is not here. */
   remove(id: string): boolean {
     const object = this.byId.get(id);

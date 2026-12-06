@@ -323,6 +323,10 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       另修复表示层释放子集 Frame 后其 SceneIndex 仍读取的空指针。
 - 验收：分别加载蛋白与配体为两个对象，蛋白 cartoon + 配体 ball-and-stick + 口袋表面同屏，
   各自着色与平移；删除若干原子后既有命名选区仍指向原原子。
+  ——已验收（`stage/tests/scene/m2_acceptance.test.ts`）：两个对象，蛋白 cartoon（ribbon 网格挂在蛋白
+  `root` 下）、配体经表示层 ball-and-stick 单独着色，口袋 = `scene.atomsNear(蛋白, 配体, 5)` 存为
+  原子列表选区 + `byres $near`，表面由 `$pocket` 限定；平移蛋白不动配体；删除前两个残基后
+  `pocket` 仍为残基 4–6。
 
 ### M3 管线引擎 v2
 

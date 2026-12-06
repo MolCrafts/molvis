@@ -26,7 +26,11 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
   an expression (molrs language, may use `$earlier_name`) or a fixed list
   of atom identities. Expression steps (`namesFor`) and layers resolve
   `$name` on the frame they evaluate, so rows shifted upstream still name
-  the same atoms; a pass's own producer masks win on a shared name. `object.renameSelection` follows every reference;
+  the same atoms; a pass's own producer masks win on a shared name.
+- Cross-object queries go through the scene in world space:
+  `scene.atomsNear(of, around, cutoff)` gives the identities of `of`'s drawn
+  atoms near any of `around`'s (each object's transform applied) — e.g. a
+  protein pocket around a ligand object, stored as an atom-list selection. `object.renameSelection` follows every reference;
   removing a referenced selection throws. Projects save the primary's list
   as `selections`.
 

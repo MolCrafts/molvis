@@ -34,7 +34,7 @@ jobs:
     permissions:
       contents: read
     name: nightly
-    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@3cc26f4ff1b8b6d09365d677c4a05cc8cbb70a76
+    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@f545bed45f7b6314d81b926fdb7e819f040eeafd
 
   prepare:
     name: nightly / prepare
@@ -140,7 +140,7 @@ jobs:
       with:
         ref: ${{ needs.context.outputs.source-ref }}
     - uses: ./.github/actions/setup-source
-    - uses: MolCrafts/molcrafts-ci/actions/setup-python@3cc26f4ff1b8b6d09365d677c4a05cc8cbb70a76
+    - uses: MolCrafts/molcrafts-ci/actions/setup-python@f545bed45f7b6314d81b926fdb7e819f040eeafd
     - run: npm run build:page
     - name: Stamp the nightly distribution
       env:

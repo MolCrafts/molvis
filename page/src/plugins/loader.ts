@@ -1,4 +1,4 @@
-import { satisfies, validRange } from "semver";
+import { minVersion, satisfies, validRange } from "semver";
 import { installPluginHostModules } from "./host_shared";
 import type { MolvisPluginModule, PluginManifest } from "./types";
 
@@ -10,8 +10,20 @@ import type { MolvisPluginModule, PluginManifest } from "./types";
 const entryBlobs = new Map<string, string>();
 
 /**
+ * The plugin interface line of a version: `0.4` for any 0.4.x, `1` for any
+ * 1.x. Plugins built against one line do not load on another: before 1.0 a
+ * minor release may change the interface (0.4 moved host modules onto a
+ * global and dropped the SDK's own controls).
+ */
+export function interfaceLine(version: string): string {
+  const [major, minor] = version.split(".");
+  return major === "0" ? `0.${minor}` : (major ?? version);
+}
+
+/**
  * Refuse a plugin whose manifest `molvis` range does not include the host
- * version, or that states no valid range.
+ * version, that states no valid range, or whose range starts on another
+ * interface line (`>=0.2.0` admits 0.4 but was built for the 0.2 interface).
  */
 export function checkHostCompatibility(
   manifest: PluginManifest,
@@ -31,6 +43,15 @@ export function checkHostCompatibility(
   if (!satisfies(hostVersion, range, { includePrerelease: true })) {
     throw new Error(
       `Plugin ${manifest.id} requires molvis ${range}; this host is ${hostVersion}`,
+    );
+  }
+  const built = interfaceLine(minVersion(range)?.version ?? "0.0.0");
+  const host = interfaceLine(hostVersion);
+  if (built !== host) {
+    throw new Error(
+      `Plugin ${manifest.id} was built for the molvis ${built} plugin interface (range ${range}); ` +
+        `this host is ${hostVersion}, interface ${host}. ` +
+        `Rebuild it against @molcrafts/molvis-plugin ${host} and state 'molvis': '^${host}.0'`,
     );
   }
 }

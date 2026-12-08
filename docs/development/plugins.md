@@ -135,14 +135,18 @@ CDN/release URLs. Users install the **repo**, not this file’s path.
   "id": "com.example.my-plugin",
   "name": "My Plugin",
   "version": "0.2.0",
-  "molvis": ">=0.4.0",
+  "molvis": "^0.4.0",
   "entry": "dist/plugin.js"
 }
 ```
 
 - **`molvis`** is required: the semver range of host versions the plugin
-  supports. The host refuses to load a plugin whose range does not include
-  its own version (or that states none), naming both in the error.
+  supports, starting on the interface line it was built for. Before 1.0 each
+  minor release is its own plugin interface (0.4 moved host modules onto a
+  global and removed the SDK's controls), so state `^0.4.0`, not `>=0.2.0`.
+  The host refuses a plugin whose range does not include its own version,
+  whose lowest admitted version is on another interface line, or that states
+  none, naming both versions in the error.
 - **Local serve:** `entry` stays `dist/plugin.js` next to the repo-root manifest
   (or serve `dist/` and use a local manifest there).
 - **Release packaging** (inline in the repo's `release.yml`): copies `dist/`

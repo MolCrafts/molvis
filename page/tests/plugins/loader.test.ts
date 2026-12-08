@@ -27,13 +27,30 @@ const manifest = (molvis?: string): PluginManifest =>
   }) as PluginManifest;
 
 describe("plugin manifest host range", () => {
-  it("accepts a host inside the range", () => {
-    expect(() =>
-      checkHostCompatibility(manifest(">=0.2.0"), "0.4.0"),
-    ).not.toThrow();
+  it("accepts a host inside the range on the plugin's interface line", () => {
     expect(() =>
       checkHostCompatibility(manifest("^0.4.0"), "0.4.3"),
     ).not.toThrow();
+    expect(() =>
+      checkHostCompatibility(manifest(">=0.4.0 <0.5.0"), "0.4.0"),
+    ).not.toThrow();
+    expect(() =>
+      checkHostCompatibility(manifest("^1.2.0"), "1.5.0"),
+    ).not.toThrow();
+  });
+
+  it("refuses a range that admits the host but starts on an older interface line", () => {
+    // The official collection 0.6.0 states >=0.2.0 and was built for the
+    // 0.2 interface (bare host imports): it cannot load on 0.4.
+    expect(() => checkHostCompatibility(manifest(">=0.2.0"), "0.4.0")).toThrow(
+      /built for the molvis 0\.2 plugin interface.*interface 0\.4.*\^0\.4\.0/,
+    );
+    expect(() => checkHostCompatibility(manifest(">=0.4.0"), "0.5.1")).toThrow(
+      /0\.4 plugin interface/,
+    );
+    expect(() => checkHostCompatibility(manifest(">=1.0.0"), "2.0.0")).toThrow(
+      /molvis 1 plugin interface/,
+    );
   });
 
   it("refuses a host outside the range, naming both", () => {

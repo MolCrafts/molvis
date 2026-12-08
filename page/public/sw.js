@@ -8,12 +8,13 @@
  * 4. Preserve COOP/COEP on navigation responses so SharedArrayBuffer /
  *    cross-origin isolation (WASM threads path) stays intact.
  *
- * Large WASM / Babylon chunks stay network-first so updates are not stuck
- * behind a stale cache.
+ * Everything it caches is network-first, so updates are not stuck behind a
+ * stale cache; the cache is the offline fallback.
  */
 /* eslint-disable no-restricted-globals */
 
-const CACHE_VERSION = "molvis-shell-v1";
+// v2: v1 served a cached manifest forever (cache-first, never refreshed).
+const CACHE_VERSION = "molvis-shell-v2";
 const SHELL_URLS = ["./", "./index.html", "./manifest.webmanifest"];
 
 /** IndexedDB database used to hand share-target files to the page. */
@@ -176,7 +177,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // App shell assets: cache-first.
+  // Manifest and icons: network-first, refreshing the cache, so a changed
+  // manifest reaches installed clients; the cache answers only offline.
   if (
     url.pathname.endsWith("manifest.webmanifest") ||
     url.pathname.includes("/icons/")
@@ -184,13 +186,15 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_VERSION);
-        const cached = await cache.match(event.request);
-        if (cached) return cached;
-        const fresh = await fetch(event.request);
-        if (fresh.ok) {
-          cache.put(event.request, fresh.clone());
+        try {
+          const fresh = await fetch(event.request);
+          if (fresh.ok) await cache.put(event.request, fresh.clone());
+          return fresh;
+        } catch {
+          const cached = await cache.match(event.request);
+          if (cached) return cached;
+          throw new Error("offline and no cached copy");
         }
-        return fresh;
       })(),
     );
   }

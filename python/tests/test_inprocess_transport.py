@@ -322,3 +322,50 @@ def test_failed_proxy_conversion_is_not_reported_as_success(envelope):
     with pytest.raises(ValueError, match="proxy conversion failed"):
         transport.send_request("camera.fit", {}, wait_for_response=True)
     assert proxy.calls == 1
+
+
+def test_pyodide_params_carry_none_as_js_null(monkeypatch) -> None:
+    """``None`` reaches the page as ``null``, never ``undefined``.
+
+    Pyodide turns an assigned ``None`` into ``undefined``, and the page's
+    param validators reject that ("must be a finite number or null"), so
+    ``stage.set_style(...)`` failed in the Pyodide plugin while it passed
+    over the WebSocket, where JSON carries ``null``.
+    """
+    import sys
+    import types
+
+    from molvis.transport.inprocess import _pyodide_js_params
+
+    jsnull = object()
+
+    class JsObject:
+        @staticmethod
+        def new():
+            return types.SimpleNamespace()
+
+    class JsArray(list):
+        @staticmethod
+        def new():
+            return JsArray()
+
+        def push(self, item):
+            self.append(item)
+
+    ffi = types.ModuleType("pyodide.ffi")
+    ffi.jsnull = jsnull
+    ffi.to_js = lambda value, **_: value
+    pyodide = types.ModuleType("pyodide")
+    pyodide.ffi = ffi
+    js = types.ModuleType("js")
+    js.Object = JsObject
+    js.Array = JsArray
+    monkeypatch.setitem(sys.modules, "pyodide", pyodide)
+    monkeypatch.setitem(sys.modules, "pyodide.ffi", ffi)
+    monkeypatch.setitem(sys.modules, "js", js)
+
+    out = _pyodide_js_params({"atoms": {"radius": None, "scale": 1.5}, "keys": [None, "a"]})
+
+    assert out.atoms.radius is jsnull
+    assert out.atoms.scale == 1.5
+    assert list(out.keys) == [jsnull, "a"]

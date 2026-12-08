@@ -62,6 +62,9 @@ def _pyodide_js_params(params: dict[str, Any]) -> Any:
     2. The top level must stay a JS **Object**. Building it from a list of
        pre-converted pairs yields a JS Array instead, and the handler then sees
        no ``params.frame``.
+    3. ``None`` must arrive as ``null``, as JSON carries it over the
+       WebSocket. Pyodide turns a bare ``None`` into ``undefined``, which the
+       page's validators reject ("must be a finite number or null").
 
     There is deliberately no fallback path. A conversion that half-works
     produces a payload that fails much later, at render time, as "the atoms
@@ -70,7 +73,7 @@ def _pyodide_js_params(params: dict[str, Any]) -> Any:
     Outside Pyodide this is a no-op (CPython tests never call into JS).
     """
     try:
-        from pyodide.ffi import to_js  # type: ignore[import-not-found]
+        from pyodide.ffi import jsnull, to_js  # type: ignore[import-not-found]
     except ImportError:
         return params
 
@@ -98,7 +101,9 @@ def _pyodide_js_params(params: dict[str, Any]) -> Any:
             return obj
         if isinstance(value, (list, tuple)):
             return _js_array([_to_js(item) for item in value])
-        if value is None or isinstance(value, (bool, int, float, str)):
+        if value is None:
+            return jsnull
+        if isinstance(value, (bool, int, float, str)):
             return value
         raise TypeError(
             f"cannot marshal {type(value)!r} across the Pyodide boundary; "

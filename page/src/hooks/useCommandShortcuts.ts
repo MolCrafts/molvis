@@ -2,7 +2,7 @@ import { commandForKey, commands, type Molvis } from "@molcrafts/molvis-stage";
 import { useEffect } from "react";
 
 /** Whether a key event lands in a text field (which keeps its own keys). */
-function isEditingText(target: EventTarget | null): boolean {
+export function isEditingText(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable ||

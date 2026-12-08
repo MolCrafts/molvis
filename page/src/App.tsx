@@ -54,6 +54,7 @@ import {
 import { useDevDemo } from "@/dev/useDevDemo";
 import { BackendConnectionProvider } from "@/hooks/useBackendConnection";
 import { useBackendStateSync } from "@/hooks/useBackendStateSync";
+import { isEditingText } from "@/hooks/useCommandShortcuts";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { useMolvisUiState } from "@/hooks/useMolvisUiState";
 import { useTheme } from "@/hooks/useTheme";
@@ -399,8 +400,9 @@ const App: React.FC<AppProps> = ({
         e.key === "?" &&
         !e.ctrlKey &&
         !e.metaKey &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement)
+        // A code editor is contenteditable, not an <input>: typing "?" there
+        // must not open the help.
+        !isEditingText(e.target)
       ) {
         setShortcutsOpen((prev) => !prev);
       }

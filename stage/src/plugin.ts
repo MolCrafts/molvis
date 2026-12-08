@@ -20,6 +20,7 @@ export type {
 } from "./io";
 export { SingleFrameReader } from "./io";
 export type { PluginMode, PluginModeFactory } from "./mode";
+export { stageEditMolecule } from "./mode/edit_stamp";
 export type { OverlayTypeDescriptor } from "./overlays/overlay_types";
 export type { AtomAnchored, Overlay, Vec3 } from "./overlays/types";
 export { DataSource } from "./pipeline/data_source";

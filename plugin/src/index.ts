@@ -13,6 +13,7 @@ export { EventEmitter } from "@molcrafts/molvis-core/events";
 export {
   ModifierCapability,
   SingleFrameReader,
+  stageEditMolecule,
 } from "@molcrafts/molvis-stage/plugin";
 export type * from "./contract";
 export {

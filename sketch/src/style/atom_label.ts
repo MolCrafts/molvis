@@ -24,6 +24,18 @@ export interface LabelRun {
 }
 
 /**
+ * Formal-charge mark: a ring with the sign drawn inside it as strokes.
+ * Offsets are relative to the atom, in px, screen y down.
+ */
+export interface ChargeMark {
+  cx: number;
+  cy: number;
+  radius: number;
+  /** One bar for a negative charge, a cross for a positive one. */
+  strokes: Array<{ from: Point; to: Point }>;
+}
+
+/**
  * Approximate advance of bold Helvetica/Arial glyphs, as a fraction of the
  * font size. Labels are laid out without a text-measuring context (the SVG
  * export also runs in Node), so widths come from these classes.
@@ -46,7 +58,8 @@ export function atomLabelWidth(text: string, size: number): number {
  * Text layout of one atom's label, shared by the canvas renderer and the SVG
  * exporter so both draw the same thing: the element symbol centred on the
  * atom, implicit hydrogens (`OH`, `H₂N`) on the side away from the bonds,
- * and the formal charge as a superscript after the last run.
+ * and the formal charge as a ringed sign set as a superscript after the
+ * last run.
  *
  * Coordinates are screen pixels, y down. `neighbors` are the screen positions
  * of the bonded atoms; they decide which side the hydrogens and a port
@@ -88,8 +101,55 @@ export class AtomLabel {
       : textColor;
   }
 
-  /** Text runs for a label at `fontPx`. */
+  /** Text runs for a label at `fontPx`. The charge sign is {@link chargeMark}. */
   runs(fontPx: number): LabelRun[] {
+    const { runs, right } = this.symbolRuns(fontPx);
+    const magnitude = Math.abs(this.atom.charge ?? 0);
+    if (magnitude <= 1) return runs;
+    const t = DEPICTION_TOKENS;
+    return [
+      ...runs,
+      {
+        text: String(magnitude),
+        dx: right + fontPx * t.chargeGapEm,
+        dy: -fontPx * t.chargeRiseEm,
+        size: fontPx * t.chargeMagnitudeEm,
+        weight: t.chargeMagnitudeWeight,
+        anchor: "start",
+        role: "charge",
+      },
+    ];
+  }
+
+  /** Ringed sign of the formal charge at `fontPx`, or null when neutral. */
+  chargeMark(fontPx: number): ChargeMark | null {
+    const charge = this.atom.charge ?? 0;
+    if (!charge) return null;
+    const t = DEPICTION_TOKENS;
+    const gap = fontPx * t.chargeGapEm;
+    const magnitude = Math.abs(charge);
+    const digits =
+      magnitude > 1
+        ? atomLabelWidth(String(magnitude), fontPx * t.chargeMagnitudeEm) + gap
+        : 0;
+    const radius = fontPx * t.chargeRingEm;
+    const cx = this.symbolRuns(fontPx).right + gap + digits + radius;
+    const cy = -fontPx * t.chargeRiseEm;
+    const arm = fontPx * t.chargeSignArmEm;
+    const bar = { from: { x: cx - arm, y: cy }, to: { x: cx + arm, y: cy } };
+    return {
+      cx,
+      cy,
+      radius,
+      strokes:
+        charge > 0
+          ? [bar, { from: { x: cx, y: cy - arm }, to: { x: cx, y: cy + arm } }]
+          : [bar],
+    };
+  }
+
+  /** Element and hydrogen runs, and where they end on the right. */
+  private symbolRuns(fontPx: number): { runs: LabelRun[]; right: number } {
     const text = this.atom.label ?? this.atom.element;
     const elementHalf = atomLabelWidth(text, fontPx) / 2;
     const out: LabelRun[] = [
@@ -157,19 +217,7 @@ export class AtomLabel {
         }
       }
     }
-    const charge = chargeLabel(this.atom.charge);
-    if (charge) {
-      out.push({
-        text: charge,
-        dx: right + fontPx * 0.04,
-        dy: -fontPx * 0.42,
-        size: fontPx * 0.72,
-        weight: 500,
-        anchor: "start",
-        role: "charge",
-      });
-    }
-    return out;
+    return { runs: out, right };
   }
 
   /** Horizontal extent of the element + hydrogen runs, for the knockout behind them. */
@@ -185,11 +233,4 @@ export class AtomLabel {
     }
     return { left, right };
   }
-}
-
-/** Formal charge as a superscript: `+`, `2+`, `−`, `3−`; empty for 0/none. */
-export function chargeLabel(charge: number | undefined): string {
-  if (!charge) return "";
-  if (charge > 0) return charge === 1 ? "+" : `${charge}+`;
-  return charge === -1 ? "−" : `${Math.abs(charge)}−`;
 }

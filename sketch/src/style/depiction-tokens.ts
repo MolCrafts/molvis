@@ -62,6 +62,26 @@ export const DEPICTION_TOKENS = {
   labelBodyEm: 1.24,
 
   /**
+   * Formal charge: the sign drawn as strokes inside a ring, set as a
+   * superscript after the label. All ÷ em; the ring and the sign use the
+   * bond stroke. A font `+` or `⊕` glyph is not used: its size and centring
+   * change with the typeface.
+   */
+  chargeRingEm: 0.27,
+  /** Half-length of each stroke of the sign. */
+  chargeSignArmEm: 0.15,
+  /** Clear space before the ring, and between a magnitude and the ring. */
+  chargeGapEm: 0.07,
+  /**
+   * Ring centre above the label's middle line. High enough that the ring
+   * clears a horizontal bond leaving the atom to the right (`N⁺–CH₃`).
+   */
+  chargeRiseEm: 0.5,
+  /** Magnitude of a multiple charge (`2` in Ca²⁺), written before the ring. */
+  chargeMagnitudeEm: 0.72,
+  chargeMagnitudeWeight: 500,
+
+  /**
    * Dashed port ring ÷ bond length. Small enough that two ports on one
    * aromatic bond do not swallow the bond between them. A labelled port
    * (the ether O) grows to {@link portLabeledRadiusEm} so the ring sits

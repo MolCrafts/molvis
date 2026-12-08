@@ -306,6 +306,25 @@ export class SketchRenderer {
             p.y + run.dy + ink.baselineNudgePx,
           );
         }
+        const charge = label.chargeMark(fontPx);
+        if (charge) {
+          ctx.strokeStyle = label.colorForRun("charge", this.theme.labelFill);
+          ctx.lineWidth = ink.lineWidth;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.arc(
+            p.x + charge.cx,
+            p.y + charge.cy,
+            charge.radius,
+            0,
+            Math.PI * 2,
+          );
+          for (const { from, to } of charge.strokes) {
+            ctx.moveTo(p.x + from.x, p.y + from.y);
+            ctx.lineTo(p.x + to.x, p.y + to.y);
+          }
+          ctx.stroke();
+        }
       }
 
       if (atom.port !== undefined) {

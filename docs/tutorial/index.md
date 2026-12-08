@@ -21,6 +21,10 @@ questions:
 Each page introduces one new concept, uses the vocabulary established by the
 previous pages, and ends with a short checkpoint.
 
+One further page stands outside this sequence:
+[Sketch: 2-D structures and figures](sketch.md) describes the 2-D editor, which
+has its own document and does not use the scene or the pipeline.
+
 ## The four nouns to recognize first
 
 You do not need to memorize the MolVis API, but these nouns will appear

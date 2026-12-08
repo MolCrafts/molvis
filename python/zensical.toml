@@ -10,7 +10,7 @@ repo_url = "https://github.com/molcrafts/molvis"
 repo_name = "molcrafts/molvis"
 docs_dir = "docs"
 site_dir = "site"
-copyright = "Copyright &copy; 2026 MolCrafts Team"
+copyright = "Copyright &copy; 2024-2026 MolCrafts"
 
 nav = [
   { "Home" = "index.md" },

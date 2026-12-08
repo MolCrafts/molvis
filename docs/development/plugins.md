@@ -27,8 +27,8 @@ plugin's local state.
 
 Official scaffold (folders per domain) is the
 [molvis-plugin-template](https://github.com/MolCrafts/molvis-plugin-template)
-CLI. The package name is `molvis-plugin`; it is not on npm until that repo
-is published — until then run the CLI from a checkout, or copy `template/`.
+CLI. It is published to npm as `molvis-plugin` and run with
+`npx molvis-plugin create`.
 
 Official **collection** (meta + per-plugin packages, e.g. LAMMPS eq input):
 [MolCrafts/molvis-plugins-official](https://github.com/MolCrafts/molvis-plugins-official).
@@ -202,13 +202,11 @@ Declare `@fluentui/react-components` 9.75.3 as a peer. The loader resolves that 
 
 Scaffold from
 [molvis-plugin-template](https://github.com/MolCrafts/molvis-plugin-template)
-(Clack UI). The published command is `npx molvis-plugin create` once that
-package is on npm; until then:
+(Clack UI). The package is on npm as `molvis-plugin`:
 
 ```bash
-# from a checkout of molvis-plugin-template
-node bin/molvis-plugin.mjs create my-plugin
-node bin/molvis-plugin.mjs create my-plugin --id com.acme.demo --name "Acme Demo" -y
+npx molvis-plugin create my-plugin
+npx molvis-plugin create my-plugin --id com.acme.demo --name "Acme Demo" -y
 ```
 
 Import from the SDK package:

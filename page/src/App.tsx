@@ -47,6 +47,7 @@ import { ViewerStatusOverlay } from "@/components/viewer/ViewerStatusOverlay";
 import { ViewerToolbar } from "@/components/viewer/ViewerToolbar";
 import { WeChatOpenBrowserBanner } from "@/components/viewer/WeChatOpenBrowserBanner";
 import {
+  bottomPanelDefaultSize,
   useWorkbenchBottomPanel,
   WorkbenchBottomPanel,
 } from "@/components/viewer/WorkbenchBottomPanel";
@@ -720,7 +721,7 @@ const App: React.FC<AppProps> = ({
                           defaultSize={
                             bottomLayout?.bottom
                               ? `${bottomLayout.bottom}%`
-                              : 220
+                              : bottomPanelDefaultSize(bottom.active)
                           }
                         >
                           <WorkbenchBottomPanel app={app} state={bottom} />

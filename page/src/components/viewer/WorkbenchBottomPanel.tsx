@@ -65,6 +65,11 @@ const useStyles = makeStyles({
     flexDirection: "column",
     backgroundColor: tokens.colorNeutralBackground1,
   },
+  // Small tabs over a rule: the panel's content, not its title, gets the room.
+  tabs: {
+    flexShrink: 0,
+    borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+  },
   pane: { minHeight: 0, flexGrow: 1, overflow: "auto" },
 });
 export function WorkbenchBottomPanel({
@@ -79,6 +84,8 @@ export function WorkbenchBottomPanel({
   return (
     <div className={styles.area}>
       <TabList
+        className={styles.tabs}
+        size="small"
         aria-label="Bottom panels"
         selectedValue={state.active?.id}
         onTabSelect={(_, { value }) => state.select(String(value))}

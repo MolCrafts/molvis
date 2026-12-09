@@ -39,6 +39,15 @@ function fakeBoard(document: MoleculeData = { atoms: [], bonds: [] }) {
       calls.push(["loadMoleculeData", [next]]);
       data = { ...next, annotations: [] };
     },
+    // Stands in for the Depictor: atom k at (k, 0).
+    loadTopology: (topology: SketchTopology) => {
+      calls.push(["loadTopology", [topology]]);
+      data = {
+        atoms: topology.atoms.map((atom, k) => ({ ...atom, x: k, y: 0 })),
+        bonds: topology.bonds,
+        annotations: [],
+      };
+    },
     getSketchDocument: () => data,
     loadSketchDocument: (next: SketchDocument) => {
       calls.push(["loadSketchDocument", [next]]);
@@ -55,13 +64,6 @@ function fakeBoard(document: MoleculeData = { atoms: [], bonds: [] }) {
   return { board, calls };
 }
 
-const placer = {
-  place: (topology: SketchTopology): MoleculeData => ({
-    atoms: topology.atoms.map((atom, k) => ({ ...atom, x: k, y: 0 })),
-    bonds: topology.bonds,
-  }),
-};
-
 const templates = () => [
   { id: "phenyl", category: "rings", label: "Phenyl" },
   { id: "methyl", category: "groups", label: "Methyl" },
@@ -70,7 +72,7 @@ const templates = () => [
 describe("SketchBoardRpc", () => {
   it("draws an atom and returns its index", async () => {
     const { board, calls } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     await expect(
       rpc.execute("sketch.draw_atom", { element: "N", x: 1, y: 2, charge: 1 }),
     ).resolves.toBe(4);
@@ -81,7 +83,7 @@ describe("SketchBoardRpc", () => {
 
   it("loads a topology through the layout and fits the view", async () => {
     const { board, calls } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     const result = (await rpc.execute("sketch.load", {
       data: {
         atoms: [{ element: "O", charge: -1, hydrogens: 1 }, { element: "C" }],
@@ -95,15 +97,12 @@ describe("SketchBoardRpc", () => {
       x: 0,
       y: 0,
     });
-    expect(calls.map(([name]) => name)).toEqual([
-      "loadMoleculeData",
-      "fitToView",
-    ]);
+    expect(calls.map(([name]) => name)).toEqual(["loadTopology", "fitToView"]);
   });
 
   it("loads figure annotations without laying out the saved coordinates", async () => {
     const { board, calls } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     const data = {
       atoms: [{ element: "O", x: 13, y: 6 }],
       bonds: [],
@@ -121,7 +120,7 @@ describe("SketchBoardRpc", () => {
 
   it("exports SVG with the requested options and PNG as a data URL", async () => {
     const { board, calls } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     await expect(
       rpc.execute("sketch.export_svg", {
         width: 640,
@@ -144,7 +143,7 @@ describe("SketchBoardRpc", () => {
 
   it("selects then places for ring and fragment templates", async () => {
     const { board, calls } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     await rpc.execute("sketch.draw_ring", {
       x: 1,
       y: 1,
@@ -167,7 +166,7 @@ describe("SketchBoardRpc", () => {
 
   it("lists template ids and categories only", async () => {
     const { board } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     await expect(rpc.execute("sketch.fragment_templates", {})).resolves.toEqual(
       [
         { id: "phenyl", category: "rings" },
@@ -184,7 +183,7 @@ describe("SketchBoardRpc", () => {
       ],
       bonds: [{ i: 0, j: 1, order: 2 }],
     });
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     await expect(rpc.execute("sketch.to_frame", {})).resolves.toEqual({
       blocks: {
         atoms: { element: ["C", "O"] },
@@ -195,13 +194,13 @@ describe("SketchBoardRpc", () => {
 
   it("answers verbs without a result with null", async () => {
     const { board } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     await expect(rpc.execute("sketch.clear", {})).resolves.toBeNull();
   });
 
   it("rejects unknown methods and bad params with JSON-RPC codes", async () => {
     const { board, calls } = fakeBoard();
-    const rpc = new SketchBoardRpc(board, placer, templates);
+    const rpc = new SketchBoardRpc(board, templates);
     await expect(rpc.execute("scene.draw_frame", {})).rejects.toMatchObject({
       code: -32601,
     });

@@ -25,6 +25,16 @@ export function getMolvisWebviewOptions(): MolvisWebviewOptions {
   };
 }
 
+/** `molvis.plugins`: plugin sources every page panel loads. */
+export function getPluginSources(): string[] {
+  const value = vscode.workspace.getConfiguration("molvis").get("plugins");
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
 /** Which surface a molecular file opens in (`molvis.defaultViewer`). */
 export type DefaultViewer = "quickLook" | "page";
 

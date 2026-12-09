@@ -6,10 +6,13 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
 export class SelectOverlappingModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "select-overlapping";
   static readonly NAME = "Select overlapping";
 
   private _cutoff = 0.5;
@@ -22,16 +25,35 @@ export class SelectOverlappingModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      cutoff: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Atoms with a neighbour closer than this are selected",
+        default: 0.5,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [],
+      produces: ["selection"],
+    },
+  };
+
   get cutoff(): number {
     return this._cutoff;
   }
-
-  setCutoff(v: number): void {
-    this._cutoff = Math.max(1e-6, v);
+  set cutoff(value: number) {
+    this._cutoff = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._cutoff}`;
+  /** Lenient: a cutoff below 1e-6 Å is raised to it. */
+  setCutoff(v: number): void {
+    this._cutoff = Math.max(1e-6, v);
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
@@ -70,7 +92,7 @@ export class SelectOverlappingModifier extends BaseModifier {
     }
     const mask = SelectionMask.fromIndices(n, indices);
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

@@ -12,6 +12,7 @@ import {
   type Molvis,
   MSD_ANALYSIS_ID,
   type MsdTrajectoryResult,
+  PipelineTrajectory,
   runAnalysisOnWorker,
   snapshotFramesForAnalysis,
   warmComputeWorker,
@@ -153,7 +154,7 @@ export function MsdPanel({
     const unsub1 = app.modifierPipeline.on("computed", update);
     const unsub2 = app.modifierPipeline.on("entry-added", update);
     const unsub3 = app.modifierPipeline.on("entry-removed", update);
-    const unsub4 = app.world.selectionManager.on("selection-change", update);
+    const unsub4 = app.primary.selection.on("selection-change", update);
     const unsub5 = app.events.on("frame-change", update);
     update();
     return () => {
@@ -192,7 +193,9 @@ export function MsdPanel({
     requestAnimationFrame(() => {
       void (async () => {
         try {
-          const trajectory = app.system.trajectory;
+          // What the pipeline computes, so the measurement sees the atoms
+          // the canvas shows.
+          const trajectory = new PipelineTrajectory(app.primary);
           // The job materializes every selected frame up front; the buffers are
           // transferred to the worker rather than copied, and the frame range is
           // what bounds the cost.

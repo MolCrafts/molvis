@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@rstest/core";
 import type { MolvisApp } from "../../../src/app";
-import type { CategoricalThemeId } from "../../../src/artist/style_manager";
+import type { CategoricalThemeId } from "../../../src/artist/categorical_theme";
 import { RPCRouter } from "../../../src/transport/rpc/router";
 
 function request(method: string, params: Record<string, unknown>) {
@@ -62,7 +62,7 @@ describe("TestHandleSetTheme", () => {
     expect(tab10.content.result).toEqual({ success: true, theme: "tab10" });
 
     const ovito = await router.execute(
-      request("view.set_theme", { theme: "OVITO" }),
+      request("view.set_theme", { theme: "ovito" }),
     );
     expect(ovito.content.error).toBeUndefined();
     expect(ovito.content.result).toEqual({ success: true, theme: "ovito" });
@@ -77,7 +77,7 @@ describe("TestHandleSetTheme", () => {
     const mock = mockThemeApp();
     const router = new RPCRouter(mock.app);
 
-    for (const theme of ["classic", "modern", "vivid", "neon"]) {
+    for (const theme of ["classic", "modern", "vivid", "neon", "OVITO"]) {
       const response = await router.execute(
         request("view.set_theme", { theme }),
       );
@@ -102,7 +102,7 @@ describe("view.set_element_palette", () => {
   it("switches to VESTA's element colours", async () => {
     const { app, palettes } = paletteApp();
     const response = await new RPCRouter(app).execute(
-      request("view.set_element_palette", { palette: "VESTA" }),
+      request("view.set_element_palette", { palette: "vesta" }),
     );
     expect(response.content.error).toBeUndefined();
     expect(response.content.result).toEqual({
@@ -117,7 +117,8 @@ describe("view.set_element_palette", () => {
     const response = await new RPCRouter(app).execute(
       request("view.set_element_palette", { palette: "jmol" }),
     );
-    expect(response.content.error?.message).toMatch(/'vesta'/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/vesta/);
     expect(palettes).toEqual([]);
   });
 });

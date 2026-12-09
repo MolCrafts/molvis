@@ -1,13 +1,13 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { type BondPairSpec, parseBondPairSpecs } from "../algo/bond_pairs";
 import {
-  isBoundaryCluster,
-  withBoundaryLigands,
-} from "../algo/boundary_ligands";
-import { findCoordinationPolyhedra } from "../algo/coord_polyhedra";
-import { type BondCriterion, PerceiveBonds } from "../algo/perceive_bonds";
+  BondPerception,
+  coordinationPolyhedra,
+  coordinationPolyhedraInCell,
+  type Frame,
+  withBoundaryPartners,
+} from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
+import { shouldDrawBox } from "../io/box_presence";
 import { DrawBondModifier } from "../pipeline/draw_bond";
 import {
   BaseModifier,
@@ -15,33 +15,53 @@ import {
   ModifierCapability,
   type SharedDrawUser,
 } from "../pipeline/modifier";
-import type { PipelineContext } from "../pipeline/types";
-import {
-  type ProjectParams,
-  type ProjectParamsCarrier,
-  readEnum,
-  readNumber,
-} from "../project/params";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
+import type {
+  CoordinationPolyhedron,
+  PipelineContext,
+} from "../pipeline/types";
+import { normalizeElement } from "../system/elements";
 import { logger } from "../utils/logger";
+import { isBoundaryCluster } from "./BoundaryModifier";
 import { CoordinationPolyhedraModifier } from "./CoordinationPolyhedraModifier";
-
-export type { BondPairSpec } from "../algo/bond_pairs";
-export type { BondCriterion } from "../algo/perceive_bonds";
 
 const CRITERIA = ["covalent", "distance", "pairs"] as const;
 
+/** How a pair of atoms is judged bonded. */
+export type BondCriterion = (typeof CRITERIA)[number];
+
 /**
- * Pipeline wrapper around {@link PerceiveBonds}.
+ * One element-pair window of the `pairs` criterion: VESTA's "search A2
+ * bonded to A1". An `a1`–`a2` pair (element symbols, either order) bonds
+ * at `min <= d <= max` Å; `polyhedra` makes every `a1` atom the centre of a
+ * coordination polyhedron of its `a2` partners.
+ */
+export interface BondPairSpec {
+  readonly a1: string;
+  readonly a2: string;
+  readonly min: number;
+  readonly max: number;
+  readonly polyhedra: boolean;
+}
+
+/** The species a covalent search gives an atom of unknown element. */
+const UNKNOWN_COVALENT_SPECIES = "C";
+
+/**
+ * Bonds from geometry through molrs `BondPerception.bondFrame`.
  *
  * - `"distance"`: two atoms bond when `minDistance <= d <= cutoff`
- * - `"covalent"`: `d <= (r_i + r_j) * tolerance`
+ * - `"covalent"`: `minDistance <= d <= (r_i + r_j) * tolerance`
  * - `"pairs"`: VESTA's "Search A2 bonded to A1" — an A1–A2 pair bonds when
- *   `min <= d <= max` of its {@link BondPairSpec}; across the cell by
- *   minimum image when the frame has a real cell — or, in a cell thinner
- *   than twice the longest window, one bond row per lattice image the pair
- *   bonds through (`image_a/b/c` columns). On a `Boundary` cluster
+ *   `min <= d <= max` of its {@link BondPairSpec}. On a `Boundary` cluster
  *   it first adds the A2 partners outside the boundary of every A1 atom
  *   inside it (VESTA boundary mode 2), so no polyhedron is cut
+ *
+ * Every criterion bonds across a real cell by minimum image — or, in a cell
+ * thinner than twice the search radius, one bond row per lattice image the
+ * pair bonds through (`bondImageKeys()` columns). Atoms of unknown element
+ * bond as carbon under `covalent` and not at all under `pairs`; atoms
+ * parked at the origin by a packer take no part.
  *
  * Data transform first: a new Frame with a rebuilt `bonds` block, placed
  * before `DrawBondModifier` (added with it when the scene has none) so the
@@ -52,9 +72,18 @@ const CRITERIA = ["covalent", "distance", "pairs"] as const;
  */
 export class ComputeBondsModifier
   extends BaseModifier
-  implements GeometryProducer, SharedDrawUser, ProjectParamsCarrier
+  implements GeometryProducer, SharedDrawUser
 {
-  private readonly job = new PerceiveBonds();
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "create-bonds";
+  criterion: BondCriterion = "covalent";
+  /** Longest bond of the `distance` criterion, Å. */
+  cutoff = 1.8;
+  /** Scale on the summed covalent radii of the `covalent` criterion. */
+  tolerance = 1.2;
+  /** Pairs closer than this (Å) never bond under `distance` / `covalent`. */
+  minDistance = 0.4;
+  private specs: BondPairSpec[] = [];
 
   constructor(id = "compute-bonds-default") {
     super(
@@ -65,6 +94,93 @@ export class ComputeBondsModifier
         ModifierCapability.ProducesGeometry,
         ModifierCapability.PerceivesBonds,
       ]),
+    );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      criterion: {
+        kind: "enum",
+        label: "Criterion",
+        description:
+          "covalent: summed covalent radii × tolerance; distance: one cutoff; pairs: per element-pair windows",
+        options: CRITERIA,
+        default: "covalent",
+      },
+      cutoff: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Longest bond of the distance criterion",
+        default: 1.8,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+      tolerance: {
+        kind: "number",
+        label: "Tolerance",
+        description: "Scale on the summed covalent radii",
+        default: 1.2,
+        min: 0,
+        minExclusive: true,
+      },
+      minDistance: {
+        kind: "number",
+        label: "Min distance",
+        description: "Pairs closer than this never bond",
+        default: 0.4,
+        min: 0,
+        unit: "Å",
+      },
+      pairs: {
+        kind: "list",
+        label: "Pairs",
+        description: "Element-pair bond windows of the pairs criterion",
+        default: [],
+        item: {
+          kind: "record",
+          label: "Pair",
+          fields: {
+            a1: { kind: "element", label: "Element 1", default: "C" },
+            a2: { kind: "element", label: "Element 2", default: "C" },
+            min: {
+              kind: "number",
+              label: "Min",
+              default: 0,
+              min: 0,
+              unit: "Å",
+            },
+            max: {
+              kind: "number",
+              label: "Max",
+              default: 2,
+              min: 0,
+              minExclusive: true,
+              unit: "Å",
+            },
+            polyhedra: {
+              kind: "boolean",
+              label: "Polyhedra",
+              description:
+                "Draw coordination polyhedra around the first element",
+              default: false,
+            },
+          },
+        },
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z", "atoms.element"],
+      writes: ["bonds"],
+      produces: ["polyhedra"],
+    },
+  };
+
+  protected override checkParams(values: ParamValues): string[] {
+    return (values.pairs as BondPairSpec[]).flatMap((spec, i) =>
+      spec.min > spec.max
+        ? [`pairs[${i}]: min (${spec.min} Å) exceeds max (${spec.max} Å)`]
+        : [],
     );
   }
 
@@ -82,87 +198,17 @@ export class ComputeBondsModifier
     return new DrawBondModifier();
   }
 
-  get criterion(): BondCriterion {
-    return this.job.criterion;
-  }
-  set criterion(v: BondCriterion) {
-    this.job.criterion = v;
-  }
-
-  get cutoff(): number {
-    return this.job.cutoff;
-  }
-  set cutoff(v: number) {
-    this.job.cutoff = v;
-  }
-
-  get tolerance(): number {
-    return this.job.tolerance;
-  }
-  set tolerance(v: number) {
-    this.job.tolerance = v;
-  }
-
-  get minDistance(): number {
-    return this.job.minDistance;
-  }
-  set minDistance(v: number) {
-    this.job.minDistance = v;
-  }
-
   /** Element-pair windows of the `pairs` criterion (copies). */
   get pairs(): readonly BondPairSpec[] {
-    return this.job.pairs.map((spec) => ({ ...spec }));
+    return this.specs.map((spec) => ({ ...spec }));
   }
   set pairs(specs: readonly BondPairSpec[]) {
-    this.job.pairs = specs.map((spec) => ({ ...spec }));
+    this.specs = specs.map((spec) => ({ ...spec }));
   }
 
   /** Whether a pair spec asks for coordination polyhedra. */
   get drawsPolyhedra(): boolean {
-    return (
-      this.job.criterion === "pairs" && this.job.pairs.some((s) => s.polyhedra)
-    );
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this.job.criterion}:${this.job.cutoff}:${this.job.tolerance}:${this.job.minDistance}:${JSON.stringify(this.job.pairs)}`;
-  }
-
-  toProjectParams(): ProjectParams {
-    return {
-      criterion: this.job.criterion,
-      cutoff: this.job.cutoff,
-      tolerance: this.job.tolerance,
-      minDistance: this.job.minDistance,
-      pairs: this.pairs.map((spec) => ({ ...spec })),
-    };
-  }
-
-  /**
-   * Restore from a saved record or an RPC patch. Unknown or invalid scalars
-   * keep their value; a refused pair spec is dropped and logged, and the
-   * record {@link toProjectParams} returns shows which specs were accepted.
-   */
-  fromProjectParams(params: ProjectParams): void {
-    this.job.criterion = readEnum(params.criterion, CRITERIA, this.criterion);
-    this.job.cutoff = readPositive(params.cutoff, this.job.cutoff);
-    this.job.tolerance = readPositive(params.tolerance, this.job.tolerance);
-    const minDistance = readNumber(params.minDistance, this.job.minDistance);
-    if (minDistance >= 0) this.job.minDistance = minDistance;
-    // Only a list replaces the specs; anything else (a malformed patch such
-    // as `{pairs: {a1: "Zr"}}`) keeps them, as every other invalid field does.
-    if (Array.isArray(params.pairs)) {
-      const { specs, rejected } = parseBondPairSpecs(params.pairs);
-      for (const reason of rejected) {
-        logger.warn(`Create bonds: ignored ${reason}`);
-      }
-      this.job.pairs = specs;
-    } else if (params.pairs !== undefined) {
-      logger.warn(
-        `Create bonds: ignored pairs ${JSON.stringify(params.pairs)}: must be a list of {a1, a2, min, max}`,
-      );
-    }
+    return this.criterion === "pairs" && this.specs.some((s) => s.polyhedra);
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
@@ -175,45 +221,121 @@ export class ComputeBondsModifier
       logger.warn("ComputeBonds: missing x/y/z or xu/yu/zu columns, skipping");
       return input;
     }
-    if (this.job.criterion !== "distance" && !new AtomSpecies(atoms).has()) {
+    if (this.criterion !== "distance" && !new AtomSpecies(atoms).has()) {
       logger.warn(
-        `ComputeBonds: ${this.job.criterion} criterion needs atomic species, skipping`,
+        `ComputeBonds: ${this.criterion} criterion needs atomic species, skipping`,
       );
       return input;
     }
+    if (atoms.nRows < 2) return input;
+    if (this.criterion === "pairs" && this.specs.length === 0) return input;
     // VESTA boundary mode 2: an A1 atom inside a drawing boundary keeps
     // the A2 partners across it, so its polyhedron is whole.
     const searched =
-      this.job.criterion === "pairs" && isBoundaryCluster(input)
-        ? withBoundaryLigands(input, this.job.pairs)
+      this.criterion === "pairs" && isBoundaryCluster(input)
+        ? withBoundaryPartners(input, ...this.windows())
         : input;
-    const output = this.job.apply(searched);
+    const perception = this.perception();
+    let output: Frame;
+    try {
+      output = perception.bondFrame(
+        searched,
+        true,
+        this.criterion === "covalent" ? UNKNOWN_COVALENT_SPECIES : undefined,
+        shouldDrawBox(searched.box),
+      );
+    } finally {
+      perception.free();
+      if (searched !== input) searched.free();
+    }
     if (this.drawsPolyhedra) {
       // Ligand copies added past the input's rows are vertices only.
-      context.polyhedra.set(
+      context.outputs.polyhedra.set(
         this.id,
-        findCoordinationPolyhedra(output, this.job.pairs, atoms.nRows),
+        this.polyhedraOf(output, atoms.nRows),
       );
     }
     return output;
   }
 
-  /** Whether `frame` has the string `element` column covalent mode needs. */
+  /** Whether `frame`'s atoms carry the species the covalent and pairs criteria need. */
   static hasElementData(frame: Frame): boolean {
-    return PerceiveBonds.hasElementData(frame);
+    return frame.has("atoms") && new AtomSpecies(frame.get("atoms")).has();
+  }
+
+  /** The pair specs as `withBoundaryPartners` / `pairWindows` arguments. */
+  private windows(
+    specs: readonly BondPairSpec[] = this.specs,
+  ): [string[], string[], Float64Array, Float64Array] {
+    return [
+      specs.map((s) => s.a1),
+      specs.map((s) => s.a2),
+      Float64Array.from(specs, (s) => s.min),
+      Float64Array.from(specs, (s) => s.max),
+    ];
   }
 
   /**
-   * Standalone force-field preflight (no pipeline). Prefer
-   * {@link PerceiveBonds.forForceField} from worker code so the compute
-   * graph does not import this modifier.
+   * The polyhedra of the `polyhedra` specs in `frame` (molrs
+   * `coordinationPolyhedra`). Only rows below `centreRows` may be centres:
+   * rows past it are ligand copies added outside a drawing boundary, which
+   * serve as vertices but would draw cut polyhedra as centres. Wrapped
+   * positions in a drawn cell are searched through its periodic axes.
    */
-  static perceiveForForceField(input: Frame): Frame {
-    return PerceiveBonds.forForceField(input);
+  private polyhedraOf(
+    frame: Frame,
+    centreRows: number,
+  ): CoordinationPolyhedron[] {
+    const atoms = frame.get("atoms");
+    const coords = viewAtomCoords(atoms);
+    if (!coords) return [];
+    const n = atoms.nRows;
+    // Copied before anything allocates in WASM: growing its memory detaches
+    // the views.
+    const xyz = new Float64Array(3 * n);
+    for (let i = 0; i < n; i++) {
+      xyz[3 * i] = coords.x[i];
+      xyz[3 * i + 1] = coords.y[i];
+      xyz[3 * i + 2] = coords.z[i];
+    }
+    const species = new AtomSpecies(atoms);
+    const symbols = species.symbols().map(normalizeElement);
+    const numbers = Uint8Array.from(species.atomicNumbers());
+    const box = coords.columns.x === "x" ? frame.box : undefined;
+    const args = [
+      xyz,
+      numbers,
+      ...this.windows(this.specs.filter((s) => s.polyhedra)),
+      Math.min(centreRows, n),
+    ] as const;
+    const found =
+      box && shouldDrawBox(box)
+        ? coordinationPolyhedraInCell(...args, box)
+        : coordinationPolyhedra(...args);
+    try {
+      return Array.from({ length: found.count }, (_, k) => {
+        const center = found.center(k);
+        return {
+          center,
+          element: symbols[center],
+          vertices: found.vertices(k),
+          triangles: found.triangles(k),
+          edges: found.edges(k),
+        };
+      });
+    } finally {
+      found.free();
+    }
   }
-}
 
-function readPositive(value: unknown, fallback: number): number {
-  const n = readNumber(value, fallback);
-  return n > 0 ? n : fallback;
+  private perception(): BondPerception {
+    const perception =
+      this.criterion === "distance"
+        ? BondPerception.distance(this.cutoff)
+        : this.criterion === "covalent"
+          ? BondPerception.covalent(this.tolerance)
+          : BondPerception.pairWindows(...this.windows());
+    perception.minDistance = this.minDistance;
+    return perception;
+  }
 }

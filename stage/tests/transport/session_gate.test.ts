@@ -1,3 +1,4 @@
+import { CommandManager } from "@molcrafts/molvis-core/command";
 import { describe, expect, it } from "@rstest/core";
 import { SliceModifier } from "../../src/modifiers/SliceModifier";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
@@ -73,10 +74,11 @@ describe("pipeline.list with a session row", () => {
 });
 
 describe("pipeline.clear and the session it arrives on", () => {
-  /** `clear` reaches applyPipeline, so the fake needs that much of the app. */
+  /** `clear` ends the history and reaches applyPipeline. */
   function clearableApp(pipeline: ModifierPipeline) {
     return {
       modifierPipeline: pipeline,
+      commandManager: new CommandManager({ events: { emit() {} } }),
       applyPipeline: async () => null,
     } as never;
   }

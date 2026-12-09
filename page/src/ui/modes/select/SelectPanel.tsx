@@ -298,7 +298,7 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     }
     const selSet = app.selectionSet;
     const active = app.activeSelectionId;
-    const liveCount = app.world.selectionManager.getSelectedAtomIds().size;
+    const liveCount = app.primary.selection.getSelectedAtomIds().size;
     const items: SelectionItem[] = [];
     for (const mod of app.modifierPipeline.modifiers()) {
       if (!isSelectionProducer(mod)) continue;
@@ -331,7 +331,7 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
       setActiveId(id);
       refreshSelectionItems();
     });
-    const unsubLive = app.world.selectionManager.on(
+    const unsubLive = app.primary.selection.on(
       "selection-change",
       refreshSelectionItems,
     );
@@ -349,11 +349,13 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     p.on("entry-added", refreshSelectionItems);
     p.on("entry-removed", refreshSelectionItems);
     p.on("entry-reordered", refreshSelectionItems);
+    p.on("layout-restored", refreshSelectionItems);
     return () => {
       p.off("computed", refreshSelectionItems);
       p.off("entry-added", refreshSelectionItems);
       p.off("entry-removed", refreshSelectionItems);
       p.off("entry-reordered", refreshSelectionItems);
+      p.off("layout-restored", refreshSelectionItems);
     };
   }, [app, refreshSelectionItems]);
 
@@ -388,8 +390,16 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
       if (overFullIndex < 0) return;
 
       setSelectionItems((current) => arrayMove(current, oldIndex, newIndex));
-      app.modifierPipeline.reorderEntry(String(fromId), overFullIndex);
-      void run(() => app.applyPipeline({ fullRebuild: true }), REORDER_COPY);
+      void run(
+        () =>
+          app.editPipeline(async (pipeline) => {
+            if (!pipeline.reorderEntry(String(fromId), overFullIndex)) {
+              return false;
+            }
+            await app.applyPipeline({ fullRebuild: true });
+          }),
+        REORDER_COPY,
+      );
     },
     [app, running, selectionItems, run],
   );
@@ -403,17 +413,17 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     expressionTrigger.current?.focus();
     setExpressionOpen(false);
     setExpression("");
-    void run(async () => {
-      if (
-        !app.modifierPipeline
-          .modifiers()
-          .some((item) => item.id === modifier.id)
-      ) {
-        app.modifierPipeline.addModifier(modifier);
-      }
-      app.activateSelection(modifier.id);
-      await app.applyPipeline({ fullRebuild: true });
-    }, EXPRESSION_COPY).then((result) => {
+    void run(
+      () =>
+        app.editPipeline(async (pipeline) => {
+          if (!pipeline.modifiers().some((item) => item.id === modifier.id)) {
+            pipeline.addModifier(modifier);
+          }
+          app.activateSelection(modifier.id);
+          await app.applyPipeline({ fullRebuild: true });
+        }),
+      EXPRESSION_COPY,
+    ).then((result) => {
       if (!result.ok) setExpression((draft) => draft || expression);
     });
   }, [app, expression, run, running]);
@@ -512,7 +522,7 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
                 id="select-expression"
                 aria-label="Selection expression"
                 className={styles.input}
-                placeholder="element == 'C'"
+                placeholder="within 5 of (res_name LIG)"
                 value={expression}
                 onChange={(e) => setExpression(e.target.value)}
               />

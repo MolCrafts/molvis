@@ -1,201 +1,142 @@
 # @molcrafts/molvis-sketch
 
-Canvas-based 2D molecule sketch editor for MolVis. It provides an editable
-molecular graph, undoable commands, hit testing, viewport controls, optional
-icon toolbars (`SketchComposer` with a stage-like `gui` flag), and a state API
-for custom host chrome.
+[![npm](https://img.shields.io/npm/v/@molcrafts/molvis-sketch?label=npm)](https://www.npmjs.com/package/@molcrafts/molvis-sketch)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-## Install
+`@molcrafts/molvis-sketch` is the 2D structure editor of
+[MolVis](../README.md). This directory contains the molecular graph it edits,
+the reversible commands that change the graph, the canvas renderer and hit
+testing, the image exporter, and an optional toolbar shell. The package is
+written in TypeScript on the Canvas API and does not use React.
 
-```sh
+Within MolVis the sketch is the peer of the 3D engine
+`@molcrafts/molvis-stage`; neither imports the other. Both depend on
+[`@molcrafts/molvis-core`](../core), which supplies the `Frame` type of the
+molpy WebAssembly kernels, the command history, the event emitter and the
+theme. The umbrella package `@molcrafts/molvis` re-exports this package, and
+[`@molcrafts/molvis-sketch-viewer`](../sketch-viewer) wraps it in the custom
+element `molvis-sketch`. The [root README](../README.md) describes the project,
+its other interfaces and its documentation.
+
+## Installing @molcrafts/molvis-sketch
+
+```bash
 npm install @molcrafts/molvis-sketch
 ```
 
-## Basic usage
+The package is an ES module and ships TypeScript declarations. A page that only
+needs the `<molvis-sketch>` tag installs `@molcrafts/molvis-sketch-viewer`
+instead.
 
-### With built-in chrome (`gui: true`, default)
+## Building from source
 
-```ts
-import { SketchComposer } from "@molcrafts/molvis-sketch";
+The package is a workspace of the MolVis repository and is built with it; the
+[root README](../README.md#building-from-source) gives the procedure. From the
+repository root, this package alone is built and tested with:
 
-const host = document.querySelector<HTMLElement>("#host");
-if (!host) throw new Error("missing host");
-
-// Icon rails + fragment templates + canvas. Same idea as stage `gui`.
-const composer = new SketchComposer({ gui: true });
-composer.mount(host);
-
-composer.board.setTool("bond");
-// Host-only actions: append into composer.extraSlot (common rail, no overlay)
-composer.unmount();
+```bash
+npm run build:sketch
+npm run typecheck:sketch
+npm run test:sketch
 ```
 
-### Host theming
+## Example
 
-The composer uses Fluent Web Components and the MolVis light and dark themes.
-The page announces mode changes through `molvis:theme-change`. An explicit
-board theme takes precedence for canvas rendering.
+`SketchBoard` is the editor without any interface of its own. It is bound to a
+canvas, driven by method calls that are each one step of the undo history, and
+read back as an image or as a molpy `Frame`:
 
-**Not** UI tokens: ChemDraw/ACS heteroatom label colors (`SKETCH_ELEMENT_COLORS`)
-are scientific structure-formula conventions.
-
-Bond angles, label size, stroke weight, and double-bond spacing are
-depiction tokens in `style/depiction-tokens.ts` (`DEPICTION_TOKENS`). The
-layout and both painters read that file. Do not hardcode those ratios in
-the renderer or the exporter.
-
-
-### Headless / host-owned chrome (`gui: false`)
-
-```ts
+```typescript
 import { SketchBoard } from "@molcrafts/molvis-sketch";
-
-const canvas = document.querySelector<HTMLCanvasElement>("#sketch");
-if (!canvas) throw new Error("missing sketch canvas");
 
 const board = new SketchBoard();
 board.mount(canvas);
 board.resize(canvas.clientWidth, canvas.clientHeight);
 
-board.setTool("bond");
-board.setBondOrder(1);
+const c = board.drawAtom({ element: "C", x: 0, y: 0 });
+const o = board.drawAtom({ element: "O", x: 1, y: 0 });
+board.drawBond({ i: c, j: o, order: 2 });
+board.undo();
 
-const unsubscribe = board.subscribe((state) => {
-  undoButton.disabled = !state.canUndo;
-  redoButton.disabled = !state.canRedo;
-});
-
-// Call these when the host is torn down.
-unsubscribe();
-board.unmount();
-```
-
-
-The board accepts and returns immutable `MoleculeData` snapshots:
-
-```ts
-const data = board.getMoleculeData();
-board.loadMoleculeData(data);
+const svg = board.toSvg({ width: 1200, height: 800 });
 const frame = board.toFrame();
 ```
 
-SVG and PNG exports are fitted to the molecule and omit editor-only selection,
-hover, marquee, and gesture feedback:
+`SketchComposer` adds the tool rails, the options bar and the properties panel
+around a board, which remains reachable as `composer.board`:
 
-```ts
-const svg = board.toSvg({ width: 1200, height: 800 });
-const png = await board.toPng({
-  width: 1200,
-  height: 800,
-  pixelRatio: 2,
-});
+```typescript
+import { SketchComposer } from "@molcrafts/molvis-sketch";
+
+const composer = new SketchComposer({ gui: true });
+composer.mount(host);
+composer.board.setTool("bond");
 ```
 
-## Editor controls
+## Capabilities
 
-- Drag with the bond or chain tool to place connected atoms; both tools can
-  start on empty canvas. Chain creates at least two fixed-length single bonds
-  in a carbon zig-zag with 120° internal angles; drag farther to add more
-  segments, while shorter drags are ignored.
-- Drag selected atoms or bonds with the select tool. Drag empty canvas for a
-  marquee selection.
-- Attach 3–8 membered rings to empty canvas, atoms, or bonds.
-- Color is an independent override, not a drawing tool. Enable it while using
-  Atom, Bond, Chain, Ring, Charge, or Stereo to color affected content; disable
-  it to use element and theme defaults. A current selection can be recolored or
-  reset as one undoable edit.
-- Use the mouse wheel to zoom and hold Space while dragging to pan.
-- Use Undo/Redo for every molecular edit. Loading a molecule starts a fresh
-  history root.
+- Molecular model
+  - `MoleculeGraph`: atoms with element, formal charge, display label and
+    attachment-point marker; bonds of order 1 to 3 with wedge and hash stereo
+  - Conversion to and from a molpy `Frame`
+  - Layout of a topology that arrives without 2D coordinates
+  - `SketchDocument`: atoms, bonds and annotations, saved as
+    `.molvis-sketch.json`
+- Drawing tools
+  - Tools: atom, bond, chain, ring, fragment, charge, stereo, erase, select,
+    pan, annotation
+  - Rings of 3 to 8 members, aliphatic or benzene
+  - Fragment templates: functional groups, rings and fused rings
+  - Snapping of bond angles and of bond ends to atoms
+  - Colour override per atom and per bond
+- Figure annotations
+  - Text labels, rectangles and ellipses
+  - Repeat brackets: square, round, curly or hidden, with corner labels
+  - Rotation, duplication and stacking order
+- Editing
+  - Every change is a reversible command; undo and redo
+  - Selection by click and by marquee; moving and deleting a selection
+  - Viewport: wheel zoom, pan, fit to view
+  - Read-only and disabled states
+- Rendering and export
+  - Canvas rendering with light and dark themes
+  - Depiction constants in one table, `DEPICTION_TOKENS`, read by the renderer
+    and the exporter
+  - `toSvg` and `toPng` on the board
+  - Export dialog of the composer: SVG, PNG, JPEG, WebP, with cropping
+- Hosts
+  - `SketchBoard`: a canvas supplied by the host, with a state subscription
+  - `SketchComposer`: built-in toolbars, or the canvas alone with `gui: false`
+  - `SketchApp`: the board under the application interface shared with the 3D
+    engine
 
-The package is ESM-only and ships TypeScript declarations.
+## Documentation
 
-Documentation and static pages that only need the `<molvis-sketch>` tag
-should install `@molcrafts/molvis-sketch-viewer` and load `dist/main.js`.
-Bundlers that already import this engine can call `defineMolvisSketch` from
-`@molcrafts/molvis-sketch-viewer/element`.
+- [Root README](../README.md): the MolVis project, the other packages and the
+  links to the manual
+- [`sketch-viewer`](../sketch-viewer/README.md): the `molvis-sketch` custom
+  element and the standalone editor
+- [Sketch: 2-D structures and figures](https://docs.molcrafts.org/molvis/tutorial/sketch/)
+  in the manual: the tools, options and keyboard shortcuts of the editor, the
+  figure objects and the export dialog
+- [Web installation](https://docs.molcrafts.org/molvis/interfaces/web/install/)
+  in the manual: which package to install for which use
+- [Testing](https://docs.molcrafts.org/molvis/development/testing/) in the
+  manual: the test commands and rules that apply to this package
 
-## Scientific figures
+## Directory organization
 
-The left rail groups navigation, molecular tools and figures. The options
-bar above the drawing follows the active tool or selected object. Zoom and
-Fit are in the lower-right corner of the drawing.
+- [`src/board`](src/board): `SketchBoard`, the renderer, hit testing, the
+  viewport and the key map
+- [`src/commands`](src/commands): The reversible editing commands
+- [`src/geometry`](src/geometry): Ring and fragment templates, chain
+  construction and snapping
+- [`src/export`](src/export): The SVG and raster image exporter
+- [`src/style`](src/style): Depiction constants, atom labels and element
+  colours
+- [`src/ui`](src/ui): `SketchComposer` and its dialogs
+- [`tests`](tests): Unit tests, mirroring `src`
 
-Hold a tool with variants, use its menu button, or press Alt+Down to choose a
-variant. Ring includes the fragment library. Repeat brackets can be square,
-round, curly or hidden. Enter up to four corner labels in the properties
-panel. With **No brackets**, only filled labels appear in exports.
+## License
 
-Drag to place a shape. Sketch selects it on release. Drag its corners to
-resize or its round handle to rotate. Hold Shift to preserve the proportions
-while resizing or snap rotation to 15° increments. Use **Lock figure tool**
-(Q) for repeated placement. The options above the drawing include stroke,
-a 90° rotation, duplicate, position lock and delete. The properties panel
-applies edits to labels, geometry and stroke as you go.
-
-Press T and click the canvas to type a new label. You can also double-click
-empty canvas with **Select** to start a label. Double-click an existing
-label or a circle, or select it and press Enter, to edit its text in place.
-Enter inserts a line break. Escape, Ctrl/Cmd+Enter, or a click outside
-finishes the edit. Shape labels move with their shapes. Ctrl/Cmd+D duplicates
-selected figure objects. Drag a panel by its edge to leave the interior
-available for marquee selection.
-
-In **Select** or **Bond**, left-click a bond to select it. Click the selected
-bond again to cycle single → double → triple → single. Shift+click adds or
-removes a bond from the selection. Drag to move the selection. The bond order
-in the tool options applies to bonds you draw.
-Drag the end of a new bond toward an atom label to connect to that atom.
-You can also drag an existing bond or its free carbon tip onto an atom label.
-Near figure text, the free endpoint snaps to the text edge. Text is drawn
-directly on the canvas and in exported images.
-
-With **Select**, double-click an atom label to edit its display text in
-place. Press Enter or click outside to save, or press Escape to cancel.
-Clear the text to restore the element symbol. Custom labels are saved with
-the drawing and appear in image exports. Use **Atom** to change the element.
-
-In Select, Pan, or a figure tool, V selects, H pans, R draws rectangles, O
-draws ellipses, and E erases. Chemical tools keep their element shortcuts.
-Shift+1 fits the whole drawing. The Atom tool offers `*` for attachment points.
-
-Use **Save Sketch document** and **Open Sketch document** in the command bar to save or reopen a `.molvis-sketch.json` drawing.
-**Export image** previews the complete drawing and starts with **Auto crop**
-enabled. Clear the crop to keep the whole image, or drag on the preview to
-set the crop yourself. Choose SVG, PNG, JPEG, or WebP before saving.
-The image dialog previews and exports on white paper with dark ink in both
-editor themes. Choosing a transparent background removes the paper. Colors
-assigned to individual atoms, bonds, and figures are preserved.
-**Fit** and image export include all figure objects.
-Opening a file in the editor is undoable. The same file can be loaded in
-Python with `Sketch.load_document` and read back with `Sketch.document`.
-
-```ts
-const { board } = composer;
-board.drawAnnotation({
-  kind: "bracket",
-  x: 0,
-  y: 0,
-  width: 3,
-  height: 1.4,
-  variant: "square",
-  cornerLabels: {
-    topLeft: { text: "*", size: 0.6 },
-    bottomRight: { text: "n", size: 0.6, italic: true },
-  },
-});
-const drawing = board.getSketchDocument();
-board.loadSketchDocument(drawing);
-board.fitToView();
-```
-
-`SketchDocument` contains `atoms`, `bonds`, and `annotations`. Annotation
-positions and dimensions use the same document units as the atoms. Bracket
-corner keys are `topLeft`, `topRight`, `bottomRight`, and
-`bottomLeft`. Chemical operations such as `getMoleculeData()` and
-`toFrame()` read the molecular structure. `loadMoleculeData()` starts a
-fresh drawing from molecular data.
-
-Rectangles, ellipses, and brackets can include a `rotation` in clockwise
-degrees around their centre. Corner labels follow the rotated bracket and
-stay upright. The same rotation is used on the canvas and in SVG and PNG.
+This package is distributed under the [BSD 3-Clause License](LICENSE).

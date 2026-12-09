@@ -42,6 +42,7 @@ import { type OpenTarget, resolveDropTarget } from "@/lib/mrec-open";
 import {
   bindLaunchQueue,
   fetchStructureFile,
+  originOf,
   parseStructureSourceFromParams,
   stripStructureParamsFromLocation,
   takeSharedStructureFile,
@@ -181,6 +182,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
           pickFormatRef.current,
           mode,
           pickBondMappingRef.current,
+          originOf(file),
         );
         if (outcome === "cancelled") {
           throw new DOMException("File loading cancelled", "AbortError");

@@ -16,9 +16,15 @@ it("normalizes legacy graphics effects with explicit new values taking precedenc
   expect(normalized.effects.ssao).toBe(false);
   expect(normalized.effects.dof).toBe(true);
   expect(normalized.graphics).toEqual({ fxaa: true, hardwareScaling: 1 });
-  expect(() =>
+  expect(
     defaultMolvisSettings({
       graphics: { shadows: true },
+    } as unknown as Parameters<typeof defaultMolvisSettings>[0]).effects
+      .shadows,
+  ).toBe(true);
+  expect(() =>
+    defaultMolvisSettings({
+      graphics: { bloom: true },
     } as unknown as Parameters<typeof defaultMolvisSettings>[0]),
   ).toThrow(/not supported/);
   expect(() =>
@@ -84,4 +90,20 @@ it("migrates legacy highlights once and rolls back unavailable effects", () => {
   expect(() => settings.setLighting({ specular: 1 } as never)).toThrow(
     /lighting parameter/,
   );
+});
+
+it("checks a grid whole, naming the field that is wrong", () => {
+  expect(Settings.resolveGrid({ enabled: true, opacity: 0.2 })).toMatchObject({
+    enabled: true,
+    opacity: 0.2,
+    size: 1000,
+  });
+  expect(() => Settings.resolveGrid({ opacity: 2 })).toThrow(/opacity/);
+  expect(() => Settings.resolveGrid({ mainColor: "grey" })).toThrow(
+    /mainColor/,
+  );
+  expect(() => Settings.resolveGrid({ size: 0 })).toThrow(/size/);
+  expect(() =>
+    Settings.resolveGrid({ ruler: true } as Record<string, unknown>),
+  ).toThrow(/Unknown grid parameter 'ruler'/);
 });

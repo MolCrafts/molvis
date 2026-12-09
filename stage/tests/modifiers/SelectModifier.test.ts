@@ -1,12 +1,13 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import {
   ClearSelectionModifier,
   SelectModifier,
 } from "../../src/modifiers/SelectModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
+import { NamedSelections } from "../../src/scene/named_selections";
 
 function hchFrame(): Frame {
   const frame = new Frame();
@@ -20,12 +21,14 @@ function hchFrame(): Frame {
 }
 
 describe("SelectModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {
+    selections: new NamedSelections(),
+  } as unknown as MolecularObject;
 
-  test("expression element == 'C' selects only carbon", () => {
+  test("expression element C selects only carbon", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
-    const modifier = new SelectModifier("sel", "element == 'C'");
+    const modifier = new SelectModifier("sel", "element C");
 
     expect(modifier.validate(frame, context).valid).toBe(true);
     modifier.apply(frame, context);
@@ -66,20 +69,21 @@ describe("SelectModifier", () => {
     const modifier = new SelectModifier("sel", "element ==");
     const result = modifier.validate(frame, context);
     expect(result.valid).toBe(false);
-    expect(result.errors?.length).toBeGreaterThan(0);
+    // The message names the expression and where it fails.
+    expect(result.errors?.[0]).toMatch(
+      /^Expression "element ==": .* \(at \d+\.\.\d+\)$/,
+    );
   });
 
-  test("invalid expression apply does not select-all", () => {
+  test("invalid expression is rejected, never applied as select-all", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
-    // Leave current selection at all; bad apply must not expand to all via string path
     context.currentSelection = SelectionMask.all(3);
     const modifier = new SelectModifier("sel", "element ==");
-    // Even if validate would fail, apply must not silently select-all
-    modifier.apply(frame, context);
-    // Best-effort: either empty or previous — never force all from bad expr.
-    // Implementation: treat uncompilable like empty → nothing selected.
-    expect(context.currentSelection.count()).toBe(0);
+
+    expect(modifier.validate(frame, context).valid).toBe(false);
+    expect(() => modifier.apply(frame, context)).toThrow(/element ==/);
+    expect(context.currentSelection.count()).toBe(3);
   });
 
   test("number[] path still works", () => {
@@ -95,7 +99,7 @@ describe("SelectModifier", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
     context.currentSelection = SelectionMask.fromIndices(3, [0]);
-    new SelectModifier("sel", "element == 'C'", "add").apply(frame, context);
+    new SelectModifier("sel", "element C", "add").apply(frame, context);
     expect(context.currentSelection.isSelected(0)).toBe(true);
     expect(context.currentSelection.isSelected(1)).toBe(true);
     expect(context.currentSelection.isSelected(2)).toBe(false);
@@ -105,28 +109,28 @@ describe("SelectModifier", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
     context.currentSelection = SelectionMask.all(3);
-    new SelectModifier("sel", "element == 'H'", "remove").apply(frame, context);
+    new SelectModifier("sel", "element H", "remove").apply(frame, context);
     expect(context.currentSelection.count()).toBe(1);
     expect(context.currentSelection.isSelected(1)).toBe(true);
   });
 });
 
 describe("ClearSelectionModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {
+    selections: new NamedSelections(),
+  } as unknown as MolecularObject;
 
   test("writes empty mask not all (OVITO clear)", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
     context.currentSelection = SelectionMask.all(3);
-    context.selectedBondIds = [0, 1];
 
     new ClearSelectionModifier("clear").apply(frame, context);
 
     expect(context.currentSelection.count()).toBe(0);
     expect(context.currentSelection.isEmpty()).toBe(true);
     expect(context.currentSelection.isAll()).toBe(false);
-    expect(context.selectedBondIds).toEqual([]);
-    expect(context.selectionSet.get("clear")?.isEmpty()).toBe(true);
+    expect(context.outputs.selections.get("clear")?.isEmpty()).toBe(true);
   });
 
   test("clears a partial selection to empty", () => {

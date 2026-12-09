@@ -3,7 +3,10 @@ import { Label, makeStyles, Select, tokens } from "@fluentui/react-components";
 import type { Modifier, Molvis, PipelineEntry } from "@molcrafts/molvis-stage";
 
 import type React from "react";
-import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import {
+  presentPipeline,
+  useApplyPipelineOperation,
+} from "@/hooks/useApplyPipelineOperation";
 import { getAvailableParents, getSelectionLabel } from "./tree_utils";
 
 const useStyles = makeStyles({
@@ -49,7 +52,7 @@ export const ParentSelector: React.FC<ParentSelectorProps> = ({
 }) => {
   const styles = useStyles();
 
-  const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
+  const { runEdit, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
     PIPELINE_COPY,
@@ -60,13 +63,15 @@ export const ParentSelector: React.FC<ParentSelectorProps> = ({
   const handleChange = (value: string) => {
     if (!app) return;
     const selectionScopeId = value === NONE_VALUE ? null : value;
-    const success = app.modifierPipeline.setSelectionScope(
-      modifier.id,
-      selectionScopeId,
+    runEdit((app) =>
+      app.editPipeline(async (pipeline) => {
+        // A refused scope changes nothing and records no step.
+        if (!pipeline.setSelectionScope(modifier.id, selectionScopeId)) {
+          return false;
+        }
+        await presentPipeline(app, { fullRebuild: true });
+      }),
     );
-    if (success) {
-      applyPipeline({ fullRebuild: true });
-    }
   };
 
   return (

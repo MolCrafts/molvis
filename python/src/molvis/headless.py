@@ -17,9 +17,12 @@ Playwright drives the browser. It is an optional dependency::
 ``MOLVIS_CHROMIUM`` names a Chromium/Chrome executable to use instead of the
 one Playwright downloads (a site-installed browser on a cluster, say).
 
-WebGL needs no GPU: Chromium is started on SwiftShader, its software
-rasterizer, so the same command works on a laptop and on a headless Linux
-node.
+WebGL uses the GPU when there is one and needs none when there is not:
+Chromium starts in the full browser's headless mode, which can reach the GPU,
+and falls back to SwiftShader, its software rasterizer, on a node without
+one. :attr:`HeadlessBrowser.renderer` names the renderer the page got.
+``gpu=True`` (or ``MOLVIS_HEADLESS_GPU=1``) refuses a software renderer;
+``gpu=False`` (``MOLVIS_HEADLESS_GPU=0``) always renders on SwiftShader.
 
 Threading
 ---------
@@ -38,7 +41,7 @@ import atexit
 import logging
 import os
 import threading
-from typing import Any
+from typing import Any, Literal
 
 logger = logging.getLogger("molvis")
 
@@ -52,14 +55,37 @@ INSTALL_HINT = (
     "or set MOLVIS_CHROMIUM to an installed Chrome/Chromium executable."
 )
 
-#: Chromium flags for WebGL on machines without a usable GPU.
-#: SwiftShader is Chromium's software GL; recent builds only fall back to it
-#: when ``--enable-unsafe-swiftshader`` is passed explicitly.
-CHROMIUM_ARGS = (
+#: Chromium flags for WebGL on the GPU when one is usable. SwiftShader stays
+#: allowed (recent builds only fall back to it when
+#: ``--enable-unsafe-swiftshader`` is passed), so a node without a GPU still
+#: renders.
+GPU_ARGS = (
+    "--enable-gpu",
+    "--ignore-gpu-blocklist",
+    "--enable-unsafe-swiftshader",
+)
+
+#: Chromium flags that render WebGL on SwiftShader, Chromium's software GL.
+SOFTWARE_GL_ARGS = (
     "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader",
     "--ignore-gpu-blocklist",
 )
+
+#: Renderer strings of software rasterizers, never a GPU.
+SOFTWARE_RENDERERS = ("swiftshader", "llvmpipe", "softpipe", "software", "basic render")
+
+#: Reads the page's WebGL renderer, unmasked where the browser allows it.
+RENDERER_PROBE = """() => {
+  const gl = document.createElement("canvas").getContext("webgl2")
+    ?? document.createElement("canvas").getContext("webgl");
+  if (!gl) return null;
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}"""
+
+#: ``gpu`` modes: use one when there is one, require one, or never use one.
+GpuMode = Literal["auto"] | bool
 
 #: Seconds allowed for Chromium to launch and start loading the page.
 LAUNCH_TIMEOUT_S = 60.0
@@ -80,6 +106,11 @@ class HeadlessBrowser:
     executable
         Chromium/Chrome executable. Defaults to ``MOLVIS_CHROMIUM``, then to
         the browser Playwright installed.
+    gpu
+        ``"auto"`` renders on the GPU when there is one and on SwiftShader
+        otherwise; ``True`` fails when the page gets no GPU; ``False`` always
+        renders on SwiftShader. Defaults to ``MOLVIS_HEADLESS_GPU`` (``auto``,
+        ``1`` or ``0``), then ``"auto"``.
     """
 
     def __init__(
@@ -88,17 +119,27 @@ class HeadlessBrowser:
         width: int = 1200,
         height: int = 800,
         executable: str | None = None,
+        gpu: GpuMode | None = None,
     ) -> None:
         if width <= 0 or height <= 0:
             raise ValueError(f"viewport must be positive, got {width}x{height}")
         self.width = width
         self.height = height
         self.executable = executable or os.environ.get("MOLVIS_CHROMIUM") or None
+        self.gpu: GpuMode = _gpu_from_env() if gpu is None else gpu
+        #: The page's WebGL renderer once open; ``None`` when unreadable.
+        self.renderer: str | None = None
         self._thread: threading.Thread | None = None
         self._loaded = threading.Event()
         self._stop = threading.Event()
         self._error: BaseException | None = None
         self.console: list[str] = []
+
+    @property
+    def uses_gpu(self) -> bool:
+        """Whether the page renders on a GPU rather than a software rasterizer."""
+        renderer = (self.renderer or "").lower()
+        return bool(renderer) and not any(name in renderer for name in SOFTWARE_RENDERERS)
 
     @property
     def is_open(self) -> bool:
@@ -171,11 +212,7 @@ class HeadlessBrowser:
         """Browser thread body: launch, load, park until close, tear down."""
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(
-                    headless=True,
-                    args=list(CHROMIUM_ARGS),
-                    executable_path=self.executable,
-                )
+                browser = playwright.chromium.launch(**self._launch_options())
                 try:
                     page = browser.new_page(
                         viewport={"width": self.width, "height": self.height},
@@ -184,6 +221,14 @@ class HeadlessBrowser:
                     page.on("console", self._record_console)
                     page.on("pageerror", self._record_page_error)
                     page.goto(url, wait_until="domcontentloaded")
+                    self.renderer = page.evaluate(RENDERER_PROBE)
+                    if self.gpu is True and not self.uses_gpu:
+                        raise HeadlessBrowserUnavailable(
+                            "headless Chromium found no GPU (WebGL renderer: "
+                            f"{self.renderer}); pass gpu='auto' or set "
+                            "MOLVIS_HEADLESS_GPU=auto to fall back to SwiftShader"
+                        )
+                    logger.info("MolVis headless page renders on %s", self.renderer)
                     self._loaded.set()
                     # Park on Playwright's own clock so its event loop keeps
                     # servicing the page while we wait for close().
@@ -197,6 +242,20 @@ class HeadlessBrowser:
         finally:
             self._loaded.set()
 
+    def _launch_options(self) -> dict[str, Any]:
+        software = self.gpu is False
+        options: dict[str, Any] = {
+            "headless": True,
+            "args": list(SOFTWARE_GL_ARGS if software else GPU_ARGS),
+            "executable_path": self.executable,
+        }
+        # The full browser's headless mode reaches the GPU; Playwright's
+        # default headless shell never does. An explicit executable is
+        # launched as it is.
+        if not software and self.executable is None:
+            options["channel"] = "chromium"
+        return options
+
     def _record_console(self, message: Any) -> None:
         line = f"{message.type}: {message.text}"
         self.console.append(line)
@@ -209,7 +268,17 @@ class HeadlessBrowser:
 
     @staticmethod
     def _describe(error: BaseException) -> str:
+        if isinstance(error, HeadlessBrowserUnavailable):
+            return str(error)
         text = str(error).strip() or type(error).__name__
         if "Executable doesn't exist" in text or "playwright install" in text:
             return f"Chromium for Playwright is not installed.\n{INSTALL_HINT}"
         return f"headless Chromium failed: {text}\n{INSTALL_HINT}"
+
+
+def _gpu_from_env() -> GpuMode:
+    value = os.environ.get("MOLVIS_HEADLESS_GPU", "auto").strip().lower()
+    modes: dict[str, GpuMode] = {"auto": "auto", "": "auto", "1": True, "0": False}
+    if value not in modes:
+        raise ValueError(f"MOLVIS_HEADLESS_GPU must be auto, 1 or 0, got {value!r}")
+    return modes[value]

@@ -7,8 +7,13 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { SearchRegular } from "@fluentui/react-icons";
-import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
-import type { Molvis } from "@molcrafts/molvis-stage";
+import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
+import {
+  commands,
+  formatShortcut,
+  type Molvis,
+  paletteCommands,
+} from "@molcrafts/molvis-stage";
 import type React from "react";
 import {
   type CSSProperties,
@@ -166,9 +171,8 @@ async function clearCache(app: Molvis | null): Promise<void> {
 
 export interface CommandPaletteProps {
   app: Molvis | null;
+  /** A structure is loaded, so it can be exported. */
   canSave: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Switch viewer mode (built-in or plugin). */
@@ -214,15 +218,11 @@ function useStoreTick(subscribe: (l: () => void) => () => void): number {
 
 function buildPaletteItems(
   app: Molvis | null,
-  canSave: boolean,
-  canUndo: boolean,
-  canRedo: boolean,
   onModeChange?: (mode: string) => void,
   onReload?: () => void,
   onReset?: () => void,
 ): PaletteItem[] {
   const items: PaletteItem[] = [];
-  const mod = getModifierName();
   // Primary plugin discovery: commands with toolbar metadata.
   // A command that opens a dialog (opensDialog) or switches a mode (label
   // shares the mode tab name) is the single palette row — do not also list
@@ -290,36 +290,35 @@ function buildPaletteItems(
     });
   }
 
+  // The app's own commands: whatever the registry offers the palette, with
+  // its shortcut, disabled while it cannot run.
+  if (app) {
+    for (const command of paletteCommands(commands, app)) {
+      const group = command.name.split(".")[0];
+      items.push({
+        id: `command:${command.name}`,
+        disabled: !command.available,
+        label: command.title,
+        detail: command.description,
+        category: group[0].toUpperCase() + group.slice(1),
+        shortcut: command.shortcut && formatShortcut(command.shortcut),
+        run: () => {
+          void Promise.resolve(app.execute(command.name, {})).catch(
+            (err: unknown) =>
+              app.events.emit("status-message", {
+                text: `${command.title} failed`,
+                detail: err instanceof Error ? err.message : String(err),
+                type: "error",
+              }),
+          );
+        },
+      });
+    }
+  }
+
   // Built-in host actions (always available).
   if (app) {
     items.push(
-      {
-        id: "builtin:save",
-        disabled: !canSave,
-        label: "Save scene",
-        detail: "Ctrl/⌘+S",
-        category: "File",
-        shortcut: `${mod}+S`,
-        run: () => app.commitScene(),
-      },
-      {
-        id: "builtin:undo",
-        disabled: !canUndo,
-        label: "Undo",
-        detail: "Ctrl/⌘+Z",
-        category: "Edit",
-        shortcut: `${mod}+Z`,
-        run: () => app.commandManager.undo(),
-      },
-      {
-        id: "builtin:redo",
-        disabled: !canRedo,
-        label: "Redo",
-        detail: "Ctrl/⌘+Shift+Z",
-        category: "Edit",
-        shortcut: `${mod}+Shift+Z`,
-        run: () => app.commandManager.redo(),
-      },
       ...builtinModes.map((mode) => ({
         id: `builtin:mode-${mode.value}`,
         label: `Mode: ${mode.label}`,
@@ -359,8 +358,6 @@ function buildPaletteItems(
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   app,
   canSave,
-  canUndo,
-  canRedo,
   open,
   onOpenChange,
   onModeChange,
@@ -401,15 +398,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const plugins = usePluginRuntimeStates();
   const allItems = useMemo(() => {
     void storeTick; // recompute when contribution stores emit
-    const items = buildPaletteItems(
-      app,
-      canSave,
-      canUndo,
-      canRedo,
-      onModeChange,
-      onReload,
-      onReset,
-    );
+    void open; // command availability (undo, save) is read on opening
+    const items = buildPaletteItems(app, onModeChange, onReload, onReset);
     items.push({
       id: "builtin:open",
       label: "Open structure…",
@@ -432,9 +422,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onReset,
     onOpenFile,
     canSave,
-    canUndo,
-    canRedo,
     storeTick,
+    open,
   ]);
 
   const filtered = useMemo(() => {

@@ -1,6 +1,8 @@
+import { toDomainUint } from "@molcrafts/molvis-core";
 import { PeriodicTable } from "@molcrafts/molvis-core/elements";
 import { Block, Frame, fillAtomicNumbers } from "@molcrafts/molvis-core/molrs";
 import { AtomColumnCarrier } from "./atom_columns";
+import { atomIdentities } from "./pipeline/atom_identity";
 import type { SceneIndex } from "./scene_index";
 import { setBondTopology } from "./utils/bond_order";
 import { logger } from "./utils/logger";
@@ -53,6 +55,27 @@ export function buildFrameFromScene(
 /**
  * Same as {@link buildFrameFromScene}, but also returns scene→dense id maps.
  */
+/**
+ * The `id` column a commit writes, so every committed atom keeps its
+ * identity (see `pipeline/atom_identity.ts`): a source atom keeps the
+ * source's identity for it; an atom added on the canvas takes its scene id
+ * when the source has no `id` column (scene ids never reuse a source row),
+ * else the next id past the source's largest.
+ */
+function committedIdentities(
+  sceneIds: readonly number[],
+  sourceAtoms: Block | undefined,
+): BigUint64Array {
+  if (!sourceAtoms?.has("id")) {
+    return toDomainUint(sceneIds);
+  }
+  const identities = atomIdentities(sourceAtoms);
+  let next = identities.reduce((max, id) => Math.max(max, id), -1) + 1;
+  return toDomainUint(
+    sceneIds.map((id) => (id < identities.length ? identities[id] : next++)),
+  );
+}
+
 export function materializeFrameFromScene(
   sceneIndex: SceneIndex,
   options: BuildFrameFromSceneOptions = {},
@@ -164,6 +187,13 @@ export function materializeFrameFromScene(
     atomBlock.set("y", y);
     atomBlock.set("z", z);
     atomBlock.set("element", elements);
+    atomBlock.set(
+      "id",
+      committedIdentities(
+        atoms.map((atom) => atom.id),
+        sourceAtoms,
+      ),
+    );
 
     frame.set("atoms", atomBlock);
   }

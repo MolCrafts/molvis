@@ -19,8 +19,10 @@ description: Place code and maintain package boundaries in the MolVis monorepo. 
    code React-free and Stage/Sketch independent.
 5. Keep command semantics in the engine. GUI, RPC, custom elements, and Python
    should invoke the same behavior rather than reconstruct it independently.
-   Carry public changes through the existing RPC catalog and Python command
-   surface when those surfaces expose the operation.
+   A by-name operation is one `CommandSpec` in `stage/src/commands/catalog/`
+   (dotted name, params schema, `run`); RPC dispatches through that registry
+   and `rpc.describe` publishes it. Carry public changes through it and the
+   Python command surface.
 6. Let Wireit own workspace build/watch ordering. Change the owning package's
    configuration rather than adding shell build warmups or utility scripts.
 7. Use [molvis-validation](../molvis-validation/SKILL.md) to select checks for

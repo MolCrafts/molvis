@@ -10,7 +10,6 @@ const SPHERE_VERTEX = `
     attribute vec4 instanceData; // x, y, z, radius
     attribute vec4 instanceColor;        // r, g, b, a
     attribute vec4 instanceStyle;        // visible, reveal highlight, pick-hidden, reserved
-    attribute vec4 instancePickingColor; // r, g, b, a (Encoded ID)
 
     // Uniforms
     uniform mat4 worldViewProjection;
@@ -23,6 +22,23 @@ const SPHERE_VERTEX = `
     varying vec4 vColor;
     varying vec4 vStyle;
     varying vec4 vPickingColor;
+
+    #ifdef PICKING
+    // Pick id = layer base (two exact 16-bit halves) + draw instance + 1,
+    // written most significant byte first; 0 stays the cleared background.
+    uniform float uPickBaseHi;
+    uniform float uPickBaseLo;
+    vec4 pickColor() {
+        uint id = ((uint(uPickBaseHi) << 16u) | uint(uPickBaseLo))
+            + uint(gl_InstanceID) + 1u;
+        return vec4(
+            float(id >> 24u),
+            float((id >> 16u) & 255u),
+            float((id >> 8u) & 255u),
+            float(id & 255u)
+        ) / 255.0;
+    }
+    #endif
     varying vec3 vSphereCenter; // View space
     varying float vSphereRadius;
     varying float vOuterRadius;
@@ -46,12 +62,21 @@ const SPHERE_VERTEX = `
         // The Quad is axis aligned in View Space (facing camera -Z)
         vec3 posView = centerView + offset;
         
+        #ifdef FAR_LOD
+        // No per-pixel depth here: put the quad at the front of its sphere
+        // or stick, so neighbours occlude it as their surfaces would.
+        posView += normalize(-centerView) * outerRadius;
+        #endif
         gl_Position = projection * vec4(posView, 1.0);
         
         vUV = uv;
         vColor = instanceColor;
         vStyle = instanceStyle;
-        vPickingColor = instancePickingColor;
+        #ifdef PICKING
+        vPickingColor = pickColor();
+        #else
+        vPickingColor = vec4(0.0);
+        #endif
         vSphereCenter = centerView;
         vSphereRadius = radius;
         vOuterRadius = outerRadius;
@@ -102,6 +127,10 @@ vec3 linearToSrgb(vec3 c) {
 
 void main() {
     if (vColor.a < 0.01) discard;
+    #ifdef GBUFFER
+    // Only opaque geometry occludes and receives occlusion.
+    if (vColor.a < 0.99) discard;
+    #endif
     // Map uv [0,1] -> [-1,1]
     vec2 coord = vUV * 2.0 - 1.0;
 
@@ -109,9 +138,13 @@ void main() {
     float radialDistance = length(radial);
     if (radialDistance > vOuterRadius) discard;
     float aa = max(fwidth(radialDistance), vSphereRadius * 0.002);
+    #ifdef FAR_LOD
+    float outlineMask = 0.0;
+    #else
     float outlineMask = outlineWidth > 0.001
         ? smoothstep(vSphereRadius - aa, vSphereRadius + aa, radialDistance)
         : 0.0;
+    #endif
     float hitRadius = outlineMask > 0.5 ? vOuterRadius : vSphereRadius;
     float normalizedR2 = dot(radial, radial) / (hitRadius * hitRadius);
     float z = sqrt(max(0.0, 1.0 - normalizedR2));
@@ -135,10 +168,14 @@ void main() {
     float ndcZ = clipZ / clipW;
     float depth = (ndcZ + 1.0) * 0.5;
 
+    // The far LOD keeps the quad's depth: without a per-pixel depth write
+    // the GPU can reject hidden fragments before shading them.
+    #ifndef FAR_LOD
     #ifdef GL_EXT_frag_depth
     gl_FragDepthEXT = depth;
     #else
     gl_FragDepth = depth;
+    #endif
     #endif
 
     // Picking Mode Output
@@ -155,6 +192,11 @@ void main() {
     // Normal Rendering
     // View-space normal consistent with P
     vec3 normal = normalize(P - vSphereCenter);
+    #ifdef GBUFFER
+    // View-space normal and depth for ambient occlusion and shadows.
+    gl_FragColor = vec4(normal, P.z);
+    return;
+    #endif
 
     // Lighting vectors in VIEW space
     vec3 L = normalize(lightDir);
@@ -163,9 +205,13 @@ void main() {
 
     // Blinn-Phong specular (more stable than reflect)
     vec3 H = normalize(L + V);
+    #ifdef FAR_LOD
+    float spec = 0.0;
+    #else
     float spec = materialSpecularPower > 0.0
         ? pow(max(dot(normal, H), 0.0), materialSpecularPower) * materialSpecular
         : materialSpecular;
+    #endif
 
     vec3 finalColor;
     if (materialShadingMode < 0.5) {
@@ -207,7 +253,6 @@ const BOND_VERTEX = `
     attribute vec4 instanceColor0; // r, g, b, a
     attribute vec4 instanceColor1; // r, g, b, a
     attribute vec4 instanceSplit;  // split offset (x)
-    attribute vec4 instancePickingColor; // r, g, b, a
 
     // Uniforms
     uniform mat4 view;
@@ -219,6 +264,23 @@ const BOND_VERTEX = `
     varying vec4 vColor0;
     varying vec4 vColor1;
     varying vec4 vPickingColor;
+
+    #ifdef PICKING
+    // Pick id = layer base (two exact 16-bit halves) + draw instance + 1,
+    // written most significant byte first; 0 stays the cleared background.
+    uniform float uPickBaseHi;
+    uniform float uPickBaseLo;
+    vec4 pickColor() {
+        uint id = ((uint(uPickBaseHi) << 16u) | uint(uPickBaseLo))
+            + uint(gl_InstanceID) + 1u;
+        return vec4(
+            float(id >> 24u),
+            float((id >> 16u) & 255u),
+            float((id >> 8u) & 255u),
+            float(id & 255u)
+        ) / 255.0;
+    }
+    #endif
     varying float vSplit;
     varying vec3 vCenterView;
     varying vec3 vDirView;
@@ -270,12 +332,21 @@ const BOND_VERTEX = `
             + right * (position.x * outerRadius * 2.0)
             + dirView * (position.y * (bondLen + outerRadius * 2.0));
 
+        #ifdef FAR_LOD
+        // No per-pixel depth here: put the quad at the front of its sphere
+        // or stick, so neighbours occlude it as their surfaces would.
+        posView += normalize(-centerView) * outerRadius;
+        #endif
         gl_Position = projection * vec4(posView, 1.0);
 
         vUV = uv;
         vColor0 = instanceColor0;
         vColor1 = instanceColor1;
-        vPickingColor = instancePickingColor;
+        #ifdef PICKING
+        vPickingColor = pickColor();
+        #else
+        vPickingColor = vec4(0.0);
+        #endif
         vSplit = instanceSplit.x;
         vCenterView = centerView;
         vDirView = dirView;
@@ -403,6 +474,9 @@ bool intersectFiniteCylinder(
 
 void main() {
     if (vColor0.a < 0.01) discard;
+    #ifdef GBUFFER
+    if (vColor0.a < 0.99 || vColor1.a < 0.99) discard;
+    #endif
     // Ray from camera (origin) through this fragment position in view space.
     vec3 D = normalize(vPosView);
     vec3 A = normalize(vDirView);
@@ -420,7 +494,11 @@ void main() {
     bool innerHit = intersectFiniteCylinder(D, A, vRadius, innerT, innerNormal, innerS);
     if (uPickingEnabled > 0.5 && !innerHit) discard;
 
+    #ifdef FAR_LOD
+    bool outlineOnly = false;
+    #else
     bool outlineOnly = outlineWidth > 0.001 && !innerHit;
+    #endif
     float bestT = innerHit ? innerT : outerT;
     vec3 bestNormal = innerHit ? innerNormal : outerNormal;
     float bestS = innerHit ? innerS : outerS;
@@ -433,10 +511,14 @@ void main() {
     float ndcZ = clipZ / clipW;
     float depth = (ndcZ + 1.0) * 0.5;
 
+    // The far LOD keeps the quad's depth: without a per-pixel depth write
+    // the GPU can reject hidden fragments before shading them.
+    #ifndef FAR_LOD
     #ifdef GL_EXT_frag_depth
     gl_FragDepthEXT = depth;
     #else
     gl_FragDepth = depth;
+    #endif
     #endif
 
     // Picking Mode Output
@@ -447,6 +529,10 @@ void main() {
 
     // Normal Rendering
     vec3 normal = normalize(bestNormal);
+    #ifdef GBUFFER
+    gl_FragColor = vec4(normal, P.z);
+    return;
+    #endif
 
     // Lighting vectors in VIEW space
     vec3 L = normalize(lightDir);
@@ -455,9 +541,13 @@ void main() {
 
     // Blinn-Phong specular
     vec3 H = normalize(L + V);
+    #ifdef FAR_LOD
+    float spec = 0.0;
+    #else
     float spec = materialSpecularPower > 0.0
         ? pow(max(dot(normal, H), 0.0), materialSpecularPower) * materialSpecular
         : materialSpecular;
+    #endif
 
     vec4 vColor = (s < vSplit) ? vColor0 : vColor1;
     vec3 finalColor;

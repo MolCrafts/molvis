@@ -1,14 +1,13 @@
 import { Field, Input, Select } from "@fluentui/react-components";
 
 import {
-  type CategoricalThemeId,
-  ELEMENT_PALETTES,
   type ElementColors,
   type ElementColorsPatch,
-  type ElementPaletteId,
+  listCategoricalThemes,
+  listElementPalettes,
+  listRepresentations,
   type Molvis,
-  REPRESENTATIONS,
-  type RepresentationId,
+  type RepresentationStyle,
   VISUAL_PRESETS,
 } from "@molcrafts/molvis-stage";
 import type React from "react";
@@ -16,13 +15,6 @@ import { useEffect, useState } from "react";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
 import { ElementColorRows } from "./ElementColorRows";
 import { BG_PRESETS } from "./scene-backgrounds";
-
-const ELEMENT_PALETTE_LABELS: Record<ElementPaletteId, string> = {
-  ovito: "OVITO",
-  cpk: "CPK",
-  vivid: "Vivid",
-  vesta: "VESTA",
-};
 
 interface StageStyleSectionProps {
   app: Molvis | null;
@@ -37,13 +29,13 @@ export const StageStyleSection: React.FC<StageStyleSectionProps> = ({
   sectionId,
 }) => {
   const { run, running } = usePipelineOperation();
-  const [reprId, setReprId] = useState<RepresentationId>(
+  const [reprId, setReprId] = useState<string>(
     () => app?.styleManager.getRepresentation().id ?? "ball-and-stick",
   );
-  const [molTheme, setMolTheme] = useState<CategoricalThemeId>(
+  const [molTheme, setMolTheme] = useState<string>(
     () => app?.getCategoricalTheme?.() ?? "tab10",
   );
-  const [elementPalette, setElementPalette] = useState<ElementPaletteId>(
+  const [elementPalette, setElementPalette] = useState<string>(
     () => app?.getElementPalette?.() ?? "ovito",
   );
   const [elementColors, setElementColors] = useState<ElementColors>(
@@ -63,7 +55,7 @@ export const StageStyleSection: React.FC<StageStyleSectionProps> = ({
     setElementColors(app.getElementColors?.() ?? {});
     setBg(app.getBackgroundColor().slice(0, 7));
 
-    const onRepr = (repr: (typeof REPRESENTATIONS)[number]) => {
+    const onRepr = (repr: RepresentationStyle) => {
       setReprId(repr.id);
     };
     const onColor = () => {
@@ -108,7 +100,9 @@ export const StageStyleSection: React.FC<StageStyleSectionProps> = ({
               appearance="underline"
               value={reprId}
               onChange={(_, { value }) => {
-                const style = REPRESENTATIONS.find((item) => item.id === value);
+                const style = listRepresentations().find(
+                  (item) => item.id === value,
+                );
                 if (style)
                   void run(() => app.setRepresentation(style.id), {
                     running: "Updating representation…",
@@ -117,7 +111,7 @@ export const StageStyleSection: React.FC<StageStyleSectionProps> = ({
                   });
               }}
             >
-              {REPRESENTATIONS.map((style) => (
+              {listRepresentations().map((style) => (
                 <option key={style.id} value={style.id}>
                   {style.name}
                 </option>
@@ -156,18 +150,20 @@ export const StageStyleSection: React.FC<StageStyleSectionProps> = ({
               appearance="underline"
               value={elementPalette}
               onChange={(_, { value }) => {
-                const id = ELEMENT_PALETTES.find((p) => p === value);
-                if (id)
-                  void run(() => app.setElementPalette(id), {
+                const palette = listElementPalettes().find(
+                  (p) => p.id === value,
+                );
+                if (palette)
+                  void run(() => app.setElementPalette(palette.id), {
                     running: "Applying element colors…",
                     success: "Element colors applied",
                     error: "Could not apply element colors",
                   });
               }}
             >
-              {ELEMENT_PALETTES.map((id) => (
-                <option key={id} value={id}>
-                  {ELEMENT_PALETTE_LABELS[id]}
+              {listElementPalettes().map((palette) => (
+                <option key={palette.id} value={palette.id}>
+                  {palette.label}
                 </option>
               ))}
             </Select>
@@ -187,11 +183,14 @@ export const StageStyleSection: React.FC<StageStyleSectionProps> = ({
               appearance="underline"
               value={molTheme}
               onChange={(_, { value }) => {
-                if (value === "tab10" || value === "ovito")
+                const theme = listCategoricalThemes().find(
+                  (t) => t.id === value,
+                );
+                if (theme)
                   void run(
                     () => {
-                      app.setCategoricalTheme(value);
-                      setMolTheme(value);
+                      app.setCategoricalTheme(theme.id);
+                      setMolTheme(theme.id);
                     },
                     {
                       running: "Applying color theme…",
@@ -201,8 +200,11 @@ export const StageStyleSection: React.FC<StageStyleSectionProps> = ({
                   );
               }}
             >
-              <option>tab10</option>
-              <option>ovito</option>
+              {listCategoricalThemes().map((theme) => (
+                <option key={theme.id} value={theme.id}>
+                  {theme.label}
+                </option>
+              ))}
             </Select>
           </Field>
           {bg && (

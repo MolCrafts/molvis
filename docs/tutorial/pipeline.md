@@ -86,6 +86,33 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
+A modifier that cannot run on the current frame is skipped, and the status bar
+says why. For example, an expression selection that names a column the frame
+lacks (`charge > 0` on a file without charges) reports the column and where it
+sits in the expression instead of selecting nothing.
+`selection.select_by_expression` over RPC returns the same message as an error.
+
+## Selection expressions
+
+Expression selections (the Select panel, **Expression select**, **Select**)
+and **Compute property** use the molrs selection language, the one molpy's
+`mp.core.Selection` uses: the same text selects the same atoms in the browser
+and in Python. Column names are the frame's own.
+
+| Expression | Selects |
+|---|---|
+| `name CA CB`, `res_name ALA GLY`, `name C*` | one of the listed values; `*` / `?` wildcards |
+| `res_id 1:10 15`, `index 0:99` | numbers or row positions, `lo:hi` inclusive |
+| `element C Cl` | species, from `element` or `atomic_number` |
+| `charge < 0`, `sqrt(x^2 + y^2) <= 3`, `name == "CA"` | comparisons of arithmetic |
+| `a and b`, `a or b`, `not a`, `( … )` | logic |
+| `within 5 of a`, `bonded a`, `byres a`, `bymol a` | neighbourhood (Å, minimum image), bonds, whole residues / molecules |
+| `$Alpha` | a selection an earlier pipeline modifier named |
+
+**Compute property** evaluates the same language to a number per atom
+(`sqrt(x^2 + y^2)`; a condition counts 1). A formula the frame cannot answer
+fails validation; it is never written as zeros.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.

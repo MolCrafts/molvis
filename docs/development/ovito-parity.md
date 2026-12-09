@@ -33,7 +33,7 @@ There is no separate Python-only modifier folder in the UI.
 | Surface | Examples |
 |---------|----------|
 | Left Analysis | RDF, MSD, histograms, cluster (with optional “add Color by Property”) |
-| Settings | SSAO / ambient occlusion and other viewport graphics |
+| Settings | Ambient occlusion, soft shadows and other viewport graphics |
 
 ## Not in MolVis
 

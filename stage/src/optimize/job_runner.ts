@@ -1,17 +1,19 @@
-import { fillAtomicNumbers } from "@molcrafts/molvis-core/molrs";
 /**
  * Worker-side optimize pipeline — pure molrs + stage geometry helpers.
  * No Babylon, no DOM, no MolvisApp.
  */
 
+import { AtomSpecies } from "@molcrafts/molvis-core";
 import {
   addHydrogens,
   Block,
+  BondPerception,
   Box,
   Cell,
   Frame,
+  fillAtomicNumbers,
 } from "@molcrafts/molvis-core/molrs";
-import { PerceiveBonds } from "../algo/perceive_bonds";
+import { shouldDrawBox } from "../io/box_presence";
 import { BOND_TYPE_SINGLE, setBondTopology } from "../utils/bond_order";
 import { safeFree } from "../utils/yield_ui";
 import {
@@ -118,6 +120,25 @@ function materializeOwned(source: Frame): Frame {
  * Full heavy pipeline for one optimize job (runs inside the worker).
  * `onProgress` is posted to the main thread for status bar + panel.
  */
+/**
+ * Bonds for a force field that needs a topology: covalent radii when the
+ * atoms carry species (an unknown element bonds as carbon), else a 1.8 Å
+ * distance cutoff; molecules a packer parked at the origin take no part,
+ * and only a drawn (real) cell is searched periodically.
+ */
+export function perceiveForceFieldBonds(frame: Frame): Frame {
+  const hasSpecies =
+    frame.has("atoms") && new AtomSpecies(frame.get("atoms")).has();
+  const perception = hasSpecies
+    ? BondPerception.covalent(1.2)
+    : BondPerception.distance(1.8);
+  try {
+    return perception.bondFrame(frame, true, "C", shouldDrawBox(frame.box));
+  } finally {
+    perception.free();
+  }
+}
+
 export async function runOptimizeJob(
   job: OptimizeJobPayload,
   onProgress?: JobProgressFn,
@@ -182,7 +203,7 @@ export async function runOptimizeJob(
       });
       let perceived: Frame | null = null;
       try {
-        perceived = PerceiveBonds.forForceField(frame);
+        perceived = perceiveForceFieldBonds(frame);
         const nBonds = perceived.has("bonds")
           ? perceived.get("bonds").nRows
           : 0;

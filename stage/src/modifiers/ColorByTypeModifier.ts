@@ -6,10 +6,21 @@
  * Thin preset over {@link ColorByPropertyModifier}; same coloring pipeline.
  */
 
-import { ColorByPropertyModifier } from "./ColorByPropertyModifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
+import {
+  ColorByPropertyModifier,
+  colorByPropertySchema,
+} from "./ColorByPropertyModifier";
 
 export class ColorByTypeModifier extends ColorByPropertyModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "color-by-type";
   static readonly NAME = "Color by Type";
+
+  override readonly schema: ModifierSchema = colorByPropertySchema({
+    columnName: "element",
+    categorical: true,
+  });
 
   constructor(id = "color-by-type-default") {
     super(id);

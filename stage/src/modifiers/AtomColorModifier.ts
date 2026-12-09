@@ -6,7 +6,13 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
-import type { ProjectParams } from "../project/params";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
+
+/** One `colors` entry: an atom row and its `#RRGGBB` color. */
+interface AtomColorEntry {
+  readonly index: number;
+  readonly color: string;
+}
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
@@ -21,6 +27,8 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
  * modifier) is kept unless this table names the row.
  */
 export class AtomColorModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "atom-colors";
   static readonly NAME = "Atom Colors";
 
   private colors = new Map<number, string>();
@@ -30,6 +38,61 @@ export class AtomColorModifier extends BaseModifier {
       id,
       AtomColorModifier.NAME,
       new Set([ModifierCapability.TransformsData]),
+    );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      colors: {
+        kind: "list",
+        label: "Colors",
+        description: "Atoms by row index with the color each is given",
+        default: [],
+        item: {
+          kind: "record",
+          label: "Atom color",
+          fields: {
+            index: {
+              kind: "number",
+              label: "Atom",
+              description: "Row index of the atom",
+              default: 0,
+              min: 0,
+              integer: true,
+            },
+            color: { kind: "color", label: "Color", default: "#FFFFFF" },
+          },
+        },
+      },
+    },
+    io: {
+      reads: [
+        `atoms.${COLOR_OVERRIDE_R}`,
+        `atoms.${COLOR_OVERRIDE_G}`,
+        `atoms.${COLOR_OVERRIDE_B}`,
+      ],
+      writes: [
+        `atoms.${COLOR_OVERRIDE_R}`,
+        `atoms.${COLOR_OVERRIDE_G}`,
+        `atoms.${COLOR_OVERRIDE_B}`,
+      ],
+      produces: [],
+    },
+  };
+
+  override params(): ParamValues {
+    return {
+      colors: [...this.colors].map(([index, color]) => ({ index, color })),
+    };
+  }
+
+  /** Replaces every assignment; a later entry for the same row wins. */
+  protected override assignParams(values: ParamValues): void {
+    this.colors = new Map(
+      (values.colors as AtomColorEntry[]).map(({ index, color }) => [
+        index,
+        color.toUpperCase(),
+      ]),
     );
   }
 
@@ -72,36 +135,6 @@ export class AtomColorModifier extends BaseModifier {
   /** Forget every assignment. */
   clear(): void {
     this.colors = new Map();
-  }
-
-  toProjectParams(): ProjectParams {
-    return { colors: [...this.colors] };
-  }
-
-  fromProjectParams(params: ProjectParams): void {
-    if (!Array.isArray(params.colors)) {
-      throw new Error(
-        "Atom Colors: colors must be an array of [index, color] pairs",
-      );
-    }
-    this.clear();
-    for (const entry of params.colors) {
-      if (
-        !Array.isArray(entry) ||
-        entry.length !== 2 ||
-        typeof entry[1] !== "string"
-      ) {
-        throw new Error(
-          "Atom Colors: each color must be an [index, color] pair",
-        );
-      }
-      this.assign([entry[0]], entry[1]);
-    }
-  }
-
-  getCacheKey(): string {
-    const entries = [...this.colors].sort((a, b) => a[0] - b[0]);
-    return `${super.getCacheKey()}:${JSON.stringify(entries)}`;
   }
 
   apply(input: Frame): Frame {

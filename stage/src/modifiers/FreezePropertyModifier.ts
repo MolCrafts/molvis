@@ -1,10 +1,12 @@
 /**
- * OVITO-style **Freeze property**: snapshot a column on first run and
- * re-apply those values on later frames (index-aligned).
+ * OVITO-style **Freeze property**: write a column on every frame as the
+ * upstream pipeline has it at the first frame (index-aligned) — whichever
+ * frame is shown first.
  */
 
 import { type Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
@@ -16,10 +18,11 @@ type Frozen =
   | { kind: "u64"; data: BigUint64Array };
 
 export class FreezePropertyModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "freeze-property";
   static readonly NAME = "Freeze property";
 
   private _column = "";
-  private _frozen: Frozen | null = null;
 
   constructor(id = "freeze-property-default") {
     super(
@@ -29,49 +32,61 @@ export class FreezePropertyModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      column: {
+        kind: "string",
+        label: "Column",
+        description:
+          "Atom column snapshotted on the first frame and written back on later ones; blank does nothing",
+        default: "",
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: ["atoms.*"],
+      produces: [],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setColumn(values.column as string);
+  }
+
   get column(): string {
     return this._column;
   }
 
   setColumn(name: string): void {
-    const t = name.trim();
-    if (t !== this._column) {
-      this._column = t;
-      this._frozen = null;
-    }
+    this._column = name.trim();
   }
 
-  clearFreeze(): void {
-    this._frozen = null;
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._column}:frozen=${this._frozen !== null}`;
-  }
-
-  apply(input: Frame, _context: PipelineContext): Frame {
+  /** Writes the column as the upstream pipeline has it at the first frame. */
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!this._column) return input;
     if (!input.has("atoms")) return input;
+    const first =
+      context.frameIndex === 0 ? input : await context.upstreamAt(0);
     const atoms = input.get("atoms");
     const n = atoms.nRows;
     if (n === 0) return input;
 
-    if (!this._frozen || frozenLength(this._frozen) !== n) {
-      const snap = snapshotColumn(atoms, this._column, n);
-      if (!snap) {
-        logger.warn(
-          `Freeze property: column "${this._column}" missing, skipping`,
-        );
-        return input;
-      }
-      this._frozen = snap;
+    const firstAtoms = first.has("atoms") ? first.get("atoms") : undefined;
+    const frozen = firstAtoms
+      ? snapshotColumn(firstAtoms, this._column, n)
+      : null;
+    if (!frozen || frozen.data.length !== n) {
+      logger.warn(
+        `Freeze property: column "${this._column}" missing on the first frame or its atom count differs, skipping`,
+      );
+      return input;
     }
 
     const result = new Frame();
     result.set("atoms", atoms);
     if (!result.has("atoms")) return input;
     const outAtoms = result.get("atoms");
-    writeFrozen(outAtoms, this._column, this._frozen);
+    writeFrozen(outAtoms, this._column, frozen);
 
     const bonds = input.has("bonds") ? input.get("bonds") : undefined;
     if (bonds) result.set("bonds", bonds);
@@ -83,10 +98,6 @@ export class FreezePropertyModifier extends BaseModifier {
     if (input.box) result.box = input.box;
     return result;
   }
-}
-
-function frozenLength(f: Frozen): number {
-  return f.data.length;
 }
 
 function snapshotColumn(

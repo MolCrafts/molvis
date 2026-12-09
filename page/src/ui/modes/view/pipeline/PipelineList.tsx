@@ -17,7 +17,7 @@ import {
   Tooltip,
   tokens,
 } from "@fluentui/react-components";
-import { DismissRegular } from "@fluentui/react-icons";
+import { DismissRegular, StopRegular } from "@fluentui/react-icons";
 import {
   DataSource,
   DrawBoxModifier,
@@ -419,6 +419,18 @@ export function PipelineList({
         <div className={styles.column2}>
           <header className={styles.row}>
             <Caption1Strong as="h3">Pipeline</Caption1Strong>
+            {pipelineOperationRunning && app && (
+              // Stays enabled while the rest is busy: it is how a long
+              // compute (a molecular surface) is stopped.
+              <Tooltip content="Stop computing" relationship="label">
+                <Button
+                  appearance="subtle"
+                  size="small"
+                  icon={<StopRegular />}
+                  onClick={() => app.modifierPipeline.cancel()}
+                />
+              </Tooltip>
+            )}
             {hasSources && (
               <PipelineAddMenu
                 busy={pipelineOperationRunning}

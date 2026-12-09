@@ -1,15 +1,17 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import type { MolvisApp } from "../app";
 import { applyWrapIfEnabled } from "../coords";
 import { EventEmitter } from "../events";
+import type { MolecularObject } from "../scene/molecular_object";
+import { logger } from "../utils/logger";
 import {
   type CompositionSource,
-  composeSources,
-} from "../system/source_composition";
-import { logger } from "../utils/logger";
-import { DataSource } from "./data_source";
-import { DrawBoxModifier } from "./draw_box";
+  composeFrames,
+  DataSource,
+  sourceFramesAt,
+} from "./data_source";
 import type { PipelineEntry } from "./entry";
+import { executionOrder } from "./execution_order";
+import { applyWiring, captureLayout, type PipelineLayout } from "./layout";
 import { MeshOverlayModifier } from "./mesh_overlay";
 import {
   type GeometryProducer,
@@ -24,13 +26,12 @@ import {
   isSelectionProducer,
   isTopologyChanging,
 } from "./nato_ids";
+import type { PipelineOutputs } from "./outputs";
+import { firstIndexWith, insertIndexFor, keepsCellOrder } from "./placement";
+import { runSteps, type StepRun } from "./run_steps";
 import { Session } from "./session";
-import {
-  createDefaultContext,
-  type FrameChangeKind,
-  type PipelineContext,
-  SelectionMask,
-} from "./types";
+import { revisionOf, StepCache } from "./step_cache";
+import type { FrameChangeKind, PipelineContext } from "./types";
 
 export interface AddModifierOptions {
   /**
@@ -65,8 +66,22 @@ export interface PipelineEventMap {
     newSourceOwnerId: string | null;
   };
   "pipeline-cleared": Record<string, never>;
+  /** An undo or redo put a recorded list back (see `restoreLayout`). */
+  "layout-restored": Record<string, never>;
   computed: { frame: Frame; context: PipelineContext };
+  /** A modifier failed validation and was skipped. Fires once per distinct
+   *  failure, not on every recompute. */
+  "modifier-invalid": { modifierId: string; name: string; errors: string[] };
 }
+
+/** One frame's evaluation: the frame and everything else it produced. */
+export interface PipelineResult {
+  readonly frame: Frame;
+  readonly outputs: PipelineOutputs;
+}
+
+/** Which memo a composed head goes to. */
+type HeadUse = "present" | "evaluate";
 
 export const PipelineEvents = {
   ENTRY_ADDED: "entry-added" as const,
@@ -75,7 +90,9 @@ export const PipelineEvents = {
   MODIFIER_SCOPE_CHANGED: "modifier-scope-changed" as const,
   MODIFIER_OWNER_CHANGED: "modifier-owner-changed" as const,
   PIPELINE_CLEARED: "pipeline-cleared" as const,
+  LAYOUT_RESTORED: "layout-restored" as const,
   COMPUTED: "computed" as const,
+  MODIFIER_INVALID: "modifier-invalid" as const,
 };
 
 /**
@@ -83,7 +100,7 @@ export const PipelineEvents = {
  * phases.
  *
  * Phase A composes every enabled {@link DataSource} into a single frame
- * (`system/source_composition.ts`). A length-1 source plus an N-frame
+ * ({@link composeSources}). A length-1 source plus an N-frame
  * trajectory compose as topology + coordinates regardless of list order.
  * Same-kind overlapping columns still later-win. List position is otherwise
  * a display concern.
@@ -98,6 +115,22 @@ export const PipelineEvents = {
  */
 export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   private entries: PipelineEntry[] = [];
+  /** Each step's last run, reused while its inputs are unchanged. */
+  private readonly stepCache = new StepCache();
+  /** Step runs of {@link evaluate}, apart from the presented frame's. */
+  private readonly evaluationCache = new StepCache();
+  /** The presenting run in flight; a newer {@link compute} aborts it. */
+  private running: AbortController | null = null;
+  /** The last composed head and what it was composed from. */
+  private _presentedOutputs: PipelineOutputs | null = null;
+
+  /** The last composed head, one for presenting and one for evaluating. */
+  private readonly lastHead: Record<
+    HeadUse,
+    { key: string; frame: Frame } | null
+  > = { present: null, evaluate: null };
+  /** Last announced validation failure per modifier id (dedupes the event). */
+  private announcedInvalid = new Map<string, string>();
   /**
    * System wrap gate after DataSource compose. When true, atom columns are
    * folded with {@link applyWrapIfEnabled} once; edge bonds use draw-time MI.
@@ -131,7 +164,9 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    */
   addSource(source: DataSource): void {
     this.assignId(source);
-    const index = this.firstDrawIndex() ?? this.entries.length;
+    const index =
+      firstIndexWith(this.entries, ModifierCapability.Draws) ??
+      this.entries.length;
     this.entries.splice(index, 0, source);
     this.emit(PipelineEvents.ENTRY_ADDED, { entry: source, index });
   }
@@ -193,43 +228,6 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     this.emit(PipelineEvents.ENTRY_ADDED, { entry: draw, index });
   }
 
-  /** Index of the first `Draws`-capability modifier, or `null` if there is none. */
-  private firstDrawIndex(): number | null {
-    return this.firstIndexWith(ModifierCapability.Draws);
-  }
-
-  /**
-   * The order around an `EndsPeriodicCell` step (Boundary) holds: every
-   * `NeedsPeriodicCell` step sits before the first one, and every
-   * `PerceivesBonds` step after the last one.
-   */
-  private keepsCellOrder(): boolean {
-    const cap = ModifierCapability;
-    const ends = this.firstIndexWith(cap.EndsPeriodicCell);
-    if (ends === null) return true;
-    const lastEnds = this.lastIndexWith(cap.EndsPeriodicCell) ?? ends;
-    const lastReader = this.lastIndexWith(cap.NeedsPeriodicCell);
-    const firstBonds = this.firstIndexWith(cap.PerceivesBonds);
-    return (
-      (lastReader === null || lastReader < ends) &&
-      (firstBonds === null || firstBonds > lastEnds)
-    );
-  }
-
-  /** Index of the first modifier with `capability`, or `null` if there is none. */
-  private firstIndexWith(capability: ModifierCapability): number | null {
-    const i = this.entries.findIndex((e) => hasCapability(e, capability));
-    return i === -1 ? null : i;
-  }
-
-  /** Index of the last modifier with `capability`, or `null` if there is none. */
-  private lastIndexWith(capability: ModifierCapability): number | null {
-    for (let i = this.entries.length - 1; i >= 0; i--) {
-      if (hasCapability(this.entries[i], capability)) return i;
-    }
-    return null;
-  }
-
   /**
    * Add a modifier to the pipeline.
    *
@@ -255,37 +253,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
   addModifier(modifier: Modifier, options?: AddModifierOptions): void {
     this.assignId(modifier);
 
-    const isTransform = modifier.capabilities.has(
-      ModifierCapability.TransformsData,
-    );
-    const isDraw = modifier.capabilities.has(ModifierCapability.Draws);
-    const isProducer = modifier.capabilities.has(
-      ModifierCapability.ProducesGeometry,
-    );
-
-    let insertIndex = this.entries.length;
-    if ((isTransform || isProducer) && !isDraw) {
-      const firstDraw = this.firstDrawIndex();
-      if (firstDraw !== null) insertIndex = firstDraw;
-    }
-    // A step that reads the periodic cell goes before the step that ends
-    // it (Replicate before Boundary), or it would tile the finite cluster.
-    if (modifier.capabilities.has(ModifierCapability.NeedsPeriodicCell)) {
-      const ends = this.firstIndexWith(ModifierCapability.EndsPeriodicCell);
-      if (ends !== null && ends < insertIndex) insertIndex = ends;
-    }
-    // Boundary goes before the step that perceives bonds, and that step
-    // after Boundary: Boundary cannot carry a bonds block.
-    if (modifier.capabilities.has(ModifierCapability.EndsPeriodicCell)) {
-      const bonds = this.firstIndexWith(ModifierCapability.PerceivesBonds);
-      if (bonds !== null && bonds < insertIndex) insertIndex = bonds;
-      const reader = this.lastIndexWith(ModifierCapability.NeedsPeriodicCell);
-      if (reader !== null && reader >= insertIndex) insertIndex = reader + 1;
-    }
-    if (modifier.capabilities.has(ModifierCapability.PerceivesBonds)) {
-      const ends = this.lastIndexWith(ModifierCapability.EndsPeriodicCell);
-      if (ends !== null && ends >= insertIndex) insertIndex = ends + 1;
-    }
+    const insertIndex = insertIndexFor(this.entries, modifier);
     this.entries.splice(insertIndex, 0, modifier);
     this.emit(PipelineEvents.ENTRY_ADDED, {
       entry: modifier,
@@ -296,6 +264,24 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       if (producesGeometry(modifier)) this.attachDraw(modifier);
       if (usesSharedDraw(modifier)) this.attachSharedDraw(modifier);
     }
+  }
+
+  /**
+   * Append `entry` under `id`, as a saved list records it: no placement by
+   * capability and no companion draw — the saved list holds the order and
+   * the companions. Ids are handles callers keep (RPC, Python), so a reopened
+   * project keeps them. Throws when `id` is empty or already in the list.
+   */
+  restoreEntry(entry: DataSource | Modifier, id: string): void {
+    if (id === "" || this.entries.some((e) => e.id === id)) {
+      throw new Error(`Pipeline: cannot restore an entry as id "${id}"`);
+    }
+    (entry as { id: string }).id = id;
+    this.entries.push(entry);
+    this.emit(PipelineEvents.ENTRY_ADDED, {
+      entry,
+      index: this.entries.length - 1,
+    });
   }
 
   /**
@@ -338,18 +324,8 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       const index = this.entries.findIndex((e) => e.id === entry.id);
       if (index >= 0) {
         this.entries.splice(index, 1);
+        this.detach(entry, index);
         removed.push(entry);
-        // Tear down side-effects (camera observers, overlays, …) before
-        // the instance is dropped from the pipeline.
-        try {
-          entry.onRemoved?.();
-        } catch {
-          /* teardown must not block remove */
-        }
-        this.emit(PipelineEvents.ENTRY_REMOVED, {
-          entry,
-          index,
-        });
       }
     }
 
@@ -370,6 +346,46 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     }
 
     return removed;
+  }
+
+  /** Forget a step that left the list and tear down its side effects. */
+  private detach(entry: PipelineEntry, index: number): void {
+    this.stepCache.forget(entry.id);
+    this.evaluationCache.forget(entry.id);
+    // Camera observers, overlays, … go before the instance leaves.
+    try {
+      entry.onRemoved?.();
+    } catch {
+      /* teardown must not block remove */
+    }
+    this.emit(PipelineEvents.ENTRY_REMOVED, { entry, index });
+  }
+
+  /** The list and each entry's wiring, for {@link restoreLayout}. */
+  layout(): PipelineLayout {
+    return captureLayout(this.entries);
+  }
+
+  /**
+   * Put the list back as `layout` recorded it: entries not in it leave (as
+   * {@link removeEntry} takes them, sources not disposed), entries missing
+   * come back as themselves, and every wiring is reset. Undo and redo of a
+   * pipeline edit.
+   */
+  restoreLayout(layout: PipelineLayout): void {
+    const kept = new Set(layout.entries);
+    const previous = new Set(this.entries);
+    this.entries.forEach((entry, index) => {
+      if (!kept.has(entry)) this.detach(entry, index);
+    });
+    this.entries = [...layout.entries];
+    applyWiring(layout);
+    this.entries.forEach((entry, index) => {
+      if (!previous.has(entry)) {
+        this.emit(PipelineEvents.ENTRY_ADDED, { entry, index });
+      }
+    });
+    this.emit(PipelineEvents.LAYOUT_RESTORED, {} as Record<string, never>);
   }
 
   /**
@@ -525,10 +541,10 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
 
     // A list already out of order (see addModifier) stays draggable, so the
     // user can mend it; a list in order is never broken by a drag.
-    const ordered = this.keepsCellOrder();
+    const ordered = keepsCellOrder(this.entries);
     const [entry] = this.entries.splice(oldIndex, 1);
     this.entries.splice(newIndex, 0, entry);
-    if (ordered && !this.keepsCellOrder()) {
+    if (ordered && !keepsCellOrder(this.entries)) {
       this.entries.splice(newIndex, 1);
       this.entries.splice(oldIndex, 0, entry);
       return false;
@@ -545,8 +561,13 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    * Phase A: compose enabled sources at `frameIndex` and apply the wrap
    * gate. Callers that need to classify the transition before draws run
    * this once and pass the result into {@link compute} as `precomposed`.
+   * Evaluations keep their own memo (`use`), so walking other frames never
+   * evicts the presented head and its cached steps.
    */
-  async composeHead(frameIndex: number): Promise<Frame> {
+  async composeHead(
+    frameIndex: number,
+    use: HeadUse = "present",
+  ): Promise<Frame> {
     const sources: CompositionSource[] = [];
     for (const s of this.sources()) {
       if (!s.enabled) continue;
@@ -558,80 +579,139 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
           s.contributedBlocks.length > 0 ? s.contributedBlocks : undefined,
       });
     }
-    const frame = await composeSources(sources, frameIndex);
-    return applyWrapIfEnabled(frame, this._wrapEnabled);
+    const frames = await sourceFramesAt(sources, frameIndex);
+    // The same source frames compose to the same frame object, so every
+    // step below keeps its cached run (see StepCache).
+    const key = JSON.stringify([
+      sources.map((s) => [s.id, s.contributedBlocks ?? null]),
+      frames.map(revisionOf),
+      this._wrapEnabled,
+    ]);
+    const last = this.lastHead[use];
+    if (last?.key === key) return last.frame;
+    const frame = applyWrapIfEnabled(
+      composeFrames(sources, frames),
+      this._wrapEnabled,
+    );
+    this.lastHead[use] = { key, frame };
+    return frame;
   }
 
   /**
-   * Compute the augment-composed frame at `frameIndex` and apply all enabled
-   * non-source modifiers in array order.
+   * Compute and present the frame at `frameIndex`: every enabled step in
+   * {@link executionOrder}, draws included. The newest call wins — starting
+   * one aborts the run in flight, which rejects with
+   * {@link PipelineCancelledError} before it paints anything more.
    *
    * Pass `precomposed` to skip a second compose when the caller already
    * ran {@link composeHead} (playback classification).
    */
   async compute(
     frameIndex: number,
-    app: MolvisApp,
+    object: MolecularObject,
     changeKind: FrameChangeKind = "full",
     precomposed?: Frame,
   ): Promise<Frame> {
-    let frame = precomposed ?? (await this.composeHead(frameIndex));
-
-    // --- Phase B: apply non-DS modifiers ---
-    // Pure TransformsData modifiers (Slice, …) always run before
-    // any Draws-capable modifier, even if the user reordered the list so a
-    // transform sits after Particles. Otherwise the visual would render
-    // un-transformed coordinates and the transform would appear broken.
-    // Relative order within each group is preserved (stable partition).
-    const context = createDefaultContext(frame, app, frameIndex, changeKind);
-    const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
-    const atomCount = atomsBlock?.nRows ?? 0;
-
-    const applyOrder = executionOrder(this.modifiers());
-
-    for (const modifier of applyOrder) {
-      if (!modifier.enabled) continue;
-
-      if (modifier.selectionScopeId !== null) {
-        const scopedMask = context.selectionCache.get(
-          modifier.selectionScopeId,
-        );
-        if (scopedMask === undefined) {
-          // The scope produced no mask this pass (disabled, or refused by
-          // its own validate). Running on whatever selection the previous
-          // modifier left would act on the wrong atoms — usually all of them.
-          logger.warn(
-            `Modifier ${modifier.name} skipped: its selection scope ${modifier.selectionScopeId} produced no selection`,
-          );
-          continue;
-        }
-        context.currentSelection = scopedMask;
-      } else {
-        context.currentSelection = SelectionMask.all(atomCount);
-      }
-
-      const validation = modifier.validate(frame, context);
-      if (!validation.valid) {
-        logger.warn(
-          `Modifier ${modifier.name} validation failed:`,
-          validation.errors,
-        );
-        continue;
-      }
-
-      // `await` covers both sync (Frame) and async (Promise<Frame>)
-      // returns — see Modifier.apply doc. Draw modifiers rely on this
-      // to flush shader-compile awaits before applySceneIndexToMeshes.
-      frame = await modifier.apply(frame, context);
-
-      if (isSelectionProducer(modifier)) {
-        context.selectionCache.set(modifier.id, context.currentSelection);
-      }
+    this.running?.abort();
+    const controller = new AbortController();
+    this.running = controller;
+    try {
+      const head = precomposed ?? (await this.composeHead(frameIndex));
+      const { frame, context } = await runSteps(
+        this.modifiers(),
+        head,
+        object,
+        {
+          frameIndex,
+          changeKind,
+          signal: controller.signal,
+          present: true,
+          cache: this.stepCache,
+          onValidated: this.onValidated,
+          before: null,
+          upstream: this.upstreamOf(object, controller.signal),
+        },
+      );
+      this._presentedOutputs = context.outputs;
+      this.emit(PipelineEvents.COMPUTED, { frame, context });
+      return frame;
+    } finally {
+      if (this.running === controller) this.running = null;
     }
-
-    this.emit(PipelineEvents.COMPUTED, { frame, context });
-    return frame;
   }
+
+  /** What the last presented run published, or `null` before the first. */
+  get presentedOutputs(): PipelineOutputs | null {
+    return this._presentedOutputs;
+  }
+
+  /**
+   * Compute the frame at `frameIndex` without presenting it: no draw step
+   * paints, no event fires, and the presented frame keeps its cached runs.
+   * What time series, cross-frame steps and analysis panels read.
+   */
+  async evaluate(
+    frameIndex: number,
+    object: MolecularObject,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<PipelineResult> {
+    return this.evaluateBefore(frameIndex, object, signal, null);
+  }
+
+  /** {@link evaluate}, stopping before `before` when given. */
+  private async evaluateBefore(
+    frameIndex: number,
+    object: MolecularObject,
+    signal: AbortSignal,
+    before: Modifier | null,
+  ): Promise<PipelineResult> {
+    const head = await this.composeHead(frameIndex, "evaluate");
+    const { frame, context } = await runSteps(this.modifiers(), head, object, {
+      frameIndex,
+      changeKind: "full",
+      signal,
+      present: false,
+      cache: this.evaluationCache,
+      onValidated: this.onValidated,
+      before,
+      upstream: this.upstreamOf(object, signal),
+    });
+    return { frame, outputs: context.outputs };
+  }
+
+  /** How a step of a run on `object` reads its upstream at another frame. */
+  private upstreamOf(
+    object: MolecularObject,
+    signal: AbortSignal,
+  ): StepRun["upstream"] {
+    return async (frameIndex, before) =>
+      (await this.evaluateBefore(frameIndex, object, signal, before)).frame;
+  }
+
+  /** Abort the run in flight; it rejects with {@link PipelineCancelledError}. */
+  cancel(): void {
+    this.running?.abort();
+  }
+
+  /** Announce a failed validation once per distinct failure. */
+  private readonly onValidated = (
+    modifier: Modifier,
+    errors: string[] | null,
+  ): void => {
+    if (errors === null) {
+      this.announcedInvalid.delete(modifier.id);
+      return;
+    }
+    const key = errors.join("\n");
+    if (this.announcedInvalid.get(modifier.id) === key) return;
+    this.announcedInvalid.set(modifier.id, key);
+    logger.warn(`Modifier ${modifier.name} validation failed:`, errors);
+    this.emit(PipelineEvents.MODIFIER_INVALID, {
+      modifierId: modifier.id,
+      name: modifier.name,
+      errors,
+    });
+  };
 
   /**
    * Clear every entry from the pipeline. Disposes each {@link DataSource} so
@@ -660,6 +740,8 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
         kept.push(entry);
         continue;
       }
+      this.stepCache.forget(entry.id);
+      this.evaluationCache.forget(entry.id);
       try {
         entry.onRemoved?.();
       } catch (err) {
@@ -681,135 +763,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       }
     }
     this.entries = kept;
+    this.announcedInvalid.clear();
     this.emit(PipelineEvents.PIPELINE_CLEARED, {} as Record<string, never>);
   }
-}
-
-/**
- * Stable execution order for pipeline modifiers.
- *
- * Two forces drive ordering:
- *
- * 1. **Capability bands** (for unrelated modifiers, preserves the legacy
- *    semantics): box providers → pure transforms → selection producers →
- *    selection-consuming transforms → draws / dual-capability.
- * 2. **Selection-scope dependencies**: a modifier whose
- *    `selectionScopeId` references a producer must run after that producer.
- *    This is the only execution dependency between modifiers (see
- *    {@link ModifierPipeline.setSelectionScope}).
- *
- * The result is a stable topological sort over `selectionScopeId` edges.
- * When several unrelated modifiers are runnable, the lowest band wins and
- * within a band the original list order is preserved.
- */
-export function executionOrder(
-  modifiers: readonly Modifier[],
-): readonly Modifier[] {
-  const byId = new Map<string, Modifier>();
-  for (const m of modifiers) byId.set(m.id, m);
-
-  const indegree = new Map<string, number>();
-  const dependents = new Map<string, string[]>();
-  for (const m of modifiers) {
-    indegree.set(m.id, 0);
-    dependents.set(m.id, []);
-  }
-  for (const m of modifiers) {
-    const scope = m.selectionScopeId;
-    if (scope !== null && byId.has(scope)) {
-      indegree.set(m.id, (indegree.get(m.id) ?? 0) + 1);
-      dependents.get(scope)?.push(m.id);
-    }
-  }
-
-  const remaining = new Set(modifiers.map((m) => m.id));
-  const ordered: Modifier[] = [];
-
-  while (remaining.size > 0) {
-    let next: Modifier | null = null;
-    let nextIndex = -1;
-    for (let i = 0; i < modifiers.length; i++) {
-      const m = modifiers[i];
-      if (!remaining.has(m.id) || (indegree.get(m.id) ?? 0) > 0) continue;
-      if (
-        next === null ||
-        bandPriority(m) < bandPriority(next) ||
-        (bandPriority(m) === bandPriority(next) && i < nextIndex)
-      ) {
-        next = m;
-        nextIndex = i;
-      }
-    }
-    if (next === null) {
-      // Invalid cyclic scope graph — fall back to list order for the rest so
-      // no modifier is silently dropped.
-      for (const m of modifiers) {
-        if (remaining.has(m.id)) ordered.push(m);
-      }
-      break;
-    }
-    ordered.push(next);
-    remaining.delete(next.id);
-    for (const dep of dependents.get(next.id) ?? []) {
-      indegree.set(dep, (indegree.get(dep) ?? 0) - 1);
-    }
-  }
-
-  return ordered;
-}
-
-function bandPriority(m: Modifier): number {
-  if (isFrameBoxProvider(m)) return 0;
-  const caps = m.capabilities;
-  const transforms = caps.has(ModifierCapability.TransformsData);
-  const draws = caps.has(ModifierCapability.Draws);
-  const consumes = caps.has(ModifierCapability.ConsumesSelection);
-  const produces = caps.has(ModifierCapability.ProducesSelection);
-
-  // Pure geometry/topology transforms run before any selection is computed so
-  // producers index the frame the user actually sees.
-  if (transforms && !draws && !consumes && !produces) return 1;
-  // Producers that only emit a mask (Expression, Type, Mask, Overlapping).
-  if (produces && !consumes && !draws) return 2;
-  // Derived producers (Select add/remove/toggle, Invert, Expand) consume an
-  // upstream mask before emitting their own; scope edges order them after it.
-  if (produces && consumes && !draws && !transforms) return 3;
-  // A geometry producer scoped to a selection (a surface of the selected
-  // atoms) runs right after selections and before any frame rewrite: its
-  // mask indexes the frame the selection saw, and a Hide or Delete would
-  // both shift those indices and drop the atoms it was asked to use.
-  if (
-    caps.has(ModifierCapability.ProducesGeometry) &&
-    consumes &&
-    !draws &&
-    m.selectionScopeId !== null
-  ) {
-    return 3.5;
-  }
-  // Consumers that rewrite the frame (Hide, Delete, Transparent, …) must see
-  // the producer's mask but still run before draws.
-  if (consumes && transforms && !draws) return 4;
-  // Geometry producers compute from the finished frame, so they run after
-  // every edit to it — and before the draws that paint what they produced.
-  if (caps.has(ModifierCapability.ProducesGeometry) && !draws) return 5;
-  // Draws and dual-capability modifiers render last.
-  return 6;
-}
-
-/** Whether `entry` is a modifier (not a source or the session) with `capability`. */
-function hasCapability(
-  entry: PipelineEntry,
-  capability: ModifierCapability,
-): boolean {
-  return (
-    !(entry instanceof DataSource) &&
-    !(entry instanceof Session) &&
-    (entry as Modifier).capabilities.has(capability)
-  );
-}
-
-function isFrameBoxProvider(modifier: Modifier): boolean {
-  return (
-    modifier instanceof DrawBoxModifier && modifier.providesFrameBox === true
-  );
 }

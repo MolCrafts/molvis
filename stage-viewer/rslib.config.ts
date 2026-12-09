@@ -1,4 +1,5 @@
-import { defineConfig } from "@rslib/core";
+import { createRequire } from "node:module";
+import { defineConfig, type LibConfig } from "@rslib/core";
 import { rspack } from "@rspack/core";
 import { nativeIconAssets } from "../rslib.native-icons";
 
@@ -29,6 +30,46 @@ const BABYLON_BANNED = [
 ] as const;
 
 const watching = process.argv.includes("--watch");
+
+const require = createRequire(import.meta.url);
+
+/**
+ * One self-contained worker file at the dist path stage's spawn module names
+ * (`new URL("./compute/worker.js", import.meta.url)` from the bundle chunks
+ * in `dist/`). rslib leaves that expression unfolded, so without these the
+ * CDN bundle's trajectory and compute workers 404. One lib item each, so the
+ * two never share chunks with each other or with the page graph.
+ */
+function workerLib(entryName: string, specifier: string): LibConfig {
+  return {
+    format: "esm",
+    bundle: true,
+    autoExternal: false,
+    autoExtension: false,
+    dts: false,
+    source: {
+      entry: { [entryName]: require.resolve(specifier) },
+      define: { "process.env.NODE_ENV": '"production"' },
+    },
+    output: {
+      target: "web",
+      filename: { js: "[name].js" },
+      cleanDistPath: false,
+      externals: [],
+    },
+    tools: {
+      rspack(config) {
+        config.optimization = {
+          ...config.optimization,
+          splitChunks: false,
+          runtimeChunk: false,
+        };
+        config.experiments = { ...config.experiments, asyncWebAssembly: true };
+        config.performance = { hints: false };
+      },
+    },
+  };
+}
 
 export default defineConfig({
   lib: [
@@ -116,5 +157,10 @@ export default defineConfig({
         },
       },
     },
+    workerLib("compute/worker", "@molcrafts/molvis-stage/compute-worker"),
+    workerLib(
+      "transport/trajectory_worker/worker",
+      "@molcrafts/molvis-stage/trajectory-worker",
+    ),
   ],
 });

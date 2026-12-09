@@ -10,6 +10,7 @@ import type { Molvis, PipelineEntry } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { RESIZE_KEYBOARD_STEP_PX } from "@/lib/layout";
 import { ModifierProperties } from "../ModifierProperties";
+import { StepSeries } from "./StepSeries";
 
 const useStyles = makeStyles({
   hr: {
@@ -132,6 +133,7 @@ export function PipelinePropertiesPane({
               app={app}
               onUpdate={onUpdate}
             />
+            {app && <StepSeries app={app} stepId={selectedModifier.id} />}
           </div>
         ) : (
           <div className={styles.empty}>

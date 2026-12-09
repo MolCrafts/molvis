@@ -1,3 +1,4 @@
+import type { SourceReference } from "@molcrafts/molvis-stage";
 import {
   decideIngest,
   inferFormatFromFilename,
@@ -206,6 +207,21 @@ export function stripStructureParamsFromLocation(
  * Fetch a remote structure and wrap it as a `File` for the standard ingress.
  * Throws on non-OK HTTP or empty body.
  */
+/**
+ * Where an opened file came from, when it can be read again: a project then
+ * saves the source by reference. A file picked or dropped in the browser has
+ * no origin and is embedded.
+ */
+export type SourceOrigin = Pick<SourceReference, "kind" | "location">;
+
+/** The origin of each downloaded file, kept with the `File` it made. */
+const origins = new WeakMap<object, SourceOrigin>();
+
+/** Where `file` was downloaded from, if it was. */
+export function originOf(file: object): SourceOrigin | undefined {
+  return origins.get(file);
+}
+
 export async function fetchStructureFile(
   url: string,
   filename: string,
@@ -236,7 +252,9 @@ export async function fetchStructureFile(
     throw new Error(`Downloaded file is empty: ${filename}`);
   }
   const type = res.headers.get("content-type") || "application/octet-stream";
-  return new File([buffer], filename, { type, lastModified: Date.now() });
+  const file = new File([buffer], filename, { type, lastModified: Date.now() });
+  origins.set(file, { kind: "url", location: url });
+  return file;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 import { Vector3 } from "@babylonjs/core";
-import { buildSubBondInstanceBuffers } from "./artist/bond_buffer";
+import { buildSubBondInstanceBuffers } from "./artist/bond_instances";
 import type { AtomMeta, BondMeta } from "./entity_source";
 import { displayBondOrder } from "./utils/bond_order";
 
@@ -56,8 +56,8 @@ interface MetaLookup<T> {
 
 /** The bond graph queries a position write needs — no mutation. */
 interface BondTopology {
-  incident(atomId: number): number[];
-  endpoints(bondId: number): [number, number] | undefined;
+  incident(atomId: number): Iterable<number>;
+  endpoints(bondId: number): ArrayLike<number> | undefined;
 }
 
 /**
@@ -141,14 +141,14 @@ export class EditPoolPositions {
    * @description
    * The render row comes from `renderIndicesForLogicalId` — after any
    * atom add/remove the edit pool's id -> row mapping is no longer the
-   * identity, so a raw id would corrupt an unrelated instance. Matrix scale
-   * (`matrix[0/5/10]`) and instance radius (`instanceData[3]`) are left
-   * untouched, so dragging never resizes an atom.
+   * identity, so a raw id would corrupt an unrelated instance. The instance
+   * radius (`instanceData[3]`) is left untouched, so dragging never resizes
+   * an atom.
    *
    * Meta is refreshed through `updateAtom` **without** a `bufferUpdates`
    * argument on purpose: passing buffer maps routes into `updateMulti`, whose
    * `markAllDirty` re-uploads the color buffers and wipes the selection
-   * highlight mid-drag. Only `matrix` and `instanceData` are marked dirty here.
+   * highlight mid-drag. Only `instanceData` is marked dirty here.
    *
    * Does not touch bonds and does not upload — batch atoms, then call
    * {@link refreshBondsAround} once, then {@link ScenePaintTick.flush} once.
@@ -168,16 +168,8 @@ export class EditPoolPositions {
     const idx = indices[0];
     if (idx === undefined) return;
 
-    const matDesc = atomState.buffers.get("matrix");
     const dataDesc = atomState.buffers.get("instanceData");
-    if (!matDesc || !dataDesc) return;
-
-    // Slots 12..14 are the translation column of the column-major instance
-    // matrix; 0/5/10 hold the scale and are deliberately skipped.
-    const m = idx * matDesc.stride;
-    matDesc.data[m + 12] = x;
-    matDesc.data[m + 13] = y;
-    matDesc.data[m + 14] = z;
+    if (!dataDesc) return;
 
     // instanceData packs (x, y, z, radius) — write xyz, keep the radius.
     const d = idx * dataDesc.stride;
@@ -185,7 +177,7 @@ export class EditPoolPositions {
     dataDesc.data[d + 1] = y;
     dataDesc.data[d + 2] = z;
 
-    atomState.markDirty("matrix", "instanceData");
+    atomState.markDirty("instanceData");
 
     this.scene.updateAtom(meshId, atomId, { position: { x, y, z } });
   }
@@ -235,7 +227,8 @@ export class EditPoolPositions {
 
     const endpoints = this.scene.topology.endpoints(bondId);
     if (!endpoints) return;
-    const [atom1, atom2] = endpoints;
+    const atom1 = endpoints[0];
+    const atom2 = endpoints[1];
     const meta1 = this.scene.metaRegistry.atoms.getMeta(atom1);
     const meta2 = this.scene.metaRegistry.atoms.getMeta(atom2);
     if (!meta1 || !meta2) return;
@@ -282,10 +275,8 @@ export class EditPoolPositions {
     );
 
     const updates = new Map<string, Float32Array>();
-    const matrix = subBuffers.get("matrix");
     const data0 = subBuffers.get("instanceData0");
     const data1 = subBuffers.get("instanceData1");
-    if (matrix) updates.set("matrix", matrix);
     if (data0) updates.set("instanceData0", data0);
     if (data1) updates.set("instanceData1", data1);
 

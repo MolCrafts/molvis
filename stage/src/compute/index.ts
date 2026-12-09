@@ -15,9 +15,8 @@
  *    `../optimize/{relax,job_runner}`. The worker entry imports these
  *    directly; the public stage barrel must not re-export them.
  *
- * Shared geometry (`../algo/neighbor_list`, `../algo/perceive_bonds`,
- * `../analysis/rdf_params`) is used by both pipeline and kernels. It is
- * small on purpose — do not invent a grab-bag chunk to "dedupe" it.
+ * Shared geometry (`../algo/neighbor_list`, `../analysis/rdf_params`) is
+ * used by both pipeline and kernels. It is small on purpose — do not invent a grab-bag chunk to "dedupe" it.
  *
  * Lazy: {@link warmComputeWorker} when the user opens Optimize / Compute.
  * Jobs run FIFO on one WASM heap.

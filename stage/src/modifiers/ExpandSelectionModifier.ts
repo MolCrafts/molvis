@@ -2,10 +2,13 @@ import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
-export type ExpandSelectionMode = "cutoff" | "bonds" | "both";
+const MODES = ["cutoff", "bonds", "both"] as const;
+
+export type ExpandSelectionMode = (typeof MODES)[number];
 
 /**
  * OVITO-style **Expand Selection**: grow the current selection by
@@ -16,6 +19,8 @@ export type ExpandSelectionMode = "cutoff" | "bonds" | "both";
  * bind `selectionScopeId` to an upstream producer.
  */
 export class ExpandSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "expand-selection";
   static readonly NAME = "Expand Selection";
 
   private _mode: ExpandSelectionMode = "cutoff";
@@ -31,6 +36,32 @@ export class ExpandSelectionModifier extends BaseModifier {
       ]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      mode: {
+        kind: "enum",
+        label: "Mode",
+        description:
+          "Grow by atoms within the cutoff, by bonded neighbours, or both",
+        options: MODES,
+        default: "cutoff",
+      },
+      cutoff: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Neighbour distance of the cutoff and both modes",
+        default: 3,
+        min: 0,
+        unit: "Å",
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z", "bonds.atomi", "bonds.atomj"],
+      writes: [],
+      produces: ["selection"],
+    },
+  };
 
   get mode(): ExpandSelectionMode {
     return this._mode;
@@ -49,14 +80,10 @@ export class ExpandSelectionModifier extends BaseModifier {
     this._cutoff = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._mode}:${this._cutoff}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) {
       context.currentSelection = SelectionMask.none(0);
-      context.selectionSet.set(this.id, context.currentSelection);
+      context.outputs.selections.set(this.id, context.currentSelection);
       return input;
     }
     const atoms = input.get("atoms");
@@ -71,7 +98,7 @@ export class ExpandSelectionModifier extends BaseModifier {
     if (selected.size === 0) {
       const empty = SelectionMask.none(n);
       context.currentSelection = empty;
-      context.selectionSet.set(this.id, empty);
+      context.outputs.selections.set(this.id, empty);
       return input;
     }
 
@@ -86,7 +113,7 @@ export class ExpandSelectionModifier extends BaseModifier {
 
     const mask = SelectionMask.fromIndices(n, [...expanded]);
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

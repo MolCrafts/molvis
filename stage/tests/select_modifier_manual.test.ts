@@ -10,12 +10,12 @@ describe("SelectModifier manual selection", () => {
   });
 
   it("is not manual for expression sources", () => {
-    const mod = new SelectModifier("Bravo", "element == 'C'");
+    const mod = new SelectModifier("Bravo", "element C");
     expect(mod.isManual).toBe(false);
   });
 
   it("setManualSelection converts expression to indices and sorts", () => {
-    const mod = new SelectModifier("Charlie", "element == 'C'");
+    const mod = new SelectModifier("Charlie", "element C");
     mod.setManualSelection([3, 1, 2], [9, 4]);
     expect(mod.isManual).toBe(true);
     expect(mod.selectionSource).toEqual([1, 2, 3]);

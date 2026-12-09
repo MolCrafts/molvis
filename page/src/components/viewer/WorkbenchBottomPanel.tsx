@@ -14,6 +14,24 @@ import {
   subscribeBottomPanelHost,
 } from "@/plugins/contributions/bottom_panel_host";
 import { usePluginBottomPanels } from "@/plugins/hooks";
+import type { PluginPanelSpec } from "@/plugins/types";
+
+/** Height of the bottom panels before the user resizes them, in pixels. */
+const BOTTOM_PANEL_HEIGHT = 220;
+
+/**
+ * Initial height of the bottom slot: the active panel's `defaultSize` (a
+ * ratio of the workbench), else a fixed height. The slot caps it at 55%.
+ */
+export function bottomPanelDefaultSize(
+  panel: Pick<PluginPanelSpec, "defaultSize"> | undefined,
+): string | number {
+  const ratio = panel?.defaultSize;
+  if (ratio === undefined || !(ratio > 0 && ratio <= 1)) {
+    return BOTTOM_PANEL_HEIGHT;
+  }
+  return `${Math.round(ratio * 100)}%`;
+}
 
 export function useWorkbenchBottomPanel() {
   const panels = usePluginBottomPanels();
@@ -47,6 +65,11 @@ const useStyles = makeStyles({
     flexDirection: "column",
     backgroundColor: tokens.colorNeutralBackground1,
   },
+  // Small tabs over a rule: the panel's content, not its title, gets the room.
+  tabs: {
+    flexShrink: 0,
+    borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+  },
   pane: { minHeight: 0, flexGrow: 1, overflow: "auto" },
 });
 export function WorkbenchBottomPanel({
@@ -61,6 +84,8 @@ export function WorkbenchBottomPanel({
   return (
     <div className={styles.area}>
       <TabList
+        className={styles.tabs}
+        size="small"
         aria-label="Bottom panels"
         selectedValue={state.active?.id}
         onTabSelect={(_, { value }) => state.select(String(value))}

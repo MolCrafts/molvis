@@ -7,9 +7,9 @@
  * This module is **host-safe**: no stage runtime imports, so the extension
  * host bundle and unit tests can load it without pulling Babylon/WASM.
  *
- * `FileFormat` / `LoadMode` must stay equal to stage's unions
+ * `FileFormat` / `LoadMode` must stay equal to stage's types
  * (`stage/src/io/formats.ts`, `stage/src/io/index.ts`). Runtime format
- * inference still uses `@molcrafts/molvis-stage/io/formats` (`FILE_FORMAT_REGISTRY`).
+ * inference still uses `@molcrafts/molvis-stage/io/formats` (`listFileFormats()`).
  */
 
 /**
@@ -25,24 +25,11 @@ export const PAGE_SURFACES = ["full", "preview", "canvas"] as const;
 export type PageSurface = (typeof PAGE_SURFACES)[number];
 
 /**
- * Molecular file format ids.
+ * Molecular file format id: a built-in (`"pdb"`, `"xyz"`, …) or a format a
+ * webview plugin registered.
  * @see stage/src/io/formats.ts `FileFormat` — keep in lockstep.
  */
-export type FileFormat =
-  | "pdb"
-  | "xyz"
-  | "cif"
-  | "lammps"
-  | "lammps-dump"
-  | "sdf"
-  | "dcd"
-  | "cube"
-  | "chgcar"
-  | "gro"
-  | "mol2"
-  | "poscar"
-  | "trr"
-  | "xtc";
+export type FileFormat = string;
 
 /**
  * How a `loadFile` combines with the scene already in the webview.

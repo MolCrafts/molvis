@@ -6,6 +6,8 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
+import { STYLE_CATEGORICAL } from "../pipeline/step_cache";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
@@ -26,6 +28,68 @@ export interface ColorByPropertyConfig {
 }
 
 /**
+ * The parameters of Color by Property, starting at `defaults` (Color by
+ * Type starts on the categorical `element` column). A manual range is
+ * `autoRange: false` with `rangeMin` / `rangeMax`; under `autoRange` those
+ * keep the last manual range.
+ */
+export function colorByPropertySchema(defaults: {
+  columnName: string;
+  categorical: boolean;
+}): ModifierSchema {
+  return {
+    params: {
+      columnName: {
+        kind: "string",
+        label: "Column",
+        description: "Atom column to color by; blank colors nothing",
+        default: defaults.columnName,
+      },
+      autoRange: {
+        kind: "boolean",
+        label: "Automatic range",
+        description: "Map the column's own min..max onto the color ramp",
+        default: true,
+      },
+      rangeMin: {
+        kind: "number",
+        label: "Range min",
+        description: "Value at the start of the ramp when the range is manual",
+        default: 0,
+      },
+      rangeMax: {
+        kind: "number",
+        label: "Range max",
+        description: "Value at the end of the ramp when the range is manual",
+        default: 1,
+      },
+      clampOutOfRange: {
+        kind: "boolean",
+        label: "Clamp out-of-range",
+        description: "Clamp values outside the range to its end colors",
+        default: true,
+      },
+      categorical: {
+        kind: "boolean",
+        label: "Categorical",
+        description:
+          "One color per distinct value of a numeric column (string columns always are)",
+        default: defaults.categorical,
+      },
+    },
+    io: {
+      reads: ["atoms.*", STYLE_CATEGORICAL],
+      writes: [
+        `atoms.${COLOR_OVERRIDE_R}`,
+        `atoms.${COLOR_OVERRIDE_G}`,
+        `atoms.${COLOR_OVERRIDE_B}`,
+      ],
+      produces: [],
+    },
+  };
+}
+
+/**
  * ColorByPropertyModifier — colors atoms by any per-atom column.
  *
  * Numeric columns → fixed viridis ramp via `ColorMap.sample(t)`
@@ -34,12 +98,16 @@ export interface ColorByPropertyConfig {
  * Injects __color_r/g/b Float64Array columns into the output Frame.
  */
 export class ColorByPropertyModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "color-by-property";
   private _config: ColorByPropertyConfig = {
     columnName: "",
     range: null,
     clampOutOfRange: true,
     categorical: false,
   };
+  /** The last manual range, kept while the range is automatic. */
+  private manualRange = { min: 0, max: 1 };
 
   /** Detected min/max — populated by inspect(), exposed for UI display. */
   public detectedRange: { min: number; max: number } | null = null;
@@ -55,6 +123,41 @@ export class ColorByPropertyModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = colorByPropertySchema({
+    columnName: "",
+    categorical: false,
+  });
+
+  override params(): ParamValues {
+    return {
+      columnName: this.columnName,
+      autoRange: this.range === null,
+      rangeMin: this.manualRange.min,
+      rangeMax: this.manualRange.max,
+      clampOutOfRange: this.clampOutOfRange,
+      categorical: this.categorical,
+    };
+  }
+
+  protected override checkParams(values: ParamValues): string[] {
+    const min = values.rangeMin as number;
+    const max = values.rangeMax as number;
+    return !values.autoRange && min > max
+      ? [`rangeMin: ${min} exceeds rangeMax ${max}`]
+      : [];
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.manualRange = {
+      min: values.rangeMin as number,
+      max: values.rangeMax as number,
+    };
+    this.columnName = values.columnName as string;
+    this.range = values.autoRange ? null : this.manualRange;
+    this.clampOutOfRange = values.clampOutOfRange as boolean;
+    this.categorical = values.categorical as boolean;
+  }
+
   get columnName(): string {
     return this._config.columnName;
   }
@@ -66,7 +169,8 @@ export class ColorByPropertyModifier extends BaseModifier {
     return this._config.range;
   }
   set range(v: { min: number; max: number } | null) {
-    this._config.range = v;
+    this._config.range = v && { ...v };
+    if (v) this.manualRange = { ...v };
   }
 
   get clampOutOfRange(): boolean {
@@ -81,12 +185,6 @@ export class ColorByPropertyModifier extends BaseModifier {
   }
   set categorical(v: boolean) {
     this._config.categorical = v;
-  }
-
-  getCacheKey(): string {
-    const r = this._config.range;
-    const rangeStr = r ? `${r.min}:${r.max}` : "auto";
-    return `${super.getCacheKey()}:${this._config.columnName}:${rangeStr}:${this._config.clampOutOfRange}:cat=${this._config.categorical}`;
   }
 
   /**
@@ -171,7 +269,8 @@ export class ColorByPropertyModifier extends BaseModifier {
       // Optional: a context built without an app (tests, headless frame
       // conversion) falls back to the stock canvas rather than throwing.
       const lookup = buildCategoricalColorLookup(keys, {
-        strategy: context.app?.styleManager?.getCategoricalStrategy(),
+        strategy:
+          context.object?.services?.styleManager?.getCategoricalStrategy(),
       });
       for (let i = 0; i < atomCount; i++) {
         const rgb = lookup.get(keys[i]);

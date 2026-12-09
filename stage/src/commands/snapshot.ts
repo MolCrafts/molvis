@@ -6,9 +6,12 @@ import {
 } from "@molcrafts/molvis-core/image-crop";
 import type { MolvisApp } from "../app";
 import { createLogger } from "../utils/logger";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 const logger = createLogger("snapshot");
+
+/** Most jittered renders a snapshot averages per pixel. */
+export const MAX_SNAPSHOT_SAMPLES = 256;
 
 /** How long a capture waits for pending shaders before taking the frame. */
 export const SCENE_READY_TIMEOUT_MS = 5000;
@@ -77,11 +80,19 @@ export interface SnapshotOptions {
   axes?: boolean;
   /** Crop to the content with this margin in output pixels (default: no crop). */
   cropMargin?: number;
+  /**
+   * Jittered renders averaged per pixel in an offscreen capture:
+   * anti-aliasing and converged occlusion (default: 4, or 16 with ambient
+   * occlusion or shadows on).
+   */
+  samples?: number;
 }
 
 /** Validated {@link SnapshotOptions}. */
 export interface ResolvedSnapshot {
   scale: number;
+  /** Null: the capture's default. */
+  samples: number | null;
   transparent: boolean;
   axes: boolean;
   cropMargin: number | null;
@@ -106,6 +117,18 @@ export function resolveSnapshotOptions(args: unknown): ResolvedSnapshot {
     }
     return value;
   };
+  const samples = raw.samples ?? null;
+  if (
+    samples !== null &&
+    (typeof samples !== "number" ||
+      !Number.isInteger(samples) ||
+      samples < 1 ||
+      samples > MAX_SNAPSHOT_SAMPLES)
+  ) {
+    throw new Error(
+      `snapshot samples must be an integer from 1 to ${MAX_SNAPSHOT_SAMPLES}`,
+    );
+  }
   const cropMargin = raw.cropMargin ?? null;
   // The crop scans the alpha channel, so a cropped capture is transparent.
   if (cropMargin !== null && raw.transparent === false) {
@@ -121,12 +144,18 @@ export function resolveSnapshotOptions(args: unknown): ResolvedSnapshot {
   ) {
     throw new Error("snapshot cropMargin must be a non-negative integer");
   }
-  if (axes && (scale !== 1 || transparent)) {
+  if (axes && (scale !== 1 || transparent || samples !== null)) {
     throw new Error(
-      "snapshot axes are drawn only in a scale-1 opaque uncropped capture; pass axes: false",
+      "snapshot axes are drawn only in a scale-1 opaque single-sample copy of the canvas; pass axes: false",
     );
   }
-  return { scale, transparent, axes, cropMargin: cropMargin as number | null };
+  return {
+    scale,
+    samples: samples as number | null,
+    transparent,
+    axes,
+    cropMargin: cropMargin as number | null,
+  };
 }
 
 /** A snapshot: the PNG, and where a crop took it from in the full render. */
@@ -149,7 +178,6 @@ export interface SnapshotResult {
  * content. The result says which rectangle the crop kept, so a canvas point
  * `(x, y)` lands at `(x·scale − crop.x, y·scale − crop.y)` in the PNG.
  */
-@command("take_snapshot")
 export class TakeSnapshotCommand extends Command<SnapshotResult> {
   private readonly options: ResolvedSnapshot;
 
@@ -163,7 +191,7 @@ export class TakeSnapshotCommand extends Command<SnapshotResult> {
     const camera = scene.activeCamera;
     if (!camera) throw new Error("No active camera");
     const engine = scene.getEngine();
-    const { scale, transparent, axes, cropMargin } = this.options;
+    const { scale, samples, transparent, axes, cropMargin } = this.options;
     // Shaders compile in parallel: a mesh whose material is still compiling
     // (a new surface or cell colour) is skipped by the frame we would copy.
     await waitForSceneReady(scene);
@@ -182,6 +210,7 @@ export class TakeSnapshotCommand extends Command<SnapshotResult> {
     const full = await this.app.screenshot({
       width,
       height,
+      samples: samples ?? undefined,
       transparentBackground: transparent,
       format: "png",
     });

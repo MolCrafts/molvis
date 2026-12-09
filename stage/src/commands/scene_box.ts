@@ -128,6 +128,6 @@ function showSceneBox(app: MolvisApp, box: Box | undefined): void {
   if (!app.styleManager.getShowBox()) return;
   // The cell draws it in its own edge style (thickness, colour) and
   // remembers it, so its next position-only run compares against this.
-  if (cell) cell.drawOutsidePipeline(app, box);
+  if (cell) cell.drawOutsidePipeline(app.primary, box);
   else app.artist.drawBox(shouldDrawBox(box) ? box : undefined);
 }

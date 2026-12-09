@@ -2,6 +2,8 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { DrawBoxModifier } from "../../src/pipeline/draw_box";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
+import { ParamError } from "../../src/pipeline/param_schema";
 import type { PipelineContext } from "../../src/pipeline/types";
 
 function makePeriodicFrame(): Frame {
@@ -20,18 +22,17 @@ function makePeriodicFrame(): Frame {
 }
 
 function testContext(showBox = true): PipelineContext {
-  const app = {
-    styleManager: { getShowBox: () => showBox },
+  const object = {
+    services: { styleManager: { getShowBox: () => showBox } },
     artist: { drawBox: () => {} },
-  } as unknown as PipelineContext["app"];
+  } as unknown as PipelineContext["object"];
   return {
-    selectionSet: new Map(),
     currentSelection: undefined as never,
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    app,
+    outputs: new PipelineOutputs(),
+    signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
+    object,
     changeKind: "full",
   } as unknown as PipelineContext;
 }
@@ -110,25 +111,25 @@ describe("DrawBoxModifier", () => {
   it("draws the edges in a chosen colour and thickness, set like any params", () => {
     const drawn: unknown[] = [];
     const ctx = testContext();
-    (ctx.app as unknown as { artist: unknown }).artist = {
+    (ctx.object as unknown as { artist: unknown }).artist = {
       drawBox: (_box: unknown, style: unknown) => drawn.push(style),
     };
     const mod = new DrawBoxModifier();
-    mod.fromProjectParams({ color: "#333333", thicknessScale: 0.4 });
+    mod.setParams({ color: "#333333", thicknessScale: 0.4 });
     mod.apply(makePeriodicFrame(), ctx);
     expect(drawn).toEqual([{ thicknessScale: 0.4, color: "#333333" }]);
-    expect(mod.toProjectParams()).toEqual({
-      thicknessScale: 0.4,
-      color: "#333333",
-    });
+    expect(mod.params()).toEqual({ thicknessScale: 0.4, color: "#333333" });
 
-    // Invalid values keep the current ones; null returns to the theme.
-    mod.fromProjectParams({ color: "black", thicknessScale: -1 });
-    expect(mod.toProjectParams()).toEqual({
-      thicknessScale: 0.4,
-      color: "#333333",
-    });
-    mod.fromProjectParams({ color: null });
+    // A strict patch with an invalid field is refused whole…
+    expect(() => mod.setParams({ color: "black", thicknessScale: -1 })).toThrow(
+      ParamError,
+    );
+    // …a saved one keeps the current value of each invalid field.
+    expect(
+      mod.restoreParams({ color: "black", thicknessScale: 2 }),
+    ).toHaveLength(1);
+    expect(mod.params()).toEqual({ thicknessScale: 2, color: "#333333" });
+    mod.setParams({ color: null });
     expect(mod.color).toBeNull();
     expect(() => {
       mod.color = "dark";

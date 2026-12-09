@@ -302,3 +302,48 @@ describe("buildFrameFromScene", () => {
     expect(charge?.[2]).toBeCloseTo(-0.834, 6);
   });
 });
+
+describe("commit atom identity", () => {
+  /** Survivors 0 and 2 of a three-atom source, plus canvas atom 3. */
+  function editedScene(): SceneIndex {
+    const atoms = new AtomSource();
+    for (const id of [0, 2, 3]) {
+      atoms.setEdit(id, {
+        type: "atom",
+        atomId: id,
+        element: "C",
+        position: { x: id, y: 0, z: 0 },
+      });
+    }
+    return mockSceneIndex(atoms, new BondSource());
+  }
+
+  function ids(frame: Frame): number[] {
+    return Array.from(frame.get("atoms").copy("id") as BigUint64Array, Number);
+  }
+
+  it("writes each atom's scene id when the source has no id column", () => {
+    const sourceFrame = chargedSourceFrame(
+      ["C", "C", "C"],
+      [0, 0, 0],
+      [1, 1, 1],
+    );
+    const out = materializeFrameFromScene(editedScene(), {
+      sourceFrame,
+    }).frame;
+    expect(ids(out)).toEqual([0, 2, 3]);
+  });
+
+  it("keeps the source's ids and gives an added atom a fresh one", () => {
+    const sourceFrame = chargedSourceFrame(
+      ["C", "C", "C"],
+      [0, 0, 0],
+      [1, 1, 1],
+    );
+    sourceFrame.get("atoms").set("id", toDomainUint([10, 11, 12]));
+    const out = materializeFrameFromScene(editedScene(), {
+      sourceFrame,
+    }).frame;
+    expect(ids(out)).toEqual([10, 12, 13]);
+  });
+});

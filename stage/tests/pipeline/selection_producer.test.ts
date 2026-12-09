@@ -9,9 +9,7 @@ import { isSelectionProducer } from "../../src/pipeline/nato_ids";
 describe("isSelectionProducer", () => {
   it("recognizes Expression Select, Invert, Expand, Select Type", () => {
     expect(
-      isSelectionProducer(
-        new ExpressionSelectionModifier("a", "element == 'C'"),
-      ),
+      isSelectionProducer(new ExpressionSelectionModifier("a", "element C")),
     ).toBe(true);
     expect(isSelectionProducer(new InvertSelectionModifier("b"))).toBe(true);
     expect(isSelectionProducer(new ExpandSelectionModifier("c"))).toBe(true);

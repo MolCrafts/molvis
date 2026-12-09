@@ -94,7 +94,7 @@ describe("SceneIndex topology lifetime", () => {
    * The draw order is the pipeline's, not the layers'. Bonds auto-attach
    * ahead of Particles today, so the bond layer registers first — if the atom
    * layer owns the topology reset, it wipes the edges that were just built and
-   * `getBondsForAtom` answers empty for every atom (deleting an atom then
+   * `incident` answers empty for every atom (deleting an atom then
    * leaves its bonds on the canvas).
    */
   it("keeps bond edges when the bond layer registers before the atom layer", () => {
@@ -112,8 +112,8 @@ describe("SceneIndex topology lifetime", () => {
       buffers: new Map(),
     });
 
-    expect([...index.topology.getBondsForAtom(1)].sort()).toEqual([0, 1]);
-    expect([...index.topology.getBondsForAtom(0)]).toEqual([0]);
+    expect([...index.topology.incident(1)].sort()).toEqual([0, 1]);
+    expect([...index.topology.incident(0)]).toEqual([0]);
   });
 });
 
@@ -157,5 +157,32 @@ describe("SceneIndex render identity", () => {
     expect(index.getMeta(8, 2)).toMatchObject({ bondId: 1 });
     expect(index.getMeta(8, 3)).toMatchObject({ bondId: 1 });
     expect(index.getSelectionKeysForBond(2)).toEqual([]);
+  });
+});
+
+describe("SceneIndex topology", () => {
+  it("moves a re-registered bond id off its old atoms", () => {
+    const index = new SceneIndex();
+    index.topology.addBond(7, 1, 2);
+    index.topology.addBond(7, 3, 4);
+    expect(Array.from(index.topology.incident(1))).toEqual([]);
+    expect(Array.from(index.topology.incident(3))).toEqual([7]);
+    expect(Array.from(index.topology.endpoints(7) ?? [])).toEqual([3, 4]);
+    expect(index.topology.nBonds).toBe(1);
+  });
+
+  it("keeps every other id when an atom leaves", () => {
+    const index = new SceneIndex();
+    index.topology.addAtoms(Uint32Array.of(10, 20, 30));
+    index.topology.addBonds(
+      Uint32Array.of(0, 1),
+      Uint32Array.of(10, 20),
+      Uint32Array.of(20, 30),
+    );
+    expect(Array.from(index.topology.removeAtom(20))).toEqual([0, 1]);
+    expect(index.topology.nAtoms).toBe(2);
+    expect(index.topology.degree(30)).toBe(0);
+    index.clear();
+    expect(index.topology.nAtoms).toBe(0);
   });
 });

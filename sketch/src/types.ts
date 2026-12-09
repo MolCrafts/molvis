@@ -54,7 +54,8 @@ export type TopologyAtom = Omit<Atom2D, "x" | "y"> & { x?: number; y?: number };
 
 /**
  * A sketch document whose coordinates may be missing. When any atom lacks a
- * finite `x`/`y`, `MoleculeLayout.place` lays out every atom from the graph.
+ * finite `x`/`y`, `MoleculeGraph.completeTopology` lays out every atom from
+ * the graph.
  */
 export interface SketchTopology {
   atoms: TopologyAtom[];

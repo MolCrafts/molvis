@@ -17,6 +17,7 @@ Plugins extend **domains**. UI for a domain is registered **with that domain**
 | `panels` | workbench | bottom panel tab (`register({ position: "bottom", … })`) |
 | `overlays` | scene decoration | — |
 | `settings` | plugin prefs | Settings section for *this* plugin |
+| `project` | state saved in project files | — |
 | `rpc` | JSON-RPC | — |
 
 When a plugin contributes a bottom panel, **Open bottom panel** appears in the
@@ -26,8 +27,8 @@ plugin's local state.
 
 Official scaffold (folders per domain) is the
 [molvis-plugin-template](https://github.com/MolCrafts/molvis-plugin-template)
-CLI. The package name is `molvis-plugin`; it is not on npm until that repo
-is published — until then run the CLI from a checkout, or copy `template/`.
+CLI. It is published to npm as `molvis-plugin` and run with
+`npx molvis-plugin create`.
 
 Official **collection** (meta + per-plugin packages, e.g. LAMMPS eq input):
 [MolCrafts/molvis-plugins-official](https://github.com/MolCrafts/molvis-plugins-official).
@@ -70,6 +71,15 @@ api.settings.registerSection({
 
 api.overlays.add(overlay);
 api.rpc.registerMethod("ping", () => "pong");
+
+// Saved in `.molvis.json` projects under `plugins["plugin.<id>.notes"]`.
+// `restore` runs after the scene is rebuilt; it gets `undefined` when the
+// project holds nothing for this id.
+api.project.register({
+  id: "notes",
+  save: () => store.toJSON(),
+  restore: (state) => store.replace(state ?? []),
+});
 ```
 
 ## Install
@@ -125,11 +135,18 @@ CDN/release URLs. Users install the **repo**, not this file’s path.
   "id": "com.example.my-plugin",
   "name": "My Plugin",
   "version": "0.2.0",
-  "molvis": ">=0.4.0",
+  "molvis": "^0.4.0",
   "entry": "dist/plugin.js"
 }
 ```
 
+- **`molvis`** is required: the semver range of host versions the plugin
+  supports, starting on the interface line it was built for. Before 1.0 each
+  minor release is its own plugin interface (0.4 moved host modules onto a
+  global and removed the SDK's controls), so state `^0.4.0`, not `>=0.2.0`.
+  The host refuses a plugin whose range does not include its own version,
+  whose lowest admitted version is on another interface line, or that states
+  none, naming both versions in the error.
 - **Local serve:** `entry` stays `dist/plugin.js` next to the repo-root manifest
   (or serve `dist/` and use a local manifest there).
 - **Release packaging** (inline in the repo's `release.yml`): copies `dist/`
@@ -138,15 +155,23 @@ CDN/release URLs. Users install the **repo**, not this file’s path.
   non-rewritten manifest still loads. The template's `release.yml` already
   does this rewrite.
 
-### Multi-chunk
+### One module
 
-Host recursively rewrites **relative** imports under the entry URL into blob
-modules. Everything in `pluginExternals` must stay external (see Build rules).
-Workers for pyodide-kernel must sit next to `plugin.js` on the same Release.
+The host fetches `entry` and imports that file unchanged. A plugin is
+therefore **one ES module**: build it with
+`performance.chunkSplit.strategy: "all-in-one"` (no relative chunk imports)
+and with `pluginExternals` (no bare host imports — see Build rules). The
+import error names both rules when a bundle breaks one. Non-module assets
+(workers, wheels) sit next to `plugin.js` on the same Release; the module
+body finds them through `globalThis.__MOLVIS_PLUGIN_ENTRY__`, the entry's
+network URL while the body runs.
 ## Build rules
 
-Every module the host injects must be **external** in your bundle. Do not
-retype the list — import it:
+Every module the host shares must be **external** in your bundle. Do not
+retype the list — import it. Each entry is a `var` external reading
+`globalThis.__MOLVIS_PLUGIN_HOST_MODULES__["<specifier>"]` (`PLUGIN_HOST_GLOBAL`),
+where the host publishes its copy before importing the plugin; the `var`
+prefix overrides any `externalsType` in your config.
 
 ```ts
 // rsbuild.config.ts — import the externals subpath so Node does not
@@ -167,11 +192,11 @@ and `@molcrafts/molplot`.
 Both directions of a mismatch break something, which is why the list is code
 rather than prose:
 
-- **externalized but not injected** → the bare specifier fails at runtime.
-- **injected but not externalized** → a second copy of React/molrs/WASM, with
+- **externalized but not published** → the bundle reads `undefined`.
+- **published but not externalized** → a second copy of React/molrs/WASM, with
   class identities that are not `===` the host's.
 
-The host's inject map (`page/src/plugins/host_shared.ts`) is checked against
+The host's publish map (`page/src/plugins/host_shared.ts`) is checked against
 this list with `satisfies` at compile time, so the two cannot drift apart
 silently.
 
@@ -181,13 +206,11 @@ Declare `@fluentui/react-components` 9.75.3 as a peer. The loader resolves that 
 
 Scaffold from
 [molvis-plugin-template](https://github.com/MolCrafts/molvis-plugin-template)
-(Clack UI). The published command is `npx molvis-plugin create` once that
-package is on npm; until then:
+(Clack UI). The package is on npm as `molvis-plugin`:
 
 ```bash
-# from a checkout of molvis-plugin-template
-node bin/molvis-plugin.mjs create my-plugin
-node bin/molvis-plugin.mjs create my-plugin --id com.acme.demo --name "Acme Demo" -y
+npx molvis-plugin create my-plugin
+npx molvis-plugin create my-plugin --id com.acme.demo --name "Acme Demo" -y
 ```
 
 Import from the SDK package:

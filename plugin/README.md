@@ -13,8 +13,7 @@ Prefer the scoped spelling: it is the package the host injects.
 
 Scaffold a new plugin from
 [molvis-plugin-template](https://github.com/MolCrafts/molvis-plugin-template)
-(`npx molvis-plugin create` once that CLI is on npm; until then run
-`node bin/molvis-plugin.mjs create` from a checkout).
+(`npx molvis-plugin create`; the CLI is on npm as `molvis-plugin`).
 
 ## Exports
 

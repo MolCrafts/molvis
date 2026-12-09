@@ -3,15 +3,18 @@ import type { PageSurface } from "../../protocol";
 /**
  * Mount options handed to the page before its bundle runs.
  *
- * Only `surface` today. It has to arrive this way rather than on `init`: a
- * panel that wants chrome off needs it at first paint, and `init` cannot land
- * before the shell has mounted and posted `ready` — the page would paint full
- * chrome and then collapse. `init.surface` stays the run-time channel.
+ * `surface` has to arrive this way rather than on `init`: a panel that wants
+ * chrome off needs it at first paint, and `init` cannot land before the shell
+ * has mounted and posted `ready` — the page would paint full chrome and then
+ * collapse. `init.surface` stays the run-time channel. `plugins` is read when
+ * the page mounts, like the web page's `?plugins=`.
  *
  * Free of `vscode` imports so the unit lane can load it.
  */
 export interface PageMountInject {
   surface?: PageSurface;
+  /** Plugin sources (`molvis.plugins`), restored beside Settings installs. */
+  plugins?: string[];
 }
 
 /**

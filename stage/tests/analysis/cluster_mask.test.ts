@@ -7,9 +7,9 @@ import {
   readClusterMask,
   summarizeClusterMask,
 } from "../../src/analysis/cluster_mask";
-import type { MolvisApp } from "../../src/app";
 import { ClusterModifier } from "../../src/modifiers/ClusterModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 import "../setup_wasm";
 
 function twoClusterFrame(): Frame {
@@ -60,7 +60,10 @@ describe("cluster_mask", () => {
     const mod = new ClusterModifier("c1", 2);
     mod.setRMax(2.0);
     mod.setColorScene(false);
-    const out = mod.apply(frame, createDefaultContext(frame, {} as MolvisApp));
+    const out = mod.apply(
+      frame,
+      createDefaultContext(frame, {} as MolecularObject),
+    );
     expect(mod.columnName).toBe("cluster_2");
     const mask = out.get("atoms").view("cluster_2") as Int32Array;
     expect(mask).toBeTruthy();

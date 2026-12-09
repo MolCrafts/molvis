@@ -18,6 +18,7 @@ import {
   Mesh,
   type Scene,
   ShaderMaterial,
+  type TransformNode,
   VertexData,
 } from "@babylonjs/core";
 import { logger } from "../../utils/logger";
@@ -50,9 +51,17 @@ export class VolumeCloudRenderer {
   private readonly suffix: string;
   private mesh: Mesh | null = null;
 
-  constructor(scene: Scene, namespace = "") {
+  /** Node the cloud mesh hangs under (the owning object's transform). */
+  private readonly parent: TransformNode | null;
+
+  constructor(
+    scene: Scene,
+    namespace = "",
+    parent: TransformNode | null = null,
+  ) {
     this.scene = scene;
     this.suffix = namespace ? `#${namespace}` : "";
+    this.parent = parent;
   }
 
   get hasData(): boolean {
@@ -169,6 +178,7 @@ export class VolumeCloudRenderer {
     }
 
     const mesh = new Mesh(`${CLOUD_MESH_NAME}${this.suffix}`, this.scene);
+    mesh.parent = this.parent;
     const vd = new VertexData();
     vd.positions = positions;
     vd.colors = colors;

@@ -62,18 +62,21 @@ function sceneApp(cell?: DrawBoxModifier, headEdgeValue?: number) {
   const system = new System();
   system.trajectory = new Trajectory([boxedFrame(headEdgeValue)]);
   const drawn: Drawn[] = [];
+  const styleManager = { getShowBox: () => true };
+  const artist = {
+    drawBox(
+      box: Box | undefined,
+      options?: { thicknessScale?: number; color?: string },
+    ) {
+      drawn.push({ edge: edgeOf(box), ...options });
+    },
+  };
   const app = {
     system,
     modifierPipeline: { modifiers: () => (cell ? [cell] : []) },
-    styleManager: { getShowBox: () => true },
-    artist: {
-      drawBox(
-        box: Box | undefined,
-        options?: { thicknessScale?: number; color?: string },
-      ) {
-        drawn.push({ edge: edgeOf(box), ...options });
-      },
-    },
+    styleManager,
+    artist,
+    primary: { system, artist, services: { styleManager } },
   } as unknown as MolvisApp;
   return { app, system, drawn };
 }
@@ -82,7 +85,7 @@ function context(
   app: MolvisApp,
   changeKind: "full" | "position",
 ): PipelineContext {
-  return { app, changeKind } as unknown as PipelineContext;
+  return { object: app.primary, changeKind } as unknown as PipelineContext;
 }
 
 describe("discard after a scene-cell change", () => {

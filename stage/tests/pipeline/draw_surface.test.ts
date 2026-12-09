@@ -13,6 +13,7 @@ import { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import type { SurfacePart } from "../../src/algo/surface_mesh";
 import { DrawSurfaceModifier } from "../../src/pipeline/draw_surface";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
 
 class FakeSurfaceLayer {
@@ -55,16 +56,13 @@ function context(
   parts: Map<string, SurfacePart[]>,
 ): PipelineContext {
   return {
-    selectionSet: new Map(),
     currentSelection: SelectionMask.none(0),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: parts,
-    polyhedra: new Map(),
+    outputs: Object.assign(new PipelineOutputs(), { surfaces: parts }),
+    signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
     frameIndex: 0,
-    app: { artist } as never,
+    object: { artist } as never,
     changeKind: "full",
   };
 }

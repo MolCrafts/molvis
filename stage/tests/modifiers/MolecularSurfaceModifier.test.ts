@@ -1,7 +1,7 @@
 /**
  * MolecularSurfaceModifier tests.
  *
- * Field math lives in `tests/algo/surface/`; this file covers the modifier
+ * Field math lives in molrs `surface` (Rust tests); this file covers the modifier
  * contract — gating, the algorithm discriminant, per-algorithm parameter
  * isolation, and the cache key.
  *
@@ -10,14 +10,22 @@
  */
 
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
-import { describe, expect, it } from "@rstest/core";
+import { afterEach, beforeEach, describe, expect, it } from "@rstest/core";
+import { setComputeRuntimeForTests } from "../../src/compute/runtime";
 import {
   isMeshAlgorithm,
   MolecularSurfaceModifier,
 } from "../../src/modifiers/MolecularSurfaceModifier";
 import { DrawSurfaceModifier } from "../../src/pipeline/draw_surface";
 import { ModifierCapability } from "../../src/pipeline/modifier";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
+import { installInProcessSurfaceHost } from "../workload_test_helpers";
+
+beforeEach(() => {
+  installInProcessSurfaceHost();
+});
+afterEach(() => setComputeRuntimeForTests(null));
 
 function atomsInBox(): Frame {
   const frame = new Frame();
@@ -35,7 +43,7 @@ function atomsInBox(): Frame {
 }
 
 describe("MolecularSurfaceModifier", () => {
-  it("never auto-attaches — a surface is opt-in Visualization", () => {
+  it("never auto-attaches — a surface is opt-in Visualization", async () => {
     const mod = new MolecularSurfaceModifier();
     const frame = atomsInBox();
     expect(mod.matches(frame)).toBe(false);
@@ -43,14 +51,14 @@ describe("MolecularSurfaceModifier", () => {
     frame.free();
   });
 
-  it("is not applicable without atoms", () => {
+  it("is not applicable without atoms", async () => {
     const mod = new MolecularSurfaceModifier();
     const frame = new Frame();
     expect(mod.isApplicable(frame)).toBe(false);
     frame.free();
   });
 
-  it("is applicable with atoms only — the box is not required", () => {
+  it("is applicable with atoms only — the box is not required", async () => {
     const mod = new MolecularSurfaceModifier();
     const frame = new Frame();
     const atoms = frame.createBlock("atoms");
@@ -62,11 +70,11 @@ describe("MolecularSurfaceModifier", () => {
     frame.free();
   });
 
-  it("defaults to the solvent-excluded surface", () => {
+  it("defaults to the solvent-excluded surface", async () => {
     expect(new MolecularSurfaceModifier().algorithm).toBe("ses");
   });
 
-  it("switching algorithm keeps every algorithm's own parameters", () => {
+  it("switching algorithm keeps every algorithm's own parameters", async () => {
     const mod = new MolecularSurfaceModifier();
     mod.setSolventParams({ probeRadius: 1.8 });
     mod.setAlgorithm("gaussian");
@@ -77,38 +85,14 @@ describe("MolecularSurfaceModifier", () => {
     expect(mod.gaussianParams.sigma).toBe(2.5);
   });
 
-  it("parameter setters patch rather than replace the record", () => {
+  it("parameter setters patch rather than replace the record", async () => {
     const mod = new MolecularSurfaceModifier();
     const before = mod.solventParams.radiusScale;
     mod.setSolventParams({ probeRadius: 2 });
     expect(mod.solventParams.radiusScale).toBe(before);
   });
 
-  it("cache key changes with the algorithm", () => {
-    const mod = new MolecularSurfaceModifier();
-    const ses = mod.getCacheKey();
-    mod.setAlgorithm("vdw");
-    expect(mod.getCacheKey()).not.toBe(ses);
-  });
-
-  it("cache key tracks the active algorithm's parameters", () => {
-    const mod = new MolecularSurfaceModifier();
-    mod.setAlgorithm("gaussian");
-    const before = mod.getCacheKey();
-    mod.setGaussianParams({ sigma: 2 });
-    expect(mod.getCacheKey()).not.toBe(before);
-  });
-
-  it("cache key ignores parameters of inactive algorithms", () => {
-    // Otherwise editing a hidden arm would force a pointless recompute.
-    const mod = new MolecularSurfaceModifier();
-    mod.setAlgorithm("vdw");
-    const before = mod.getCacheKey();
-    mod.setGaussianParams({ sigma: 3.7 });
-    expect(mod.getCacheKey()).toBe(before);
-  });
-
-  it("classifies which algorithms bypass the grid entirely", () => {
+  it("classifies which algorithms bypass the grid entirely", async () => {
     for (const mesh of ["hull", "alpha"] as const) {
       expect(isMeshAlgorithm(mesh)).toBe(true);
     }
@@ -117,7 +101,7 @@ describe("MolecularSurfaceModifier", () => {
     }
   });
 
-  it("alpha shape keeps its own probe radius, separate from SAS/SES", () => {
+  it("alpha shape keeps its own probe radius, separate from SAS/SES", async () => {
     // Both are called "probe radius" but they mean different things: one
     // rolls a solvent ball over spheres, the other filters circumradii.
     const mod = new MolecularSurfaceModifier();
@@ -129,15 +113,7 @@ describe("MolecularSurfaceModifier", () => {
     expect(mod.solventParams.probeRadius).toBe(1.4);
   });
 
-  it("cache key tracks alpha parameters when alpha is active", () => {
-    const mod = new MolecularSurfaceModifier();
-    mod.setAlgorithm("alpha");
-    const before = mod.getCacheKey();
-    mod.setAlphaParams({ smoothing: 5 });
-    expect(mod.getCacheKey()).not.toBe(before);
-  });
-
-  it("convex hull shares the solvent radius scale", () => {
+  it("convex hull shares the solvent radius scale", async () => {
     // Both read van der Waals radii, so a scale set in one arm should still
     // be in force after switching to the other.
     const mod = new MolecularSurfaceModifier();
@@ -146,7 +122,7 @@ describe("MolecularSurfaceModifier", () => {
     expect(mod.solventParams.radiusScale).toBe(1.3);
   });
 
-  it("round-trips every arm through project params", () => {
+  it("round-trips every arm through project params", async () => {
     // Project save, backend state-sync, and RPC all rebuild modifiers from
     // the registry with default params — a surface saved as SES must not
     // come back as the default algorithm.
@@ -161,7 +137,9 @@ describe("MolecularSurfaceModifier", () => {
     saved.setAlphaParams({ probeRadius: 4.5, smoothing: 7 });
 
     const restored = new MolecularSurfaceModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
 
     expect(restored.algorithm).toBe("sas");
     expect(restored.solventParams).toEqual(saved.solventParams);
@@ -169,22 +147,23 @@ describe("MolecularSurfaceModifier", () => {
     expect(restored.alphaParams).toEqual(saved.alphaParams);
   });
 
-  it("ignores junk in a persisted record instead of adopting it", () => {
+  it("ignores junk in a persisted record instead of adopting it", async () => {
     // Project files come off disk and may be older or hand-edited.
     const mod = new MolecularSurfaceModifier();
     const defaults = mod.solventParams;
-    mod.fromProjectParams({
+    const dropped = mod.restoreParams({
       algorithm: "not-an-algorithm",
       solvent: "nonsense",
       gaussian: null,
       alpha: 42,
     });
 
+    expect(dropped).toHaveLength(4);
     expect(mod.algorithm).toBe("ses");
     expect(mod.solventParams).toEqual(defaults);
   });
 
-  it("an unpinned isovalue stays automatic across a round trip", () => {
+  it("an unpinned isovalue stays automatic across a round trip", async () => {
     // Isovalue is a Gaussian *compute* parameter — it moves the geometry —
     // so it persists with the algorithm, not with the appearance.
     const saved = new MolecularSurfaceModifier();
@@ -192,11 +171,49 @@ describe("MolecularSurfaceModifier", () => {
 
     saved.setGaussianParams({ isovalue: 0.42 });
     const restored = new MolecularSurfaceModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
     expect(restored.gaussianParams.isovalue).toBeCloseTo(0.42, 6);
+
+    const automatic = new MolecularSurfaceModifier();
+    expect(
+      automatic.restoreParams(
+        JSON.parse(JSON.stringify(new MolecularSurfaceModifier().params())),
+      ),
+    ).toEqual([]);
+    expect(automatic.gaussianParams.isovalue).toBeNull();
+    expect(automatic.gaussianParams.cutoff).toBeNull();
   });
 
-  it("computes geometry rather than drawing it", () => {
+  it("loads a project that saved an automatic value as null", async () => {
+    // Saved before the schema: `null` stood for "molrs chooses".
+    const mod = new MolecularSurfaceModifier();
+    expect(
+      mod.restoreParams({
+        algorithm: "gaussian",
+        gaussian: { resolution: 0.6, sigma: 1, cutoff: null, isovalue: null },
+      }),
+    ).toEqual([]);
+    expect(mod.gaussianParams).toEqual({
+      resolution: 0.6,
+      sigma: 1,
+      cutoff: null,
+      isovalue: null,
+    });
+  });
+
+  it("refuses a strict patch that breaks a nested field", async () => {
+    const mod = new MolecularSurfaceModifier();
+    expect(() => mod.setParams({ solvent: { resolution: 0 } })).toThrow(
+      /solvent.resolution: must be > 0/,
+    );
+    mod.setParams({ solvent: { probeRadius: 2 } });
+    expect(mod.solventParams.probeRadius).toBe(2);
+    expect(mod.solventParams.resolution).toBe(0.5);
+  });
+
+  it("computes geometry rather than drawing it", async () => {
     // Appearance belongs to the paired Draw surface, so restyling a surface
     // never re-runs marching cubes — or a Delaunay tetrahedralisation.
     const mod = new MolecularSurfaceModifier();
@@ -206,27 +223,29 @@ describe("MolecularSurfaceModifier", () => {
     expect(mod.capabilities.has(ModifierCapability.Draws)).toBe(false);
   });
 
-  it("brings a Draw surface bound to itself", () => {
+  it("brings a Draw surface bound to itself", async () => {
     const mod = new MolecularSurfaceModifier("surface-1");
     const draw = mod.createDraw();
     expect(draw).toBeInstanceOf(DrawSurfaceModifier);
     expect(draw.producerId).toBe("surface-1");
   });
 
-  it("domain round-trips with the solvent parameters", () => {
+  it("domain round-trips with the solvent parameters", async () => {
     const saved = new MolecularSurfaceModifier();
     saved.setSolventParams({ domain: "cell", caps: false, radiusSet: "bondi" });
     const restored = new MolecularSurfaceModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
     expect(restored.solventParams.domain).toBe("cell");
     expect(restored.solventParams.caps).toBe(false);
     expect(restored.solventParams.radiusSet).toBe("bondi");
   });
 
-  it("a cell surface lies in the cell, and caps add the cut faces", () => {
+  it("a cell surface lies in the cell, and caps add the cut faces", async () => {
     const frame = slabFrame([true, true, true]);
-    const open = surfaceOf(frame, { caps: false });
-    const capped = surfaceOf(frame, { caps: true });
+    const open = await surfaceOf(frame, { caps: false });
+    const capped = await surfaceOf(frame, { caps: true });
     expect(open.length).toBeGreaterThan(0);
     expect(capped.length).toBeGreaterThan(open.length);
     for (let i = 0; i < capped.length; i += 3) {
@@ -238,20 +257,20 @@ describe("MolecularSurfaceModifier", () => {
     frame.free();
   });
 
-  it("with a selection scope only the selected atoms build the surface", () => {
+  it("with a selection scope only the selected atoms build the surface", async () => {
     const frame = slabFrame([true, true, true]);
-    const all = surfaceOf(frame, { caps: false });
-    const none = surfaceOf(frame, { caps: false }, []);
-    const two = surfaceOf(frame, { caps: false }, [0, 1]);
+    const all = await surfaceOf(frame, { caps: false });
+    const none = await surfaceOf(frame, { caps: false }, []);
+    const two = await surfaceOf(frame, { caps: false }, [0, 1]);
     expect(none.length).toBe(0);
     expect(two.length).toBeGreaterThan(0);
     expect(two.length).toBeLessThan(all.length);
     frame.free();
   });
 
-  it("a cell surface is refused on a box that is not periodic", () => {
+  it("a cell surface is refused on a box that is not periodic", async () => {
     const frame = slabFrame([true, true, false]);
-    expect(surfaceOf(frame, { caps: true }).length).toBe(0);
+    expect((await surfaceOf(frame, { caps: true })).length).toBe(0);
     frame.free();
   });
 });
@@ -280,11 +299,11 @@ function slabFrame(pbc: [boolean, boolean, boolean]): Frame {
 }
 
 /** Vertex positions the modifier publishes for `frame` on its cell. */
-function surfaceOf(
+async function surfaceOf(
   frame: Frame,
   opts: { caps: boolean },
   selected?: number[],
-): Float32Array {
+): Promise<Float32Array> {
   const mod = new MolecularSurfaceModifier("cell-surface");
   if (selected) mod.selectionScopeId = "mask";
   mod.setAlgorithm("ses");
@@ -295,27 +314,24 @@ function surfaceOf(
     ...opts,
   });
   const ctx = {
-    selectionSet: new Map(),
     currentSelection: selected
       ? SelectionMask.fromIndices(6, selected)
       : SelectionMask.none(0),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
-    polyhedra: new Map(),
+    outputs: new PipelineOutputs(),
+    signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
     frameIndex: 0,
-    app: undefined as never,
+    object: undefined as never,
     changeKind: "full",
   } as PipelineContext;
-  mod.apply(frame, ctx);
-  const parts = ctx.surfaces.get("cell-surface") ?? [];
+  await mod.apply(frame, ctx);
+  const parts = ctx.outputs.surfaces.get("cell-surface") ?? [];
   return parts.length > 0 ? parts[0].mesh.positions : new Float32Array(0);
 }
 
 describe("MolecularSurfaceModifier — void phase", () => {
-  it("meshes the probe-occupiable void, labels its pores and reports them", () => {
+  it("meshes the probe-occupiable void, labels its pores and reports them", async () => {
     const frame = slabFrame([true, true, true]);
     const mod = new MolecularSurfaceModifier("void-surface");
     mod.setAlgorithm("ses");
@@ -328,20 +344,17 @@ describe("MolecularSurfaceModifier — void phase", () => {
       colorBy: "spanning",
     });
     const ctx = {
-      selectionSet: new Map(),
       currentSelection: SelectionMask.none(0),
-      selectedBondIds: [],
-      suppressHighlight: false,
       postRenderEffects: [],
-      selectionCache: new Map(),
-      surfaces: new Map(),
-      polyhedra: new Map(),
+      outputs: new PipelineOutputs(),
+      signal: new AbortController().signal,
+      upstreamAt: () => Promise.reject(new Error("no upstream")),
       frameIndex: 0,
-      app: undefined as never,
+      object: undefined as never,
       changeKind: "full",
     } as PipelineContext;
-    mod.apply(frame, ctx);
-    const mesh = (ctx.surfaces.get("void-surface") ?? [])[0]?.mesh;
+    await mod.apply(frame, ctx);
+    const mesh = (ctx.outputs.surfaces.get("void-surface") ?? [])[0]?.mesh;
     expect(mesh).toBeDefined();
     // Everything around one rod is one pore, wrapping in all three axes.
     const pores = mod.report?.pores;
@@ -361,14 +374,159 @@ describe("MolecularSurfaceModifier — void phase", () => {
     frame.free();
   });
 
-  it("phase and colorBy round-trip and enter the cache key", () => {
+  it("phase and colorBy round-trip through project params", async () => {
     const a = new MolecularSurfaceModifier("a");
-    const key = a.getCacheKey();
     a.setSolventParams({ phase: "void", colorBy: "spanning" });
-    expect(a.getCacheKey()).not.toBe(key);
     const b = new MolecularSurfaceModifier("b");
-    b.fromProjectParams(a.toProjectParams());
+    expect(b.restoreParams(JSON.parse(JSON.stringify(a.params())))).toEqual([]);
     expect(b.solventParams.phase).toBe("void");
     expect(b.solventParams.colorBy).toBe("spanning");
+  });
+});
+
+function emptyContext(): PipelineContext {
+  return {
+    currentSelection: SelectionMask.none(0),
+    postRenderEffects: [],
+    outputs: new PipelineOutputs(),
+    signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
+    frameIndex: 0,
+    object: undefined as never,
+    changeKind: "full",
+  } as PipelineContext;
+}
+
+/** Two atoms 1.4 Å apart along x, a C and one of `second`. */
+function pair(second = "O"): Frame {
+  const frame = new Frame();
+  const atoms = frame.createBlock("atoms");
+  atoms.set("x", new Float64Array([0, 1.4]));
+  atoms.set("y", new Float64Array([0, 0]));
+  atoms.set("z", new Float64Array([0, 0]));
+  atoms.set("element", ["C", second]);
+  return frame;
+}
+
+async function moleculeSurface(
+  frame: Frame,
+  configure: (mod: MolecularSurfaceModifier) => void,
+) {
+  const mod = new MolecularSurfaceModifier("molecule-surface");
+  configure(mod);
+  const ctx = emptyContext();
+  await mod.apply(frame, ctx);
+  const parts = ctx.outputs.surfaces.get("molecule-surface") ?? [];
+  return {
+    mesh: parts[0]?.mesh,
+    report: mod.report,
+  };
+}
+
+/** Largest |x| of a mesh's vertices. */
+function reach(positions: Float32Array): number {
+  let max = 0;
+  for (let i = 0; i < positions.length; i += 3) {
+    max = Math.max(max, Math.abs(positions[i]));
+  }
+  return max;
+}
+
+describe("MolecularSurfaceModifier — molecule surfaces", () => {
+  it("every algorithm draws a closed-looking mesh around two atoms", async () => {
+    for (const algorithm of [
+      "vdw",
+      "sas",
+      "ses",
+      "gaussian",
+      "hull",
+    ] as const) {
+      const frame = pair();
+      const { mesh, report } = await moleculeSurface(frame, (mod) =>
+        mod.setAlgorithm(algorithm),
+      );
+      expect(mesh, algorithm).toBeDefined();
+      expect(mesh!.indices.length % 3).toBe(0);
+      expect(mesh!.positions.length).toBe(mesh!.normals.length);
+      expect(report?.degenerate, algorithm).toBe(false);
+      frame.free();
+    }
+  });
+
+  it("the accessible surface lies one probe radius outside the vdW one", async () => {
+    const frame = pair();
+    const vdw = (await moleculeSurface(frame, (mod) => mod.setAlgorithm("vdw")))
+      .mesh!;
+    const sas = (
+      await moleculeSurface(frame, (mod) => {
+        mod.setAlgorithm("sas");
+        mod.setSolventParams({ probeRadius: 1.4 });
+      })
+    ).mesh!;
+    // Along x the envelope reaches 1.4 (O's centre) + its radius; the probe
+    // adds 1.4 Å, within a voxel.
+    expect(reach(sas.positions) - reach(vdw.positions)).toBeCloseTo(1.4, 0);
+    frame.free();
+  });
+
+  it("a zero probe draws the vdW envelope, as any unresolvable probe does", async () => {
+    const frame = pair();
+    const vdw = (await moleculeSurface(frame, (mod) => mod.setAlgorithm("vdw")))
+      .mesh!;
+    const ses = (
+      await moleculeSurface(frame, (mod) => {
+        mod.setAlgorithm("ses");
+        mod.setSolventParams({ probeRadius: 0 });
+      })
+    ).mesh;
+    expect(ses).toBeDefined();
+    expect(ses!.positions.length).toBe(vdw.positions.length);
+    frame.free();
+  });
+
+  it("an unknown element takes the fallback radius and says so", async () => {
+    const frame = pair("Xx");
+    const { mesh, report } = await moleculeSurface(frame, (mod) =>
+      mod.setAlgorithm("hull"),
+    );
+    expect(mesh).toBeDefined();
+    expect(report?.usedFallbackRadius).toBe(true);
+    // The fallback 1.7 Å sphere around x = 1.4.
+    expect(reach(mesh!.positions)).toBeCloseTo(1.4 + 1.7, 1);
+    frame.free();
+  });
+
+  it("alpha shape refuses a flat set and reports its triangles otherwise", async () => {
+    const frame = new Frame();
+    const atoms = frame.createBlock("atoms");
+    // A 3×3×3 lattice at 1.5 Å: a probe of 3 Å keeps the whole cube.
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const zs: number[] = [];
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 3; j++)
+        for (let k = 0; k < 3; k++) {
+          xs.push(1.5 * i);
+          ys.push(1.5 * j);
+          zs.push(1.5 * k);
+        }
+    atoms.set("x", new Float64Array(xs));
+    atoms.set("y", new Float64Array(ys));
+    atoms.set("z", new Float64Array(zs));
+    atoms.set(
+      "element",
+      xs.map(() => "C"),
+    );
+    const { mesh, report } = await moleculeSurface(frame, (mod) =>
+      mod.setAlgorithm("alpha"),
+    );
+    expect(mesh).toBeDefined();
+    expect(report?.triangleCount).toBe(mesh!.indices.length / 3);
+    const flat = await moleculeSurface(pair(), (mod) =>
+      mod.setAlgorithm("alpha"),
+    );
+    expect(flat.mesh).toBeUndefined();
+    expect(flat.report?.degenerate).toBe(true);
+    frame.free();
   });
 });

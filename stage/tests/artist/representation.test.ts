@@ -1,26 +1,14 @@
 import { describe, expect, it } from "@rstest/core";
-import {
-  findRepresentation,
-  REPRESENTATION_IDS,
-  REPRESENTATIONS,
-  type RepresentationId,
-} from "../../src/artist/representation";
+import { findRepresentation } from "../../src/artist/representation";
 import {
   getVanDerWaalsRadius,
   isMetalElement,
 } from "../../src/system/elements";
 
 describe("representation catalog", () => {
-  it("exposes every rendering capability through a stable slug", () => {
-    expect(REPRESENTATIONS.map((style) => style.id)).toEqual(
-      REPRESENTATION_IDS,
-    );
-    expect(new Set(REPRESENTATION_IDS).size).toBe(9);
-  });
-
   it("does not accept legacy names or aliases", () => {
     for (const legacy of ["Ball and Stick", "ball_and_stick", "stick"]) {
-      expect(() => findRepresentation(legacy as RepresentationId)).toThrow(
+      expect(() => findRepresentation(legacy)).toThrow(
         /Unknown representation/,
       );
     }

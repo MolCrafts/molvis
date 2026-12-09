@@ -1,5 +1,6 @@
 import type { AbstractMesh } from "@babylonjs/core";
 import type { AtomMeta, BondMeta } from "../entity_source";
+import type { MolecularObject } from "../scene/molecular_object";
 
 /**
  * What the pointer is over in the 3D scene, right now — the result of one
@@ -18,18 +19,24 @@ import type { AtomMeta, BondMeta } from "../entity_source";
 export type SceneHit =
   | {
       type: "atom";
+      /** The object owning the atom; its ids are this object's. */
+      object: MolecularObject;
       mesh: AbstractMesh;
       metadata: AtomMeta;
       thinInstanceIndex: number;
     }
   | {
       type: "bond";
+      /** The object owning the bond; its ids are this object's. */
+      object: MolecularObject;
       mesh: AbstractMesh;
       metadata: BondMeta;
       thinInstanceIndex: number;
     }
   | {
       type: "ribbon";
+      /** The object whose cartoon was hit. */
+      object: MolecularObject;
       mesh: AbstractMesh;
       chainId: string;
       resName: string;

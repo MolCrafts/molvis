@@ -139,3 +139,11 @@ def test_snapshot_returns_independent_copy() -> None:
     bus.dispatch("event.mode_changed", {"mode": "view"})
     assert snap.mode == "edit"
     assert state.mode == "view"
+
+
+def test_dispatch_updates_history_cache() -> None:
+    state = ViewerState()
+    bus = EventBus(state)
+    assert (state.can_undo, state.can_redo) == (False, False)
+    bus.dispatch("event.history_changed", {"can_undo": True, "can_redo": False})
+    assert (state.can_undo, state.can_redo) == (True, False)

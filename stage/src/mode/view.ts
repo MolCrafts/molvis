@@ -39,7 +39,7 @@ class ViewModeContextMenu extends ContextMenuController {
       const atomId = hit.metadata.atomId;
       items.push(
         CommonMenuItems.button("Select", () => {
-          this.app.world.selectionManager.apply({
+          this.app.primary.selection.apply({
             type: "replace",
             atoms: [atomId],
           });
@@ -49,7 +49,7 @@ class ViewModeContextMenu extends ContextMenuController {
       const bondId = hit.metadata.bondId;
       items.push(
         CommonMenuItems.button("Select", () => {
-          this.app.world.selectionManager.apply({
+          this.app.primary.selection.apply({
             type: "replace",
             bonds: [bondId],
           });
@@ -223,7 +223,7 @@ class ViewMode extends BaseMode {
 
     // Re-apply live selection highlight after the mode swap (thin-instance
     // color buffers may have been touched by other modes' GPU flushes).
-    this.app.world.highlighter.invalidateAndRebuild();
+    this.app.primary.highlighter.invalidateAndRebuild();
   }
 
   /**

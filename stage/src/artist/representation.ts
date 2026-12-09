@@ -3,16 +3,8 @@
  * configured independently; complete looks live in visual_preset.ts.
  */
 
-export type RepresentationId =
-  | "ball-and-stick"
-  | "ball-and-tube"
-  | "tube"
-  | "metal-tube"
-  | "wireframe"
-  | "bubble"
-  | "spacefill"
-  | "skeletal"
-  | "graph";
+/** A registered representation's id: a built-in slug or a plugin's own. */
+export type RepresentationId = string;
 
 export type RadiusMode = "theme" | "vdw" | "uniform";
 export type AtomVisibility =
@@ -24,18 +16,6 @@ export type AtomVisibility =
 export type BondColorMode = "theme" | "split";
 export type BondOrderMode = "multiple" | "single";
 export type RepresentationLabelMode = "none" | "skeletal";
-
-export const REPRESENTATION_IDS = [
-  "ball-and-stick",
-  "ball-and-tube",
-  "tube",
-  "metal-tube",
-  "wireframe",
-  "bubble",
-  "spacefill",
-  "skeletal",
-  "graph",
-] as const satisfies readonly RepresentationId[];
 
 export interface RepresentationStyle {
   readonly id: RepresentationId;
@@ -143,32 +123,6 @@ export const GRAPH: RepresentationStyle = {
   bondOrderMode: "single",
 };
 
-export const REPRESENTATIONS: readonly RepresentationStyle[] = Object.freeze(
-  [
-    BALL_AND_STICK,
-    BALL_AND_TUBE,
-    TUBE,
-    METAL_TUBE,
-    WIREFRAME,
-    BUBBLE,
-    SPACEFILL,
-    SKELETAL,
-    GRAPH,
-  ].map((value) => Object.freeze(value)),
-);
-
-const REPRESENTATION_BY_ID = new Map(
-  REPRESENTATIONS.map((representation) => [representation.id, representation]),
-);
-
-export function findRepresentation(id: RepresentationId): RepresentationStyle {
-  const representation = REPRESENTATION_BY_ID.get(id);
-  if (!representation) {
-    throw new Error(`Unknown representation: ${id}`);
-  }
-  return representation;
-}
-
 /** Validates portable geometry values independently of materials and presets. */
 export class Representation implements RepresentationStyle {
   declare readonly id: RepresentationId;
@@ -191,7 +145,8 @@ export class Representation implements RepresentationStyle {
       if (!Object.hasOwn(BALL_AND_STICK, key))
         throw new Error(`Unknown representation parameter '${key}'`);
     if (
-      !REPRESENTATION_IDS.includes(value.id as RepresentationId) ||
+      typeof value.id !== "string" ||
+      value.id.trim() === "" ||
       typeof value.name !== "string"
     )
       throw new Error("Invalid representation id/name");
@@ -225,3 +180,55 @@ export class Representation implements RepresentationStyle {
     Object.freeze(this);
   }
 }
+
+/** Registered representations by id, in registration order. */
+const REGISTRY = new Map<RepresentationId, RepresentationStyle>();
+
+/**
+ * Add a representation to the catalog `view.set_representation`, the View
+ * tab and the preview menu read. The descriptor is validated whole
+ * ({@link Representation}); a second representation under one id is refused.
+ * @returns A disposer that removes this registration (a no-op once removed).
+ */
+export function registerRepresentation(
+  descriptor: RepresentationStyle,
+): () => void {
+  const representation = new Representation(descriptor);
+  if (REGISTRY.has(representation.id))
+    throw new Error(
+      `Representation '${representation.id}' is already registered`,
+    );
+  REGISTRY.set(representation.id, representation);
+  return () => {
+    if (REGISTRY.get(representation.id) === representation)
+      REGISTRY.delete(representation.id);
+  };
+}
+
+/** Every registered representation, built-ins first, in registration order. */
+export function listRepresentations(): readonly RepresentationStyle[] {
+  return [...REGISTRY.values()];
+}
+
+/** The registered representation `id`; throws naming the registered ids. */
+export function findRepresentation(id: RepresentationId): RepresentationStyle {
+  const representation = REGISTRY.get(id);
+  if (!representation)
+    throw new Error(
+      `Unknown representation '${id}'; registered: ${[...REGISTRY.keys()].join(", ")}`,
+    );
+  return representation;
+}
+
+for (const builtIn of [
+  BALL_AND_STICK,
+  BALL_AND_TUBE,
+  TUBE,
+  METAL_TUBE,
+  WIREFRAME,
+  BUBBLE,
+  SPACEFILL,
+  SKELETAL,
+  GRAPH,
+])
+  registerRepresentation(builtIn);

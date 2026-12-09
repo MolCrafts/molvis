@@ -129,8 +129,14 @@ preset, supply all three fields. Values are validated before any state changes;
 highlight coefficients and exponents must be finite and non-negative. These
 controls apply to atoms and bonds; surfaces and ribbons keep their own styles.
 
-Geometry IDs are `ball-and-stick`, `ball-and-tube`, `tube`, `metal-tube`,
-`wireframe`, `bubble`, `spacefill`, `skeletal` and `graph`. The `flat` complete
+The built-in geometry IDs are `ball-and-stick`, `ball-and-tube`, `tube`,
+`metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal` and `graph`;
+`registerRepresentation` adds more and `listRepresentations()` lists them all.
+Element palettes (`ovito`, `cpk`, `vivid`, `vesta`) and categorical themes
+(`tab10`, `ovito`) are registries the same way: `registerElementPalette`,
+`registerCategoricalTheme`, `listElementPalettes()`, `listCategoricalThemes()`
+(see [Extending MolVis](../development/extending.md#representations-and-palettes)).
+The `flat` complete
 look uses ball-and-stick geometry with unlit materials and outlines.
 `metal-tube` describes metal-element visibility, not metallic reflection.
 
@@ -169,6 +175,14 @@ second atom/bond representation.
 | `fit(): void` | Fit the camera to the current scene (empty → home pose). |
 | `setConfig(config: Partial<MolvisConfig>): void` | Apply a config delta. |
 | `save(): Promise<void>` | Trigger export. In the browser this downloads; in VSCode it writes through the extension host. |
+
+`app.measurements` holds the distances, angles and dihedrals between atoms of
+the primary object. Measure mode adds them by clicking atoms; they stay on the
+canvas after the mode ends, are measured again on every frame, are cleared
+when a new structure replaces the scene, and are saved in a project.
+`add(kind, atoms, box)`, `setFormat({distanceUnit, angleUnit, precision})`,
+`readings()` and `clear()` are its API; `measurements-change` fires on every
+change.
 
 ### Pipeline
 
@@ -256,7 +270,8 @@ interface MolvisSetting {
     outlineEnabled: boolean;
     atomOutline: number;
     bondOutline: number;
-    ssao: boolean;
+    ssao: boolean; // ambient occlusion of atoms and bonds
+    shadows: boolean; // soft shadows from the key light
     dof: boolean;
   };
   graphics: {
@@ -361,41 +376,57 @@ pipeline head stays a proper data source.
 
 ## Commands
 
-### `CommandManager`
+### By name
 
 ```typescript
-app.execute("draw_frame", { frame });
-app.commandManager.undo();
-app.commandManager.redo();
+await app.execute("scene.seek_frame", { index: 10 });
+await app.execute("camera.fit", { view: "+z" });
 ```
 
-Built-in commands:
+Every command takes a params object checked against its schema. Send
+`rpc.describe` (or call `commands.describeAll()`) for the full list with each
+command's params as JSON Schema; the groups are `scene.*`, `selection.*`,
+`pipeline.*`, `view.*`, `camera.*`, `overlay.*`, `history.*`, `analysis.*`,
+`measure.*`, `edit.*`, `snapshot.*`, `state.*` and `rpc.*`. Files go in with
+`scene.load_file` (text, or bytes as buffer 0) and out with `scene.export`
+(any writable format); `analysis.list` / `analysis.run` run the analyses the
+page offers over the evaluated pipeline; `measure.distance|angle|dihedral`
+measure as Measure mode does (dihedrals signed as IUPAC does); `edit.*`
+deletes atoms and bonds and sets elements and bond orders, each call one undo
+step. Plugin commands are reached by their `plugin.<id>.<name>` names. A connected controller hears canvas changes as `event.*`
+notifications — selection, mode, frame, status, the pipeline, data sources,
+objects, the undo stack and (on request) the camera; `events.list`,
+`events.subscribe` and `events.unsubscribe` choose which, per session. The
+canvas also asks its controller: `pipeline.add_remote_modifier` appends a
+step whose frames go to the controller as `modifier.apply` requests (binary
+Frame wire both ways, replies cached per frame and input, a timeout fails the
+step). A command's description carries its key `shortcut`
+when it has one; `commandForKey(commands, event)` and
+`paletteCommands(commands, app)` give the page's keymap and palette.
 
-| Name | Purpose |
-|---|---|
-| `draw_frame` | Full scene rebuild for a frame. |
-| `update_frame` | In-place buffer update for a frame (playback). |
-| `clear` | Drop all scene entities. |
-| `set_attribute` | Change a per-atom or per-bond attribute. |
-| `select_*` | Selection operations (add, toggle, invert, expression). |
-| `add_modifier`, `remove_modifier`, `reorder_modifier` | Pipeline edits. |
-| `add_overlay`, `remove_overlay` | Overlay lifecycle. |
+### Undo
+
+```typescript
+await app.commandManager.execute(new SetVisualStyleCommand(app, change));
+await app.editPipeline(async (pipeline) => {
+  pipeline.addModifier(new SliceModifier());
+  await app.applyPipeline({ fullRebuild: true });
+});
+await app.execute("history.undo"); // or app.commandManager.undo()
+```
+
+One history holds every scene edit: canvas edits and drags, pipeline steps
+added, removed, reordered, switched or rewired (`app.editPipeline`), param
+changes (`SetModifierParamsCommand`), data sources in and out, and the
+scene-changing RPC methods. It keeps the last 100 steps; a run of param edits
+to the same fields of one step merges into one undo. Loading a scene,
+committing it or clearing the pipeline ends the history. Over RPC:
+`history.undo` / `history.redo` (Python: `stage.undo()` / `stage.redo()`).
 
 ### Registering a new command
 
-Annotate a class with `@command(name)`:
-
-```typescript
-import { command } from "@molcrafts/molvis-stage";
-
-@command("my_action")
-class MyActionCommand implements Command<MyArgs> {
-  do(ctx, args) { /* … */ }
-  undo(ctx)     { /* … */ }
-}
-```
-
-See [Extending → Commands](../development/extending.md#commands).
+`commands.register({ name, title, description, params, run })`; see
+[Extending → Commands](../development/extending.md#commands).
 
 ## Pipeline
 
@@ -413,7 +444,7 @@ app.pipeline.setEnabled(id, false);
 | Class | Category | What it does |
 |---|---|---|
 | `DataSourceModifier` | Data | Selects which trajectory slice feeds the pipeline. |
-| `ExpressionSelectionModifier` | Selection | VMD-style selection expression. |
+| `ExpressionSelectionModifier` | Selection | molrs selection expression (`within 5 of (res_name LIG)`). |
 | `ClearSelectionModifier` | Selection | Empty selection (OVITO clear; not select-all). |
 | `InvertSelectionModifier` | Selection | Complement of current selection. |
 | `SelectTypeModifier` | Selection | Multi-select by `element` / `type` columns. |
@@ -424,7 +455,7 @@ app.pipeline.setEnabled(id, false);
 | `ReplicateModifier` | Modification | Tile images along cell vectors. |
 | `UnwrapTrajectoriesModifier` | Modification | Remove PBC jumps across frames. |
 | `SmoothTrajectoryModifier` | Modification | Sliding-window coordinate average. |
-| `ComputePropertyModifier` | Modification | Expression → per-atom float column. |
+| `ComputePropertyModifier` | Modification | molrs formula (`sqrt(x^2 + y^2)`) → per-atom float column. |
 | `FreezePropertyModifier` | Modification | Freeze a column across frames. |
 | `EditTypesModifier` | Modification | Set element/type on selection. |
 
@@ -450,20 +481,42 @@ but are not listed in the Add-modifier menu.
 ### `ModifierRegistry`
 
 ```typescript
-import { ModifierRegistry } from "@molcrafts/molvis-stage";
+import { BaseModifier, ModifierRegistry } from "@molcrafts/molvis-stage";
 
-// register(name, category, factory, options?)
-ModifierRegistry.register("my-modifier", "Modification", () => new MyModifier());
+class MyModifier extends BaseModifier {
+  // Stable type id: what saved projects record. Never change it; change
+  // the display name instead.
+  static readonly TYPE = "my-modifier";
+  readonly schema = {
+    params: { width: { kind: "number", label: "Width", default: 1 } },
+    io: { reads: ["atoms.*"], writes: [], produces: [] },
+    // Entry i upgrades a record saved at version i + 1. The schema's
+    // version is 1 + migrations.length; never edit or remove one.
+    migrations: [({ size, ...rest }) => ({ ...rest, width: size })],
+  };
+  // …
+}
 
-// Kept for load / RPC resolution but omitted from the Add-modifier menu:
-ModifierRegistry.register("my-overlay", "Visualization", () => new MyOverlay(), {
-  userAddable: false,
+ModifierRegistry.register({
+  type: MyModifier.TYPE,
+  name: "My modifier", // display name: Add menu, RPC, state-sync
+  category: "Modification",
+  factory: () => new MyModifier("my-1", "My modifier", new Set()),
+  userAddable: true, // false: kept for load / RPC, out of the Add menu
 });
 
-ModifierRegistry.getAvailableModifiers();   // every registered entry
+ModifierRegistry.byType("my-modifier"); // what project load uses
+ModifierRegistry.byName("My modifier"); // what RPC `pipeline.add_modifier` uses
+ModifierRegistry.types(); // one entry per type
 ModifierRegistry.getUserAddableModifiers(); // only those in the Add menu
 ModifierRegistry.unregister("my-modifier");
 ```
+
+A modifier reports its type as `typeId`, read from its own class's
+`static TYPE` (a subclass without one throws rather than saving as its
+parent). An entry with `legacy: true` keeps a former display name
+resolvable by `byName` for RPC and state-sync without a second type. A
+display name belongs to one type: registering another type under it throws.
 
 `category` is required and must be one of `MODIFIER_CATEGORIES`: `"Selection"`,
 `"Modification"`, `"Coloring"`, `"Structure identification"`, `"Visualization"`,
@@ -513,6 +566,43 @@ const { trajectory, dispose } = loadTextTrajectory(dumpText, "traj.dump");
 await app.setTrajectory(trajectory);
 // later: dispose();
 ```
+
+### Registering a file format
+
+File formats are registries. The built-in formats register through the same
+calls, and the open dialog's accept list, drop inference, the format picker,
+the Export dialog, `scene.load_file` and `scene.export` read them when they
+run, so a registered format is usable at once.
+
+```typescript
+import {
+  registerFormatReader,
+  registerFormatWriter,
+  SingleFrameReader,
+} from "@molcrafts/molvis-stage/io";
+
+const disposeReader = registerFormatReader(
+  {
+    format: "toy",
+    label: "Toy coords",
+    description: "One `element x y z` line per atom (.toy)",
+    extensions: ["toy"], // lowercase, undotted, not claimed by another format
+    payload: "text",     // "binary" readers receive a Uint8Array
+    streaming: "eager-only",
+    ingest: "structure",
+  },
+  { payload: "text", open: (content) => new SingleFrameReader(parseToy(content)) },
+);
+const disposeWriter = registerFormatWriter("toy", {
+  write: (frame) => serializeToy(frame), // string for text, Uint8Array for binary
+});
+```
+
+A reader's `open` returns any `MultiFrameReader` (`len`, `readFrame`, `free`).
+Each call refuses a duplicate id and returns a function that unregisters the
+entry. Plugin formats are eager-only: the streaming worker runs molrs streams
+alone. `listFileFormats()` and `writableFormats()` return the live lists;
+`registerFileFormat` (from `/io/formats`) adds a descriptor alone.
 
 ### mrec stores
 

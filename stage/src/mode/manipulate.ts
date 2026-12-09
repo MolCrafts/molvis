@@ -5,6 +5,7 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import type { MolvisApp as Molvis } from "../app";
+import { MoveAtomsCommand } from "../commands/move_atoms";
 import { EditPoolPositions, ScenePaintTick } from "../edit_pool_positions";
 import { TransformGizmo } from "../gizmo/transform_gizmo";
 import { ContextMenuController } from "../ui/menus/controller";
@@ -130,6 +131,8 @@ class ManipulateMode extends BaseMode {
   private restQuaternion = Quaternion.Identity();
   private applyingGizmo = false;
   private gizmoDragActive = false;
+  /** Atom positions when the current drag began (its undo). */
+  private dragStart = new Map<number, Vec3>();
 
   /**
    * Position writer and upload tick, bound once on attach (same lesson as the
@@ -148,7 +151,7 @@ class ManipulateMode extends BaseMode {
     this.paintTick = new ScenePaintTick(
       app.artist,
       app.world.sceneIndex,
-      app.world.highlighter,
+      app.primary.highlighter,
     );
   }
 
@@ -162,7 +165,7 @@ class ManipulateMode extends BaseMode {
     this.captureRestFromSelection();
     this.syncGizmoToSelection();
 
-    this.unsubSelection = this.app.world.selectionManager.on(
+    this.unsubSelection = this.app.primary.selection.on(
       "selection-change",
       () => {
         if (this.gizmoDragActive || this.applyingGizmo) return;
@@ -226,9 +229,9 @@ class ManipulateMode extends BaseMode {
   // ── Selection helpers ───────────────────────────────────────────
 
   private selectedAtomIds(): number[] {
-    const ids = new Set(this.app.world.selectionManager.getSelectedAtomIds());
+    const ids = new Set(this.app.primary.selection.getSelectedAtomIds());
     // Bonds alone still imply their endpoints (fence/select bond workflow).
-    for (const bondId of this.app.world.selectionManager.getSelectedBondIds()) {
+    for (const bondId of this.app.primary.selection.getSelectedBondIds()) {
       const ends = this.world.sceneIndex.topology.endpoints(bondId);
       if (ends) {
         ids.add(ends[0]);
@@ -350,6 +353,7 @@ class ManipulateMode extends BaseMode {
     // Snapshot atom positions at drag start; zero the pivot orientation so
     // the rotation gizmo reports a pure delta from this gesture.
     this.captureRestFromSelection();
+    this.dragStart = new Map(this.restPositions);
     if (this.restPivot) {
       this.gizmo?.setPose(this.restPivot, Quaternion.Identity());
     }
@@ -394,8 +398,19 @@ class ManipulateMode extends BaseMode {
 
   private onGizmoDragEnd(): void {
     this.gizmoDragActive = false;
+    const start = this.dragStart;
+    this.dragStart = new Map();
     // Bake current world positions as the new rest so Euler panel restarts at 0.
     this.captureRestFromSelection();
+    // The whole drag is one undo step.
+    void this.app.commandManager.execute(
+      new MoveAtomsCommand(
+        this.positions,
+        this.paintTick,
+        start,
+        new Map(this.restPositions),
+      ),
+    );
     this.restQuaternion = Quaternion.Identity();
     if (this.restPivot) {
       this.gizmo?.setPose(this.restPivot, Quaternion.Identity());
@@ -428,7 +443,7 @@ class ManipulateMode extends BaseMode {
   private selectAtom(mesh: AbstractMesh, thinIndex: number): void {
     const meta = this.world.sceneIndex.getMeta(mesh.uniqueId, thinIndex);
     if (meta?.type !== "atom") return;
-    this.app.world.selectionManager.apply({
+    this.app.primary.selection.apply({
       type: "replace",
       atoms: [meta.atomId],
     });
@@ -437,7 +452,7 @@ class ManipulateMode extends BaseMode {
   private selectBond(mesh: AbstractMesh, thinIndex: number): void {
     const meta = this.world.sceneIndex.getMeta(mesh.uniqueId, thinIndex);
     if (meta?.type !== "bond") return;
-    this.app.world.selectionManager.apply({
+    this.app.primary.selection.apply({
       type: "replace",
       bonds: [meta.bondId],
     });
@@ -466,7 +481,7 @@ class ManipulateMode extends BaseMode {
       if (meta?.type !== "atom") return;
 
       // Keep multi-selection when clicking an already-selected atom (Blender).
-      const alreadySelected = this.app.world.selectionManager
+      const alreadySelected = this.app.primary.selection
         .getSelectedAtomIds()
         .has(meta.atomId);
       if (!alreadySelected) {

@@ -1,143 +1,196 @@
-<div align="center">
+# MolVis
 
-<h1>
-  <img src=".github/assets/molvis-logo.svg" alt="MolVis logo" height="48" align="absmiddle">
-  &nbsp;MolVis
-</h1>
+[![CI](https://img.shields.io/github/actions/workflow/status/MolCrafts/molvis/test.yml?label=CI)](https://github.com/MolCrafts/molvis/actions/workflows/test.yml)
+[![npm](https://img.shields.io/npm/v/@molcrafts/molvis-stage?label=npm)](https://www.npmjs.com/package/@molcrafts/molvis-stage)
+[![PyPI](https://img.shields.io/pypi/v/molcrafts-molvis?label=PyPI)](https://pypi.org/project/molcrafts-molvis/)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-<p><strong>A visual workspace where people and agents inspect molecular data together</strong></p>
+MolVis is a molecular visualization and editing program for structures,
+periodic cells and trajectories. It renders in the browser with WebGL2 and runs
+as a web application, a VS Code custom editor and a Jupyter or Python-driven
+viewer, with the same viewport, modes and commands in each. MolVis is written
+in TypeScript: the 3D engine is built on Babylon.js, the 2D editor on the
+Canvas API and the application interface on React, and file parsing, topology
+perception and analysis kernels come from the WebAssembly build of
+[molpy](https://github.com/MolCrafts/molpy).
 
-<p>
-  <a href="https://github.com/molcrafts/molvis/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/MolCrafts/molvis/test.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI"></a>
-  <a href="https://www.npmjs.com/package/@molcrafts/molvis-stage"><img src="https://img.shields.io/npm/v/@molcrafts/molvis-stage?style=flat-square&logo=npm&logoColor=white" alt="npm stage"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-18432B?style=flat-square" alt="License"></a>
-</p>
+Molecular visualization has long meant choosing between a desktop application
+that is hard to install and to share and a web viewer that falls short once the
+work becomes demanding. MolVis is built to remove that choice: one rendering
+stack that runs wherever a browser does, so that a structure dropped on a web
+page, opened next to its input file in an editor or shown in a notebook cell is
+the same viewer. It also treats visualization as a place where work is done
+rather than only shown. Editing, measurement, pipeline transformations and
+analysis are reversible operations on live molecular data, and the scene is
+also driven over a JSON-RPC interface, which makes the viewer the shared visual
+boundary between a person and a script or an agent: the agent acts on the
+scene, the person inspects the result and selects atoms, and the selection
+returns as molecular data.
 
-<p>
-  <a href="https://docs.molcrafts.org/molvis/"><b>Documentation</b></a> &nbsp;&middot;&nbsp;
-  <a href="#quick-start"><b>Quick start</b></a> &nbsp;&middot;&nbsp;
-  <a href="#molcrafts-ecosystem"><b>Ecosystem</b></a>
-</p>
+## Installing MolVis
 
-</div>
+| Interface | Package | Install |
+| --- | --- | --- |
+| Web, 3D and 2D | npm `@molcrafts/molvis` | `npm install @molcrafts/molvis` |
+| Web, 3D only | npm `@molcrafts/molvis-stage` | `npm install @molcrafts/molvis-stage` |
+| Web, 2D only | npm `@molcrafts/molvis-sketch` | `npm install @molcrafts/molvis-sketch` |
+| Python ≥ 3.12 and Jupyter | PyPI `molcrafts-molvis` | `pip install molcrafts-molvis` |
+| VS Code ≥ 1.120 | extension `molcrafts.molvis` | [Marketplace](https://marketplace.visualstudio.com/items?itemName=molcrafts.molvis) or [Open VSX](https://open-vsx.org/extension/molcrafts/molvis) |
 
-MolVis renders molecules, simulation boxes, and trajectories in the browser, with
-one product surface shared across the web, VS Code, and Jupyter. Its bidirectional
-RPC layer lets an agent operate the live scene while the user inspects every
-result, selects the relevant atoms or bonds, and sends that precise visual context
-back to the agent.
+The npm packages are ES modules targeting ES2022 and need a browser with
+WebAssembly and WebGL2. Headless rendering from Python additionally needs
+`pip install 'molcrafts-molvis[headless]'` and a Playwright Chromium.
 
-## Vision
+## Building from source
 
-Molecular visualization tools have long made you choose: a powerful desktop application that is hard to install and impossible to share, or a lightweight web viewer that cannot keep up once your work gets serious. MolVis exists to erase that trade-off — a single rendering stack that runs anywhere a browser does, with no compromise on what you can see or do.
-
-We want looking at a structure to be frictionless. Drag a file onto a page, open it in your editor next to its input deck, or display it inline in a notebook cell — the viewport, the modes, and the shortcuts are identical everywhere, so the muscle memory you build transfers across every context you work in.
-
-And we want visualization to be more than a picture. MolVis treats editing, measurement, pipeline transforms, and analysis as first-class, fully reversible operations on live molecular data — so the viewer becomes a place where you actually do the work, not just admire the result.
-
-## Human-in-the-loop agent workflow
-
-MolVis is designed to be the visual boundary between an agent and molecular
-data:
-
-1. An agent uses JSON-RPC commands to load data, move the camera, change the
-   representation, select atoms, edit the scene, or run pipeline operations.
-2. The user reviews the exact result in the shared viewer instead of auditing a
-   textual description of it.
-3. The user selects atoms or bonds that need attention. MolVis emits the
-   selection, active frame, and interaction state back to the host.
-4. The agent receives a structured subset with `get_selected()`, acts on the
-   feedback, and presents the next visible result.
-
-RPC requests and responses are structured and snapshots can capture the visible
-state, making the workflow straightforward for an agent host to record and
-audit. MolVis provides the observable interaction boundary; durable audit-log
-storage remains the responsibility of the host application.
-
-See [Agent workflows](https://docs.molcrafts.org/molvis/interfaces/python/agents/)
-for a complete selection-feedback loop.
-
-## Packages
-
-| Package | Role |
-|---------|------|
-| `@molcrafts/molvis-stage` | **3D stage** — Babylon.js rendering, commands, modes, pipeline, RPC |
-| `@molcrafts/molvis-sketch` | **2D sketch** — Canvas structure editor |
-| `@molcrafts/molvis` | **Umbrella** (repo root) — re-exports stage + sketch + plugin SDK |
-| `@molcrafts/molvis-plugin` | Plugin authoring SDK (base class, contract, host-aligned UI) |
-| `@molcrafts/molvis-core` | Shared molrs gateway + element catalog (transitive; not a product install) |
-| `page` | React 19 product UI (ships inside Python / VS Code hosts) |
-| VS Code extension | Custom editor for molecular formats |
-| `molcrafts-molvis` (PyPI) | Python driver over WebSocket |
-
-## Install
+Node.js 22 is required. The WebAssembly kernels are taken from a molpy checkout
+placed next to this repository and must be built before the dependencies are
+installed; this needs the Rust toolchain pinned by molpy, the
+`wasm32-unknown-unknown` target, `wasm-pack` and Binaryen.
 
 ```bash
-# both engines (root package)
-npm install @molcrafts/molvis
-
-# 3D only
-npm install @molcrafts/molvis-stage
-
-# 2D only
-npm install @molcrafts/molvis-sketch
+git clone https://github.com/MolCrafts/molvis.git
+git clone https://github.com/MolCrafts/molpy.git
+cd molvis
+npm run build:molwasm
+npm install
+npm run build:packages
+npm run typecheck
+npm test
 ```
 
-Requires Node.js 22+. The Python package (`pip install molcrafts-molvis`) needs Python 3.12+; the VS Code extension installs from the Marketplace.
+`npm run dev:page` serves the application with live reload and `npm run lint`
+runs the static checks.
 
-## Quick start
+## Example
+
+Embedding the 3D engine in a web page takes a container element and two calls;
+a file is then loaded by name and content:
 
 ```typescript
 import { mountMolvis } from "@molcrafts/molvis-stage";
 import { loadFileContent } from "@molcrafts/molvis-stage/io";
 
-const container = document.getElementById("viewer");
-if (!container) throw new Error("viewer container not found");
-
 const app = mountMolvis(container);
 await app.start();
 
-const pdbText = await (await fetch("/structure.pdb")).text();
-await loadFileContent(app, pdbText, "structure.pdb");
+const text = await fetch("/structure.pdb").then((r) => r.text());
+await loadFileContent(app, text, "structure.pdb");
 ```
 
-See the [documentation](https://docs.molcrafts.org/molvis/) for the web viewer, the VSCode extension, the Python API, and how to extend the engine.
+From Python the same viewer is a `Molvis` object. Here a trajectory of molpy
+frames is drawn and a Python function becomes a pipeline step that adds a
+per-atom column, which the next modifier colours by:
+
+```python
+import numpy as np
+import molvis as mv
+
+stage = mv.Molvis()
+stage.set_trajectory(frames)
+
+@stage.python_modifier(name="Height above the slab")
+def height(frame, frame_index):
+    atoms = frame["atoms"]
+    z = np.asarray(atoms["z"])
+    atoms["height"] = z - z.min()
+    return frame
+
+stage.add_modifier("Color by Property")
+```
+
+## Capabilities
+
+- Rendering
+  - Representations: ball-and-stick, flat, ball-and-tube, tube, metal-tube,
+    wireframe, bubble, spacefill, skeletal, graph
+  - Molecular surfaces and coordination polyhedra
+  - Vector fields, displacement vectors and trajectory lines
+  - Volumetric data: isosurfaces and volume clouds of cube and CHGCAR grids
+  - Periodic cells: replication and slicing
+- Interaction
+  - Modes: view, select, edit, manipulate, measure
+  - Picking: atoms, bonds, residues
+  - Selection: by type, property, mask or expression
+  - Measurement: distance, angle, dihedral
+  - Editing: building and modifying atoms and bonds, with undo
+- Modifier pipeline
+  - Selection and visibility: select, expand, invert, hide, delete, hide
+    hydrogens
+  - Colouring: by type, by property, assigned colour
+  - Structure: bond computation, affine transformation, replication, slicing
+  - Trajectories: unwrapping, smoothing, camera tracking
+  - Analysis modifiers: clusters, Steinhardt order parameters, solid–liquid
+    classification, centre of mass, radius of gyration
+  - Python functions as pipeline steps
+- Analysis
+  - Radial distribution functions
+  - Mean-squared displacement
+  - Cluster statistics
+  - Ring perception
+  - Shape descriptors
+- File formats
+  - Structures: PDB, XYZ and extended XYZ, CIF and mmCIF, SDF and MOL, MOL2,
+    GRO, LAMMPS data, VASP POSCAR
+  - Volumetric data: Gaussian cube, VASP CHGCAR
+  - Trajectories: LAMMPS dump, DCD, XTC, TRR
+  - Records: MolRec (`.mrec`) stores and live frame streams
+- 2D sketching
+  - Canvas editor for structural formulae with fragment templates
+  - SMILES input
+  - SVG export
+- Scripting
+  - Python package: drawing molpy frames, styles, selection events, snapshots
+  - Hosts: browser tab, Jupyter cell, headless Chromium
+  - Batch rendering of images and video
+  - JSON-RPC control for agents
 
 ## Documentation
 
-- [Tutorial](https://docs.molcrafts.org/molvis/tutorial/) — frames, camera, representations, selection, pipeline, trajectories, export
-- [Agent workflows](https://docs.molcrafts.org/molvis/interfaces/python/agents/) — RPC control, visual review, selection feedback, and audit records
-- [Interfaces](https://docs.molcrafts.org/molvis/interfaces/web/) — Web/TypeScript, Python/Jupyter, and VS Code guides
-- [Development](https://docs.molcrafts.org/molvis/development/) — embed MolVis and write custom modifiers and commands
-- [API Reference](https://docs.molcrafts.org/molvis/api/typescript/) — TypeScript library and Python package
+- [The manual](https://docs.molcrafts.org/molvis/) is the entry point.
+- [Tutorial](https://docs.molcrafts.org/molvis/tutorial/): frames, camera,
+  representations, selection, the modifier pipeline, trajectories and export
+- Interface guides for [web and TypeScript](https://docs.molcrafts.org/molvis/interfaces/web/),
+  [Python and Jupyter](https://docs.molcrafts.org/molvis/interfaces/python/)
+  and [VS Code](https://docs.molcrafts.org/molvis/interfaces/vscode/)
+- [Agent workflows](https://docs.molcrafts.org/molvis/interfaces/python/agents/):
+  RPC control, selection feedback and review records
+- [Development](https://docs.molcrafts.org/molvis/development/): embedding,
+  writing modifiers, commands and plugins, headless rendering, testing and
+  render benchmarks
+- API reference for [TypeScript](https://docs.molcrafts.org/molvis/api/typescript/)
+  and [Python](https://docs.molcrafts.org/molvis/api/python/)
+- [Issue tracker](https://github.com/MolCrafts/molvis/issues)
 
-## MolCrafts ecosystem
+## Directory organization
 
-| Project | Role |
-|---------|------|
-| [molpy](https://github.com/MolCrafts/molpy)     | Python toolkit — shared molecular data model & workflow layer |
-| [molrs](https://github.com/MolCrafts/molpy)     | Rust core — molecular data structures & compute kernels (native + WASM) |
-| [molpack](https://github.com/MolCrafts/molpack) | Packmol-grade molecular packing (Rust + Python) |
-| **molvis** — this repo | WebGL molecular visualization & editing |
-| [molexp](https://github.com/MolCrafts/molexp)   | Workflow & experiment-management platform |
-| [molnex](https://github.com/MolCrafts/molnex)   | Molecular machine-learning framework |
-| [molq](https://github.com/MolCrafts/molq)       | Unified job queue — local / SLURM / PBS / LSF |
-| [molcfg](https://github.com/MolCrafts/molcfg)   | Layered configuration library |
-| [mollog](https://github.com/MolCrafts/mollog)   | Structured logging, stdlib-compatible |
-| [molhub](https://github.com/MolCrafts/molhub)   | Molecular dataset hub |
-| [molmcp](https://github.com/MolCrafts/molmcp)   | MCP server for the ecosystem |
-| [molrec](https://github.com/MolCrafts/molrec)   | Atomistic record specification |
+- [`core`](core): `@molcrafts/molvis-core`, the gateway to the molpy
+  WebAssembly kernels and the element catalogue shared by both engines
+- [`stage`](stage): `@molcrafts/molvis-stage`, the 3D engine: rendering,
+  commands, modes, modifier pipeline, analysis, I/O and RPC
+- [`sketch`](sketch): `@molcrafts/molvis-sketch`, the 2D structure editor
+- [`stage-viewer`](stage-viewer), [`sketch-viewer`](sketch-viewer): The custom
+  elements `molvis-viewer` and `molvis-sketch`, which embed each engine in a
+  document
+- [`plugin`](plugin): `@molcrafts/molvis-plugin`, the plugin authoring SDK
+- [`page`](page): The React application shipped inside the Python package and
+  the VS Code extension
+- [`python`](python): The Python package `molcrafts-molvis`
+- [`vsc-ext`](vsc-ext): The VS Code extension
+- [`src`](src): Entry points of the umbrella package `@molcrafts/molvis`, which
+  re-exports the stage, the sketch and the plugin SDK
+- [`vendor`](vendor): Pinned archives of the MolCrafts user-interface
+  packages
+- [`docs`](docs): Sources of the manual
+
+All packages are released together under one version number.
 
 ## Contributing
 
-Contributions are welcome — see the [development guide](https://docs.molcrafts.org/molvis/development/).
+Contributions are welcome. The
+[development guide](https://docs.molcrafts.org/molvis/development/) describes
+the architecture, the extension points and the testing rules.
 
 ## License
 
-BSD-3-Clause — see [LICENSE](LICENSE).
-
-<hr>
-
-<div align="center">
-<sub>Crafted with 💚 by <a href="https://github.com/MolCrafts">MolCrafts</a></sub>
-</div>
+MolVis is distributed under the [BSD 3-Clause License](LICENSE).

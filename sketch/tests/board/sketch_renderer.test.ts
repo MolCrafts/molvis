@@ -115,8 +115,11 @@ describe("SketchRenderer", () => {
       },
       marquee: { x0: -1, y0: -1, x1: 1, y1: 1 },
     });
-    expect(calls).toContain("fillText:+");
+    // The charge is a stroked ring and cross, never a font glyph.
+    expect(calls).not.toContain("fillText:+");
     expect(calls).not.toContain("fillText:⊕");
+    // One arc for the selection ring, one for the charge ring.
+    expect(calls.filter((call) => call === "arc")).toHaveLength(2);
     expect(calls).toContain("rect");
     const ink = depictionInk(vp.getScale());
     expect(calls).toContain(`dash:${ink.gestureDashPx.join(",")}`);

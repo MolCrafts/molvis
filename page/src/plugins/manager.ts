@@ -6,7 +6,7 @@ import { type ContributionListener, Emitter } from "./contributions/emitter";
 import {
   fetchPluginManifest,
   loadPluginModule,
-  releasePluginModuleGraph,
+  releasePluginModule,
 } from "./loader";
 import {
   canonicalizePluginSourceKey,
@@ -242,7 +242,7 @@ export class PluginManager {
       console.error(`${HOST_LOG_TAG} dispose failed for ${source}`, err);
     }
     if (active.entryUrl) {
-      releasePluginModuleGraph(active.entryUrl);
+      releasePluginModule(active.entryUrl);
       active.entryUrl = undefined;
     }
     active.disposeApi = undefined;

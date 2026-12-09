@@ -2,10 +2,10 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { ExpandSelectionModifier } from "../../src/modifiers/ExpandSelectionModifier";
 import { ModifierCapability } from "../../src/pipeline/modifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 /** Linear H–C–H with bonds 0–1 and 1–2. */
 function linearMolecule(): Frame {
@@ -25,7 +25,7 @@ function linearMolecule(): Frame {
 }
 
 describe("ExpandSelectionModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("declares ConsumesSelection and ProducesSelection", () => {
     const mod = new ExpandSelectionModifier();

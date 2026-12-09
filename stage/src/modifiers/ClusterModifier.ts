@@ -17,6 +17,8 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
+import { STYLE_CATEGORICAL } from "../pipeline/step_cache";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 import { cloneFrameWithAtoms } from "./structure_order_shared";
@@ -24,6 +26,8 @@ import { cloneFrameWithAtoms } from "./structure_order_shared";
 export { CLUSTER_COLUMN_PREFIX, clusterColumnName };
 
 export class ClusterModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "cluster";
   static readonly NAME = "Cluster";
 
   /** 1-based mask id → column `cluster_{id}`. */
@@ -43,6 +47,53 @@ export class ClusterModifier extends BaseModifier {
       ]),
     );
     this._slot = Math.max(1, Math.floor(slot));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      slot: {
+        kind: "number",
+        label: "Mask",
+        description: "Mask number N of the written column cluster_N",
+        default: 1,
+        min: 1,
+        integer: true,
+      },
+      mode: {
+        kind: "enum",
+        label: "Connectivity",
+        description:
+          "cutoff: atoms within rMax are connected; bonds: atoms sharing a bond are",
+        options: ["cutoff", "bonds"],
+        default: "cutoff",
+      },
+      rMax: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Connection distance of the cutoff mode",
+        default: 3.2,
+        min: 0.05,
+        unit: "Å",
+      },
+      colorScene: {
+        kind: "boolean",
+        label: "Color atoms",
+        description: "Color atoms by cluster",
+        default: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z", "bonds", STYLE_CATEGORICAL],
+      writes: ["atoms.*"],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setSlot(values.slot as number);
+    this.setMode(values.mode as ConnectivityMode);
+    this.setRMax(values.rMax as number);
+    this.setColorScene(values.colorScene as boolean);
   }
 
   override get name(): string {
@@ -110,10 +161,6 @@ export class ClusterModifier extends BaseModifier {
     return !!atoms && atoms.nRows > 0;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:slot=${this._slot}:${this._mode}:${this._rMax}:color=${this._colorScene}:scope=${this.selectionScopeId ?? ""}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled || !this.isApplicable(input)) return input;
 
@@ -151,7 +198,8 @@ export class ClusterModifier extends BaseModifier {
       const unassigned: [number, number, number] = [0.55, 0.55, 0.58];
       for (let i = 0; i < n; i++) {
         const cid = result.clusterIdx[i];
-        const strategy = context.app?.styleManager?.getCategoricalStrategy();
+        const strategy =
+          context.object?.services?.styleManager?.getCategoricalStrategy();
         const rgb = cid >= 0 ? categoricalColorAt(cid, strategy) : unassigned;
         colorR[i] = rgb[0];
         colorG[i] = rgb[1];

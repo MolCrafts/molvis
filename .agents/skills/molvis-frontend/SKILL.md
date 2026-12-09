@@ -28,6 +28,11 @@ shared UI package before adding another primitive.
   keyboard mutation, including controls that already have focus.
 - Sliders preview locally and run expensive pipeline work on release/commit.
   Keep number-input commits and undo behavior consistent with that pattern.
+- A modifier's property panel is `SchemaParamsPanel`, drawn from its
+  declared schema, unless `plugins/contributions/builtins.ts` registers a
+  hand-written one. Write one only for behaviour a form cannot express
+  (slider preview, live readouts, companion actions); put side effects of a
+  parameter change in the modifier, where RPC and project load get them too.
 - Use existing motion tokens. Reduced-motion removes decorative transitions
   and spinner animation while retaining labels and final state.
 - Keep the Stage canvas context menu in its existing web component. The page's

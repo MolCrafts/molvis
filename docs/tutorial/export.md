@@ -51,6 +51,8 @@ screenshots. Sketch also exports SVG and saves editable
 `.molvis-sketch.json` files. Reopen these files from the same menu to
 continue editing. In Python,
 `Sketch.document()` and `Sketch.load_document()` use the same format.
+[Sketch: 2-D structures and figures](sketch.md) lists every tool, option and
+keyboard shortcut of the editor.
 
 ## Tutorial complete
 

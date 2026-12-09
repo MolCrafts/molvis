@@ -1,12 +1,12 @@
 import { describe, expect, it } from "@rstest/core";
 import {
+  CycleStrategy,
   OvitoStrategy,
-  Tab10Strategy,
 } from "../../src/artist/categorical_theme";
 import { OVITO_ELEMENT_HEX } from "../../src/artist/palette";
 
-describe("TestTab10Strategy", () => {
-  const tab10 = new Tab10Strategy();
+describe("TestCycleStrategy", () => {
+  const tab10 = new CycleStrategy();
 
   it("assigns Tableau 10 by natural key order", () => {
     const map = tab10.colorForKeys(["opls_10", "opls_2", "opls_1"]);

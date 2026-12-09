@@ -1,13 +1,15 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
+import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
 import { HideSelectionModifier } from "../../src/modifiers/HideSelectionModifier";
 import { SelectModifier } from "../../src/modifiers/SelectModifier";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import { BaseModifier, ModifierCapability } from "../../src/pipeline/modifier";
-import { ModifierPipeline } from "../../src/pipeline/pipeline";
+import { ModifierPipeline, PipelineEvents } from "../../src/pipeline/pipeline";
 import type { PipelineContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
+import { NamedSelections } from "../../src/scene/named_selections";
 
 function frame(): Frame {
   const frame = new Frame();
@@ -21,6 +23,10 @@ function frame(): Frame {
 }
 
 class SpyModifier extends BaseModifier {
+  readonly schema = {
+    params: {},
+    io: { reads: [], writes: [], produces: [] },
+  };
   seen: number[] = [];
 
   constructor() {
@@ -33,7 +39,9 @@ class SpyModifier extends BaseModifier {
   }
 }
 
-const mockApp = {} as MolvisApp;
+const mockApp = {
+  selections: new NamedSelections(),
+} as unknown as MolecularObject;
 
 describe("pipeline selection scopes", () => {
   it("selectionScopeId controls consumed selection", async () => {
@@ -98,5 +106,23 @@ describe("pipeline selection scopes", () => {
       "C",
       "N",
     ]);
+  });
+});
+
+describe("pipeline validation failures", () => {
+  it("announces a skipped modifier once per distinct failure", async () => {
+    const pipeline = new ModifierPipeline();
+    pipeline.addSource(new MemoryDataSource(frame()));
+    pipeline.addModifier(new ExpressionSelectionModifier("bad", "charge > 0"));
+    const announced: string[][] = [];
+    pipeline.on(PipelineEvents.MODIFIER_INVALID, ({ errors }) => {
+      announced.push(errors);
+    });
+
+    await pipeline.compute(0, mockApp);
+    await pipeline.compute(0, mockApp);
+
+    expect(announced).toHaveLength(1);
+    expect(announced[0].join(" ")).toMatch(/no atom column 'charge'/);
   });
 });

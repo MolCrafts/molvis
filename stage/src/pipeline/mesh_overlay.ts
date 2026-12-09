@@ -20,13 +20,13 @@
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { SurfaceMesh, SurfacePart } from "../algo/surface_mesh";
-import type { ProjectParams } from "../project/params";
 import { DrawSurfaceModifier } from "./draw_surface";
 import {
   BaseModifier,
   type GeometryProducer,
   ModifierCapability,
 } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -44,6 +44,8 @@ export class MeshOverlayModifier
   extends BaseModifier
   implements GeometryProducer
 {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "mesh";
   static readonly NAME = "Mesh";
 
   /**
@@ -61,6 +63,26 @@ export class MeshOverlayModifier
       MeshOverlayModifier.NAME,
       new Set([ModifierCapability.ProducesGeometry]),
     );
+  }
+
+  /**
+   * The file name only: the geometry is file bytes, not a parameter, and a
+   * restored row paints nothing until that file is opened again.
+   */
+  readonly schema: ModifierSchema = {
+    params: {
+      sourceName: {
+        kind: "string",
+        label: "Source file",
+        description: "Name of the file the mesh was read from",
+        default: "",
+      },
+    },
+    io: { reads: [], writes: [], produces: ["surface"] },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this._sourceName = values.sourceName as string;
   }
 
   createDraw(): DrawSurfaceModifier {
@@ -89,22 +111,8 @@ export class MeshOverlayModifier
     this._sourceName = sourceName;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:src=${this._sourceName}:tri=${this.triangleCount}`;
-  }
-
-  toProjectParams(): ProjectParams {
-    return { sourceName: this._sourceName };
-  }
-
-  fromProjectParams(params: ProjectParams): void {
-    if (typeof params.sourceName === "string") {
-      this._sourceName = params.sourceName;
-    }
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
-    if (this._parts.length > 0) ctx.surfaces.set(this.id, this._parts);
+    if (this._parts.length > 0) ctx.outputs.surfaces.set(this.id, this._parts);
     return input;
   }
 }

@@ -291,7 +291,27 @@ abstract class BaseMode {
    * Returns hit information about what's under the cursor.
    */
   protected async pickHit(): Promise<SceneHit | null> {
-    return this.app.pickAtPointer(this.scene.pointerX, this.scene.pointerY);
+    const hit = await this.app.pickAtPointer(
+      this.scene.pointerX,
+      this.scene.pointerY,
+    );
+    if (
+      !this.actsOnAllObjects &&
+      hit.type !== "empty" &&
+      hit.object !== this.app.primary
+    ) {
+      return { type: "empty" };
+    }
+    return hit;
+  }
+
+  /**
+   * Whether clicks act on every object's atoms. Modes that edit, move or
+   * measure work on the primary object only: a hit on another object is
+   * empty to them.
+   */
+  protected get actsOnAllObjects(): boolean {
+    return false;
   }
 
   /**

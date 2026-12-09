@@ -69,7 +69,7 @@ class WireError(ValueError):
 
 
 # ---------------------------------------------------------------------------
-# Canonical dtype registry — derived from molrs, not written here
+# Canonical dtype registry — derived from molpy.core.schema, not written here
 # ---------------------------------------------------------------------------
 
 
@@ -108,7 +108,7 @@ def _field_name(key: object) -> str:
 
 
 def _canonical_registry() -> dict[str, WireDType]:
-    """Map canonical field name → wire dtype from molrs — never hand-copied.
+    """Map canonical field name → wire dtype from molpy — never hand-copied.
 
     :mod:`molpy.core.schema` is the Frame vocabulary the Validator uses.
     """

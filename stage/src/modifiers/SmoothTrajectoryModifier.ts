@@ -6,10 +6,13 @@
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
 export class SmoothTrajectoryModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "smooth-trajectory";
   static readonly NAME = "Smooth trajectory";
 
   /** Half-window size: window = 2*windowHalf + 1 frames (default 1 → 3-frame average). */
@@ -23,23 +26,43 @@ export class SmoothTrajectoryModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      windowHalf: {
+        kind: "number",
+        label: "Half window",
+        description:
+          "Frames averaged on each side of the current one; 0 turns smoothing off",
+        default: 1,
+        min: 0,
+        integer: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: ["atoms.x", "atoms.y", "atoms.z"],
+      produces: [],
+    },
+  };
+
   get windowHalf(): number {
     return this._windowHalf;
   }
+  set windowHalf(value: number) {
+    this._windowHalf = value;
+  }
 
+  /** Lenient: floored and raised to at least 0. */
   setWindowHalf(v: number): void {
     this._windowHalf = Math.max(0, Math.floor(v));
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._windowHalf}`;
-  }
-
-  apply(input: Frame, context: PipelineContext): Frame {
+  /** Averages the upstream output of the window's frames. */
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (this._windowHalf === 0) return input;
 
-    const traj = context.app?.system?.trajectory;
-    if (!traj || typeof traj.length !== "number" || traj.length < 2) {
+    const len = context.object?.system?.trajectory.indexedLength ?? 0;
+    if (len < 2) {
       logger.warn("Smooth trajectory: need multi-frame trajectory");
       return input;
     }
@@ -50,7 +73,6 @@ export class SmoothTrajectoryModifier extends BaseModifier {
     if (!coords?.x || !coords.y || !coords.z) return input;
     const n = atoms.nRows;
     const frameIndex = context.frameIndex ?? 0;
-    const len = traj.length;
     const i0 = Math.max(0, frameIndex - this._windowHalf);
     const i1 = Math.min(len - 1, frameIndex + this._windowHalf);
 
@@ -60,13 +82,7 @@ export class SmoothTrajectoryModifier extends BaseModifier {
     let count = 0;
 
     for (let f = i0; f <= i1; f++) {
-      let fr: Frame | null = null;
-      try {
-        fr = traj.get(f) ?? null;
-      } catch {
-        fr = null;
-      }
-      if (!fr) continue;
+      const fr = f === frameIndex ? input : await context.upstreamAt(f);
       const a = fr.has("atoms") ? fr.get("atoms") : undefined;
       const c = a ? viewAtomCoords(a) : null;
       if (!c?.x || !c.y || !c.z || !a || a.nRows !== n) continue;

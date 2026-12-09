@@ -73,7 +73,6 @@ export {
   listFragmentCategories,
   listFragmentTemplates,
 } from "./geometry/fragment_templates";
-export { MoleculeLayout } from "./geometry/molecule_layout";
 export {
   buildRingTemplate,
   type RingGeometry,
@@ -94,12 +93,7 @@ export {
   DEFAULT_CUSTOM_COLOR,
   normalizeSketchColor,
 } from "./style/custom_color";
-export {
-  chainAngleRad,
-  DEPICTION_TOKENS,
-  depictionInk,
-  terminalCapAngles,
-} from "./style/depiction-tokens";
+export { DEPICTION_TOKENS, depictionInk } from "./style/depiction-tokens";
 export {
   colorForElement,
   SKETCH_ELEMENT_COLORS,

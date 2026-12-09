@@ -1,17 +1,22 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
-import { ExpressionSelector } from "../selection/expression";
 
-export type SelectModifierMode = "replace" | "add" | "remove" | "toggle";
+const MODES = ["replace", "add", "remove", "toggle"] as const;
+
+export type SelectModifierMode = (typeof MODES)[number];
 
 /**
  * Selection modifier that creates or updates a named selection.
- * Supports atom indices, boolean expressions (via {@link ExpressionSelector}),
- * and bond IDs.
+ * Supports atom indices, expressions in the molrs selection language (via
+ * {@link SelectionMask.byExpression}; `$name` reads an earlier named
+ * selection), and bond IDs.
  */
 export class SelectModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "select";
   /** When false, the pipeline selection will not trigger visual highlighting. */
   public highlight = true;
 
@@ -29,6 +34,90 @@ export class SelectModifier extends BaseModifier {
         ModifierCapability.ProducesSelection,
       ]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      expression: {
+        kind: "expression",
+        label: "Expression",
+        description:
+          "Atoms to select, in the molrs selection language; empty selects the atoms list",
+        default: "",
+      },
+      atoms: {
+        kind: "list",
+        label: "Atoms",
+        description:
+          "Atom rows of a manual selection (used when no expression)",
+        default: [],
+        item: {
+          kind: "number",
+          label: "Row",
+          default: 0,
+          min: 0,
+          integer: true,
+        },
+      },
+      bonds: {
+        kind: "list",
+        label: "Bonds",
+        description: "Bond ids carried with the selection",
+        default: [],
+        item: {
+          kind: "number",
+          label: "Id",
+          default: 0,
+          min: 0,
+          integer: true,
+        },
+      },
+      mode: {
+        kind: "enum",
+        label: "Mode",
+        description: "How the selection combines with the incoming one",
+        options: MODES,
+        default: "replace",
+      },
+      highlight: {
+        kind: "boolean",
+        label: "Highlight",
+        description: "Highlight the selection on the canvas",
+        default: true,
+      },
+    },
+    io: { reads: ["atoms.*"], writes: [], produces: ["selection"] },
+  };
+
+  /**
+   * The source splits into `expression` and `atoms`: a manual selection
+   * reports `expression: ""`, an expression-backed one `atoms: []`.
+   */
+  override params(): ParamValues {
+    const manual = Array.isArray(this._expression);
+    return {
+      expression: manual ? "" : this._expression,
+      atoms: manual ? [...(this._expression as number[])] : [],
+      bonds: [...this.bondIds],
+      mode: this.mode,
+      highlight: this.highlight,
+    };
+  }
+
+  protected override checkParams(values: ParamValues): string[] {
+    return values.expression !== "" && (values.atoms as number[]).length > 0
+      ? ["atoms: a selection takes an expression or atom rows, not both"]
+      : [];
+  }
+
+  /** A non-empty expression makes the selection expression-backed. */
+  protected override assignParams(values: ParamValues): void {
+    const expression = values.expression as string;
+    this._expression =
+      expression !== "" ? expression : [...(values.atoms as number[])];
+    this.bondIds = [...(values.bonds as number[])];
+    this.mode = values.mode as SelectModifierMode;
+    this.highlight = values.highlight as boolean;
   }
 
   /** The selection source: atom indices array or expression string. */
@@ -76,7 +165,23 @@ export class SelectModifier extends BaseModifier {
     return this.id;
   }
 
-  validate(input: Frame, _context: PipelineContext): ValidationResult {
+  /** Mask `validate` evaluated, consumed by the `apply` on the same frame. */
+  private evaluated: { frame: Frame; mask: SelectionMask } | null = null;
+
+  private evaluate(
+    input: Frame,
+    expression: string,
+    context: PipelineContext,
+  ): SelectionMask {
+    return SelectionMask.byExpression(
+      input,
+      expression,
+      context.object.selections.namesFor(input, context.outputs.selections),
+    );
+  }
+
+  validate(input: Frame, context: PipelineContext): ValidationResult {
+    this.evaluated = null;
     if (Array.isArray(this._expression)) {
       // Validate indices
       const atomsBlock = input.has("atoms") ? input.get("atoms") : undefined;
@@ -96,13 +201,15 @@ export class SelectModifier extends BaseModifier {
     if (!this._expression?.trim()) {
       return { valid: true };
     }
+    // Evaluate on the frame apply() will receive: a compiling expression can
+    // still fail on this data, which must not become a silent empty selection.
     try {
-      ExpressionSelector.compile(this._expression);
-    } catch (e) {
-      return {
-        valid: false,
-        errors: [`Invalid expression syntax: ${(e as Error).message}`],
+      this.evaluated = {
+        frame: input,
+        mask: this.evaluate(input, this._expression, context),
       };
+    } catch (e) {
+      return { valid: false, errors: [(e as Error).message] };
     }
     return { valid: true };
   }
@@ -119,16 +226,12 @@ export class SelectModifier extends BaseModifier {
     } else if (!this._expression?.trim()) {
       mask = SelectionMask.fromIndices(atomCount, []);
     } else {
-      let indices: number[] = [];
-      try {
-        ExpressionSelector.compile(this._expression);
-        indices = ExpressionSelector.selectFromFrame(input, this._expression);
-      } catch {
-        // Invalid syntax: never silent select-all.
-        indices = [];
-      }
-      mask = SelectionMask.fromIndices(atomCount, indices);
+      mask =
+        this.evaluated?.frame === input
+          ? this.evaluated.mask
+          : this.evaluate(input, this._expression, context);
     }
+    this.evaluated = null;
 
     let nextMask = mask;
     switch (this.mode) {
@@ -149,31 +252,11 @@ export class SelectModifier extends BaseModifier {
         break;
     }
 
-    // Store in selectionSet using modifier ID as key
-    context.selectionSet.set(this.id, nextMask);
-
-    // Update currentSelection
+    context.outputs.selections.set(this.id, nextMask);
     context.currentSelection = nextMask;
-
-    // Store bond IDs on context for COMPUTED sync
-    context.selectedBondIds = this.bondIds;
-
-    // Propagate highlight suppression
-    if (!this.highlight) {
-      context.suppressHighlight = true;
-    }
 
     // Frame is unchanged (selection is context-only)
     return input;
-  }
-
-  getCacheKey(): string {
-    const exprKey = Array.isArray(this._expression)
-      ? this._expression.join(",")
-      : this._expression;
-    const bondKey =
-      this.bondIds.length > 0 ? `:b${this.bondIds.join(",")}` : "";
-    return `${super.getCacheKey()}:${exprKey}:${this.mode}${bondKey}`;
   }
 }
 
@@ -188,6 +271,8 @@ export class SelectModifier extends BaseModifier {
  * (via `selectionCache` / `selectionScopeId`).
  */
 export class ClearSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "clear-selection";
   static readonly NAME = "Clear Selection";
 
   constructor(id = "clear-selection-default") {
@@ -198,13 +283,17 @@ export class ClearSelectionModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {},
+    io: { reads: [], writes: [], produces: ["selection"] },
+  };
+
   apply(input: Frame, context: PipelineContext): Frame {
     const atomsBlock = input.has("atoms") ? input.get("atoms") : undefined;
     const atomCount = atomsBlock?.nRows ?? 0;
     const mask = SelectionMask.none(atomCount);
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
-    context.selectedBondIds = [];
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

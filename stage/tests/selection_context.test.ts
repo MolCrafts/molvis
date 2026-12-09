@@ -27,21 +27,21 @@ describe("SelectionManager expression context", () => {
   });
 
   test("tracks expression selection context", () => {
-    selectionManager.selectByExpression("element == 'C'");
+    selectionManager.selectByExpression("element C");
 
     expect(selectionManager.hasExpressionSelectionContext()).toBe(true);
     expect(selectionManager.getState().atoms.has(0)).toBe(true);
   });
 
   test("manual apply clears expression context", () => {
-    selectionManager.selectByExpression("element == 'C'");
+    selectionManager.selectByExpression("element C");
     selectionManager.apply({ type: "replace", atoms: [1] });
 
     expect(selectionManager.hasExpressionSelectionContext()).toBe(false);
   });
 
   test("can reapply latest expression", () => {
-    selectionManager.selectByExpression("element == 'C'");
+    selectionManager.selectByExpression("element C");
     selectionManager.apply({ type: "replace", atoms: [1] });
     const ok = selectionManager.reapplyLastExpression();
 

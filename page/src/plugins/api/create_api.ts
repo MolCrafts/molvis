@@ -6,13 +6,18 @@ import {
   namespacePluginId,
   type Overlay,
   type PluginModeFactory,
-  registerRpcExtensionHandler,
+  registerCategoricalTheme,
+  registerElementPalette,
+  registerOverlayType,
+  registerProjectState,
+  registerRepresentation,
 } from "@molcrafts/molvis-stage";
-import { openPluginDialog } from "../contributions/dialog_host";
 import {
-  PLUGIN_MODIFIER_TYPE_ID,
-  registerModifierPanel,
-} from "../contributions/modifier_panels";
+  registerFormatReader,
+  registerFormatWriter,
+} from "@molcrafts/molvis-stage/io";
+import { openPluginDialog } from "../contributions/dialog_host";
+import { registerModifierPanel } from "../contributions/modifier_panels";
 import {
   registerAnalysis,
   registerDialog,
@@ -53,8 +58,9 @@ function makeLogger(pluginId: string): PluginLogger {
   };
 }
 
+/** The plugin's modifier, reporting its namespaced kind as its type. */
 function tagModifier(modifier: Modifier, kind: string): Modifier {
-  Object.defineProperty(modifier, PLUGIN_MODIFIER_TYPE_ID, {
+  Object.defineProperty(modifier, "typeId", {
     value: kind,
     enumerable: false,
     configurable: true,
@@ -96,8 +102,12 @@ export function createPluginAPI(
         // an un-namespaced `kind` let one plugin clobber another's modifier
         // and property panel with no warning.
         const namespaced = ns(pluginId, kind);
-        const wrapped = () => tagModifier(factory(), namespaced);
-        ModifierRegistry.register(namespaced, category, wrapped);
+        ModifierRegistry.register({
+          type: namespaced,
+          name: namespaced,
+          category,
+          factory: () => tagModifier(factory(), namespaced),
+        });
         track(() => {
           ModifierRegistry.unregister(namespaced);
         });
@@ -151,10 +161,17 @@ export function createPluginAPI(
         options?: { toolbar?: CommandToolbarOptions },
       ) {
         const fullName = ns(pluginId, name);
-        commands.register(fullName, fn as PluginCommandFn);
-        track(() => {
-          commands.unregister(fullName);
-        });
+        track(
+          commands.register({
+            name: fullName,
+            title: options?.toolbar?.label ?? name,
+            description: `Plugin ${pluginId} command ${name}`,
+            params: {},
+            // The plugin checks its own args; the host has no schema.
+            unchecked: true,
+            run: (app, params) => (fn as PluginCommandFn)(app, params),
+          }),
+        );
         if (options?.toolbar) {
           const tb = options.toolbar;
           const toolbarId = tb.id ? ns(pluginId, tb.id) : `${fullName}.toolbar`;
@@ -212,12 +229,58 @@ export function createPluginAPI(
           }
         });
       },
+      registerType(descriptor) {
+        const type = ns(pluginId, descriptor.type);
+        track(registerOverlayType({ ...descriptor, type }));
+      },
+    },
+
+    formats: {
+      registerReader(descriptor, reader) {
+        const format = ns(pluginId, descriptor.format);
+        track(registerFormatReader({ ...descriptor, format }, reader));
+      },
+      registerWriter(format, writer) {
+        track(registerFormatWriter(ns(pluginId, format), writer));
+      },
+    },
+
+    representations: {
+      register(style) {
+        track(registerRepresentation({ ...style, id: ns(pluginId, style.id) }));
+      },
+    },
+
+    palettes: {
+      registerElementPalette(palette) {
+        track(
+          registerElementPalette({ ...palette, id: ns(pluginId, palette.id) }),
+        );
+      },
+      registerCategoricalTheme(theme) {
+        track(
+          registerCategoricalTheme({ ...theme, id: ns(pluginId, theme.id) }),
+        );
+      },
     },
 
     settings: {
       registerSection(spec: SettingsSectionSpec) {
         const id = ns(pluginId, spec.id);
         track(registerSettingsSection({ ...spec, id }));
+      },
+    },
+
+    project: {
+      register(spec) {
+        // Calls through `spec`: a class instance keeps its methods.
+        track(
+          registerProjectState({
+            id: ns(pluginId, spec.id),
+            save: () => spec.save(),
+            restore: (state) => spec.restore(state),
+          }),
+        );
       },
     },
 
@@ -232,9 +295,16 @@ export function createPluginAPI(
       registerMethod(name: string, handler: PluginRpcHandler) {
         const fullName = ns(pluginId, name);
         track(
-          registerRpcExtensionHandler(fullName, (params, buffers) =>
-            handler(params, { app, buffers }),
-          ),
+          commands.register({
+            name: fullName,
+            title: name,
+            description: `Plugin ${pluginId} method ${name}`,
+            params: {},
+            // The plugin checks its own params; the host has no schema.
+            unchecked: true,
+            run: (_app, params, buffers) =>
+              handler(params, { app, buffers: [...buffers] }),
+          }),
         );
       },
     },

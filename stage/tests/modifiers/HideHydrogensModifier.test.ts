@@ -2,9 +2,9 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { HideHydrogensModifier } from "../../src/modifiers/HideHydrogensModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function makeFrame(
   elements: string[],
@@ -37,7 +37,7 @@ function makeFrameWithBonds(
 
 describe("HideHydrogensModifier", () => {
   // The modifier never reads `context.app`; the seam only has to exist.
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   it("should pass through when disabled", () => {
     const mod = new HideHydrogensModifier();
@@ -136,15 +136,6 @@ describe("HideHydrogensModifier", () => {
     expect(x[1]).toBeCloseTo(4, 5); // O
     expect(y[1]).toBeCloseTo(5, 5);
     expect(z[1]).toBeCloseTo(6, 5);
-  });
-
-  it("should produce different cache keys for different states", () => {
-    const mod = new HideHydrogensModifier();
-    mod.hideHydrogens = false;
-    const key1 = mod.getCacheKey();
-    mod.hideHydrogens = true;
-    const key2 = mod.getCacheKey();
-    expect(key1).not.toBe(key2);
   });
 
   it("should handle frame with no atoms block", () => {

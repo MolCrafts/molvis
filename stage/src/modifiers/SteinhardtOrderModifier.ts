@@ -15,6 +15,7 @@ import {
 } from "@molcrafts/molvis-core/molrs";
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 import {
@@ -55,6 +56,8 @@ function featureColumn(out: SteinhardtOut, k: number): Float64Array {
 }
 
 export class SteinhardtOrderModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "steinhardt-order";
   static readonly NAME = "Steinhardt order";
 
   private _lValues: number[] = [6];
@@ -73,6 +76,92 @@ export class SteinhardtOrderModifier extends BaseModifier {
       SteinhardtOrderModifier.NAME,
       new Set([ModifierCapability.TransformsData]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      lValues: {
+        kind: "list",
+        label: "ℓ values",
+        description: "Spherical-harmonic orders computed, one column each",
+        default: [6],
+        item: {
+          kind: "number",
+          label: "ℓ",
+          default: 6,
+          min: 0,
+          max: 20,
+          integer: true,
+        },
+      },
+      cutoff: {
+        kind: "number",
+        label: "Cutoff",
+        description: "Neighbor search radius",
+        default: 3,
+        min: 0.1,
+        unit: "Å",
+      },
+      average: {
+        kind: "boolean",
+        label: "Averaged",
+        description:
+          "Average q_ℓm over each atom and its neighbors (Lechner–Dellago)",
+        default: false,
+      },
+      wl: {
+        kind: "boolean",
+        label: "W_ℓ",
+        description: "Also write the third-order invariants steinhardt_w{ℓ}",
+        default: false,
+      },
+      wlNormalize: {
+        kind: "boolean",
+        label: "Normalize W_ℓ",
+        description: "Normalize W_ℓ by the q_ℓm magnitude",
+        default: false,
+      },
+      colorScene: {
+        kind: "boolean",
+        label: "Color atoms",
+        description: "Color atoms by the Q_ℓ of colorL",
+        default: true,
+      },
+      colorL: {
+        kind: "number",
+        label: "Color ℓ",
+        description: "Which computed ℓ colors the atoms; one of lValues",
+        default: 6,
+        min: 0,
+        max: 20,
+        integer: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: ["atoms.*"],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override checkParams(values: ParamValues): string[] {
+    const lValues = values.lValues as number[];
+    if (lValues.length === 0) return ["lValues: must name at least one ℓ"];
+    return lValues.includes(values.colorL as number)
+      ? []
+      : [
+          `colorL: ${values.colorL} is not one of lValues ${lValues.join(", ")}`,
+        ];
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.setLValues(values.lValues as number[]);
+    this.setColorL(values.colorL as number);
+    this.setCutoff(values.cutoff as number);
+    this.setAverage(values.average as boolean);
+    this.setWl(values.wl as boolean);
+    this.setWlNormalize(values.wlNormalize as boolean);
+    this.setColorScene(values.colorScene as boolean);
   }
 
   get lValues(): readonly number[] {
@@ -153,10 +242,6 @@ export class SteinhardtOrderModifier extends BaseModifier {
   isApplicable(frame: Frame): boolean {
     const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
     return atoms !== undefined && atoms.nRows > 0;
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:l=${this._lValues.join(",")}:c=${this._cutoff}:avg=${this._average}:wl=${this._wl}/${this._wlNormalize}:color=${this._colorScene}:${this._colorL}`;
   }
 
   apply(input: Frame, _ctx: PipelineContext): Frame {

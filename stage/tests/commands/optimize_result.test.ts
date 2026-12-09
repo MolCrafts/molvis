@@ -54,13 +54,11 @@ interface BufferDef {
 
 /** Subset of ATOM_IMPOSTOR_SPEC.bufferDefs a position write touches. */
 const ATOM_BUFFER_DEFS: readonly BufferDef[] = [
-  { name: "matrix", stride: 16 },
   { name: "instanceData", stride: 4 },
 ];
 
 /** Subset of BOND_IMPOSTOR_SPEC.bufferDefs; a bond rebuild needs the mesh id. */
 const BOND_BUFFER_DEFS: readonly BufferDef[] = [
-  { name: "matrix", stride: 16 },
   { name: "instanceData0", stride: 4 },
   { name: "instanceData1", stride: 4 },
 ];
@@ -611,10 +609,8 @@ class Kit {
     this.sceneIndex.topology.addBond(0, 0, 1);
     this.sceneIndex.topology.addBond(1, 1, 2);
     this.app = {
-      world: {
-        sceneIndex: this.sceneIndex,
-        highlighter: this.highlighter,
-      },
+      world: { sceneIndex: this.sceneIndex },
+      primary: { highlighter: this.highlighter },
       artist: this.artist,
       styleManager: this.styleManager,
       commandManager: this.commandManager,

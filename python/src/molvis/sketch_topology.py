@@ -11,7 +11,7 @@ a :class:`~molpy.Frame`, a frame mapping, or SMILES text.
 Coordinates the structure already carries win: planar ``x``/``y`` (no ``z``,
 or a ``z`` that is zero everywhere) are sent as the picture. Anything else —
 no coordinates, or a 3D conformer — is sent without ``x``/``y`` and the sketch
-page lays the molecule out itself (``MoleculeLayout`` in
+page lays the molecule out itself (``MoleculeGraph.completeTopology`` in
 ``@molcrafts/molvis-sketch``). When molpy grows a 2D coordinate generator, a
 frame it produced is drawn as generated, with no change here.
 """

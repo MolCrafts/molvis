@@ -1,7 +1,8 @@
 import type { Mesh, Vector3 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
-import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { type Block, type Frame, IdGraph } from "@molcrafts/molvis-core/molrs";
 import { BondPlaneAxis } from "./artist/bond_plane";
+import { uploadInstanceRuns } from "./artist/instance_runs";
 import { ATOM_IMPOSTOR_SPEC, BOND_IMPOSTOR_SPEC } from "./artist/material_spec";
 import {
   type AtomMeta,
@@ -11,9 +12,7 @@ import {
   type EntityType,
   MetaRegistry,
 } from "./entity_source";
-import { encodePickingColor } from "./picker";
 import { makeSelectionKey } from "./selection_manager";
-import { Topology } from "./system/topology";
 
 // ============ Registration Options ============
 
@@ -27,7 +26,7 @@ export interface RegisterAtomFrameOptions {
   mesh: Mesh;
   block: Block;
   buffers: Map<string, Float32Array>;
-  /** Render instance → original atom row when occupancy dropped sentinels. */
+  /** Render instance → original atom row when unplaced atoms were dropped. */
   instanceMap?: Uint32Array;
 }
 
@@ -53,6 +52,25 @@ export interface RegisterBoxOptions {
  * Manages GPU buffers for thin instances in a unified buffer layout:
  * [0..frameOffset) = frame data, [frameOffset..frameOffset+count) = edit data.
  */
+/**
+ * Logical id → render index for a frame map that names each id at most once
+ * (-1 for ids it skips), or undefined when an id repeats (multi-order bonds
+ * draw one bond as several instances).
+ */
+function inverseIfOneToOne(
+  map: Uint32Array,
+  count: number,
+): Int32Array | undefined {
+  let largest = -1;
+  for (let i = 0; i < count; i++) if (map[i] > largest) largest = map[i];
+  const slotOf = new Int32Array(largest + 1).fill(-1);
+  for (let i = 0; i < count; i++) {
+    if (slotOf[map[i]] !== -1) return undefined;
+    slotOf[map[i]] = i;
+  }
+  return slotOf;
+}
+
 export class ImpostorState {
   public count = 0; // Number of EDIT atoms (added on top of frame)
   public capacity: number;
@@ -71,6 +89,10 @@ export class ImpostorState {
   // frameCount Map insertions + frameCount single-element arrays per full draw.
   private _frameMapIdentity = false;
   private _frameInstanceMap: Uint32Array | undefined;
+  // Logical id → render index when the frame map is one-to-one (atoms in a
+  // spatial or compacted order): -1 where an id has no instance. Replaces the
+  // per-id Maps, which at 10^7 atoms would cost gigabytes.
+  private _frameSlotOf: Int32Array | undefined;
   public frameIdToIndex = new Map<number, number>();
   /** All render instance indices per logical ID (for multi-order bonds). */
   public logicalToAllIndices = new Map<number, number[]>();
@@ -102,22 +124,23 @@ export class ImpostorState {
   ): void {
     this.frameOffset = frameCount;
     this._frameInstanceMap = frameInstanceMap?.slice();
+    this._frameSlotOf = undefined;
     this.count = 0;
     this.idToIndex.clear();
     this.indexToId.clear();
     this.frameIdToIndex.clear();
     this.logicalToAllIndices.clear();
 
-    // 1. Ensure capacity
+    // 1. Ensure capacity. Headroom for edits is an eighth of the frame, not
+    // a second copy of it: at 10^7 atoms doubling cost gigabytes. Edits past
+    // it grow the arrays (and recreate the GPU buffers) as they come.
     if (this.capacity < frameCount) {
-      this.capacity = Math.max(frameCount * 2, 64);
+      this.capacity = frameCount + Math.max(64, frameCount >>> 3);
       for (const [_, desc] of this.buffers) {
         const newData = new Float32Array(this.capacity * desc.stride);
         desc.data = newData;
       }
     }
-
-    const hasPreBuiltPicking = buffers.has("instancePickingColor");
 
     for (const [name, data] of buffers) {
       const desc = this.buffers.get(name);
@@ -130,20 +153,6 @@ export class ImpostorState {
       }
     }
 
-    // Every picking color carries a render slot. The owning state resolves it
-    // to a logical ID, including compressed frames and multi-order bonds.
-    // Reuse prebuilt colors to avoid encoding them a second time.
-    if (!hasPreBuiltPicking) {
-      const pickBuf = this.buffers.get("instancePickingColor");
-      if (pickBuf) {
-        for (let i = 0; i < frameCount; i++) {
-          const pCol = encodePickingColor(this.mesh.uniqueId, i);
-          const offset = i * 4;
-          pickBuf.data.set(pCol, offset);
-        }
-      }
-    }
-
     // Index maps are only needed when render index != logical id, i.e. for
     // multi-order bonds (frameInstanceMap present). Without it the mapping is
     // identity; skip building both maps and let the accessors + getIndex()
@@ -151,6 +160,9 @@ export class ImpostorState {
     // single-element arrays on every full draw.
     if (frameInstanceMap) {
       this._frameMapIdentity = false;
+      this._frameSlotOf = inverseIfOneToOne(frameInstanceMap, frameCount);
+    }
+    if (frameInstanceMap && !this._frameSlotOf) {
       for (let i = 0; i < frameCount; i++) {
         const logicalId = frameInstanceMap[i];
         if (!this.frameIdToIndex.has(logicalId)) {
@@ -164,7 +176,7 @@ export class ImpostorState {
           this.logicalToAllIndices.set(logicalId, [i]);
         }
       }
-    } else {
+    } else if (!frameInstanceMap) {
       this._frameMapIdentity = true;
     }
 
@@ -189,6 +201,10 @@ export class ImpostorState {
   getIndex(id: number): number | undefined {
     const editIndex = this.idToIndex.get(id);
     if (editIndex !== undefined) return editIndex + this.frameOffset;
+    if (this._frameSlotOf) {
+      const slot = Number.isInteger(id) ? this._frameSlotOf[id] : undefined;
+      return slot === undefined || slot < 0 ? undefined : slot;
+    }
     const frameIndex = this.frameIdToIndex.get(id);
     if (frameIndex !== undefined) return frameIndex;
     if (
@@ -218,6 +234,9 @@ export class ImpostorState {
   *frameLogicalIds(): IterableIterator<[number, number]> {
     if (this._frameMapIdentity) {
       for (let i = 0; i < this.frameOffset; i++) yield [i, i];
+    } else if (this._frameSlotOf && this._frameInstanceMap) {
+      const map = this._frameInstanceMap;
+      for (let i = 0; i < this.frameOffset; i++) yield [map[i], i];
     } else {
       yield* this.frameIdToIndex;
     }
@@ -227,6 +246,9 @@ export class ImpostorState {
   *frameLogicalToRenderEntries(): IterableIterator<[number, number[]]> {
     if (this._frameMapIdentity) {
       for (let i = 0; i < this.frameOffset; i++) yield [i, [i]];
+    } else if (this._frameSlotOf && this._frameInstanceMap) {
+      const map = this._frameInstanceMap;
+      for (let i = 0; i < this.frameOffset; i++) yield [map[i], [i]];
     } else {
       yield* this.logicalToAllIndices;
     }
@@ -274,7 +296,6 @@ export class ImpostorState {
     }
 
     for (let s = 0; s < subCount; s++) {
-      this.writePickingColor(firstEditIndex + s, firstAbsIndex + s);
       this.indexToId.set(firstEditIndex + s, id);
     }
     this.idToIndex.set(id, firstEditIndex);
@@ -392,12 +413,6 @@ export class ImpostorState {
           oldAbs.map((a) => a - subCount),
         );
       }
-
-      // Picking colors encode absIndex — rewrite for the moved block.
-      const newAbsBase = this.frameOffset + newEditIdx;
-      for (let s = 0; s < otherSubCount; s++) {
-        this.writePickingColor(newEditIdx + s, newAbsBase + s);
-      }
     }
 
     this.count -= subCount;
@@ -457,15 +472,15 @@ export class ImpostorState {
   }
 
   /**
-   * Force-upload a named buffer to the GPU via thinInstanceSetBuffer.
-   * This is the single reliable path — thinInstanceBufferUpdated is unreliable.
+   * Upload the drawn instances of a named buffer. The GPU buffer persists at
+   * this state's capacity and is updated in place; it is recreated only
+   * after the CPU array grew (a new array the mesh does not hold yet).
    */
   uploadBuffer(name: string): void {
     const desc = this.buffers.get(name);
     if (!desc) return;
     const total = this.frameOffset + this.count;
-    const view = desc.data.subarray(0, total * desc.stride);
-    this.mesh.thinInstanceSetBuffer(name, view, desc.stride, false);
+    uploadInstanceRuns(this.mesh, name, desc.data, desc.stride, [[0, total]]);
   }
 
   private grow(): void {
@@ -476,13 +491,6 @@ export class ImpostorState {
       desc.data = newData;
     }
     this.capacity = newCapacity;
-  }
-
-  private writePickingColor(_editIndex: number, absIndex: number): void {
-    const pickBuf = this.buffers.get("instancePickingColor");
-    if (!pickBuf) return;
-    const pCol = encodePickingColor(this.mesh.uniqueId, absIndex);
-    pickBuf.data.set(pCol, absIndex * 4);
   }
 
   /**
@@ -529,6 +537,7 @@ export class ImpostorState {
 
     this.frameIdToIndex.clear();
     this._frameInstanceMap = undefined;
+    this._frameSlotOf = undefined;
     this._frameMapIdentity = false;
     this.frameOffset = 0;
     this.count = oldFrameOffset + oldEditCount;
@@ -612,7 +621,8 @@ export class MeshRegistry {
 export class SceneIndex {
   public readonly meshRegistry = new MeshRegistry();
   public readonly metaRegistry = new MetaRegistry();
-  public topology: Topology = new Topology();
+  /** Bond graph of the live scene by atom and bond id (molrs `IdGraph`). */
+  public topology: IdGraph = new IdGraph();
 
   private allUnsaved = false;
   public onDirtyChange?: (isDirty: boolean) => void;
@@ -748,7 +758,7 @@ export class SceneIndex {
    * Does **not** reset the topology: a layer does not know whether it runs
    * first or last in the pass. Draw order follows the pipeline (Bonds
    * auto-attaches ahead of Particles), so resetting here wiped the edges the
-   * bond layer had just registered, leaving `getBondsForAtom` empty for every
+   * bond layer had just registered, leaving `topology.incident` empty for every
    * atom. The pass owns that lifetime — see `MolvisApp.applyPipeline`, which
    * clears once per full rebuild before any Draw runs.
    *
@@ -768,16 +778,9 @@ export class SceneIndex {
       ?.setFrameData(buffers, instanceCount, instanceMap);
     this.metaRegistry.atoms.setFrame(frame);
 
-    if (instanceMap) {
-      for (let i = 0; i < instanceMap.length; i++) {
-        this.topology.addAtom(instanceMap[i]);
-      }
-    } else {
-      const atomCount = block.nRows;
-      for (let i = 0; i < atomCount; i++) {
-        this.topology.addAtom(i);
-      }
-    }
+    this.topology.addAtoms(
+      instanceMap ?? Uint32Array.from({ length: block.nRows }, (_, i) => i),
+    );
   }
 
   /**
@@ -795,13 +798,17 @@ export class SceneIndex {
       ?.setFrameData(buffers, renderCount, instanceMap);
     this.metaRegistry.bonds.setFrame(frame);
 
-    const bondCount = block.nRows;
     const iAtoms = block.view("atomi") as BigUint64Array;
     const jAtoms = block.view("atomj") as BigUint64Array;
     if (!iAtoms || !jAtoms) return;
-    for (let b = 0; b < bondCount; b++) {
-      this.topology.addBond(b, toRowIndex(iAtoms[b]), toRowIndex(jAtoms[b]));
-    }
+    // Copy out of the zero-copy views before the WASM call allocates.
+    const i = Uint32Array.from(iAtoms, toRowIndex);
+    const j = Uint32Array.from(jAtoms, toRowIndex);
+    this.topology.addBonds(
+      Uint32Array.from({ length: block.nRows }, (_, b) => b),
+      i,
+      j,
+    );
   }
 
   registerBox(options: RegisterBoxOptions): void {

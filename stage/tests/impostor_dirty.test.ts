@@ -5,10 +5,10 @@ import { ImpostorState } from "../src/scene_index";
 // The dirty-tracking API does not touch the mesh, so a bare stub suffices.
 function makeState(): ImpostorState {
   return new ImpostorState({} as Mesh, [
-    { name: "matrix", stride: 16 },
+    { name: "instanceSplit", stride: 4 },
     { name: "instanceData", stride: 4 },
     { name: "instanceColor", stride: 4 },
-    { name: "instancePickingColor", stride: 4 },
+    { name: "instanceStyle", stride: 4 },
   ]);
 }
 
@@ -20,14 +20,14 @@ describe("ImpostorState dirty tracking", () => {
 
   it("markDirty flags only the named buffers (partial upload)", () => {
     const s = makeState();
-    s.markDirty("matrix", "instanceData");
+    s.markDirty("instanceSplit", "instanceData");
     expect(s.needsUpload).toBe(true);
     expect(s.isAllDirty).toBe(false);
-    expect(s.isBufferDirty("matrix")).toBe(true);
+    expect(s.isBufferDirty("instanceSplit")).toBe(true);
     expect(s.isBufferDirty("instanceData")).toBe(true);
     // Unchanged buffers must NOT be re-uploaded — this is the optimization.
     expect(s.isBufferDirty("instanceColor")).toBe(false);
-    expect(s.isBufferDirty("instancePickingColor")).toBe(false);
+    expect(s.isBufferDirty("instanceStyle")).toBe(false);
   });
 
   it("markAllDirty flags every buffer", () => {
@@ -35,13 +35,13 @@ describe("ImpostorState dirty tracking", () => {
     s.markAllDirty();
     expect(s.isAllDirty).toBe(true);
     expect(s.isBufferDirty("instanceColor")).toBe(true);
-    expect(s.isBufferDirty("instancePickingColor")).toBe(true);
+    expect(s.isBufferDirty("instanceStyle")).toBe(true);
   });
 
   it("a pending full upload wins over a partial mark", () => {
     const s = makeState();
     s.markAllDirty();
-    s.markDirty("matrix");
+    s.markDirty("instanceSplit");
     expect(s.isAllDirty).toBe(true);
     expect(s.isBufferDirty("instanceColor")).toBe(true);
   });
@@ -49,10 +49,10 @@ describe("ImpostorState dirty tracking", () => {
   it("markUploaded clears all dirty state", () => {
     const s = makeState();
     s.markAllDirty();
-    s.markDirty("matrix");
+    s.markDirty("instanceSplit");
     s.markUploaded();
     expect(s.needsUpload).toBe(false);
     expect(s.isAllDirty).toBe(false);
-    expect(s.isBufferDirty("matrix")).toBe(false);
+    expect(s.isBufferDirty("instanceSplit")).toBe(false);
   });
 });

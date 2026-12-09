@@ -13,11 +13,19 @@
 // `PipelineContext` carrying the renderer. The facade re-exports it so plugin
 // authors still import one package.
 import type {
+  CategoricalThemeDescriptor,
+  ElementPaletteDescriptor,
+  FileFormatDescriptor,
+  FormatReader,
+  FormatWriter,
   Modifier,
   StageApp as Molvis,
   Overlay,
+  OverlayTypeDescriptor,
   PipelineEntry,
   PluginModeFactory,
+  ProjectStateProvider,
+  RepresentationStyle,
 } from "@molcrafts/molvis-stage/plugin";
 import type React from "react";
 
@@ -25,7 +33,20 @@ export type { App, History } from "@molcrafts/molvis-core/app";
 export type { CommandHost, Reversible } from "@molcrafts/molvis-core/command";
 export { Command, CommandManager } from "@molcrafts/molvis-core/command";
 export type { AppEventMap, EventEmitter } from "@molcrafts/molvis-core/events";
-export { ModifierCapability } from "@molcrafts/molvis-stage/plugin";
+export type {
+  CategoricalThemeDescriptor,
+  ElementPaletteDescriptor,
+  FileFormatDescriptor,
+  FormatReader,
+  FormatWriter,
+  MultiFrameReader,
+  OverlayTypeDescriptor,
+  RepresentationStyle,
+} from "@molcrafts/molvis-stage/plugin";
+export {
+  ModifierCapability,
+  SingleFrameReader,
+} from "@molcrafts/molvis-stage/plugin";
 export type { Modifier, Molvis, Overlay, PluginModeFactory };
 
 /** Mirrors core CommandFn without requiring a deep export. */
@@ -39,8 +60,8 @@ export interface PluginManifest {
   id: string;
   name: string;
   version: string;
-  /** Semver range of host molvis; advisory only. */
-  molvis?: string;
+  /** Semver range of host molvis versions; the host refuses others. */
+  molvis: string;
   /** ESM entry relative to the package root, e.g. `dist/plugin.js`. */
   entry: string;
   description?: string;
@@ -87,6 +108,12 @@ export interface PluginCacheSpec {
   /** Drop it. Called at most once per clear; must not throw for "empty". */
   clear: () => void | Promise<void>;
 }
+
+/**
+ * State a plugin keeps in project files. `id` is the plugin's own name for
+ * it; the host namespaces it as every other contribution id.
+ */
+export type ProjectStateSpec = ProjectStateProvider;
 
 /**
  * Which surface of a split analysis/visual modifier panel to render.
@@ -269,8 +296,12 @@ export type PluginRpcHandler = (
  * | `commands` | palette entry (Ctrl/Cmd+Shift+P); optional open dialog |
  * | `dialogs` | modal content | host PluginDialogHost (via palette) |
  * | `panels` | bottom slot | host BottomPanelHost (via palette) |
- * | `overlays` | scene decoration | — |
+ * | `overlays` | scene decoration, overlay types | — |
+ * | `formats` | file readers and writers | open / export lists |
+ * | `representations` | geometry presets | View tab picker |
+ * | `palettes` | element tables, categorical themes | View tab pickers |
  * | `settings` | plugin prefs | Settings section |
+ * | `project` | state saved in project files | — |
  * | `rpc` | JSON-RPC | — |
  */
 export interface PluginAPI {
@@ -345,11 +376,52 @@ export interface PluginAPI {
   overlays: {
     /** Add a scene overlay instance; removed on dispose. */
     add(overlay: Overlay): void;
+    /**
+     * Add an overlay type: `overlay.add` builds it by its namespaced name
+     * (`plugin.<pluginId>.<type>`) and undo rebuilds it the same way.
+     */
+    registerType(descriptor: OverlayTypeDescriptor): void;
+  };
+
+  /**
+   * File formats. `descriptor.format` is namespaced like every other id; a
+   * plugin format reads eagerly (`streaming: "eager-only"`), never in the
+   * trajectory worker.
+   */
+  formats: {
+    /** A format the host can open: its descriptor and its reader. */
+    registerReader(
+      descriptor: FileFormatDescriptor,
+      reader: FormatReader,
+    ): void;
+    /** Export to one of this plugin's formats (its relative id). */
+    registerWriter(format: string, writer: FormatWriter): void;
+  };
+
+  /** Representation presets, listed in the View tab picker. */
+  representations: {
+    register(style: RepresentationStyle): void;
+  };
+
+  /** Colour tables: per element, and categorical for types and clusters. */
+  palettes: {
+    registerElementPalette(palette: ElementPaletteDescriptor): void;
+    registerCategoricalTheme(theme: CategoricalThemeDescriptor): void;
   };
 
   settings: {
     /** Plugin-owned section in Settings (not free-form host chrome). */
     registerSection(spec: SettingsSectionSpec): void;
+  };
+
+  project: {
+    /**
+     * Keep state in project files: `save` returns plain JSON (or `undefined`
+     * for none) and `restore` gets it back when a project loads — after the
+     * scene, overlays and measurements — or `undefined` when the project
+     * holds none for this id.
+     */
+    register(spec: ProjectStateSpec): void;
   };
 
   caches: {

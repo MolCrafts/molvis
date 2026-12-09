@@ -1,5 +1,5 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { type Frame, Hierarchy } from "@molcrafts/molvis-core/molrs";
 
 /**
  * Serializable outline for hosts (VS Code tree, future web outline).
@@ -34,8 +34,10 @@ export type StructureOutline = {
 /**
  * Build a chain → residue → atom tree from an atoms block.
  *
- * Residue grouping uses canonical `res_id` (uint) and `chain`. Missing hierarchy columns fall back
- * to a flat atom list (capped).
+ * Chains and residues are molrs {@link Hierarchy}'s — a residue is the atoms
+ * sharing `(chain, res_id, icode)`, as the selection language's `byres`
+ * groups them. Without residues (no `res_id`) the tree is a flat atom list
+ * (capped).
  */
 export function buildStructureOutline(
   frame: Frame,
@@ -48,18 +50,6 @@ export function buildStructureOutline(
   }
 
   const n = atoms.nRows;
-  const chainIds =
-    atoms.has("chain") && atoms.dtype("chain") === "string"
-      ? (atoms.copy("chain") as string[])
-      : undefined;
-  const resIds =
-    atoms.has("res_id") && atoms.dtype("res_id") === "u64"
-      ? (atoms.copy("res_id") as BigUint64Array)
-      : undefined;
-  const resNames =
-    atoms.has("res_name") && atoms.dtype("res_name") === "string"
-      ? (atoms.copy("res_name") as string[])
-      : undefined;
   const names =
     atoms.has("name") && atoms.dtype("name") === "string"
       ? (atoms.copy("name") as string[])
@@ -68,95 +58,88 @@ export function buildStructureOutline(
     ? new AtomSpecies(atoms).symbols()
     : undefined;
 
-  if (!chainIds && !resIds) {
-    const children: StructureOutlineNode[] = [];
-    const limit = Math.min(n, maxAtoms);
-    for (let i = 0; i < limit; i++) {
-      children.push({
-        id: `atom:${i}`,
-        label: atomLabel(i, names, elements),
-        kind: "atom",
-        atomIndices: [i],
-        atomCount: 1,
+  const hierarchy = new Hierarchy(frame);
+  try {
+    if (hierarchy.nResidues === 0) {
+      return flatOutline(n, maxAtoms, names, elements);
+    }
+    const roots: StructureOutlineNode[] = [];
+    for (let c = 0; c < hierarchy.nChains; c++) {
+      const chain = hierarchy.chainId(c).trim() || "A";
+      const residues: StructureOutlineNode[] = [];
+      let chainAtoms = 0;
+      for (const r of hierarchy.chainResidues(c)) {
+        const indices = Array.from(hierarchy.residueAtoms(r));
+        chainAtoms += indices.length;
+        const resId = hierarchy.residueId(r);
+        const icode = hierarchy.residueIcode(r).trim();
+        const name = hierarchy.residueName(r).trim() || "UNK";
+        residues.push({
+          id: `res:${chain}|${resId}|${icode}`,
+          label: `${name} ${resId}${icode}`,
+          kind: "residue",
+          // The residue owns these: its atom children are elided above 40.
+          atomIndices: indices,
+          atomCount: indices.length,
+          children:
+            indices.length <= 40
+              ? indices.map((i) => atomNode(i, names, elements))
+              : undefined,
+        });
+      }
+      roots.push({
+        id: `chain:${chain}`,
+        label: `Chain ${chain}`,
+        kind: "chain",
+        atomCount: chainAtoms,
+        children: residues,
       });
     }
-    return {
-      roots: [
-        {
-          id: "source:0",
-          label:
-            n > maxAtoms ? `Atoms (${n}, showing ${maxAtoms})` : `Atoms (${n})`,
-          kind: "source",
-          // Row 0…n-1: a range says "every atom" in two numbers.
-          atomCount: n,
-          atomRange: { start: 0, end: n },
-          children,
-        },
-      ],
-    };
+    return { roots };
+  } finally {
+    hierarchy.free();
   }
+}
 
-  type ResBucket = {
-    label: string;
-    atoms: { index: number; label: string }[];
+/** Atoms 0…n-1 under one source node, the first `maxAtoms` listed. */
+function flatOutline(
+  n: number,
+  maxAtoms: number,
+  names: string[] | undefined,
+  elements: string[] | undefined,
+): StructureOutline {
+  const children: StructureOutlineNode[] = [];
+  for (let i = 0; i < Math.min(n, maxAtoms); i++) {
+    children.push(atomNode(i, names, elements));
+  }
+  return {
+    roots: [
+      {
+        id: "source:0",
+        label:
+          n > maxAtoms ? `Atoms (${n}, showing ${maxAtoms})` : `Atoms (${n})`,
+        kind: "source",
+        // Row 0…n-1: a range says "every atom" in two numbers.
+        atomCount: n,
+        atomRange: { start: 0, end: n },
+        children,
+      },
+    ],
   };
-  const chains = new Map<string, Map<string, ResBucket>>();
+}
 
-  for (let i = 0; i < n; i++) {
-    const chain = (chainIds?.[i] ?? " ").trim() || "A";
-    const seq = resIds ? resIds[i] : 0;
-    const rname = (resNames?.[i] ?? "UNK").trim() || "UNK";
-    const resKey = `${chain}|${seq}|${rname}`;
-    let resMap = chains.get(chain);
-    if (!resMap) {
-      resMap = new Map();
-      chains.set(chain, resMap);
-    }
-    let bucket = resMap.get(resKey);
-    if (!bucket) {
-      bucket = { label: `${rname} ${seq}`, atoms: [] };
-      resMap.set(resKey, bucket);
-    }
-    bucket.atoms.push({
-      index: i,
-      label: atomLabel(i, names, elements),
-    });
-  }
-
-  const roots: StructureOutlineNode[] = [];
-  for (const [chain, resMap] of chains) {
-    const residues: StructureOutlineNode[] = [];
-    let chainAtoms = 0;
-    for (const [resKey, bucket] of resMap) {
-      const atomNodes: StructureOutlineNode[] = bucket.atoms.map((a) => ({
-        id: `atom:${a.index}`,
-        label: a.label,
-        kind: "atom" as const,
-        atomIndices: [a.index],
-        atomCount: 1,
-      }));
-      const indices = bucket.atoms.map((a) => a.index);
-      chainAtoms += indices.length;
-      residues.push({
-        id: `res:${resKey}`,
-        label: bucket.label,
-        kind: "residue",
-        // The residue owns these: its atom children are elided above 40.
-        atomIndices: indices,
-        atomCount: indices.length,
-        children: atomNodes.length <= 40 ? atomNodes : undefined,
-      });
-    }
-    roots.push({
-      id: `chain:${chain}`,
-      label: `Chain ${chain}`,
-      kind: "chain",
-      atomCount: chainAtoms,
-      children: residues,
-    });
-  }
-
-  return { roots };
+function atomNode(
+  i: number,
+  names: string[] | undefined,
+  elements: string[] | undefined,
+): StructureOutlineNode {
+  return {
+    id: `atom:${i}`,
+    label: atomLabel(i, names, elements),
+    kind: "atom",
+    atomIndices: [i],
+    atomCount: 1,
+  };
 }
 
 function atomLabel(

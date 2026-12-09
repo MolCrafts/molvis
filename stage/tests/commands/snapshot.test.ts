@@ -25,15 +25,32 @@ describe("resolveSnapshotOptions", () => {
   it("defaults to the canvas as shown", () => {
     expect(resolveSnapshotOptions({})).toEqual({
       scale: 1,
+      samples: null,
       transparent: false,
       axes: true,
       cropMargin: null,
     });
   });
 
+  it("takes a sample count for offscreen captures, and refuses a bad one", () => {
+    expect(resolveSnapshotOptions({ axes: false, samples: 16 }).samples).toBe(
+      16,
+    );
+    for (const samples of [0, 1.5, 257, "8"]) {
+      expect(() => resolveSnapshotOptions({ axes: false, samples })).toThrow(
+        /samples/,
+      );
+    }
+  });
+
+  it("refuses samples on the as-shown canvas copy, which draws no samples", () => {
+    expect(() => resolveSnapshotOptions({ samples: 4 })).toThrow(/axes/);
+  });
+
   it("makes a cropped capture transparent", () => {
     expect(resolveSnapshotOptions({ axes: false, cropMargin: 4 })).toEqual({
       scale: 1,
+      samples: null,
       transparent: true,
       axes: false,
       cropMargin: 4,

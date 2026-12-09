@@ -13,7 +13,6 @@
  * choosing which driver accumulates.
  */
 
-import type { Trajectory } from "../system/trajectory";
 import { MSD_ANALYSIS_ID } from "./analysis_ids";
 import { MsdAnalyzer } from "./msd";
 import type { AnalysisDefinition, AnalysisResultKind } from "./registry";
@@ -27,6 +26,7 @@ import {
   type AnalysisAtomSelection,
   type AnalysisFrameFailure,
   type AnalysisProgress,
+  type AnalysisTrajectorySource,
   AnalysisUnsupportedError,
   expandFrameRange,
   type FrameRange,
@@ -52,7 +52,8 @@ export { AnalysisUnsupportedError };
 export interface AnalysisDispatchOptions {
   definition: AnalysisDefinition;
   params: AnalysisParamValues;
-  trajectory: Trajectory;
+  /** The frames to walk: a live trajectory, or `PipelineTrajectory` for what the pipeline computes. */
+  trajectory: AnalysisTrajectorySource;
   frameRange?: FrameRange;
   selection?: AnalysisAtomSelection;
   abortSignal?: AbortSignal;

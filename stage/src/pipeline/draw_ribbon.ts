@@ -1,19 +1,32 @@
-import { type Box, type Frame, NDArray } from "@molcrafts/molvis-core/molrs";
+import {
+  type Box,
+  type Frame,
+  Hierarchy,
+  NDArray,
+} from "@molcrafts/molvis-core/molrs";
 import { writeResidueRows } from "../artist/ribbon/backbone_block";
 import type { Residue } from "../artist/ribbon/pdb_backbone";
 import {
   DEFAULT_RIBBON_STYLE,
   displayRgbFromHex,
-  displayRgbToHex,
   type RibbonColorMode,
   type RibbonStyle,
 } from "../artist/ribbon/ribbon_style";
 import { assignSecondaryStructureAuto } from "../artist/ribbon/secondary_structure";
 import { shouldDrawBox } from "../io/box_presence";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 const BACKBONE_NAMES = new Set(["N", "CA", "C", "O"]);
+
+const RIBBON_COLOR_MODES: readonly RibbonColorMode[] = [
+  "ss",
+  "spectrum",
+  "chain",
+  "uniform",
+];
 
 function parseDisplayColor(
   value: string | readonly [number, number, number],
@@ -176,6 +189,8 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
  * `{TransformsData, Draws}`.
  */
 export class DrawRibbonModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "cartoon";
   /** Cartoon / backbone ribbon; auto-attach only (not "Draw …"). */
   static readonly NAME = "Cartoon";
 
@@ -202,6 +217,94 @@ export class DrawRibbonModifier extends BaseModifier {
       DrawRibbonModifier.NAME,
       new Set([ModifierCapability.TransformsData, ModifierCapability.Draws]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      colorMode: {
+        kind: "enum",
+        label: "Color by",
+        description:
+          "ss: secondary structure; spectrum: N to C; chain; uniform: one color",
+        options: RIBBON_COLOR_MODES,
+        default: DEFAULT_RIBBON_STYLE.colorMode,
+      },
+      uniformColor: {
+        kind: "vector3",
+        label: "Uniform color",
+        description: "Display RGB in [0, 1] of the uniform mode",
+        default: DEFAULT_RIBBON_STYLE.uniformColor,
+      },
+      helixColor: {
+        kind: "vector3",
+        label: "Helix color",
+        description: "Display RGB in [0, 1] of helices",
+        default: DEFAULT_RIBBON_STYLE.helixColor,
+      },
+      sheetColor: {
+        kind: "vector3",
+        label: "Sheet color",
+        description: "Display RGB in [0, 1] of sheets",
+        default: DEFAULT_RIBBON_STYLE.sheetColor,
+      },
+      coilColor: {
+        kind: "vector3",
+        label: "Coil color",
+        description: "Display RGB in [0, 1] of coils",
+        default: DEFAULT_RIBBON_STYLE.coilColor,
+      },
+      widthScale: {
+        kind: "number",
+        label: "Width",
+        description: "Multiplier on each profile's nominal width",
+        default: DEFAULT_RIBBON_STYLE.widthScale,
+        min: 0.1,
+        max: 5,
+        unit: "×",
+      },
+      smoothness: {
+        kind: "number",
+        label: "Smoothness",
+        description: "Spline subdivisions per residue",
+        default: DEFAULT_RIBBON_STYLE.smoothness,
+        min: 2,
+        max: 24,
+        integer: true,
+      },
+      opacity: {
+        kind: "number",
+        label: "Opacity",
+        default: DEFAULT_RIBBON_STYLE.opacity,
+        min: 0,
+        max: 1,
+      },
+    },
+    io: {
+      reads: [
+        "atoms.x",
+        "atoms.y",
+        "atoms.z",
+        "atoms.name",
+        "atoms.res_name",
+        "atoms.res_id",
+        "atoms.chain",
+      ],
+      writes: ["residues"],
+      produces: ["drawing"],
+    },
+  };
+
+  /** Through the setters: the secondary-structure ones clamp to [0, 1]. */
+  protected override assignParams(values: ParamValues): void {
+    type Rgb = readonly [number, number, number];
+    this.colorMode = values.colorMode as RibbonColorMode;
+    this.setUniformColor(values.uniformColor as Rgb);
+    this.setHelixColor(values.helixColor as Rgb);
+    this.setSheetColor(values.sheetColor as Rgb);
+    this.setCoilColor(values.coilColor as Rgb);
+    this.widthScale = values.widthScale as number;
+    this.smoothness = values.smoothness as number;
+    this.opacity = values.opacity as number;
   }
 
   get colorMode(): RibbonColorMode {
@@ -258,20 +361,6 @@ export class DrawRibbonModifier extends BaseModifier {
     this._opacity = Math.max(0, Math.min(1, value));
   }
 
-  getCacheKey(): string {
-    return [
-      super.getCacheKey(),
-      `cm=${this._colorMode}`,
-      `uc=${this._uniformColor.join(",")}`,
-      `w=${this._widthScale}`,
-      `s=${this._smoothness}`,
-      `o=${this._opacity}`,
-      `hx=${displayRgbToHex(this._helixColor)}`,
-      `sx=${displayRgbToHex(this._sheetColor)}`,
-      `cx=${displayRgbToHex(this._coilColor)}`,
-    ].join(":");
-  }
-
   private currentStyle(): RibbonStyle {
     return {
       colorMode: this._colorMode,
@@ -320,51 +409,50 @@ export class DrawRibbonModifier extends BaseModifier {
     const y = atoms.copy("y") as Float64Array;
     const z = atoms.copy("z") as Float64Array;
     const names = atoms.copy("name") as string[];
-    const resNames = atoms.copy("res_name") as string[];
-    const resSeqs = Array.from(atoms.copy("res_id") as BigUint64Array, Number);
-    const chainIds = atoms.copy("chain") as string[];
 
-    const byChainRes = new Map<string, Residue>();
-    for (let i = 0; i < n; i++) {
-      const atomName = names[i].trim();
-      if (!BACKBONE_NAMES.has(atomName)) continue;
-
-      const chainId = (chainIds[i] || " ").trim() || "A";
-      const resSeq = resSeqs[i];
-      const key = `${chainId}|${resSeq}`;
-
-      let residue = byChainRes.get(key);
-      if (!residue) {
-        residue = {
+    // Residues are molrs Hierarchy's — (chain, res_id, icode), as `byres`
+    // groups them — so an insertion-code residue keeps its own trace point.
+    const residues: Residue[] = [];
+    const hierarchy = new Hierarchy(input);
+    try {
+      for (let r = 0; r < hierarchy.nResidues; r++) {
+        const chainId =
+          hierarchy.chainId(hierarchy.residueChain(r)).trim() || "A";
+        const residue: Residue = {
           chainId,
-          resSeq,
-          resName: resNames[i],
+          resSeq: hierarchy.residueId(r),
+          resName: hierarchy.residueName(r),
           ca: undefined,
           c: undefined,
           n: undefined,
           o: undefined,
           ss: "coil",
         };
-        byChainRes.set(key, residue);
+        for (const i of hierarchy.residueAtoms(r)) {
+          const atomName = names[i].trim();
+          if (!BACKBONE_NAMES.has(atomName)) continue;
+          const atom = {
+            x: x[i],
+            y: y[i],
+            z: z[i],
+            atomName,
+            resName: residue.resName,
+            chainId,
+            resSeq: residue.resSeq,
+          };
+          if (atomName === "CA") residue.ca = atom;
+          else if (atomName === "O") residue.o = atom;
+          else if (atomName === "C") residue.c = atom;
+          else if (atomName === "N") residue.n = atom;
+        }
+        residues.push(residue);
       }
-
-      const atom = {
-        x: x[i],
-        y: y[i],
-        z: z[i],
-        atomName,
-        resName: residue.resName,
-        chainId,
-        resSeq,
-      };
-      if (atomName === "CA") residue.ca = atom;
-      else if (atomName === "O") residue.o = atom;
-      else if (atomName === "C") residue.c = atom;
-      else if (atomName === "N") residue.n = atom;
+    } finally {
+      hierarchy.free();
     }
 
     const rows: Residue[] = [];
-    for (const r of byChainRes.values()) if (r.ca) rows.push(r);
+    for (const r of residues) if (r.ca) rows.push(r);
     rows.sort(
       (a, b) => a.chainId.localeCompare(b.chainId) || a.resSeq - b.resSeq,
     );
@@ -373,11 +461,11 @@ export class DrawRibbonModifier extends BaseModifier {
     assignSecondaryStructureAuto(rows);
     writeResidueRows(input, rows);
 
-    ctx.app.artist.drawRibbon(input, this.currentStyle());
+    ctx.object.artist.drawRibbon(input, this.currentStyle());
     return input;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
-    app.artist.ribbonRenderer.setVisible(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.ribbonRenderer.setVisible(visible);
   }
 }

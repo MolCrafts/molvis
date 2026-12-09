@@ -13,7 +13,6 @@ import { materializeFrameFromScene } from "../../../src/scene_sync";
 import { System } from "../../../src/system";
 import type { Trajectory } from "../../../src/system/trajectory";
 import { RPCRouter } from "../../../src/transport/rpc/router";
-import { decodeFrame } from "../../../src/transport/rpc/serialization";
 
 function request(method: string, params: Record<string, unknown>) {
   return { jsonrpc: "2.0", id: 1, method, params };
@@ -285,7 +284,8 @@ describe("scene.draw_frame (edit working tree)", () => {
       }),
       buffers,
     );
-    expect(response.content.error?.message).toMatch(/put it on the frame/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/box: unknown parameter/);
   });
 
   it("still rejects visual options on a data command", async () => {
@@ -296,7 +296,10 @@ describe("scene.draw_frame (edit working tree)", () => {
         options: { style: "spacefill" },
       }),
     );
-    expect(response.content.error?.message).toMatch(/accepts data only/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(
+      /options: unknown parameter/,
+    );
   });
 
   it("errors when the frame has no atoms", async () => {
@@ -415,9 +418,8 @@ describe("scene.set_trajectory", () => {
       request("scene.set_trajectory", { frames: [payload], boxes: [null] }),
       buffers,
     );
-    expect(response.content.error?.message).toMatch(
-      /put each box on its frame/,
-    );
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/boxes: unknown parameter/);
   });
 
   it("names the frame index in a decode error", async () => {
@@ -433,24 +435,6 @@ describe("scene.set_trajectory", () => {
       }),
     );
     expect(response.content.error?.message).toMatch(/frames\[1\]/);
-  });
-});
-
-describe("scene.export_frame", () => {
-  it("returns a wire frame plus its binary buffers", async () => {
-    const { app, router } = fakeApp();
-    const { payload, buffers } = withBuffers(WATER);
-    const built = decodeFrame(payload, buffers);
-    (app as unknown as { execute: unknown }).execute = () => ({ frame: built });
-
-    const response = await router.execute(request("scene.export_frame", {}));
-
-    expect(response.content.error).toBeUndefined();
-    expect(response.buffers?.length).toBeGreaterThan(0);
-    const result = response.content.result as {
-      frame: { blocks: Record<string, unknown> };
-    };
-    expect(Object.keys(result.frame.blocks).sort()).toEqual(["atoms", "bonds"]);
   });
 });
 
@@ -534,7 +518,8 @@ describe("scene.append_frame", () => {
   it("requires a frame payload", async () => {
     const { router } = fakeApp();
     const response = await router.execute(request("scene.append_frame", {}));
-    expect(response.content.error?.message).toMatch(/requires a 'frame'/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/frame: required/);
   });
 
   it("refuses a top-level box", async () => {
@@ -544,7 +529,8 @@ describe("scene.append_frame", () => {
       request("scene.append_frame", { frame: payload, box: {} }),
       buffers,
     );
-    expect(response.content.error?.message).toMatch(/put it on the frame/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/box: unknown parameter/);
   });
 
   it("names itself in a decode error", async () => {
@@ -600,8 +586,28 @@ function sceneApp() {
         });
         return { atomId: options.atomId, meshId: 0 };
       },
-      async drawBond() {
-        return { bondId: 0, meshId: 0 };
+      async drawBond(
+        start: Vector3,
+        end: Vector3,
+        options: {
+          bondId: number;
+          atomId1: number;
+          atomId2: number;
+          bondType?: number;
+          bondNumber?: number;
+        },
+      ) {
+        bonds.setEdit(options.bondId, {
+          type: "bond",
+          bondId: options.bondId,
+          atomId1: options.atomId1,
+          atomId2: options.atomId2,
+          bondType: options.bondType ?? 1,
+          bondNumber: options.bondNumber ?? 1,
+          start: { x: start.x, y: start.y, z: start.z },
+          end: { x: end.x, y: end.y, z: end.z },
+        });
+        return { bondId: options.bondId, meshId: 0 };
       },
       drawBox(box: Box | undefined) {
         if (!box) {
@@ -709,5 +715,25 @@ describe("the box travels with the frame", () => {
 
     await router.execute(request("scene.commit", {}));
     expect(headLengths(system)).toEqual([7, 7, 7]);
+  });
+});
+
+describe("scene.export_frame", () => {
+  it("returns the staged scene as a wire frame plus its binary buffers", async () => {
+    const { router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", { frame: payload }),
+      buffers,
+    );
+
+    const response = await router.execute(request("scene.export_frame", {}));
+
+    expect(response.content.error).toBeUndefined();
+    expect(response.buffers?.length).toBeGreaterThan(0);
+    const result = response.content.result as {
+      frame: { blocks: Record<string, unknown> };
+    };
+    expect(Object.keys(result.frame.blocks).sort()).toEqual(["atoms", "bonds"]);
   });
 });

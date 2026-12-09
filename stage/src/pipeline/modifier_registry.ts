@@ -23,7 +23,10 @@ import { MolecularSurfaceModifier } from "../modifiers/MolecularSurfaceModifier"
 import { RadiusOfGyrationModifier } from "../modifiers/RadiusOfGyrationModifier";
 import { ReplicateModifier } from "../modifiers/ReplicateModifier";
 import { SelectMaskModifier } from "../modifiers/SelectMaskModifier";
-import { ClearSelectionModifier } from "../modifiers/SelectModifier";
+import {
+  ClearSelectionModifier,
+  SelectModifier,
+} from "../modifiers/SelectModifier";
 import { SelectOverlappingModifier } from "../modifiers/SelectOverlappingModifier";
 import { SelectTypeModifier } from "../modifiers/SelectTypeModifier";
 import { SliceModifier } from "../modifiers/SliceModifier";
@@ -34,6 +37,7 @@ import { TrajectoryLinesModifier } from "../modifiers/TrajectoryLinesModifier";
 import { TransparentSelectionModifier } from "../modifiers/TransparentSelectionModifier";
 import { UnwrapTrajectoriesModifier } from "../modifiers/UnwrapTrajectoriesModifier";
 import { VectorFieldModifier } from "../modifiers/VectorFieldModifier";
+import { BondColumnRemapModifier } from "./bond_column_remap";
 import { DrawAtomModifier } from "./draw_atom";
 import { DrawBondModifier } from "./draw_bond";
 import { DrawBoxModifier } from "./draw_box";
@@ -76,20 +80,24 @@ export const MODIFIER_CATEGORIES = [
 
 export type ModifierCategory = (typeof MODIFIER_CATEGORIES)[number];
 
-export interface RegisterModifierOptions {
+/** One registered modifier type. */
+export interface RegistryEntry {
+  /** Stable type id: what projects record; the modifiers report it as `typeId`. */
+  readonly type: string;
+  /** Display name: the Add menu, RPC and backend state-sync use it. */
+  readonly name: string;
+  readonly category: string;
+  readonly factory: ModifierFactory;
   /**
    * When false, kept for auto-attach / programmatic / RPC use but omitted
    * from the page Add-modifier menu. Default true.
    */
-  userAddable?: boolean;
-}
-
-interface RegistryEntry {
-  name: string;
-  category: string;
-  factory: ModifierFactory;
-  /** Default true — see {@link RegisterModifierOptions.userAddable}. */
-  userAddable: boolean;
+  readonly userAddable?: boolean;
+  /**
+   * A former name of a type registered under another: resolvable by name,
+   * never listed for its type, never in the menu or auto-attached.
+   */
+  readonly legacy?: boolean;
 }
 
 /**
@@ -129,38 +137,59 @@ export class ModifierRegistry {
   private static entries: RegistryEntry[] = [];
   private static _defaultsRegistered = false;
 
-  static register(
-    name: string,
-    category: string,
-    factory: ModifierFactory,
-    options?: RegisterModifierOptions,
-  ) {
-    const entry: RegistryEntry = {
-      name,
-      category,
-      factory,
-      userAddable: options?.userAddable ?? true,
-    };
-    // Replace existing entry with the same name so plugin reload is idempotent.
-    const idx = ModifierRegistry.entries.findIndex((e) => e.name === name);
-    if (idx >= 0) {
-      ModifierRegistry.entries[idx] = entry;
-      return;
+  /**
+   * Add `entry`, replacing the one of the same type (or, for a legacy name,
+   * the same name) so a plugin reload is idempotent. A name is one type's:
+   * claiming another type's name throws.
+   */
+  static register(entry: RegistryEntry): void {
+    const owner = ModifierRegistry.byName(entry.name);
+    if (owner && owner.type !== entry.type) {
+      throw new Error(
+        `modifier name "${entry.name}" belongs to type "${owner.type}", not "${entry.type}"`,
+      );
     }
-    ModifierRegistry.entries.push(entry);
+    const same = (e: RegistryEntry) =>
+      entry.legacy
+        ? e.legacy === true && e.name === entry.name
+        : !e.legacy && e.type === entry.type;
+    const normalized: RegistryEntry = {
+      ...entry,
+      userAddable: !entry.legacy && (entry.userAddable ?? true),
+      legacy: entry.legacy ?? false,
+    };
+    const index = ModifierRegistry.entries.findIndex(same);
+    if (index >= 0) ModifierRegistry.entries[index] = normalized;
+    else ModifierRegistry.entries.push(normalized);
   }
 
-  /** Remove a previously registered modifier factory by display name. */
-  static unregister(name: string): boolean {
+  /** Remove a type and its legacy names. */
+  static unregister(type: string): boolean {
     const before = ModifierRegistry.entries.length;
     ModifierRegistry.entries = ModifierRegistry.entries.filter(
-      (e) => e.name !== name,
+      (e) => e.type !== type,
     );
     return ModifierRegistry.entries.length < before;
   }
 
+  /** The entry that builds `type`. */
+  static byType(type: string): RegistryEntry | undefined {
+    return ModifierRegistry.entries.find((e) => !e.legacy && e.type === type);
+  }
+
+  /** The entry a display name, current or legacy, resolves to. */
+  static byName(name: string): RegistryEntry | undefined {
+    return ModifierRegistry.entries.find((e) => e.name === name);
+  }
+
+  /** Every entry, legacy names included. */
   static getAvailableModifiers(): ReadonlyArray<RegistryEntry> {
     return ModifierRegistry.entries;
+  }
+
+  /** One entry per type, without legacy names. */
+  static types(): ReadonlyArray<RegistryEntry> {
+    return ModifierRegistry.entries.filter((e) => !e.legacy);
   }
 
   /** Entries shown in the page Add-modifier menu (excludes auto-attach-only). */
@@ -182,197 +211,237 @@ export class ModifierRegistry {
     // OVITO Selection group: Expression / Clear / Invert / Select Type /
     // Expand / Hide. Manual selection stays on Select mode → SelectModifier
     // (not Add-menu).
-    ModifierRegistry.register(
-      "Expression Select",
-      "Selection",
-      () => new ExpressionSelectionModifier(nextModifierId("expr-sel"), ""),
-    );
-    ModifierRegistry.register(
-      ClearSelectionModifier.NAME,
-      "Selection",
-      () => new ClearSelectionModifier(nextModifierId("clear-sel")),
-    );
-    ModifierRegistry.register(
-      InvertSelectionModifier.NAME,
-      "Selection",
-      () => new InvertSelectionModifier(nextModifierId("invert-sel")),
-    );
-    ModifierRegistry.register(
-      SelectTypeModifier.NAME,
-      "Selection",
-      () => new SelectTypeModifier(nextModifierId("select-type")),
-    );
-    ModifierRegistry.register(
-      ExpandSelectionModifier.NAME,
-      "Selection",
-      () => new ExpandSelectionModifier(nextModifierId("expand-sel")),
-    );
-    ModifierRegistry.register(
-      SelectMaskModifier.NAME,
-      "Selection",
-      () => new SelectMaskModifier(nextModifierId("select-mask")),
-    );
-    ModifierRegistry.register(
-      SelectOverlappingModifier.NAME,
-      "Selection",
-      () => new SelectOverlappingModifier(nextModifierId("select-overlap")),
-    );
-    ModifierRegistry.register(
-      "Hide Selection",
-      "Selection",
-      () => new HideSelectionModifier(),
-    );
+    ModifierRegistry.register({
+      type: ExpressionSelectionModifier.TYPE,
+      name: "Expression Select",
+      category: "Selection",
+      factory: () =>
+        new ExpressionSelectionModifier(nextModifierId("expr-sel"), ""),
+    });
+    ModifierRegistry.register({
+      type: ClearSelectionModifier.TYPE,
+      name: ClearSelectionModifier.NAME,
+      category: "Selection",
+      factory: () => new ClearSelectionModifier(nextModifierId("clear-sel")),
+    });
+    ModifierRegistry.register({
+      type: InvertSelectionModifier.TYPE,
+      name: InvertSelectionModifier.NAME,
+      category: "Selection",
+      factory: () => new InvertSelectionModifier(nextModifierId("invert-sel")),
+    });
+    ModifierRegistry.register({
+      type: SelectTypeModifier.TYPE,
+      name: SelectTypeModifier.NAME,
+      category: "Selection",
+      factory: () => new SelectTypeModifier(nextModifierId("select-type")),
+    });
+    ModifierRegistry.register({
+      type: ExpandSelectionModifier.TYPE,
+      name: ExpandSelectionModifier.NAME,
+      category: "Selection",
+      factory: () => new ExpandSelectionModifier(nextModifierId("expand-sel")),
+    });
+    ModifierRegistry.register({
+      type: SelectMaskModifier.TYPE,
+      name: SelectMaskModifier.NAME,
+      category: "Selection",
+      factory: () => new SelectMaskModifier(nextModifierId("select-mask")),
+    });
+    ModifierRegistry.register({
+      type: SelectOverlappingModifier.TYPE,
+      name: SelectOverlappingModifier.NAME,
+      category: "Selection",
+      factory: () =>
+        new SelectOverlappingModifier(nextModifierId("select-overlap")),
+    });
+    ModifierRegistry.register({
+      type: HideSelectionModifier.TYPE,
+      name: "Hide Selection",
+      category: "Selection",
+      factory: () => new HideSelectionModifier(),
+    });
 
     // ── Modification ────────────────────────────────────────────────
-    ModifierRegistry.register(
-      "Slice",
-      "Modification",
-      () => new SliceModifier(),
-    );
-    ModifierRegistry.register(
-      AffineTransformationModifier.NAME,
-      "Modification",
-      () =>
+    ModifierRegistry.register({
+      type: SliceModifier.TYPE,
+      name: "Slice",
+      category: "Modification",
+      factory: () => new SliceModifier(),
+    });
+    ModifierRegistry.register({
+      type: AffineTransformationModifier.TYPE,
+      name: AffineTransformationModifier.NAME,
+      category: "Modification",
+      factory: () =>
         new AffineTransformationModifier(nextModifierId("affine-transform")),
-    );
-    ModifierRegistry.register(
-      ReplicateModifier.NAME,
-      "Modification",
-      () => new ReplicateModifier(nextModifierId("replicate")),
-    );
+    });
+    ModifierRegistry.register({
+      type: ReplicateModifier.TYPE,
+      name: ReplicateModifier.NAME,
+      category: "Modification",
+      factory: () => new ReplicateModifier(nextModifierId("replicate")),
+    });
     // VESTA boundary: auto-attaches to a crystal cell (`matches`), and is
     // user-addable to any periodic frame.
-    ModifierRegistry.register(
-      BoundaryModifier.NAME,
-      "Modification",
-      () => new BoundaryModifier(nextModifierId("boundary")),
-    );
-    ModifierRegistry.register(
-      UnwrapTrajectoriesModifier.NAME,
-      "Modification",
-      () => new UnwrapTrajectoriesModifier(nextModifierId("unwrap-traj")),
-    );
-    ModifierRegistry.register(
-      SmoothTrajectoryModifier.NAME,
-      "Modification",
-      () => new SmoothTrajectoryModifier(nextModifierId("smooth-traj")),
-    );
-    ModifierRegistry.register(
-      ComputePropertyModifier.NAME,
-      "Modification",
-      () => new ComputePropertyModifier(nextModifierId("compute-prop")),
-    );
-    ModifierRegistry.register(
-      FreezePropertyModifier.NAME,
-      "Modification",
-      () => new FreezePropertyModifier(nextModifierId("freeze-prop")),
-    );
-    ModifierRegistry.register(
-      EditTypesModifier.NAME,
-      "Modification",
-      () => new EditTypesModifier(nextModifierId("edit-types")),
-    );
-    ModifierRegistry.register(
-      "Delete Selected",
-      "Modification",
-      () => new DeleteSelectedModifier(),
-    );
-    ModifierRegistry.register(
-      "Hide Hydrogens",
-      "Modification",
-      () => new HideHydrogensModifier(),
-    );
+    ModifierRegistry.register({
+      type: BoundaryModifier.TYPE,
+      name: BoundaryModifier.NAME,
+      category: "Modification",
+      factory: () => new BoundaryModifier(nextModifierId("boundary")),
+    });
+    ModifierRegistry.register({
+      type: UnwrapTrajectoriesModifier.TYPE,
+      name: UnwrapTrajectoriesModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new UnwrapTrajectoriesModifier(nextModifierId("unwrap-traj")),
+    });
+    ModifierRegistry.register({
+      type: SmoothTrajectoryModifier.TYPE,
+      name: SmoothTrajectoryModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new SmoothTrajectoryModifier(nextModifierId("smooth-traj")),
+    });
+    ModifierRegistry.register({
+      type: ComputePropertyModifier.TYPE,
+      name: ComputePropertyModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new ComputePropertyModifier(nextModifierId("compute-prop")),
+    });
+    ModifierRegistry.register({
+      type: FreezePropertyModifier.TYPE,
+      name: FreezePropertyModifier.NAME,
+      category: "Modification",
+      factory: () => new FreezePropertyModifier(nextModifierId("freeze-prop")),
+    });
+    ModifierRegistry.register({
+      type: EditTypesModifier.TYPE,
+      name: EditTypesModifier.NAME,
+      category: "Modification",
+      factory: () => new EditTypesModifier(nextModifierId("edit-types")),
+    });
+    ModifierRegistry.register({
+      type: DeleteSelectedModifier.TYPE,
+      name: "Delete Selected",
+      category: "Modification",
+      factory: () => new DeleteSelectedModifier(),
+    });
+    ModifierRegistry.register({
+      type: HideHydrogensModifier.TYPE,
+      name: "Hide Hydrogens",
+      category: "Modification",
+      factory: () => new HideHydrogensModifier(),
+    });
 
     // ── Coloring ────────────────────────────────────────────────────
-    ModifierRegistry.register(
-      "Color by Property",
-      "Coloring",
-      () => new ColorByPropertyModifier(),
-    );
-    ModifierRegistry.register(
-      ColorByTypeModifier.NAME,
-      "Coloring",
-      () => new ColorByTypeModifier(nextModifierId("color-by-type")),
-    );
-    ModifierRegistry.register(
-      "Assign Color",
-      "Coloring",
-      () => new AssignColorModifier(),
-    );
+    ModifierRegistry.register({
+      type: ColorByPropertyModifier.TYPE,
+      name: "Color by Property",
+      category: "Coloring",
+      factory: () => new ColorByPropertyModifier(),
+    });
+    ModifierRegistry.register({
+      type: ColorByTypeModifier.TYPE,
+      name: ColorByTypeModifier.NAME,
+      category: "Coloring",
+      factory: () => new ColorByTypeModifier(nextModifierId("color-by-type")),
+    });
+    ModifierRegistry.register({
+      type: AssignColorModifier.TYPE,
+      name: "Assign Color",
+      category: "Coloring",
+      factory: () => new AssignColorModifier(),
+    });
 
     // ── Structure identification (OVITO group; molrs backends only) ──
     // Chart-only bond-order θ/φ stays left Analysis, not here.
-    ModifierRegistry.register(
-      SteinhardtOrderModifier.NAME,
-      "Structure identification",
-      () => new SteinhardtOrderModifier(nextModifierId("steinhardt")),
-    );
-    ModifierRegistry.register(
-      SolidLiquidModifier.NAME,
-      "Structure identification",
-      () => new SolidLiquidModifier(nextModifierId("solid-liquid")),
-    );
+    ModifierRegistry.register({
+      type: SteinhardtOrderModifier.TYPE,
+      name: SteinhardtOrderModifier.NAME,
+      category: "Structure identification",
+      factory: () => new SteinhardtOrderModifier(nextModifierId("steinhardt")),
+    });
+    ModifierRegistry.register({
+      type: SolidLiquidModifier.TYPE,
+      name: SolidLiquidModifier.NAME,
+      category: "Structure identification",
+      factory: () => new SolidLiquidModifier(nextModifierId("solid-liquid")),
+    });
 
     // ── Analysis (OVITO group — scene-feeding property compute) ─────
     // Pure charts (RDF/MSD/…) remain left Analysis panel only.
-    ModifierRegistry.register(
-      DisplacementVectorsModifier.NAME,
-      "Analysis",
-      () => new DisplacementVectorsModifier(nextModifierId("displacement")),
-    );
-    ModifierRegistry.register(
-      ClusterModifier.NAME,
-      "Analysis",
-      // Slot is fixed at construction for menu adds; page reassigns free slot
-      // via createClusterModifier / nextClusterSlot when needed.
-      () => new ClusterModifier(nextModifierId("cluster"), 1),
-    );
-    ModifierRegistry.register(
-      CenterOfMassModifier.NAME,
-      "Analysis",
-      () => new CenterOfMassModifier(nextModifierId("com")),
-    );
-    ModifierRegistry.register(
-      RadiusOfGyrationModifier.NAME,
-      "Analysis",
-      () => new RadiusOfGyrationModifier(nextModifierId("rg")),
-    );
+    ModifierRegistry.register({
+      type: DisplacementVectorsModifier.TYPE,
+      name: DisplacementVectorsModifier.NAME,
+      category: "Analysis",
+      factory: () =>
+        new DisplacementVectorsModifier(nextModifierId("displacement")),
+    });
+    ModifierRegistry.register({
+      type: ClusterModifier.TYPE,
+      name: ClusterModifier.NAME,
+      category: "Analysis",
+      factory: // Slot is fixed at construction for menu adds; page reassigns free slot
+        // via createClusterModifier / nextClusterSlot when needed.
+        () => new ClusterModifier(nextModifierId("cluster"), 1),
+    });
+    ModifierRegistry.register({
+      type: CenterOfMassModifier.TYPE,
+      name: CenterOfMassModifier.NAME,
+      category: "Analysis",
+      factory: () => new CenterOfMassModifier(nextModifierId("com")),
+    });
+    ModifierRegistry.register({
+      type: RadiusOfGyrationModifier.TYPE,
+      name: RadiusOfGyrationModifier.NAME,
+      category: "Analysis",
+      factory: () => new RadiusOfGyrationModifier(nextModifierId("rg")),
+    });
 
     // ── Visualization (user-addable; OVITO names, not "Draw …") ─────
-    ModifierRegistry.register(
-      "Create bonds",
-      "Visualization",
-      () => new ComputeBondsModifier(nextModifierId("compute-bonds")),
-    );
-    ModifierRegistry.register(
-      DrawBondModifier.NAME, // "Bonds"
-      "Visualization",
-      () => new DrawBondModifier(),
-    );
-    ModifierRegistry.register(
-      DrawBoxModifier.NAME, // "Simulation cell"
-      "Visualization",
-      () => new DrawBoxModifier(),
-    );
-    ModifierRegistry.register(
-      VectorFieldModifier.NAME,
-      "Visualization",
-      () => new VectorFieldModifier(nextModifierId("vector-field")),
-    );
-    ModifierRegistry.register(
-      MolecularSurfaceModifier.NAME,
-      "Visualization",
-      () => new MolecularSurfaceModifier(nextModifierId("molecular-surface")),
-    );
+    ModifierRegistry.register({
+      type: ComputeBondsModifier.TYPE,
+      name: "Create bonds",
+      category: "Visualization",
+      factory: () => new ComputeBondsModifier(nextModifierId("compute-bonds")),
+    });
+    ModifierRegistry.register({
+      type: DrawBondModifier.TYPE,
+      name: DrawBondModifier.NAME,
+      category: "Visualization",
+      factory: () => new DrawBondModifier(),
+    });
+    ModifierRegistry.register({
+      type: DrawBoxModifier.TYPE,
+      name: DrawBoxModifier.NAME,
+      category: "Visualization",
+      factory: () => new DrawBoxModifier(),
+    });
+    ModifierRegistry.register({
+      type: VectorFieldModifier.TYPE,
+      name: VectorFieldModifier.NAME,
+      category: "Visualization",
+      factory: () => new VectorFieldModifier(nextModifierId("vector-field")),
+    });
+    ModifierRegistry.register({
+      type: MolecularSurfaceModifier.TYPE,
+      name: MolecularSurfaceModifier.NAME,
+      category: "Visualization",
+      factory: () =>
+        new MolecularSurfaceModifier(nextModifierId("molecular-surface")),
+    });
     // Legacy names for what are now two presets of Molecular surface. Kept
-    // registered (and out of the Add menu) so saved projects, backend
-    // state-sync, and RPC calls that name them still resolve — all three
-    // rebuild modifiers by registry display name.
+    // so backend state-sync and RPC calls that name them still resolve;
+    // projects record the type and parameters instead.
     for (const preset of LEGACY_SURFACE_PRESETS) {
-      ModifierRegistry.register(
-        preset.name,
-        "Visualization",
-        () => {
+      ModifierRegistry.register({
+        type: MolecularSurfaceModifier.TYPE,
+        name: preset.name,
+        category: "Visualization",
+        factory: () => {
           const modifier = new MolecularSurfaceModifier(
             nextModifierId(preset.idPrefix),
           );
@@ -380,100 +449,128 @@ export class ModifierRegistry {
           modifier.setGaussianParams(preset.gaussian);
           return modifier;
         },
-        { userAddable: false },
-      );
+        legacy: true,
+      });
     }
     // Create bonds' draw companion: element-pair specs with `polyhedra` set
     // produce the polyhedra it paints. Registered (out of the Add menu) so
     // saved projects and state-sync rebuild it; an orphan would paint nothing.
-    ModifierRegistry.register(
-      CoordinationPolyhedraModifier.NAME,
-      "Visualization",
-      () =>
+    ModifierRegistry.register({
+      type: CoordinationPolyhedraModifier.TYPE,
+      name: CoordinationPolyhedraModifier.NAME,
+      category: "Visualization",
+      factory: () =>
         new CoordinationPolyhedraModifier(nextModifierId("coord-polyhedra")),
-      { userAddable: false },
-    );
-    ModifierRegistry.register(
-      TrajectoryLinesModifier.NAME,
-      "Visualization",
-      () => new TrajectoryLinesModifier(nextModifierId("traj-lines")),
-    );
-    ModifierRegistry.register(
-      CameraTrackModifier.NAME,
-      "Visualization",
-      () => new CameraTrackModifier(nextModifierId("camera-track")),
-    );
+      userAddable: false,
+    });
+    ModifierRegistry.register({
+      type: TrajectoryLinesModifier.TYPE,
+      name: TrajectoryLinesModifier.NAME,
+      category: "Visualization",
+      factory: () => new TrajectoryLinesModifier(nextModifierId("traj-lines")),
+    });
+    ModifierRegistry.register({
+      type: CameraTrackModifier.TYPE,
+      name: CameraTrackModifier.NAME,
+      category: "Visualization",
+      factory: () => new CameraTrackModifier(nextModifierId("camera-track")),
+    });
 
-    ModifierRegistry.register(
-      AtomColorModifier.NAME, // installed by view.color_atoms
-      "Coloring",
-      () => new AtomColorModifier(nextModifierId("atom-colors")),
-      { userAddable: false },
-    );
+    ModifierRegistry.register({
+      type: AtomColorModifier.TYPE,
+      name: AtomColorModifier.NAME,
+      category: "Coloring",
+      factory: () => new AtomColorModifier(nextModifierId("atom-colors")),
+      userAddable: false,
+    });
 
     // ── Auto-attach only (visual elements; not in Add menu) ─────────
-    ModifierRegistry.register(
-      DrawAtomModifier.NAME, // "Particles"
-      "Visualization",
-      () => new DrawAtomModifier(),
-      { userAddable: false },
-    );
-    ModifierRegistry.register(
-      DrawRibbonModifier.NAME, // "Cartoon"
-      "Visualization",
-      () => new DrawRibbonModifier(),
-      { userAddable: false },
-    );
+    ModifierRegistry.register({
+      type: DrawAtomModifier.TYPE,
+      name: DrawAtomModifier.NAME,
+      category: "Visualization",
+      factory: () => new DrawAtomModifier(),
+      userAddable: false,
+    });
+    ModifierRegistry.register({
+      type: DrawRibbonModifier.TYPE,
+      name: DrawRibbonModifier.NAME,
+      category: "Visualization",
+      factory: () => new DrawRibbonModifier(),
+      userAddable: false,
+    });
     // Grid → marching-cubes level set. Auto-attaches when a grid block is
     // present; also user-addable so empty pipelines can stage the step. It
     // computes only — `addModifier` gives it a Draw surface companion.
-    ModifierRegistry.register(
-      IsosurfaceModifier.NAME,
-      "Visualization",
-      () => new IsosurfaceModifier(nextModifierId("isosurface")),
-    );
-    // The name this step carried before it was split into producer + draw.
-    // Saved projects, backend state-sync, and RPC all resolve modifiers by
-    // registry display name, so dropping it would lose the isosurface from
-    // every project written before the split.
-    ModifierRegistry.register(
-      "Create isosurface",
-      "Visualization",
-      () => new IsosurfaceModifier(nextModifierId("isosurface")),
-      { userAddable: false },
-    );
+    ModifierRegistry.register({
+      type: IsosurfaceModifier.TYPE,
+      name: IsosurfaceModifier.NAME,
+      category: "Visualization",
+      factory: () => new IsosurfaceModifier(nextModifierId("isosurface")),
+    });
+    // The name this step carried before it was split into producer + draw,
+    // still accepted by backend state-sync and RPC.
+    ModifierRegistry.register({
+      type: IsosurfaceModifier.TYPE,
+      name: "Create isosurface",
+      category: "Visualization",
+      factory: () => new IsosurfaceModifier(nextModifierId("isosurface")),
+      legacy: true,
+    });
     // An imported triangle mesh. Not user-addable: an empty one has no
     // geometry to paint, and geometry arrives only with a file
     // (`io.loadMeshOverlay`). Registered so project load and state-sync can
-    // still resolve the row by name.
-    ModifierRegistry.register(
-      MeshOverlayModifier.NAME,
-      "Visualization",
-      () => new MeshOverlayModifier(nextModifierId("mesh")),
-      { userAddable: false },
-    );
+    // still rebuild the row.
+    ModifierRegistry.register({
+      type: MeshOverlayModifier.TYPE,
+      name: MeshOverlayModifier.NAME,
+      category: "Visualization",
+      factory: () => new MeshOverlayModifier(nextModifierId("mesh")),
+      userAddable: false,
+    });
     // Every voxel as a point sprite. Not a surface, so not the shared draw:
     // a level set and a full-field cloud are different pictures.
-    ModifierRegistry.register(
-      VolumeCloudModifier.NAME,
-      "Visualization",
-      () => new VolumeCloudModifier(nextModifierId("volume-cloud")),
-    );
+    ModifierRegistry.register({
+      type: VolumeCloudModifier.TYPE,
+      name: VolumeCloudModifier.NAME,
+      category: "Visualization",
+      factory: () => new VolumeCloudModifier(nextModifierId("volume-cloud")),
+    });
     // The shared painter. Producers attach one automatically, so it stays out
     // of the Add menu — an orphan Draw surface would have nothing to paint.
-    ModifierRegistry.register(
-      DrawSurfaceModifier.NAME,
-      "Visualization",
-      () => new DrawSurfaceModifier(nextModifierId("draw-surface")),
-      { userAddable: false },
-    );
+    ModifierRegistry.register({
+      type: DrawSurfaceModifier.TYPE,
+      name: DrawSurfaceModifier.NAME,
+      category: "Visualization",
+      factory: () => new DrawSurfaceModifier(nextModifierId("draw-surface")),
+      userAddable: false,
+    });
     // Transparency is particle display property, not an Add-menu item.
-    ModifierRegistry.register(
-      "Transparent",
-      "Coloring",
-      () => new TransparentSelectionModifier(),
-      { userAddable: false },
-    );
+    ModifierRegistry.register({
+      type: TransparentSelectionModifier.TYPE,
+      name: "Transparent",
+      category: "Coloring",
+      factory: () => new TransparentSelectionModifier(),
+      userAddable: false,
+    });
+    // Steps a scene holds without the Add menu offering them: a canvas
+    // selection (Select mode) and the loader's bond-column remap. Registered
+    // so a saved project rebuilds them.
+    ModifierRegistry.register({
+      type: SelectModifier.TYPE,
+      name: "Select",
+      category: "Selection",
+      factory: () => new SelectModifier(nextModifierId("select"), []),
+      userAddable: false,
+    });
+    ModifierRegistry.register({
+      type: BondColumnRemapModifier.TYPE,
+      name: BondColumnRemapModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new BondColumnRemapModifier(nextModifierId("bond-column-remap")),
+      userAddable: false,
+    });
   }
 }
 

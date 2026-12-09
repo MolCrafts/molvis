@@ -1,5 +1,7 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -10,6 +12,8 @@ import type { PipelineContext } from "./types";
  * without changing the global representation.
  */
 export class DrawAtomModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "particles";
   /** OVITO-style visual-element name (Particles); auto-attach only. */
   static readonly NAME = "Particles";
   private _radiusScale = 1.0;
@@ -17,6 +21,21 @@ export class DrawAtomModifier extends BaseModifier {
   constructor(id = "draw-atom") {
     super(id, DrawAtomModifier.NAME, new Set([ModifierCapability.Draws]));
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      radiusScale: {
+        kind: "number",
+        label: "Radius scale",
+        description: "Multiplier on the per-element style radius",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+        unit: "×",
+      },
+    },
+    io: { reads: ["atoms.*"], writes: [], produces: ["drawing"] },
+  };
 
   matches(frame: Frame): boolean {
     const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
@@ -31,12 +50,8 @@ export class DrawAtomModifier extends BaseModifier {
     this._radiusScale = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:rs=${this._radiusScale}`;
-  }
-
   async apply(input: Frame, ctx: PipelineContext): Promise<Frame> {
-    const artist = ctx.app.artist;
+    const artist = ctx.object.artist;
     if (ctx.changeKind === "position") {
       artist.refreshAtomPositions(input);
     } else {
@@ -49,7 +64,7 @@ export class DrawAtomModifier extends BaseModifier {
     return input;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
-    app.artist.atomMesh.setEnabled(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.atomMesh.setEnabled(visible);
   }
 }

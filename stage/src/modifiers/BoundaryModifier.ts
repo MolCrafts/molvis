@@ -23,16 +23,11 @@ import {
   type Frame,
   NDArray,
 } from "@molcrafts/molvis-core/molrs";
-import { BOUNDARY_REACH_META } from "../algo/boundary_ligands";
 import { viewAtomCoords } from "../io/atom_coords";
 import { hasPresentBox } from "../io/box_presence";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
-import {
-  type ProjectParams,
-  type ProjectParamsCarrier,
-  readNumber,
-} from "../project/params";
 
 /**
  * Default reach (Å): a copy within this of the cell is drawn. Small enough
@@ -41,13 +36,24 @@ import {
  */
 const BOUNDARY_REACH = 0.01;
 
+/**
+ * Frame metadata a Boundary step writes on its cluster: the reach (Å) it
+ * drew the cell's boundary with. Its presence says the atoms are the content
+ * of a drawing boundary on a known lattice, not a free cluster.
+ */
+export const BOUNDARY_REACH_META = "boundary_reach";
+
+/** Whether `frame` is a Boundary cluster (see {@link BOUNDARY_REACH_META}). */
+export function isBoundaryCluster(frame: Frame): boolean {
+  return typeof frame.getMeta(BOUNDARY_REACH_META) === "number";
+}
+
 /** Fractional slack for "inside the cell" (positions read from a file). */
 const INSIDE_TOL = 1e-6;
 
-export class BoundaryModifier
-  extends BaseModifier
-  implements ProjectParamsCarrier
-{
+export class BoundaryModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "boundary";
   static readonly NAME = "Boundary";
 
   private _reach = BOUNDARY_REACH;
@@ -63,6 +69,25 @@ export class BoundaryModifier
       ]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      reach: {
+        kind: "number",
+        label: "Reach",
+        description:
+          "How far outside the cell a copy may lie and still be drawn",
+        default: BOUNDARY_REACH,
+        min: 0,
+        unit: "Å",
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: ["atoms"],
+      produces: [],
+    },
+  };
 
   /** How far (Å) outside the cell a copy may lie and still be drawn. */
   get reach(): number {
@@ -86,20 +111,6 @@ export class BoundaryModifier
   /** A crystal cell of atoms alone (see {@link apply}'s blocks rule). */
   matches(frame: Frame): boolean {
     return otherBlocks(frame).length === 0 && isCrystalCell(frame);
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._reach}`;
-  }
-
-  toProjectParams(): ProjectParams {
-    return { reach: this._reach };
-  }
-
-  /** Untrusted input: a reach that is not a length ≥ 0 Å keeps the current one. */
-  fromProjectParams(params: ProjectParams): void {
-    const reach = readNumber(params.reach, this._reach);
-    if (reach >= 0) this._reach = reach;
   }
 
   /**

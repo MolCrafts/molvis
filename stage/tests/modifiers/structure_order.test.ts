@@ -83,6 +83,17 @@ describe("SteinhardtOrderModifier", () => {
     if (out !== frame) out.free();
     frame.free();
   });
+
+  it("refuses a color ℓ outside the computed ℓ values", () => {
+    const mod = new SteinhardtOrderModifier();
+    mod.setParams({ lValues: [4, 6], colorL: 4 });
+    expect(mod.params()).toMatchObject({ lValues: [4, 6], colorL: 4 });
+    expect(() => mod.setParams({ colorL: 8 })).toThrow(/colorL/);
+    expect(() => mod.setParams({ lValues: [] })).toThrow(/lValues/);
+    // A saved colorL outside the saved lValues falls back to the first ℓ.
+    expect(mod.restoreParams({ lValues: [6], colorL: 4 })).toHaveLength(1);
+    expect(mod.params()).toMatchObject({ lValues: [6], colorL: 6 });
+  });
 });
 
 describe("applyColumnColors", () => {
@@ -111,20 +122,14 @@ describe("applyColumnColors", () => {
 });
 
 describe("SolidLiquidModifier", () => {
-  it("defaults liquid/solid to Tab10 hex and includes them in the cache key", () => {
+  it("defaults liquid/solid to Tab10 hex and accepts new colors", () => {
     const mod = new SolidLiquidModifier();
     expect(mod.liquidColor).toBe("#4E79A7");
     expect(mod.solidColor).toBe("#E15759");
-    const key = mod.getCacheKey();
-    expect(key).toContain("#4E79A7");
-    expect(key).toContain("#E15759");
     mod.setLiquidColor("#00FF00");
-    expect(mod.getCacheKey()).not.toBe(key);
-    const afterLiquid = mod.getCacheKey();
-    expect(afterLiquid).toContain("#00FF00");
     mod.setSolidColor("#0000FF");
-    expect(mod.getCacheKey()).not.toBe(afterLiquid);
-    expect(mod.getCacheKey()).toContain("#0000FF");
+    expect(mod.liquidColor).toBe("#00FF00");
+    expect(mod.solidColor).toBe("#0000FF");
   });
 
   it("writes solid_liquid and Tab10 linear RGB when colorScene is on", () => {

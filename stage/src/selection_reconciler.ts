@@ -1,19 +1,21 @@
-import type { FrameUpdateKind } from "./system/frame_diff";
+import type { Block } from "@molcrafts/molvis-core/molrs";
+import { atomIdentities, rowsOfIdentities } from "./pipeline/atom_identity";
 
 /**
- * Snapshot of structural selection state taken before a topology-changing frame
- * update, used to decide how to restore selection afterward.
+ * Selection state taken before a structural (topology) update, by atom
+ * identity (see `pipeline/atom_identity.ts`) rather than drawn row, so it
+ * can be put back on the same atoms once rows have shifted.
  */
 export interface StructuralSelectionSnapshot {
-  atomIds: number[];
+  /** Identities of the selected atoms. */
+  atoms: number[];
   hasExpressionSelection: boolean;
 }
 
 /**
  * Minimal selection surface the reconciler depends on. Declaring it here
  * (instead of importing the concrete `SelectionManager`) keeps the
- * reconciliation logic unit-testable without a BabylonJS scene — the review
- * flagged this logic as buried-and-untestable inside `MolvisApp`.
+ * reconciliation logic unit-testable without a BabylonJS scene.
  */
 export interface ReconcilableSelection {
   getSelectedAtomIds(): Iterable<number>;
@@ -23,27 +25,39 @@ export interface ReconcilableSelection {
   replaceAtomsByIds(ids: Iterable<number>): void;
 }
 
-/** Capture selection identity before a structural (topology) frame update. */
+/**
+ * Identities of drawn atoms `ids` over the drawn `atoms`; an atom past its
+ * rows (added on the canvas) is its own identity.
+ */
+export function identitiesOfDrawnAtoms(
+  atoms: Block | null,
+  ids: Iterable<number>,
+): number[] {
+  const identities = atoms ? atomIdentities(atoms) : [];
+  return [...ids].map((id) => identities[id] ?? id);
+}
+
+/** Capture the selection, by identity over the drawn `atoms`. */
 export function captureStructuralSelectionSnapshot(
   selection: ReconcilableSelection,
+  atoms: Block | null,
 ): StructuralSelectionSnapshot {
   return {
-    atomIds: [...selection.getSelectedAtomIds()],
+    atoms: identitiesOfDrawnAtoms(atoms, selection.getSelectedAtomIds()),
     hasExpressionSelection: selection.hasExpressionSelectionContext(),
   };
 }
 
 /**
- * Restore selection after a topology-changing frame update:
- * - Expression selections are re-evaluated against the new frame (cleared if
- *   re-evaluation fails).
- * - A manual atom selection survives a bond-only topology change (atom ids are
- *   still valid); other structural changes clear it (ids may no longer map).
+ * Restore the selection over the newly drawn `atoms`:
+ * - An expression selection is re-evaluated (cleared if that fails).
+ * - A manual selection goes back on the atoms with its identities; those
+ *   no longer drawn drop out.
  */
 export function reconcileSelectionAfterStructuralUpdate(
   selection: ReconcilableSelection,
-  updateKind: Exclude<FrameUpdateKind, "position">,
   snapshot: StructuralSelectionSnapshot,
+  atoms: Block | null,
 ): void {
   if (snapshot.hasExpressionSelection) {
     if (!selection.reapplyLastExpression()) {
@@ -51,11 +65,10 @@ export function reconcileSelectionAfterStructuralUpdate(
     }
     return;
   }
-
-  if (updateKind === "bond" && snapshot.atomIds.length > 0) {
-    selection.replaceAtomsByIds(snapshot.atomIds);
+  const rows = atoms ? rowsOfIdentities(atoms, snapshot.atoms) : [];
+  if (rows.length === 0) {
+    selection.clearSelection();
     return;
   }
-
-  selection.clearSelection();
+  selection.replaceAtomsByIds(rows);
 }

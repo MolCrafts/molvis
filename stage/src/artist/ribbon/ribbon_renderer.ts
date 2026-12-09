@@ -17,6 +17,7 @@ import {
   Mesh,
   type Scene,
   StandardMaterial,
+  type TransformNode,
   VertexBuffer,
   VertexData,
 } from "@babylonjs/core";
@@ -64,9 +65,12 @@ export function isRibbonMeshMeta(v: unknown): v is RibbonMeshMeta {
 export class RibbonRenderer {
   private meshes: Mesh[] = [];
   private scene: Scene;
+  /** Node the ribbon meshes hang under (the owning object's transform). */
+  private readonly parent: TransformNode | null;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, parent: TransformNode | null = null) {
     this.scene = scene;
+    this.parent = parent;
   }
 
   /**
@@ -200,6 +204,7 @@ export class RibbonRenderer {
     );
 
     const mesh = new Mesh(`ribbon_${chain.chainId}`, this.scene);
+    mesh.parent = this.parent;
     const vertexData = new VertexData();
     vertexData.positions = geo.positions;
     vertexData.normals = geo.normals;

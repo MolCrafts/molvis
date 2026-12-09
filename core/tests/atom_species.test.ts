@@ -32,4 +32,16 @@ describe("AtomSpecies", () => {
       block.free();
     }
   });
+
+  it("gives atomic numbers, 0 for the wildcard or an unknown symbol", () => {
+    const block = new Block();
+    try {
+      block.set("element", ["c", "Fe", "*", "Xx"]);
+      expect(new AtomSpecies(block).atomicNumbers()).toEqual([6, 26, 0, 0]);
+      block.set("atomic_number", new BigUint64Array([8n, 1n, 0n, 92n]));
+      expect(new AtomSpecies(block).atomicNumbers()).toEqual([8, 1, 0, 92]);
+    } finally {
+      block.free();
+    }
+  });
 });

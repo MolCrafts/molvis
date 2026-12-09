@@ -10,6 +10,7 @@ import { Frame } from "@molcrafts/molvis-core/molrs";
 import { micDisplacements } from "../coords/mic";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
@@ -18,6 +19,8 @@ export const DISPLACEMENT_Y = "Displacement.Y";
 export const DISPLACEMENT_Z = "Displacement.Z";
 
 export class DisplacementVectorsModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "displacement-vectors";
   static readonly NAME = "Displacement vectors";
 
   private _referenceFrame = 0;
@@ -30,6 +33,32 @@ export class DisplacementVectorsModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      referenceFrame: {
+        kind: "number",
+        label: "Reference frame",
+        description: "Trajectory frame the displacements are measured from",
+        default: 0,
+        min: 0,
+        integer: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [
+        `atoms.${DISPLACEMENT_X}`,
+        `atoms.${DISPLACEMENT_Y}`,
+        `atoms.${DISPLACEMENT_Z}`,
+      ],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setReferenceFrame(values.referenceFrame as number);
+  }
+
   get referenceFrame(): number {
     return this._referenceFrame;
   }
@@ -38,12 +67,15 @@ export class DisplacementVectorsModifier extends BaseModifier {
     this._referenceFrame = Math.max(0, Math.floor(i));
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._referenceFrame}`;
-  }
-
-  apply(input: Frame, context: PipelineContext): Frame {
+  /** Measures from the upstream output at the reference frame. */
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!input.has("atoms")) return input;
+    // Read the reference first: evaluating it may grow WASM memory, which
+    // detaches any coordinate view taken before.
+    const refFrame =
+      this._referenceFrame === context.frameIndex
+        ? input
+        : await context.upstreamAt(this._referenceFrame);
     const atoms = input.get("atoms");
     const coords = viewAtomCoords(atoms);
     if (!coords?.x || !coords.y || !coords.z) {
@@ -51,26 +83,6 @@ export class DisplacementVectorsModifier extends BaseModifier {
       return input;
     }
     const n = atoms.nRows;
-
-    const traj = context.app?.system?.trajectory;
-    let refFrame: Frame | null = null;
-    if (traj && typeof traj.get === "function") {
-      try {
-        refFrame = traj.get(this._referenceFrame) ?? null;
-      } catch {
-        refFrame = null;
-      }
-    }
-    if (!refFrame) {
-      // Unit tests / no traj: zero displacement
-      return writeDisplacement(
-        input,
-        n,
-        new Float64Array(n),
-        new Float64Array(n),
-        new Float64Array(n),
-      );
-    }
 
     const refAtoms = refFrame.has("atoms") ? refFrame.get("atoms") : undefined;
     const refCoords = refAtoms ? viewAtomCoords(refAtoms) : null;

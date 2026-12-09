@@ -77,7 +77,13 @@ where = ["src"]
 # `build:sketch-page`) when building from the source tree and a copy is stale;
 # see its docstring for the conditions.
 [tool.setuptools.package-data]
-molvis = ["dist/*", "dist/**/*", "sketch_dist/*", "sketch_dist/**/*"]
+molvis = [
+    "dist/*",
+    "dist/**/*",
+    "sketch_dist/*",
+    "sketch_dist/**/*",
+    "commands/registry.json",
+]
 
 # On dev, molvis is built against the folded molpy package in the sibling
 # molpy checkout. MolCrafts/molrs is retired.

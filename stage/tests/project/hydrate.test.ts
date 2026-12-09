@@ -2,6 +2,7 @@ import { expect, it, rstest } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
 import { BALL_AND_STICK } from "../../src/artist/representation";
 import { hydrateProject } from "../../src/project/hydrate";
+import { fakeApp } from "./project_fixture";
 
 rstest.mock("../../src/camera/control", () => ({
   setCameraPose: (camera: { saved?: unknown }, pose: unknown) => {
@@ -60,7 +61,7 @@ it("validates the entire appearance before touching the current scene", async ()
   );
   await expect(
     hydrateProject({} as MolvisApp, { ...document(), version: 99 }),
-  ).rejects.toThrow(/invalid/);
+  ).rejects.toThrow(/unsupported format/);
 });
 
 async function hydrateInto(
@@ -68,70 +69,26 @@ async function hydrateInto(
   expectPalette: string,
   expectColors: Record<string, string>,
 ): Promise<number> {
-  const state: Record<string, unknown> = {};
-  const camera: {
+  const { app, values } = fakeApp();
+  const camera = app.world.camera as typeof app.world.camera & {
     saved?: unknown;
-    upVector?: { x: number; y: number; z: number };
-  } = {};
+  };
   let draws = 0;
-  const app = {
-    system: { resetToEmpty() {} },
-    modifierPipeline: { clear() {} },
-    styleManager: {
-      setRepresentation: (value: unknown) => {
-        state.geometry = value;
-      },
-      setMaterial: (target: string, value: unknown) => {
-        state[target] = value;
-      },
-      setCategoricalTheme: (value: unknown) => {
-        state.theme = value;
-      },
-      setBondColorMode: (value: unknown) => {
-        state.colorMode = value;
-      },
-      setShowBox: (value: unknown) => {
-        state.box = value;
-      },
-      setElementPalette: (value: unknown) => {
-        state.palette = value;
-      },
-      setElementColors: (value: unknown, replace: unknown) => {
-        state.elementColors = { value, replace };
-      },
-    },
-    settings: {
-      setLighting: (value: unknown) => {
-        state.lighting = value;
-      },
-      setEffects: (value: unknown) => {
-        state.effects = value;
-      },
-    },
-    setBackgroundColor: (value: unknown) => {
-      state.background = value;
-    },
-    world: { camera, renderOnce() {} },
-    events: { emit() {} },
-    applyPipeline: async () => {
+  (app as unknown as { applyPipeline: () => Promise<void> }).applyPipeline =
+    async () => {
       draws++;
-      expect(state.atom).toEqual(document().view.materials.atom);
-      expect(state.geometry).toEqual(BALL_AND_STICK);
-      expect(state.theme).toBe("ovito");
-      expect(state.palette).toBe(expectPalette);
-      expect(state.elementColors).toEqual({
-        value: expectColors,
-        replace: true,
-      });
-      expect(state.background).toBe("#12345680");
+      const style = app.styleManager;
+      expect(style.getMaterial("atom")).toEqual(document().view.materials.atom);
+      expect(style.getRepresentation()).toEqual(BALL_AND_STICK);
+      expect(style.getCategoricalTheme()).toBe("ovito");
+      expect(style.getElementPalette()).toBe(expectPalette);
+      expect(style.getElementColors()).toEqual(expectColors);
+      expect(values.background).toBe("#12345680");
       expect(camera.saved).toEqual(document().view.camera);
-      expect([
-        camera.upVector?.x,
-        camera.upVector?.y,
-        camera.upVector?.z,
-      ]).toEqual([0, 1, 0]);
-    },
-  } as unknown as MolvisApp;
+      expect([camera.upVector.x, camera.upVector.y, camera.upVector.z]).toEqual(
+        [0, 1, 0],
+      );
+    };
   await hydrateProject(app, project);
   return draws;
 }

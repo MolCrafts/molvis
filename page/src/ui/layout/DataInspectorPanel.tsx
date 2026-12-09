@@ -344,16 +344,16 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
 
     const handleFrameChange = () => refresh();
     const handleSelectionChange = () => {
-      const ids = app.world.selectionManager.getSelectedAtomIds();
+      const ids = app.primary.selection.getSelectedAtomIds();
       setSelectedAtomIds(ids);
     };
 
     app.events.on("frame-change", handleFrameChange);
-    app.world.selectionManager.on("selection-change", handleSelectionChange);
+    app.primary.selection.on("selection-change", handleSelectionChange);
 
     return () => {
       app.events.off("frame-change", handleFrameChange);
-      app.world.selectionManager.off("selection-change", handleSelectionChange);
+      app.primary.selection.off("selection-change", handleSelectionChange);
     };
   }, [app, refresh]);
 

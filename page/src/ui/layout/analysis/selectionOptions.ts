@@ -47,7 +47,7 @@ export function collectAtomSelectionOptions(app: Molvis): {
     [ALL_ATOMS_OPTION_ID, { kind: "all" }],
   ]);
 
-  const manual = Array.from(app.world.selectionManager.getState().atoms).filter(
+  const manual = Array.from(app.primary.selection.getState().atoms).filter(
     (idx) => idx >= 0 && idx < atomCount,
   );
   if (manual.length > 0) {

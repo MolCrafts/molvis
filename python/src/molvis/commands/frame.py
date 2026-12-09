@@ -12,7 +12,6 @@ import numpy as np
 
 from ..structure import frame_arg, frame_payload, frames_arg
 from ..wire import decode_frame, encode_frame
-from .catalog import FrontendCommands
 
 if TYPE_CHECKING:
     from ..scene import Molvis
@@ -55,7 +54,7 @@ class FrameCommandsMixin:
             buffers.extend(frame_buffers)
 
         self.send_cmd(
-            FrontendCommands.SET_TRAJECTORY.method,
+            "scene.set_trajectory",
             {"frames": payloads},
             buffers=buffers,
             wait_for_response=wait,
@@ -82,7 +81,7 @@ class FrameCommandsMixin:
         """
         payload, buffers = frame_payload(frame)
         self.send_cmd(
-            FrontendCommands.ADD_DATA_SOURCE.method,
+            "scene.add_data_source",
             {"frame": payload, "filename": filename},
             buffers=buffers,
             wait_for_response=wait,
@@ -99,7 +98,7 @@ class FrameCommandsMixin:
         file_path = Path(path)
         data = file_path.read_bytes()
         self.send_cmd(
-            FrontendCommands.ADD_MESH_OVERLAY.method,
+            "scene.add_mesh_overlay",
             {"filename": file_path.name},
             buffers=[data],
             wait_for_response=wait,
@@ -148,7 +147,7 @@ class FrameCommandsMixin:
         """
         payload, buffers = frame_payload(frame)
         self.send_cmd(
-            FrontendCommands.APPEND_FRAME.method,
+            "scene.append_frame",
             {"frame": payload, "follow": bool(follow)},
             buffers=buffers,
             wait_for_response=wait_for_response,
@@ -165,7 +164,7 @@ class FrameCommandsMixin:
         ``setMeta`` rather than round-tripping them through decimal text.
         """
         if labels is None:
-            self.send_cmd(FrontendCommands.SET_FRAME_LABELS.method, {"labels": None})
+            self.send_cmd("scene.set_frame_labels", {"labels": None})
             return self
 
         columns: dict[str, Any] = {}
@@ -186,7 +185,7 @@ class FrameCommandsMixin:
             buffers.extend(column_buffers)
 
         self.send_cmd(
-            FrontendCommands.SET_FRAME_LABELS.method,
+            "scene.set_frame_labels",
             {"labels": columns},
             buffers=buffers,
         )
@@ -199,7 +198,7 @@ class FrameCommandsMixin:
         ``{x, y, z, element}`` subset.
         """
         data = self.send_cmd(
-            FrontendCommands.EXPORT_FRAME.method,
+            "scene.export_frame",
             {},
             wait_for_response=True,
             timeout=timeout,

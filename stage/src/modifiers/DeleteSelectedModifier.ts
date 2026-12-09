@@ -1,6 +1,8 @@
 import { toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { keptIdentities } from "../pipeline/atom_identity";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
 import { DType } from "../utils/dtype";
@@ -11,6 +13,8 @@ import { DType } from "../utils/dtype";
  * Performs actual removal (filtering) and remaps bond indices after atom removal.
  */
 export class DeleteSelectedModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "delete-selected";
   constructor(id = "delete-selected-default") {
     super(
       id,
@@ -22,9 +26,10 @@ export class DeleteSelectedModifier extends BaseModifier {
     );
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}`;
-  }
+  readonly schema: ModifierSchema = {
+    params: {},
+    io: { reads: [], writes: ["atoms", "bonds", "atoms.id"], produces: [] },
+  };
 
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;
@@ -129,6 +134,13 @@ export class DeleteSelectedModifier extends BaseModifier {
     }
 
     const result = new Frame();
+    // Without an `id` column the kept atoms' identity is their old row:
+    // write it, or every atom past a dropped one would take another's.
+    if (!atoms.has("id")) {
+      const kept: number[] = [];
+      for (let i = 0; i < nrows; i++) if (indexMap[i] !== -1) kept.push(i);
+      newAtoms.set("id", keptIdentities(atoms, kept));
+    }
     result.set("atoms", newAtoms);
     if (newBonds) result.set("bonds", newBonds);
 

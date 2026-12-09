@@ -142,3 +142,94 @@ it("retains a command when undo or redo fails so the operation can be retried", 
   await manager.redo();
   expect(manager.canUndo()).toBe(true);
 });
+
+/** A value edit that absorbs the next edit of the same key. */
+class SetValue {
+  discarded = false;
+  constructor(
+    readonly store: Map<string, number>,
+    readonly key: string,
+    private to: number,
+    private from = store.get(key) ?? 0,
+  ) {}
+  do(): void {
+    this.store.set(this.key, this.to);
+  }
+  undo(): void {
+    this.store.set(this.key, this.from);
+  }
+  mergeWith(next: unknown): boolean {
+    if (!(next instanceof SetValue) || next.key !== this.key) return false;
+    this.to = next.to;
+    return true;
+  }
+  discard(): void {
+    this.discarded = true;
+  }
+}
+
+describe("CommandManager bounds and merging", () => {
+  it("keeps at most `limit` steps and discards the oldest", async () => {
+    const mgr = new CommandManager(new FakeHost(), { limit: 2 });
+    const store = new Map<string, number>();
+    const steps = ["a", "b", "c"].map((k) => new SetValue(store, k, 1));
+    for (const step of steps) await mgr.execute(step);
+    expect(steps.map((s) => s.discarded)).toEqual([true, false, false]);
+    expect(await mgr.undo()).toBe(true);
+    expect(await mgr.undo()).toBe(true);
+    expect(await mgr.undo()).toBe(false);
+    expect(store.get("a")).toBe(1);
+  });
+
+  it("merges a step into the one before it", async () => {
+    const mgr = new CommandManager(new FakeHost());
+    const store = new Map<string, number>([["x", 0]]);
+    await mgr.execute(new SetValue(store, "x", 1));
+    await mgr.execute(new SetValue(store, "x", 2));
+    await mgr.execute(new SetValue(store, "x", 3));
+    expect(store.get("x")).toBe(3);
+    await mgr.undo();
+    expect(store.get("x")).toBe(0);
+    expect(mgr.canUndo()).toBe(false);
+    await mgr.redo();
+    expect(store.get("x")).toBe(3);
+  });
+
+  it("does not merge across an undo", async () => {
+    const mgr = new CommandManager(new FakeHost());
+    const store = new Map<string, number>([["x", 0]]);
+    await mgr.execute(new SetValue(store, "x", 1));
+    await mgr.undo();
+    await mgr.execute(new SetValue(store, "x", 2));
+    await mgr.undo();
+    expect(store.get("x")).toBe(0);
+  });
+
+  it("keeps a step that changed nothing out of the history", async () => {
+    const mgr = new CommandManager(new FakeHost());
+    let discarded = false;
+    await mgr.execute({
+      do() {},
+      undo() {},
+      isEmpty: () => true,
+      discard: () => {
+        discarded = true;
+      },
+    });
+    expect(mgr.canUndo()).toBe(false);
+    expect(discarded).toBe(true);
+  });
+
+  it("discards dropped redo steps and cleared history", async () => {
+    const mgr = new CommandManager(new FakeHost());
+    const store = new Map<string, number>();
+    const first = new SetValue(store, "a", 1);
+    const second = new SetValue(store, "b", 1);
+    await mgr.execute(first);
+    await mgr.undo();
+    await mgr.execute(second);
+    expect(first.discarded).toBe(true);
+    mgr.clearHistory();
+    expect(second.discarded).toBe(true);
+  });
+});

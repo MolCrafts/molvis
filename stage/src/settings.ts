@@ -26,7 +26,10 @@ export interface EffectsSettings {
   readonly outlineEnabled: boolean;
   readonly atomOutline: number;
   readonly bondOutline: number;
+  /** Ambient occlusion of atoms and bonds. */
   readonly ssao: boolean;
+  /** Soft shadows of atoms and bonds from the key light. */
+  readonly shadows: boolean;
   readonly dof: boolean;
 }
 
@@ -94,6 +97,7 @@ export const DEFAULT_SETTING: MolvisSetting = {
     atomOutline: 0,
     bondOutline: 0,
     ssao: false,
+    shadows: false,
     dof: false,
   },
   graphics: {
@@ -293,7 +297,7 @@ export class Settings {
       if (!Object.hasOwn(DEFAULT_SETTING.effects, key))
         throw new Error(`Unknown effect '${key}'`);
     const next = { ...base, ...input };
-    for (const key of ["outlineEnabled", "ssao", "dof"] as const)
+    for (const key of ["outlineEnabled", "ssao", "shadows", "dof"] as const)
       if (typeof next[key] !== "boolean")
         throw new Error(`${key} must be boolean`);
     for (const key of ["atomOutline", "bondOutline"] as const)
@@ -350,6 +354,33 @@ export class Settings {
     return this.values.grid;
   }
 
+  /** `input` over `base`, checked whole: throws naming the first bad field. */
+  static resolveGrid(
+    input: Partial<GridConfig>,
+    base: GridConfig = DEFAULT_SETTING.grid,
+  ): GridConfig {
+    for (const key of Object.keys(input))
+      if (!Object.hasOwn(DEFAULT_SETTING.grid, key))
+        throw new Error(`Unknown grid parameter '${key}'`);
+    const next = { ...base, ...input };
+    if (typeof next.enabled !== "boolean")
+      throw new Error("grid enabled must be boolean");
+    for (const key of ["mainColor", "lineColor"] as const)
+      if (typeof next[key] !== "string" || !/^#[0-9a-fA-F]{6}$/.test(next[key]))
+        throw new Error(`grid ${key} must be #rrggbb`);
+    for (const key of ["opacity", "minorUnitVisibility"] as const) {
+      const value = next[key];
+      if (typeof value !== "number" || !(value >= 0 && value <= 1))
+        throw new Error(`grid ${key} must be in [0, 1]`);
+    }
+    for (const key of ["majorUnitFrequency", "size"] as const) {
+      const value = next[key];
+      if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+        throw new Error(`grid ${key} must be finite and > 0`);
+    }
+    return Object.freeze(next);
+  }
+
   getGraphics(): GraphicsConfig {
     return this.values.graphics;
   }
@@ -358,7 +389,7 @@ export class Settings {
    * Update Grid Settings
    */
   setGrid(config: Partial<GridConfig>): void {
-    this.values.grid = { ...this.values.grid, ...config };
+    this.values.grid = Settings.resolveGrid(config, this.values.grid);
 
     // Notify Grid
     if (this.app.world?.grid) {
@@ -531,10 +562,11 @@ export function defaultMolvisSettings(
     | undefined;
   const { ssao, dof, shadows, bloom, ssr, postProcessing, ...graphics } =
     legacyGraphics ?? {};
-  if (shadows || bloom || ssr || postProcessing)
-    throw new Error("Shadows, bloom, SSR and postProcessing are not supported");
+  if (bloom || ssr || postProcessing)
+    throw new Error("Bloom, SSR and postProcessing are not supported");
   base.effects = Settings.resolveEffects({
     ...(ssao === undefined ? {} : { ssao }),
+    ...(shadows === undefined ? {} : { shadows }),
     ...(dof === undefined ? {} : { dof }),
     ...settings.effects,
   });

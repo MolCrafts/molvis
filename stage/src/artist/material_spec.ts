@@ -43,15 +43,12 @@ export const ATOM_IMPOSTOR_SPEC: ImpostorMaterialSpec = {
     "instanceData",
     "instanceColor",
     "instanceStyle",
-    "instancePickingColor",
   ],
   uniforms: COMMON_UNIFORMS,
   bufferDefs: [
-    { name: "matrix", stride: 16 },
     { name: "instanceData", stride: 4 },
     { name: "instanceColor", stride: 4 },
     { name: "instanceStyle", stride: 4 },
-    { name: "instancePickingColor", stride: 4 },
   ],
   warmupBuffers: [
     {
@@ -69,11 +66,6 @@ export const ATOM_IMPOSTOR_SPEC: ImpostorMaterialSpec = {
       stride: 4,
       data: new Float32Array([1, 0, 0, 0]),
     },
-    {
-      name: "instancePickingColor",
-      stride: 4,
-      data: new Float32Array([0, 0, 0, 1]),
-    },
   ],
 };
 
@@ -89,17 +81,14 @@ export const BOND_IMPOSTOR_SPEC: ImpostorMaterialSpec = {
     "instanceColor0",
     "instanceColor1",
     "instanceSplit",
-    "instancePickingColor",
   ],
   uniforms: COMMON_UNIFORMS,
   bufferDefs: [
-    { name: "matrix", stride: 16 },
     { name: "instanceData0", stride: 4 },
     { name: "instanceData1", stride: 4 },
     { name: "instanceColor0", stride: 4 },
     { name: "instanceColor1", stride: 4 },
     { name: "instanceSplit", stride: 4 },
-    { name: "instancePickingColor", stride: 4 },
   ],
   warmupBuffers: [
     {
@@ -126,11 +115,6 @@ export const BOND_IMPOSTOR_SPEC: ImpostorMaterialSpec = {
       name: "instanceSplit",
       stride: 4,
       data: new Float32Array([0, 0, 0, 0]),
-    },
-    {
-      name: "instancePickingColor",
-      stride: 4,
-      data: new Float32Array([0, 0, 0, 1]),
     },
   ],
 };

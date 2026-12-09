@@ -2,8 +2,9 @@
  * Host-side molecular path matching. Kept free of `vscode` and of the
  * stage package so unit tests can load it from CJS mocha.
  *
- * Extension list must stay aligned with `FILE_FORMAT_REGISTRY`
+ * Extension list must stay aligned with the built-in format descriptors
  * (`@molcrafts/molvis-stage/io/formats`) plus extension-less VASP names.
+ * Plugin formats register in the webview, so the host never matches them.
  */
 
 import { isMrecZipPath, isStlPath, mrecStoreRootPath } from "./pathUtils";

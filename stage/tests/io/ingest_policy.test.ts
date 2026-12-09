@@ -2,8 +2,8 @@ import { describe, expect, it } from "@rstest/core";
 import {
   decideIngest,
   dropLoadMode,
-  FILE_FORMAT_REGISTRY,
   ingestKind,
+  listFileFormats,
   STREAMING_FILE_THRESHOLD_BYTES,
   TRAJECTORY_WHOLE_FILE_CAP_BYTES,
 } from "../../src/io/formats";
@@ -22,7 +22,7 @@ describe("ingestKind", () => {
   });
 
   it("sets ingest on every registry entry", () => {
-    for (const entry of FILE_FORMAT_REGISTRY) {
+    for (const entry of listFileFormats()) {
       expect(entry.ingest).toBe(ingestKind(entry.format));
     }
   });

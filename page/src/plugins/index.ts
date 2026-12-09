@@ -46,7 +46,11 @@ export {
   usePluginSettingsSections,
   usePluginToolbarActions,
 } from "./hooks";
-export { loadPluginModule, rewriteModuleGraph } from "./loader";
+export {
+  checkHostCompatibility,
+  loadPluginModule,
+  releasePluginModule,
+} from "./loader";
 export { PluginManager, pluginManager } from "./manager";
 export {
   canonicalizePluginSourceKey,

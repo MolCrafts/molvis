@@ -65,7 +65,9 @@ describe("surface pipeline replay", () => {
     });
 
     const restored = new DrawSurfaceModifier();
-    restored.fromProjectParams(saved.toProjectParams());
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(saved.params()))),
+    ).toEqual([]);
 
     expect(restored.producerId).toBe("Alpha");
     expect(restored.style.color).toEqual([0.1, 0.2, 0.3]);
@@ -77,13 +79,14 @@ describe("surface pipeline replay", () => {
   it("a junk record leaves the draw at its defaults", () => {
     const mod = new DrawSurfaceModifier();
     const before = mod.style;
-    mod.fromProjectParams({
+    const dropped = mod.restoreParams({
       producerId: 42,
       color: "blue",
       opacity: null,
       finish: "glitter",
     });
 
+    expect(dropped).toHaveLength(4);
     expect(mod.producerId).toBeNull();
     expect(mod.style.finish).toBe(before.finish);
     expect(mod.style.opacity).toBe(before.opacity);

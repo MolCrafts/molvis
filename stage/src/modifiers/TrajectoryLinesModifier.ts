@@ -8,10 +8,14 @@ import { buildTrajectoryLines } from "../algo/trajectory_lines";
 import { viewAtomCoords } from "../io/atom_coords";
 import { LineSystemOverlay } from "../overlays/line_system";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
+import type { MolecularObject } from "../scene/molecular_object";
 import { logger } from "../utils/logger";
 
 export class TrajectoryLinesModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "trajectory-lines";
   static readonly NAME = "Generate trajectory lines";
 
   private _onlySelection = true;
@@ -27,6 +31,55 @@ export class TrajectoryLinesModifier extends BaseModifier {
       TrajectoryLinesModifier.NAME,
       new Set([ModifierCapability.Draws]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      onlySelection: {
+        kind: "boolean",
+        label: "Only selection",
+        description:
+          "Trace the selected atoms (the first ones when nothing is selected)",
+        default: true,
+      },
+      maxAtoms: {
+        kind: "number",
+        label: "Max atoms",
+        description: "Most atoms traced",
+        default: 200,
+        min: 1,
+        integer: true,
+      },
+      frameStride: {
+        kind: "number",
+        label: "Frame stride",
+        description: "Take every Nth trajectory frame",
+        default: 1,
+        min: 1,
+        integer: true,
+      },
+      color: { kind: "color", label: "Color", default: "#ffaa44" },
+      opacity: {
+        kind: "number",
+        label: "Opacity",
+        default: 0.9,
+        min: 0,
+        max: 1,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [],
+      produces: ["drawing"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setOnlySelection(values.onlySelection as boolean);
+    this.setMaxAtoms(values.maxAtoms as number);
+    this.setFrameStride(values.frameStride as number);
+    this.setColor(values.color as string);
+    this.setOpacity(values.opacity as number);
   }
 
   get onlySelection(): boolean {
@@ -61,22 +114,18 @@ export class TrajectoryLinesModifier extends BaseModifier {
     this._opacity = Math.max(0, Math.min(1, v));
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._onlySelection}:${this._maxAtoms}:${this._frameStride}:${this._color}`;
-  }
-
-  apply(input: Frame, context: PipelineContext): Frame {
+  /** Traces the upstream output of every `frameStride`-th frame. */
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!this.enabled) return input;
 
-    const traj = context.app?.system?.trajectory;
-    if (!traj || typeof traj.length !== "number" || traj.length < 2) {
+    const len = context.object?.system?.trajectory.indexedLength ?? 0;
+    if (len < 2) {
       logger.warn("Generate trajectory lines: need trajectory with ≥2 frames");
       return input;
     }
 
     if (!input.has("atoms")) return input;
-    const atoms = input.get("atoms");
-    const n = atoms.nRows;
+    const n = input.get("atoms").nRows;
 
     let atomIndices: number[];
     if (this._onlySelection) {
@@ -95,32 +144,23 @@ export class TrajectoryLinesModifier extends BaseModifier {
       atomIndices = atomIndices.slice(0, this._maxAtoms);
     }
 
-    const frames: Array<{
-      x: ArrayLike<number>;
-      y: ArrayLike<number>;
-      z: ArrayLike<number>;
-    }> = [];
-    const len = traj.length;
-    for (let f = 0; f < len; f++) {
-      let fr: Frame | null = null;
-      try {
-        fr = traj.get(f) ?? null;
-      } catch {
-        fr = null;
-      }
-      if (!fr) continue;
+    // Copied out of each frame: the next evaluation may grow WASM memory and
+    // detach a view.
+    const frames: Array<{ x: Float64Array; y: Float64Array; z: Float64Array }> =
+      [];
+    for (let f = 0; f < len; f += this._frameStride) {
+      const fr = await context.upstreamAt(f);
       if (!fr.has("atoms")) continue;
-      const atomsBlock = fr.get("atoms");
-      const coords = viewAtomCoords(atomsBlock);
+      const coords = viewAtomCoords(fr.get("atoms"));
       if (!coords?.x || !coords.y || !coords.z) continue;
-      frames.push({ x: coords.x, y: coords.y, z: coords.z });
+      frames.push({
+        x: Float64Array.from(coords.x),
+        y: Float64Array.from(coords.y),
+        z: Float64Array.from(coords.z),
+      });
     }
 
-    const trajLines = buildTrajectoryLines(
-      frames,
-      atomIndices,
-      this._frameStride,
-    );
+    const trajLines = buildTrajectoryLines(frames, atomIndices, 1);
     const lines = trajLines.map((tl) => {
       const poly: Array<{ x: number; y: number; z: number }> = [];
       for (let i = 0; i < tl.path.length; i += 3) {
@@ -129,26 +169,28 @@ export class TrajectoryLinesModifier extends BaseModifier {
       return poly;
     });
 
-    const app = context.app;
+    const object = context.object;
     const overlayId = this._overlayId;
     const color = this._color;
     const opacity = this._opacity;
 
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
-        const existing = app.overlayManager.get(overlayId) as LineSystemOverlay;
+      if (overlayId && object.services.overlayManager.get(overlayId)) {
+        const existing = object.services.overlayManager.get(
+          overlayId,
+        ) as LineSystemOverlay;
         existing.update({ lines, color, opacity, name: "TrajectoryLines" });
-        app.events.emit("overlay-changed", { overlay: existing });
+        object.services.events.emit("overlay-changed", { overlay: existing });
       } else {
-        const overlay = LineSystemOverlay.create(app.scene, {
+        const overlay = LineSystemOverlay.create(object.services.world.scene, {
           lines,
           color,
           opacity,
           name: "TrajectoryLines",
         });
         this._overlayId = overlay.id;
-        app.overlayManager.add(overlay);
-        app.events.emit("overlay-added", { overlay });
+        object.services.overlayManager.add(overlay, { derived: true });
+        object.services.events.emit("overlay-added", { overlay });
       }
     });
 
@@ -162,9 +204,9 @@ export class TrajectoryLinesModifier extends BaseModifier {
     }
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (!this._overlayId) return;
-    const o = app.overlayManager.get(this._overlayId);
+    const o = object.services.overlayManager.get(this._overlayId);
     if (o) o.visible = visible;
   }
 }

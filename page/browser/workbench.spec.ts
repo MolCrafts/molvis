@@ -111,6 +111,7 @@ test("C1.4 C2.1 C8.2 bottom panel shares the host Fluent theme, restores its key
         id: "test.panels",
         name: "Panel fixture",
         version: "1.0.0",
+        molvis: "^0.4.0",
         entry: "plugin.js",
       },
     }),
@@ -119,8 +120,9 @@ test("C1.4 C2.1 C8.2 bottom panel shares the host Fluent theme, restores its key
     r.fulfill({
       contentType: "text/javascript",
       body: `
-    import React from "react";
-    import {Input,useThemeClassName} from "@fluentui/react-components";
+    const modules = globalThis.__MOLVIS_PLUGIN_HOST_MODULES__;
+    const React = modules["react"].default;
+    const {Input,useThemeClassName} = modules["@fluentui/react-components"];
     export default {id:"test.panels", activate(api) {
       for (const title of ["Notes","Results"]) api.panels.register({
         id:title.toLowerCase(), title, position:"bottom",

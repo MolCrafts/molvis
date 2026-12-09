@@ -1,12 +1,18 @@
 import type { Reversible } from "@molcrafts/molvis-core/command";
 import { describe, expect, it } from "@rstest/core";
 import "../../setup_wasm";
+import type { Vector3 } from "@babylonjs/core";
+import type { Box } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../../../src/app";
 import { DrawAtomCommand, DrawBondCommand } from "../../../src/commands/draw";
+import { CommandManager } from "../../../src/commands/manager";
 import { PlaceMoleculeCommand } from "../../../src/commands/place_molecule";
+import { AtomSource, BondSource } from "../../../src/entity_source";
+import type { SceneIndex } from "../../../src/scene_index";
+import { materializeFrameFromScene } from "../../../src/scene_sync";
+import { System } from "../../../src/system";
 import type { Trajectory } from "../../../src/system/trajectory";
 import { RPCRouter } from "../../../src/transport/rpc/router";
-import { decodeFrame } from "../../../src/transport/rpc/serialization";
 
 function request(method: string, params: Record<string, unknown>) {
   return { jsonrpc: "2.0", id: 1, method, params };
@@ -278,7 +284,8 @@ describe("scene.draw_frame (edit working tree)", () => {
       }),
       buffers,
     );
-    expect(response.content.error?.message).toMatch(/put it on the frame/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/box: unknown parameter/);
   });
 
   it("still rejects visual options on a data command", async () => {
@@ -289,7 +296,10 @@ describe("scene.draw_frame (edit working tree)", () => {
         options: { style: "spacefill" },
       }),
     );
-    expect(response.content.error?.message).toMatch(/accepts data only/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(
+      /options: unknown parameter/,
+    );
   });
 
   it("errors when the frame has no atoms", async () => {
@@ -408,9 +418,8 @@ describe("scene.set_trajectory", () => {
       request("scene.set_trajectory", { frames: [payload], boxes: [null] }),
       buffers,
     );
-    expect(response.content.error?.message).toMatch(
-      /put each box on its frame/,
-    );
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/boxes: unknown parameter/);
   });
 
   it("names the frame index in a decode error", async () => {
@@ -426,24 +435,6 @@ describe("scene.set_trajectory", () => {
       }),
     );
     expect(response.content.error?.message).toMatch(/frames\[1\]/);
-  });
-});
-
-describe("scene.export_frame", () => {
-  it("returns a wire frame plus its binary buffers", async () => {
-    const { app, router } = fakeApp();
-    const { payload, buffers } = withBuffers(WATER);
-    const built = decodeFrame(payload, buffers);
-    (app as unknown as { execute: unknown }).execute = () => ({ frame: built });
-
-    const response = await router.execute(request("scene.export_frame", {}));
-
-    expect(response.content.error).toBeUndefined();
-    expect(response.buffers?.length).toBeGreaterThan(0);
-    const result = response.content.result as {
-      frame: { blocks: Record<string, unknown> };
-    };
-    expect(Object.keys(result.frame.blocks).sort()).toEqual(["atoms", "bonds"]);
   });
 });
 
@@ -527,7 +518,8 @@ describe("scene.append_frame", () => {
   it("requires a frame payload", async () => {
     const { router } = fakeApp();
     const response = await router.execute(request("scene.append_frame", {}));
-    expect(response.content.error?.message).toMatch(/requires a 'frame'/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/frame: required/);
   });
 
   it("refuses a top-level box", async () => {
@@ -537,7 +529,8 @@ describe("scene.append_frame", () => {
       request("scene.append_frame", { frame: payload, box: {} }),
       buffers,
     );
-    expect(response.content.error?.message).toMatch(/put it on the frame/);
+    expect(response.content.error?.code).toBe(-32602);
+    expect(response.content.error?.message).toMatch(/box: unknown parameter/);
   });
 
   it("names itself in a decode error", async () => {
@@ -550,5 +543,197 @@ describe("scene.append_frame", () => {
       }),
     );
     expect(response.content.error?.message).toMatch(/scene\.append_frame/);
+  });
+});
+
+/**
+ * App whose scene HEAD is a real {@link System} and whose undo history is the
+ * real {@link CommandManager}, so `draw_frame` runs PlaceMoleculeCommand end
+ * to end. `commitScene` stands in for MolvisApp's: it materializes the edit
+ * pool with HEAD as `sourceFrame` and installs the result as HEAD, which is
+ * the part of the real commit that decides the saved frame's cell.
+ */
+function sceneApp() {
+  const system = new System();
+  const atoms = new AtomSource();
+  const bonds = new BondSource();
+  const sceneIndex = {
+    metaRegistry: { atoms, bonds },
+    markAllSaved() {},
+    getNextAtomId: () => atoms.edits.size,
+    getNextBondId: () => 0,
+  } as unknown as SceneIndex;
+  const drawnBoxes: Array<number[] | null> = [];
+  const app = {
+    events: { emit() {} },
+    system,
+    get frame() {
+      return system.frame;
+    },
+    modifierPipeline: { modifiers: () => [], session: () => null },
+    styleManager: { getShowBox: () => true },
+    world: { sceneIndex, renderOnce() {} },
+    artist: {
+      async drawAtom(
+        position: Vector3,
+        options: { element: string; atomId: number },
+      ) {
+        atoms.setEdit(options.atomId, {
+          type: "atom",
+          atomId: options.atomId,
+          element: options.element,
+          position: { x: position.x, y: position.y, z: position.z },
+        });
+        return { atomId: options.atomId, meshId: 0 };
+      },
+      async drawBond(
+        start: Vector3,
+        end: Vector3,
+        options: {
+          bondId: number;
+          atomId1: number;
+          atomId2: number;
+          bondType?: number;
+          bondNumber?: number;
+        },
+      ) {
+        bonds.setEdit(options.bondId, {
+          type: "bond",
+          bondId: options.bondId,
+          atomId1: options.atomId1,
+          atomId2: options.atomId2,
+          bondType: options.bondType ?? 1,
+          bondNumber: options.bondNumber ?? 1,
+          start: { x: start.x, y: start.y, z: start.z },
+          end: { x: end.x, y: end.y, z: end.z },
+        });
+        return { bondId: options.bondId, meshId: 0 };
+      },
+      drawBox(box: Box | undefined) {
+        if (!box) {
+          drawnBoxes.push(null);
+          return;
+        }
+        const lengths = box.lengths();
+        drawnBoxes.push(Array.from(lengths.toCopy()));
+        lengths.free();
+      },
+    },
+    async commitScene() {
+      const built = materializeFrameFromScene(sceneIndex, {
+        sourceFrame: system.frame,
+      });
+      system.updateCurrentFrame(built.frame);
+    },
+  } as unknown as MolvisApp;
+  (app as { commandManager: CommandManager }).commandManager =
+    new CommandManager(app);
+  return { app, system, drawnBoxes, router: new RPCRouter(app) };
+}
+
+function cubicBox(edge: number) {
+  return {
+    h: Float64Array.from([edge, 0, 0, 0, edge, 0, 0, 0, edge]),
+    origin: Float64Array.from([0, 0, 0]),
+    pbc: [true, true, true] as [boolean, boolean, boolean],
+  };
+}
+
+/** Edge lengths of HEAD's cell, or null when HEAD has none. */
+function headLengths(system: System): number[] | null {
+  const box = system.frame.box;
+  if (!box) return null;
+  const lengths = box.lengths();
+  try {
+    return Array.from(lengths.toCopy());
+  } finally {
+    lengths.free();
+    box.free();
+  }
+}
+
+describe("the box travels with the frame", () => {
+  it("draw_frame makes the frame's box the scene cell and shows it", async () => {
+    const { system, drawnBoxes, router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    const response = await router.execute(
+      request("scene.draw_frame", {
+        frame: { ...payload, box: cubicBox(12) },
+      }),
+      buffers,
+    );
+
+    expect(response.content.error).toBeUndefined();
+    expect(headLengths(system)).toEqual([12, 12, 12]);
+    expect(drawnBoxes).toEqual([[12, 12, 12]]);
+  });
+
+  it("undo restores the previous cell; redo brings the frame's back", async () => {
+    const { app, system, router } = sceneApp();
+    await router.execute(request("scene.draw_box", { box: cubicBox(5) }));
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", {
+        frame: { ...payload, box: cubicBox(12) },
+      }),
+      buffers,
+    );
+
+    await app.commandManager.undo();
+    expect(headLengths(system)).toEqual([5, 5, 5]);
+    await app.commandManager.redo();
+    expect(headLengths(system)).toEqual([12, 12, 12]);
+  });
+
+  it("commit keeps the drawn frame's box", async () => {
+    const { system, router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", {
+        frame: { ...payload, box: cubicBox(12) },
+      }),
+      buffers,
+    );
+    await router.execute(request("scene.commit", {}));
+
+    expect(system.frame.get("atoms").nRows).toBe(3);
+    expect(headLengths(system)).toEqual([12, 12, 12]);
+  });
+
+  it("commit keeps a box set with draw_box", async () => {
+    const { system, drawnBoxes, router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", { frame: payload }),
+      buffers,
+    );
+    const response = await router.execute(
+      request("scene.draw_box", { box: cubicBox(7) }),
+    );
+    expect(response.content.error).toBeUndefined();
+    expect(drawnBoxes).toEqual([[7, 7, 7]]);
+
+    await router.execute(request("scene.commit", {}));
+    expect(headLengths(system)).toEqual([7, 7, 7]);
+  });
+});
+
+describe("scene.export_frame", () => {
+  it("returns the staged scene as a wire frame plus its binary buffers", async () => {
+    const { router } = sceneApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.draw_frame", { frame: payload }),
+      buffers,
+    );
+
+    const response = await router.execute(request("scene.export_frame", {}));
+
+    expect(response.content.error).toBeUndefined();
+    expect(response.buffers?.length).toBeGreaterThan(0);
+    const result = response.content.result as {
+      frame: { blocks: Record<string, unknown> };
+    };
+    expect(Object.keys(result.frame.blocks).sort()).toEqual(["atoms", "bonds"]);
   });
 });

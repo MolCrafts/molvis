@@ -1,7 +1,9 @@
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { hMatrixFromLammps } from "../io/box_lammps";
 import { hasPresentBox, shouldDrawBox } from "../io/box_presence";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 export { hMatrixFromLammps } from "../io/box_lammps";
@@ -48,10 +50,16 @@ export interface DrawBoxSpec {
  * width — small/large values keep the wireframe legible at zoom
  * extremes that the auto-thickness alone can't cover.
  */
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
+
 export class DrawBoxModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "simulation-cell";
   /** OVITO-style visual-element name (not "Draw …"). */
   static readonly NAME = "Simulation cell";
   private _thicknessScale = 1.0;
+  /** Edge colour `#RRGGBB`; `null` follows the theme. */
+  private _color: string | null = null;
   private _manualBox: DrawBoxSpec | null = null;
   /** Fingerprint of the last drawn cell; `"position"` skips a rebuild. */
   private _lastBoxKey: string | null = null;
@@ -60,6 +68,32 @@ export class DrawBoxModifier extends BaseModifier {
     super(id, DrawBoxModifier.NAME, new Set([ModifierCapability.Draws]));
     this.manualBox = manualBox ?? null;
   }
+
+  /**
+   * Edge look only. A manual lattice is not a parameter: it is frame data the
+   * cell panel and `SetSceneBoxCommand` own.
+   */
+  readonly schema: ModifierSchema = {
+    params: {
+      thicknessScale: {
+        kind: "number",
+        label: "Edge thickness",
+        description: "Multiplier on the camera-aware edge width",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+        unit: "×",
+      },
+      color: {
+        kind: "color",
+        label: "Color",
+        description: "Edge colour; null follows the theme",
+        default: null,
+        nullable: true,
+      },
+    },
+    io: { reads: [], writes: [], produces: ["drawing"] },
+  };
 
   matches(frame: Frame): boolean {
     // Attach whenever a cell exists (including EM 1×1×1 placeholders).
@@ -86,6 +120,17 @@ export class DrawBoxModifier extends BaseModifier {
     this._thicknessScale = value;
   }
 
+  /** Edge colour `#RRGGBB` (VESTA draws the cell dark on white); `null` = theme. */
+  get color(): string | null {
+    return this._color;
+  }
+  set color(value: string | null) {
+    if (value !== null && !HEX_COLOR.test(value)) {
+      throw new Error(`Simulation cell: color must be #RRGGBB, got ${value}`);
+    }
+    this._color = value === null ? null : value.toLowerCase();
+  }
+
   get manualBox(): DrawBoxSpec | null {
     return this._manualBox
       ? {
@@ -108,8 +153,14 @@ export class DrawBoxModifier extends BaseModifier {
       : null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:t=${this._thicknessScale}:box=${JSON.stringify(this._manualBox)}`;
+  /**
+   * The data half of this step: `input` with the manual cell, or `input`
+   * itself without one. {@link apply} paints on top of it; an evaluation
+   * that paints nothing runs only this.
+   */
+  withFrameBox(input: Frame): Frame {
+    const owned = this.createManualBox();
+    return owned ? frameWithBox(input, owned) : input;
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
@@ -120,17 +171,16 @@ export class DrawBoxModifier extends BaseModifier {
     // Only free a Box we constructed ourselves. `input.box` is a
     // frame-owned getter handle — free() corrupts the frame's shared box
     // data for later reads (see memory: project_molrs_handle_ownership).
-    const owned = this.createManualBox();
-    const frame = owned ? frameWithBox(input, owned) : input;
+    const frame = this.withFrameBox(input);
 
     // Visibility of this step is solely `this.enabled` + applyVisibility
     // (pipeline skips apply when disabled). No parallel "shouldDraw" gate.
-    if (!ctx.app.styleManager.getShowBox()) {
+    if (!ctx.object.services.styleManager.getShowBox()) {
       this._lastBoxKey = null;
-      ctx.app.artist.drawBox(undefined);
+      ctx.object.artist.drawBox(undefined);
       return frame;
     }
-    const key = boxFingerprint(frame.box, this._thicknessScale);
+    const key = this.drawnKey(frame.box);
     if (
       ctx.changeKind === "position" &&
       key !== null &&
@@ -139,24 +189,22 @@ export class DrawBoxModifier extends BaseModifier {
       return frame;
     }
     this._lastBoxKey = key;
-    ctx.app.artist.drawBox(frame.box, {
-      thicknessScale: this._thicknessScale,
-    });
+    ctx.object.artist.drawBox(frame.box, this.edgeStyle());
     return frame;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (!visible) {
       // Same clear path as apply() when the step is off / showBox false.
       this._lastBoxKey = null;
-      app.artist.drawBox(undefined);
+      object.artist.drawBox(undefined);
       return;
     }
 
     // Prefer the mesh apply() just built. Do **not** re-draw from
     // `system.frame.box` — that is the trajectory cell and would clobber a
     // user lattice written during pipeline compute.
-    const boxMesh = app.world.scene.getMeshByName("sim_box");
+    const boxMesh = object.artist.boxMesh;
     if (boxMesh) {
       boxMesh.setEnabled(true);
       return;
@@ -165,22 +213,49 @@ export class DrawBoxModifier extends BaseModifier {
     // Mesh never built (e.g. started enabled=false for an EM 1×1×1 cell,
     // then the user checks the box). Build from the manual lattice when
     // present; otherwise fall back to the system frame cell.
-    if (!app.styleManager.getShowBox()) return;
+    if (!object.services.styleManager.getShowBox()) return;
     if (this._manualBox) {
       const box = this.createManualBox();
       if (!box) return;
       try {
-        app.artist.drawBox(box, { thicknessScale: this._thicknessScale });
+        object.artist.drawBox(box, this.edgeStyle());
       } finally {
         // drawBox only samples corners — free the temporary we own.
         box.free();
       }
       return;
     }
-    const frameBox = app.system.frame?.box;
+    const frameBox = object.system.frame?.box;
     if (frameBox) {
-      app.artist.drawBox(frameBox, { thicknessScale: this._thicknessScale });
+      object.artist.drawBox(frameBox, this.edgeStyle());
     }
+  }
+
+  /**
+   * Draw `box` in this cell's edge style outside a pipeline run — a scene
+   * cell edit (`SetSceneBoxCommand`: draw_box, a placed frame's box, their
+   * undo). The drawn cell is recorded as the last one, so the next
+   * position-only run redraws whenever its cell differs from what is on
+   * screen instead of trusting the cell this step itself last drew.
+   * `box` is only read; `undefined` (or a placeholder cell) clears it.
+   */
+  drawOutsidePipeline(object: MolecularObject, box: Box | undefined): void {
+    const shown = shouldDrawBox(box) ? box : undefined;
+    this._lastBoxKey = this.drawnKey(shown?.clone());
+    object.artist.drawBox(shown, this.edgeStyle());
+  }
+
+  /** Fingerprint of `box` drawn in this style; frees `box` (an owned copy). */
+  private drawnKey(box: Box | undefined): string | null {
+    const shape = boxFingerprint(box, this._thicknessScale);
+    return shape === null ? null : `${shape}:${this._color}`;
+  }
+
+  private edgeStyle(): { thicknessScale: number; color?: string } {
+    return {
+      thicknessScale: this._thicknessScale,
+      ...(this._color === null ? {} : { color: this._color }),
+    };
   }
 
   /**
@@ -200,18 +275,21 @@ export class DrawBoxModifier extends BaseModifier {
 }
 
 /**
- * Shallow re-pack of blocks onto a new Frame with `box` attached.
- * Blocks are shared (set takes a handle); only the frame shell
- * and box ownership are new. Caller transfers `box` ownership to the
- * returned frame — do not free it afterwards.
+ * A new Frame with `input`'s blocks and metadata and `box` as its cell
+ * (`undefined`: no cell). `input` is only read. Ownership of `box` moves to
+ * the returned frame — do not free it afterwards.
  */
-function frameWithBox(input: Frame, box: Box): Frame {
+export function frameWithBox(input: Frame, box: Box | undefined): Frame {
   const result = new Frame();
   for (const name of input.keys()) {
     const block = input.has(name) ? input.get(name) : undefined;
     if (block) result.set(name, block);
   }
-  result.box = box;
+  for (const key of input.metaKeys()) {
+    const value = input.getMeta(key);
+    if (value !== undefined) result.setMeta(key, value);
+  }
+  if (box) result.box = box;
   return result;
 }
 

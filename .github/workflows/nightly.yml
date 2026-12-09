@@ -34,7 +34,7 @@ jobs:
     permissions:
       contents: read
     name: nightly
-    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@3cc26f4ff1b8b6d09365d677c4a05cc8cbb70a76
+    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@f545bed45f7b6314d81b926fdb7e819f040eeafd
 
   prepare:
     name: nightly / prepare
@@ -90,6 +90,38 @@ jobs:
         accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         command: pages deploy page/dist --project-name=molvis --branch=nightly
 
+  # Render benchmark on CPU (SwiftShader: hosted runners have no GPU). The
+  # trend is the history the previous run cached; each run appends to it and
+  # writes the comparison to the job summary. GPU numbers are taken by hand
+  # (docs/development/benchmarks.md).
+  bench:
+    name: nightly / bench
+    needs: [context, prepare]
+    if: needs.context.outputs.nightly == 'true' && (needs.prepare.outputs.changed == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ needs.context.outputs.source-ref }}
+    - uses: ./.github/actions/setup-source
+    - run: npm run build:stage-viewer
+    - run: npx playwright install --with-deps chromium
+    - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: stage-viewer/bench/results/history.json
+        key: molvis-bench-${{ github.run_id }}
+        restore-keys: molvis-bench-
+    - run: npm run bench
+    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: stage-viewer/bench/results/history.json
+        key: molvis-bench-${{ github.run_id }}
+    - uses: actions/upload-artifact@v7
+      with:
+        name: molvis-bench
+        path: stage-viewer/bench/results
+
   python:
     name: nightly / python
     needs: [context, prepare]
@@ -108,7 +140,7 @@ jobs:
       with:
         ref: ${{ needs.context.outputs.source-ref }}
     - uses: ./.github/actions/setup-source
-    - uses: MolCrafts/molcrafts-ci/actions/setup-python@3cc26f4ff1b8b6d09365d677c4a05cc8cbb70a76
+    - uses: MolCrafts/molcrafts-ci/actions/setup-python@f545bed45f7b6314d81b926fdb7e819f040eeafd
     - run: npm run build:page
     - name: Stamp the nightly distribution
       env:

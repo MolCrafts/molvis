@@ -4,7 +4,6 @@ import {
   depictionInk,
   labelInset,
   labelMask,
-  terminalCapAngles,
 } from "../../src/style/depiction-tokens";
 
 describe("depiction tokens", () => {
@@ -30,15 +29,6 @@ describe("depiction tokens", () => {
     const tiny = depictionInk(2);
     expect(tiny.fontPx).toBe(DEPICTION_TOKENS.fontMinPx);
     expect(tiny.lineWidth).toBe(DEPICTION_TOKENS.lineMinPx);
-  });
-
-  it("opens a terminal cap at the chain angle, not at 90 degrees", () => {
-    const [left, ahead, right] = terminalCapAngles(0);
-    const turn = (DEPICTION_TOKENS.chainAngleDeg * Math.PI) / 180;
-    expect(left).toBeCloseTo(turn, 6);
-    expect(ahead).toBeCloseTo(Math.PI, 6);
-    expect(right).toBeCloseTo(-turn, 6);
-    expect(Math.abs(ahead - left)).not.toBeCloseTo(Math.PI / 2, 2);
   });
 
   it("meets a wide label on the side the bond arrives from", () => {

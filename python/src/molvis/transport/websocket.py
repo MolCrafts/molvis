@@ -34,6 +34,8 @@ import struct
 import threading
 import urllib.parse
 import webbrowser
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from importlib.resources import files
 from queue import Empty, Queue
@@ -49,6 +51,9 @@ if TYPE_CHECKING:
     from ..headless import HeadlessBrowser
 
 logger = logging.getLogger("molvis")
+
+#: Answers one frontend request: ``(params, buffers) -> (result, buffers)``.
+RequestHandler = Callable[[dict[str, Any], list[Any]], tuple[Any, list[Any]]]
 
 #: Default seconds to wait **per attempt** for a browser to attach (or for
 #: the hello frame after TCP accept). Closing a tab is normal; RPC must not
@@ -292,6 +297,11 @@ class WebSocketTransport:
         self._response_lock = threading.Lock()
         self._request_counter = 0
         self._responses: dict[int, Queue[dict[str, Any] | _Closed]] = {}
+        # The frontend's own requests (a remote modifier's frame), answered
+        # one at a time off the socket thread so a slow handler never stalls
+        # the replies and events queued behind it.
+        self._handlers: dict[str, RequestHandler] = {}
+        self._request_pool: ThreadPoolExecutor | None = None
 
         self._ready_event = threading.Event()
         self._connected_event = threading.Event()
@@ -475,6 +485,9 @@ class WebSocketTransport:
         return self._bound_port
 
     def stop(self) -> None:
+        pool, self._request_pool = self._request_pool, None
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
         browser, self._browser = self._browser, None
         if browser is not None:
             browser.close()
@@ -749,8 +762,82 @@ class WebSocketTransport:
             self._dispatch_notification(json_payload, buffers)
             return
 
+        # The frontend's request: has method and id.
+        if "method" in json_payload:
+            self._dispatch_request(json_payload, buffers)
+            return
+
         # Otherwise treat as response.
         self._dispatch_response(json_payload, buffers)
+
+    def handle(self, method: str, handler: RequestHandler) -> None:
+        """Answer the frontend's *method* requests with *handler*.
+
+        *handler* takes the raw ``params`` and binary buffers and returns
+        ``(result, buffers)``; an exception it raises becomes the JSON-RPC
+        error the frontend sees. Requests run one at a time on a worker
+        thread.
+        """
+        self._handlers[method] = handler
+
+    def _dispatch_request(self, payload: dict[str, Any], buffers: list[Any]) -> None:
+        request_id = payload.get("id")
+        method = payload.get("method")
+        handler = self._handlers.get(method) if isinstance(method, str) else None
+        if handler is None:
+            self._send_reply(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "error": {
+                        "code": -32601,
+                        "message": f"the controller does not serve '{method}'",
+                    },
+                },
+                [],
+            )
+            return
+        params = payload.get("params")
+        params = params if isinstance(params, dict) else {}
+
+        def run() -> None:
+            try:
+                result, reply_buffers = handler(params, buffers)
+                reply: dict[str, Any] = {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": result,
+                }
+            except Exception as exc:
+                logger.exception("Request '%s' from the frontend failed", method)
+                reply = {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "error": {
+                        "code": -32000,
+                        "message": f"{type(exc).__name__}: {exc}",
+                    },
+                }
+                reply_buffers = []
+            self._send_reply(reply, reply_buffers)
+
+        if self._request_pool is None:
+            self._request_pool = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="molvis-requests"
+            )
+        self._request_pool.submit(run)
+
+    def _send_reply(self, reply: dict[str, Any], buffers: list[Any]) -> None:
+        ws, loop = self._ws, self._loop
+        if ws is None or loop is None:
+            logger.warning(
+                "Dropping reply %s: the frontend disconnected", reply.get("id")
+            )
+            return
+        message: bytes | str = (
+            encode_binary_frame(reply, buffers) if buffers else json.dumps(reply)
+        )
+        asyncio.run_coroutine_threadsafe(ws.send(message), loop)
 
     def _dispatch_notification(
         self, payload: dict[str, Any], buffers: list[Any]

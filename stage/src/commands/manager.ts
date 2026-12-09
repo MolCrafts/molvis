@@ -10,6 +10,6 @@ const logger = createLogger("CommandManager");
  */
 export class CommandManager extends CoreCommandManager<MolvisApp> {
   constructor(app: MolvisApp) {
-    super(app, (message) => logger.debug(message));
+    super(app, { log: (message) => logger.debug(message) });
   }
 }

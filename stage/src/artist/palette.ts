@@ -1,17 +1,18 @@
 /**
  * Public palettes:
- * - element lookups (`cpk`, `vivid`); internal OVITO CPK is `ovito-elements`
+ * - element lookups (`cpk`, `vivid`, `vesta`); internal OVITO CPK is
+ *   `ovito-elements`
  * - categorical type colors (`ovito`, nine OVITO default type swatches)
  *
- * Tab10 / Ovito assignment algorithms live in {@link Tab10Strategy} /
+ * Tab10 / Ovito assignment algorithms live in {@link CycleStrategy} /
  * {@link OvitoStrategy}. Numeric property coloring uses a single internal
  * continuous ramp (`viridis`).
  */
 
 import {
   bindOvitoElementHex,
+  CycleStrategy,
   OVITO_TYPE_COLORS,
-  Tab10Strategy,
 } from "./categorical_theme";
 import {
   compareNaturalKeys,
@@ -291,6 +292,124 @@ const OVITO_RECORD = {
   Y: "#67998F",
   Yb: "#00BF38",
   Zn: "#7D80B0",
+  Zr: "#00FF00",
+} as const;
+
+// ---------------------------------------------------------------------------
+//  vesta — the element colours of VESTA (K. Momma & F. Izumi), the crystal
+//  viewer's defaults. Source: the `VESTA` table of pymatgen's
+//  `pymatgen/vis/ElementColorSchemes.yaml` (sRGB 0–255 triples, written here
+//  as hex).
+// ---------------------------------------------------------------------------
+
+const VESTA_RECORD = {
+  Ac: "#70ABFA",
+  Ag: "#C0C0C0",
+  Al: "#81B2D6",
+  Am: "#545CF2",
+  Ar: "#CFFEC4",
+  As: "#74D057",
+  At: "#754F45",
+  Au: "#FFD123",
+  B: "#1FA20F",
+  Ba: "#00C900",
+  Be: "#5ED77B",
+  Bh: "#E00038",
+  Bi: "#9E4FB5",
+  Bk: "#8A4FE3",
+  Br: "#7E3102",
+  C: "#4C4C4C",
+  Ca: "#5A96BD",
+  Cd: "#FFD98F",
+  Ce: "#FFFFC7",
+  Cf: "#A136D4",
+  Cl: "#31FC02",
+  Cm: "#785CE3",
+  Co: "#0000AF",
+  Cr: "#00009E",
+  Cs: "#57178F",
+  Cu: "#2247DC",
+  Db: "#D1004F",
+  Dy: "#1FFFC7",
+  Er: "#00E675",
+  Es: "#B31FD4",
+  Eu: "#61FFC7",
+  F: "#B0B9E6",
+  Fe: "#B57100",
+  Fm: "#B31FBA",
+  Fr: "#420066",
+  Ga: "#9EE373",
+  Gd: "#45FFC7",
+  Ge: "#7E6EA6",
+  H: "#FFCCCC",
+  He: "#FCE8CE",
+  Hf: "#4DC2FF",
+  Hg: "#B8B8D0",
+  Ho: "#00FF9C",
+  Hs: "#E6002E",
+  I: "#940094",
+  In: "#A67573",
+  Ir: "#175487",
+  K: "#A121F6",
+  Kr: "#FAC1F3",
+  La: "#5AC449",
+  Li: "#86DF73",
+  Lr: "#C70066",
+  Lu: "#00AB24",
+  Md: "#B30DA6",
+  Mg: "#FB7B15",
+  Mn: "#A7089D",
+  Mo: "#54B5B5",
+  Mt: "#EB0026",
+  N: "#B0B9E6",
+  Na: "#F9DC3C",
+  Nb: "#73C2C9",
+  Nd: "#C7FFC7",
+  Ne: "#FE37B5",
+  Ni: "#B7BBBD",
+  Np: "#0080FF",
+  O: "#FE0300",
+  Os: "#266696",
+  P: "#C09CC2",
+  Pa: "#00A1FF",
+  Pb: "#575961",
+  Pd: "#006985",
+  Pm: "#A3FFC7",
+  Po: "#AB5C00",
+  Pr: "#D9FFC7",
+  Pt: "#D0D0E0",
+  Pu: "#006BFF",
+  Ra: "#007D00",
+  Rb: "#702EB0",
+  Re: "#267DAB",
+  Rf: "#CC0059",
+  Rh: "#0A7D8C",
+  Rn: "#428296",
+  Ru: "#248F8F",
+  S: "#FFFA00",
+  Sb: "#9E63B5",
+  Sc: "#B563AB",
+  Se: "#9AEF0F",
+  Sg: "#D90045",
+  Si: "#1B3BFA",
+  Sm: "#8FFFC7",
+  Sn: "#9A8EB9",
+  Sr: "#00FF00",
+  Ta: "#4DA6FF",
+  Tb: "#30FFC7",
+  Tc: "#3B9E9E",
+  Te: "#D47A00",
+  Th: "#00BAFF",
+  Ti: "#78CAFF",
+  Tl: "#A6544D",
+  Tm: "#00D452",
+  U: "#008FFF",
+  V: "#E51900",
+  W: "#2194D6",
+  Xe: "#429EB0",
+  Y: "#94FFFF",
+  Yb: "#00BF38",
+  Zn: "#8F8F81",
   Zr: "#00FF00",
 } as const;
 
@@ -642,13 +761,13 @@ export function listContinuousColorMaps(): string[] {
 }
 
 export interface CategoricalLookupOptions {
-  /** Product theme strategy. Defaults to {@link Tab10Strategy}. */
+  /** Product theme strategy. Defaults to {@link CycleStrategy}. */
   strategy?: import("./categorical_theme").CategoricalColorStrategy;
   /** Optional type-id map for {@link OvitoStrategy}. */
   numericIds?: ReadonlyMap<string, number>;
 }
 
-const DEFAULT_TAB10 = new Tab10Strategy();
+const DEFAULT_TAB10 = new CycleStrategy();
 
 /**
  * Assign one colour per distinct key via the current categorical strategy.
@@ -716,6 +835,24 @@ function registerLookup(
     entries,
   });
 }
+
+/**
+ * Built-in element colour tables: symbol → hex, and the colour of elements
+ * a table does not list. The element palette registry
+ * (`element_palette.ts`) registers each under its palette id.
+ */
+export const BUILT_IN_ELEMENT_TABLES = {
+  // OVITO's 118-element CPK table, the default palette.
+  ovito: { colors: OVITO_RECORD, fallback: "#CCCCCC" },
+  // Unmapped elements fall back to white rather than the default magenta —
+  // a neutral atom reads better against the dark canvas than a saturated
+  // "missing" marker.
+  cpk: { colors: CPK_RECORD, fallback: "#FFFFFF" },
+  // Brighter, livelier element colours; unknown elements are a bright grey.
+  vivid: { colors: VIVID_RECORD, fallback: "#CDD2DA" },
+  // VESTA's crystal palette covers 108 elements; the rest are neutral grey.
+  vesta: { colors: VESTA_RECORD, fallback: "#CCCCCC" },
+} as const;
 
 // ============================================================================
 // Initialization: register all palettes
@@ -843,16 +980,23 @@ const ELEMENT_ORDER = [
   "Og",
 ];
 
-// Register cpk (118 elements). Unknown/unmapped elements fall back to white
-// rather than the default magenta — a neutral atom reads better against the
-// dark canvas than a saturated "missing" marker.
-registerLookup("cpk", CPK_RECORD, "#FFFFFF", ELEMENT_ORDER);
+registerLookup(
+  "cpk",
+  BUILT_IN_ELEMENT_TABLES.cpk.colors,
+  BUILT_IN_ELEMENT_TABLES.cpk.fallback,
+  ELEMENT_ORDER,
+);
 
 export const OVITO_ELEMENT_HEX = OVITO_RECORD;
 bindOvitoElementHex(OVITO_ELEMENT_HEX);
 
 // Internal 118-element OVITO CPK table — not a public palette name.
-registerLookup("ovito-elements", OVITO_RECORD, "#CCCCCC", ELEMENT_ORDER);
+registerLookup(
+  "ovito-elements",
+  BUILT_IN_ELEMENT_TABLES.ovito.colors,
+  BUILT_IN_ELEMENT_TABLES.ovito.fallback,
+  ELEMENT_ORDER,
+);
 PUBLIC_COLOR_MAPS.delete("ovito-elements");
 PUBLIC_PALETTE_DEFINITIONS.delete("ovito-elements");
 
@@ -867,9 +1011,18 @@ PUBLIC_PALETTE_DEFINITIONS.set("ovito", {
   })),
 });
 
-// Register vivid (brighter, livelier default element palette). Unknown
-// elements fall back to a bright neutral grey rather than white.
-registerLookup("vivid", VIVID_RECORD, "#CDD2DA", ELEMENT_ORDER);
+registerLookup(
+  "vesta",
+  BUILT_IN_ELEMENT_TABLES.vesta.colors,
+  BUILT_IN_ELEMENT_TABLES.vesta.fallback,
+  ELEMENT_ORDER.filter((symbol) => symbol in VESTA_RECORD),
+);
+registerLookup(
+  "vivid",
+  BUILT_IN_ELEMENT_TABLES.vivid.colors,
+  BUILT_IN_ELEMENT_TABLES.vivid.fallback,
+  ELEMENT_ORDER,
+);
 
 // Register viridis (internal, continuous, not public)
 register(

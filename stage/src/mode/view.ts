@@ -4,7 +4,6 @@ import {
   type BondCriterion,
   ComputeBondsModifier,
 } from "../modifiers/ComputeBondsModifier";
-import { DrawBondModifier } from "../pipeline/draw_bond";
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
@@ -40,7 +39,7 @@ class ViewModeContextMenu extends ContextMenuController {
       const atomId = hit.metadata.atomId;
       items.push(
         CommonMenuItems.button("Select", () => {
-          this.app.world.selectionManager.apply({
+          this.app.primary.selection.apply({
             type: "replace",
             atoms: [atomId],
           });
@@ -50,7 +49,7 @@ class ViewModeContextMenu extends ContextMenuController {
       const bondId = hit.metadata.bondId;
       items.push(
         CommonMenuItems.button("Select", () => {
-          this.app.world.selectionManager.apply({
+          this.app.primary.selection.apply({
             type: "replace",
             bonds: [bondId],
           });
@@ -175,12 +174,9 @@ class ViewMode extends BaseMode {
         )
           ? "covalent"
           : "distance";
-        // addModifier auto-positions a TransformsData-only modifier before the
-        // first Draw modifier, so the perceived bonds reach DrawBond.
+        // addModifier puts it before the first Draw modifier and adds the
+        // Bonds layer when the scene has none, so the perceived bonds draw.
         pipeline.addModifier(mod);
-        if (!pipeline.modifiers().some((m) => m instanceof DrawBondModifier)) {
-          pipeline.addModifier(new DrawBondModifier());
-        }
       } else {
         for (const modifier of modifiers) modifier.enabled = true;
       }
@@ -227,7 +223,7 @@ class ViewMode extends BaseMode {
 
     // Re-apply live selection highlight after the mode swap (thin-instance
     // color buffers may have been touched by other modes' GPU flushes).
-    this.app.world.highlighter.invalidateAndRebuild();
+    this.app.primary.highlighter.invalidateAndRebuild();
   }
 
   /**

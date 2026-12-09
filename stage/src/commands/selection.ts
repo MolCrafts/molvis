@@ -1,17 +1,15 @@
-import { Matrix, type Mesh, type Scene, Vector3 } from "@babylonjs/core";
+import type { Mesh, Scene } from "@babylonjs/core";
 import { toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import * as keys from "@molcrafts/molvis-core/keys";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { type Block, Frame as MolrsFrame } from "@molcrafts/molvis-core/molrs";
+import { Frame as MolrsFrame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import type { SceneIndex } from "../scene_index";
 import { materializeFrameFromScene } from "../scene_sync";
-import type { SelectedEntity } from "../selection_manager";
-import { DType } from "../utils/dtype";
-import { Command, command } from "./base";
-import { commands } from "./registry";
+import { gatherRows } from "../system/block_rows";
+import { Command } from "./base";
 
-function getThinInstanceMatrixBuffer(mesh: Mesh): Float32Array | null {
+function _getThinInstanceMatrixBuffer(mesh: Mesh): Float32Array | null {
   const storage = (
     mesh as unknown as {
       _thinInstanceDataStorage?: { matrixData?: Float32Array };
@@ -21,7 +19,7 @@ function getThinInstanceMatrixBuffer(mesh: Mesh): Float32Array | null {
   return buffer instanceof Float32Array ? buffer : null;
 }
 
-function findThinInstanceMesh(
+function _findThinInstanceMesh(
   scene: Scene,
   sceneIndex: SceneIndex,
   type: "atom" | "bond",
@@ -37,248 +35,6 @@ function findThinInstanceMesh(
 }
 
 /**
- * Command to move selected atoms and bonds.
- * Stores original positions for undo support.
- */
-export class MoveSelectionCommand extends Command<void> {
-  private selectedEntities: SelectedEntity[];
-  private delta: Vector3;
-  private originalPositions: Map<string, Vector3> = new Map();
-
-  constructor(
-    app: MolvisApp,
-    args: {
-      selectedEntities: SelectedEntity[];
-      delta: Vector3;
-    },
-  ) {
-    super(app);
-    this.selectedEntities = args.selectedEntities;
-    this.delta = args.delta;
-  }
-
-  do(): void {
-    const scene = this.app.world.scene;
-
-    // Store original positions and move atoms
-    for (const entity of this.selectedEntities) {
-      if (entity.type !== "atom") continue;
-
-      const mesh = scene.getMeshByUniqueId(entity.meshId) as Mesh;
-      const matrices = mesh ? getThinInstanceMatrixBuffer(mesh) : null;
-      if (!matrices) continue;
-      const offset = entity.instanceIndex * 16;
-
-      // Store original position
-      const key = `${entity.meshId}:${entity.instanceIndex}`;
-      this.originalPositions.set(
-        key,
-        new Vector3(
-          matrices[offset + 12],
-          matrices[offset + 13],
-          matrices[offset + 14],
-        ),
-      );
-
-      // Apply delta
-      matrices[offset + 12] += this.delta.x;
-      matrices[offset + 13] += this.delta.y;
-      matrices[offset + 14] += this.delta.z;
-
-      const pool = this.app.world.sceneIndex.meshRegistry.getPoolForMesh(
-        entity.meshId,
-      );
-      if (pool) pool.uploadBuffer("matrix");
-      else mesh.thinInstanceBufferUpdated("matrix");
-    }
-
-    // Update connected bonds
-    this.updateConnectedBonds();
-  }
-
-  undo(): Command {
-    const scene = this.app.world.scene;
-
-    // Restore original positions
-    for (const entity of this.selectedEntities) {
-      if (entity.type !== "atom") continue;
-
-      const mesh = scene.getMeshByUniqueId(entity.meshId) as Mesh;
-      const matrices = mesh ? getThinInstanceMatrixBuffer(mesh) : null;
-      if (!matrices) continue;
-
-      const key = `${entity.meshId}:${entity.instanceIndex}`;
-      const originalPos = this.originalPositions.get(key);
-      if (!originalPos) continue;
-
-      const offset = entity.instanceIndex * 16;
-
-      matrices[offset + 12] = originalPos.x;
-      matrices[offset + 13] = originalPos.y;
-      matrices[offset + 14] = originalPos.z;
-
-      const pool = this.app.world.sceneIndex.meshRegistry.getPoolForMesh(
-        entity.meshId,
-      );
-      if (pool) pool.uploadBuffer("matrix");
-      else mesh.thinInstanceBufferUpdated("matrix");
-    }
-
-    // Update connected bonds
-    this.updateConnectedBonds();
-
-    return this;
-  }
-
-  /**
-   * Update bond positions based on current atom positions.
-   * Bonds are represented as cylinders between two atoms.
-   */
-  private updateConnectedBonds(): void {
-    const scene = this.app.world.scene;
-
-    const atomMesh = findThinInstanceMesh(
-      scene,
-      this.app.world.sceneIndex,
-      "atom",
-    );
-    if (!atomMesh) return;
-
-    const atomMatrices = getThinInstanceMatrixBuffer(atomMesh);
-    if (!atomMatrices) return;
-
-    const bondMeshes = scene.meshes.filter((mesh) => {
-      const asMesh = mesh as Mesh;
-      if (!asMesh.hasThinInstances) return false;
-      const meta = this.app.world.sceneIndex.getMeta(mesh.uniqueId, 0);
-      return meta?.type === "bond";
-    }) as Mesh[];
-
-    for (const bondMesh of bondMeshes) {
-      const matrices = getThinInstanceMatrixBuffer(bondMesh);
-      if (!matrices) continue;
-
-      const bondCount = Math.floor(matrices.length / 16);
-      for (let bondIdx = 0; bondIdx < bondCount; bondIdx++) {
-        const meta = this.app.world.sceneIndex.getMeta(
-          bondMesh.uniqueId,
-          bondIdx,
-        );
-        if (meta?.type !== "bond") continue;
-
-        const offset1 = meta.atomId1 * 16;
-        const offset2 = meta.atomId2 * 16;
-        if (
-          offset1 + 14 >= atomMatrices.length ||
-          offset2 + 14 >= atomMatrices.length
-        ) {
-          continue;
-        }
-
-        const pos1 = new Vector3(
-          atomMatrices[offset1 + 12],
-          atomMatrices[offset1 + 13],
-          atomMatrices[offset1 + 14],
-        );
-
-        const pos2 = new Vector3(
-          atomMatrices[offset2 + 12],
-          atomMatrices[offset2 + 13],
-          atomMatrices[offset2 + 14],
-        );
-
-        const bondCenter = Vector3.Center(pos1, pos2);
-        const bondVector = pos2.subtract(pos1);
-        const bondLength = bondVector.length();
-
-        const bondOffset = bondIdx * 16;
-
-        const up = new Vector3(0, 1, 0);
-        const axis = Vector3.Cross(up, bondVector.normalize());
-        const angle = Math.acos(Vector3.Dot(up, bondVector.normalize()));
-
-        const rotationMatrix =
-          axis.length() > 0.001
-            ? Matrix.RotationAxis(axis.normalize(), angle)
-            : Matrix.Identity();
-
-        const scaleMatrix = Matrix.Scaling(1, bondLength, 1);
-        const translationMatrix = Matrix.Translation(
-          bondCenter.x,
-          bondCenter.y,
-          bondCenter.z,
-        );
-
-        const finalMatrix = scaleMatrix
-          .multiply(rotationMatrix)
-          .multiply(translationMatrix);
-
-        for (let i = 0; i < 16; i++) {
-          matrices[bondOffset + i] = finalMatrix.m[i];
-        }
-      }
-
-      const bondPool = this.app.world.sceneIndex.meshRegistry.getPoolForMesh(
-        bondMesh.uniqueId,
-      );
-      if (bondPool) bondPool.uploadBuffer("matrix");
-      else bondMesh.thinInstanceBufferUpdated("matrix");
-    }
-  }
-}
-
-/**
- * Copy the rows at `indices` out of `source` into `target`, column by column.
- *
- * Dispatches on each column's own dtype, so every column the source carries —
- * `charge`, `mol_id`, a force vector, anything — comes along. Row indices that
- * fall outside the block are skipped.
- */
-function gatherRows(source: Block, target: Block, indices: number[]): void {
-  const nrows = source.nRows;
-  const rows = indices.filter(
-    (i) => Number.isInteger(i) && i >= 0 && i < nrows,
-  );
-
-  for (const rawKey of source.keys()) {
-    const key = String(rawKey);
-    switch (source.dtype(key)) {
-      case DType.Float: {
-        const column = source.view(key) as Float64Array;
-        target.set(
-          key,
-          Float64Array.from(rows, (i) => column[i]),
-        );
-        break;
-      }
-      case DType.Int: {
-        const column = source.view(key) as Int32Array;
-        target.set(
-          key,
-          Int32Array.from(rows, (i) => column[i]),
-        );
-        break;
-      }
-      case DType.Uint: {
-        const column = source.view(key) as BigUint64Array;
-        target.set(key, toDomainUint(rows.map((i) => column[i])));
-        break;
-      }
-      case DType.String: {
-        const column = source.copy(key) as string[];
-        target.set(
-          key,
-          rows.map((i) => String(column[i])),
-        );
-        break;
-      }
-      // Any other dtype has no molrs-wasm accessor pair; leaving the column
-      // out is better than inventing values for it.
-    }
-  }
-}
-
-/**
  * Build a Frame holding just the selected atoms and bonds.
  *
  * Canvas selection is WYSIWYG against SceneIndex. When the working tree is
@@ -291,7 +47,7 @@ function gatherRows(source: Block, target: Block, indices: number[]): void {
  */
 export function getSelectedCommand(app: MolvisApp): { frame: Frame } {
   const selected = new MolrsFrame();
-  const sm = app.world.selectionManager;
+  const sm = app.primary.selection;
   const selectedAtomIds = [...sm.getSelectedAtomIds()].sort((a, b) => a - b);
   const selectedBondIds = [...sm.getSelectedBondIds()].sort((a, b) => a - b);
   if (selectedAtomIds.length === 0 && selectedBondIds.length === 0) {
@@ -415,7 +171,6 @@ export function getSelectedCommand(app: MolvisApp): { frame: Frame } {
 /**
  * Command to select atoms by their IDs.
  */
-@command("select_atoms")
 export class SelectAtomByIdCommand extends Command<void> {
   private atomIds: number[];
   private prevSelection: number[];
@@ -427,7 +182,7 @@ export class SelectAtomByIdCommand extends Command<void> {
   }
 
   do(): void {
-    const sm = this.app.world.selectionManager;
+    const sm = this.app.primary.selection;
     // Backup current selection (only atoms supported for now in this command)
     this.prevSelection = Array.from(sm.getSelectedAtomIds());
 
@@ -437,12 +192,9 @@ export class SelectAtomByIdCommand extends Command<void> {
   }
 
   undo(): Command {
-    const sm = this.app.world.selectionManager;
+    const sm = this.app.primary.selection;
     sm.clearSelection();
     sm.selectAtomsByIds(this.prevSelection);
     return this;
   }
 }
-
-// Register the command for RPC access
-commands.register("get_selected", getSelectedCommand);

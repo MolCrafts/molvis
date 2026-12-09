@@ -1,5 +1,5 @@
 /**
- * Format-picker copy aligned to molrs WASM IO (`FILE_FORMAT_REGISTRY`).
+ * Format-picker copy aligned to the built-in format descriptors (`listFileFormats()`).
  * `Software kind - .ext`, e.g. `LAMMPS data - .data`, `LAMMPS traj - .dump`.
  */
 

@@ -12,12 +12,7 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import { AtomSource, BondSource } from "../../src/entity_source";
 import { loadBinaryTrajectory, loadTextTrajectory } from "../../src/io/reader";
-import {
-  exportFrame,
-  MOLRS_WRITERS,
-  writableFormats,
-  writeFrame,
-} from "../../src/io/writer";
+import { exportFrame, writableFormats, writeFrame } from "../../src/io/writer";
 import type { SceneIndex } from "../../src/scene_index";
 import "../setup_wasm";
 
@@ -84,12 +79,6 @@ describe("writer registry", () => {
     // molrs has no SDF or CHGCAR writer.
     expect(w).not.toContain("sdf");
     expect(w).not.toContain("chgcar");
-  });
-
-  it("every writable format has a molrs writer, and only those", () => {
-    expect(Object.keys(MOLRS_WRITERS).sort()).toEqual(
-      [...writableFormats()].sort(),
-    );
   });
 });
 

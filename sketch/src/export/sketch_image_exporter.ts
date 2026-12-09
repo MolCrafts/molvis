@@ -13,7 +13,11 @@ import {
 } from "../board/sketch_renderer";
 import { bondRingCentroid } from "../geometry/bond_ring";
 import type { MoleculeGraph } from "../molecule_graph";
-import { AtomLabel, atomLabelWidth } from "../style/atom_label";
+import {
+  AtomLabel,
+  atomLabelWidth,
+  type ChargeMark,
+} from "../style/atom_label";
 import {
   type BondMark,
   DEPICTION_TOKENS,
@@ -194,6 +198,17 @@ export class SketchImageExporter {
           const fill = label.colorForRun(run.role, this.theme.labelFill);
           body.push(
             `<text x="${num(point.x + run.dx)}" y="${num(point.y + run.dy + ink.baselineNudgePx)}" fill="${escapeXml(fill)}" font-family="${escapeXml(ink.fontFamily)}" font-size="${num(run.size)}" font-weight="${run.weight}" text-anchor="${run.anchor}" dominant-baseline="central">${escapeXml(run.text)}</text>`,
+          );
+        }
+        const charge = label.chargeMark(ink.fontPx);
+        if (charge) {
+          body.push(
+            ...svgCharge(
+              point,
+              charge,
+              ink.lineWidth,
+              label.colorForRun("charge", this.theme.labelFill),
+            ),
           );
         }
       }
@@ -502,6 +517,25 @@ function svgMarks(marks: readonly BondMark[], color: string): string[] {
     }
     return `<line x1="${num(mark.from.x)}" y1="${num(mark.from.y)}" x2="${num(mark.to.x)}" y2="${num(mark.to.y)}" stroke="${stroke}" stroke-width="${num(mark.width)}" stroke-linecap="round"/>`;
   });
+}
+
+/** Ringed charge sign in SVG — same geometry as the canvas renderer. */
+function svgCharge(
+  p: Point,
+  mark: ChargeMark,
+  lineWidth: number,
+  color: string,
+): string[] {
+  const stroke = `stroke="${escapeXml(color)}" stroke-width="${num(lineWidth)}"`;
+  return [
+    '<g class="msk-charge">',
+    `<circle cx="${num(p.x + mark.cx)}" cy="${num(p.y + mark.cy)}" r="${num(mark.radius)}" fill="none" ${stroke}/>`,
+    ...mark.strokes.map(
+      ({ from, to }) =>
+        `<line x1="${num(p.x + from.x)}" y1="${num(p.y + from.y)}" x2="${num(p.x + to.x)}" y2="${num(p.y + to.y)}" ${stroke} stroke-linecap="round"/>`,
+    ),
+    "</g>",
+  ];
 }
 
 /** Port marker in SVG — same geometry as `SketchRenderer.paintPort`. */

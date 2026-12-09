@@ -7,14 +7,15 @@ import {
   computeClusterMaskProperties,
   readClusterMask,
 } from "../analysis/cluster_mask";
-import type { MolvisApp } from "../app";
 import { categoricalColorAt, type LinearRGB } from "../artist/palette";
 import {
   type PointMarker,
   PointMarkersOverlay,
 } from "../overlays/point_markers";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
+import type { MolecularObject } from "../scene/molecular_object";
 
 function linearToDisplay(rgb: LinearRGB): [number, number, number] {
   const conv = (c: number) => {
@@ -33,6 +34,8 @@ function rgbToHex(r: number, g: number, b: number): string {
 }
 
 export class CenterOfMassModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "center-of-mass";
   static readonly NAME = "Center of mass";
 
   /** Empty = auto (latest `cluster_N` on the frame). */
@@ -40,10 +43,45 @@ export class CenterOfMassModifier extends BaseModifier {
   private _useMassColumn = true;
   private _markerRadius = 0.4;
   private _overlayId: string | null = null;
-  private _app: MolvisApp | null = null;
+  private _object: MolecularObject | null = null;
 
   constructor(id = "com-default") {
     super(id, CenterOfMassModifier.NAME, new Set([ModifierCapability.Draws]));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      maskColumn: {
+        kind: "string",
+        label: "Mask column",
+        description: "cluster_N column to read; blank takes the latest one",
+        default: "",
+      },
+      useMassColumn: {
+        kind: "boolean",
+        label: "Mass weighted",
+        description: "Weight by the atoms' mass column when present",
+        default: true,
+      },
+      markerRadius: {
+        kind: "number",
+        label: "Marker radius",
+        default: 0.4,
+        min: 0.05,
+        unit: "Å",
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: [],
+      produces: ["drawing", "table", "global"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setMaskColumn(values.maskColumn as string);
+    this.setUseMassColumn(values.useMassColumn as boolean);
+    this.setMarkerRadius(values.markerRadius as number);
   }
 
   get maskColumn(): string {
@@ -77,17 +115,13 @@ export class CenterOfMassModifier extends BaseModifier {
     return readClusterMask(frame, this._maskColumn || null) !== null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:col=${this._maskColumn}:massCol=${this._useMassColumn}:r=${this._markerRadius}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled) return input;
-    this._app = context.app;
+    this._object = context.object;
 
     const resolved = readClusterMask(input, this._maskColumn || null);
     if (!resolved) {
-      this._clearOverlay(context.app);
+      this._clearOverlay(context.object);
       return input;
     }
     const { mask, column } = resolved;
@@ -99,9 +133,27 @@ export class CenterOfMassModifier extends BaseModifier {
       column,
     );
     if (!props || props.numClusters === 0) {
-      this._clearOverlay(context.app);
+      this._clearOverlay(context.object);
       return input;
     }
+
+    const n = props.numClusters;
+    const axis = (k: number) =>
+      Float64Array.from(
+        { length: n },
+        (_, c) => props.centersOfMass[c * 3 + k],
+      );
+    context.outputs.tables.set(this.id, {
+      title: "Centers of mass",
+      columns: [
+        { name: "cluster", values: props.clusterIds },
+        { name: "x", values: axis(0), unit: "Å" },
+        { name: "y", values: axis(1), unit: "Å" },
+        { name: "z", values: axis(2), unit: "Å" },
+        { name: "mass", values: props.clusterMasses },
+      ],
+    });
+    context.outputs.attributes.set(`${this.id}.clusters`, n);
 
     const points: PointMarker[] = [];
     for (let c = 0; c < props.numClusters; c++) {
@@ -119,13 +171,13 @@ export class CenterOfMassModifier extends BaseModifier {
       });
     }
 
-    const app = context.app;
+    const object = context.object;
     const overlayId = this._overlayId;
     const radius = this._markerRadius;
 
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
-        const existing = app.overlayManager.get(
+      if (overlayId && object.services.overlayManager.get(overlayId)) {
+        const existing = object.services.overlayManager.get(
           overlayId,
         ) as PointMarkersOverlay;
         existing.update({
@@ -133,39 +185,42 @@ export class CenterOfMassModifier extends BaseModifier {
           radius,
           name: "ClusterCOM",
         });
-        app.events.emit("overlay-changed", { overlay: existing });
+        object.services.events.emit("overlay-changed", { overlay: existing });
       } else {
-        const overlay = PointMarkersOverlay.create(app.scene, {
-          points,
-          radius,
-          name: "ClusterCOM",
-        });
+        const overlay = PointMarkersOverlay.create(
+          object.services.world.scene,
+          {
+            points,
+            radius,
+            name: "ClusterCOM",
+          },
+        );
         this._overlayId = overlay.id;
-        app.overlayManager.add(overlay);
-        app.events.emit("overlay-added", { overlay });
+        object.services.overlayManager.add(overlay, { derived: true });
+        object.services.events.emit("overlay-added", { overlay });
       }
     });
 
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (!this._overlayId) return;
-    const o = app.overlayManager.get(this._overlayId);
+    const o = object.services.overlayManager.get(this._overlayId);
     if (o) o.visible = visible;
   }
 
   onRemoved(): void {
-    if (this._app && this._overlayId) {
-      this._app.overlayManager.remove(this._overlayId);
+    if (this._object && this._overlayId) {
+      this._object.services.overlayManager.remove(this._overlayId);
       this._overlayId = null;
     }
-    this._app = null;
+    this._object = null;
   }
 
-  private _clearOverlay(app: MolvisApp): void {
+  private _clearOverlay(object: MolecularObject): void {
     if (this._overlayId) {
-      app.overlayManager.remove(this._overlayId);
+      object.services.overlayManager.remove(this._overlayId);
       this._overlayId = null;
     }
   }

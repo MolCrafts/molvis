@@ -11,17 +11,28 @@ function svgOf(data: MoleculeData): string {
   return new SketchImageExporter(graph, DEFAULT_THEME, true).toSvg();
 }
 
+/** Stroke count of each ringed charge sign: 1 is a minus, 2 is a plus. */
+function chargeSigns(svg: string): number[] {
+  return [...svg.matchAll(/<g class="msk-charge">([\s\S]*?)<\/g>/g)].map(
+    (m) => {
+      expect(m[1].match(/<circle /g)).toHaveLength(1);
+      return m[1].match(/<line /g)?.length ?? 0;
+    },
+  );
+}
+
 function texts(svg: string): string[] {
   return [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
 }
 
 describe("SketchImageExporter.toSvg", () => {
-  it("draws hydroxide as O, H and a minus charge", () => {
+  it("draws hydroxide as O, H and a ringed minus charge", () => {
     const svg = svgOf({
       atoms: [{ element: "O", x: 0, y: 0, charge: -1, hydrogens: 1 }],
       bonds: [],
     });
-    expect(texts(svg)).toEqual(["O", "H", "−"]);
+    expect(texts(svg)).toEqual(["O", "H"]);
+    expect(chargeSigns(svg)).toEqual([1]);
     expect(svg).not.toContain("<rect x=");
   });
 
@@ -34,7 +45,8 @@ describe("SketchImageExporter.toSvg", () => {
       bonds: [{ i: 0, j: 1, order: 1 }],
     });
     // Bond comes from the left, so the hydrogens read to the right.
-    expect(texts(svg)).toEqual(["N", "H", "3", "+"]);
+    expect(texts(svg)).toEqual(["N", "H", "3"]);
+    expect(chargeSigns(svg)).toEqual([2]);
   });
 
   it("marks a port atom with a dashed ring and its descriptor", () => {
@@ -72,6 +84,7 @@ describe("SketchImageExporter.toSvg", () => {
       bonds: [{ i: 0, j: 1, order: 1 }],
     });
     expect(svg).not.toContain("msk-port");
+    expect(svg).not.toContain("msk-charge");
     expect(svg).not.toContain("<rect x=");
     expect(texts(svg)).toEqual(["Br"]);
   });

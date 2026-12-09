@@ -17,6 +17,7 @@ import {
   Mesh,
   type Scene,
   ShaderMaterial,
+  type TransformNode,
   Vector3,
   VertexData,
 } from "@babylonjs/core";
@@ -31,15 +32,22 @@ export type SurfaceFinish = "solid" | "mesh" | "contour" | "dot";
  * vocabulary; `Draw surface` holds one of these and nothing else does.
  */
 export interface SurfaceDrawStyle {
-  /** Linear RGB in [0, 1]. */
+  /** RGB in [0, 1], in the space {@link linearRgb} names. */
   color: [number, number, number];
-  /** Linear RGB for vertices of class 1 (e.g. every pore but the largest). */
+  /** RGB for vertices of class 1 (e.g. every pore but the largest). */
   secondaryColor: [number, number, number];
   /** 0..1. Below 1 enables alpha blending and the depth pre-pass. */
   opacity: number;
   finish: SurfaceFinish;
   /** Distance in Å between view-depth contour bands. */
   contourSpacing: number;
+  /**
+   * The colours are linear RGB: shade in linear space and encode sRGB on
+   * output, as the atom impostors do, so a coordination polyhedron matches
+   * its centre atom. Off (the default, and every saved surface), the colours
+   * are the sRGB values the panels pick (`#RRGGBB` / 255), written as given.
+   */
+  linearRgb?: boolean;
 }
 
 export const DEFAULT_SURFACE_DRAW_STYLE: SurfaceDrawStyle = {
@@ -64,10 +72,13 @@ const FINISH_CODE: Readonly<Record<SurfaceFinish, number>> = {
 export class SurfaceMeshRenderer {
   private readonly scene: Scene;
   private meshes: Mesh[] = [];
+  /** Node the surface meshes hang under (the owning object's transform). */
+  private readonly parent: TransformNode | null;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, parent: TransformNode | null = null) {
     registerSurfaceShaders();
     this.scene = scene;
+    this.parent = parent;
   }
 
   get hasData(): boolean {
@@ -88,6 +99,7 @@ export class SurfaceMeshRenderer {
       return null;
     }
     const mesh = new Mesh(name, this.scene);
+    mesh.parent = this.parent;
     applyGeometry(mesh, source);
     mesh.material = this.buildMaterial(name, color, style);
     (mesh.material as ShaderMaterial).setColor3(
@@ -187,6 +199,7 @@ export class SurfaceMeshRenderer {
           "opacity",
           "surfaceStyle",
           "contourSpacing",
+          "linearRgb",
         ],
         needAlphaBlending: true,
       },
@@ -195,6 +208,7 @@ export class SurfaceMeshRenderer {
     mat.setColor3("surfaceColor", new Color3(color[0], color[1], color[2]));
     mat.setFloat("surfaceStyle", FINISH_CODE[style.finish] ?? 0);
     mat.setFloat("contourSpacing", Math.max(0.01, style.contourSpacing));
+    mat.setFloat("linearRgb", style.linearRgb === true ? 1 : 0);
     mat.setVector3("lightDir", new Vector3(-0.45, 0.6, 0.72).normalize());
 
     // The shader fades the surface toward the viewport background, so it has

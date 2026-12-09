@@ -11,7 +11,7 @@ export function useSelectedAtoms(app: Molvis | null): number[] {
       return;
     }
 
-    const manager = app.world.selectionManager;
+    const manager = app.primary.selection;
     const sync = () => setSelected(Array.from(manager.getState().atoms));
     sync();
     manager.on("selection-change", sync);

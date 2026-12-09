@@ -70,6 +70,11 @@ export function isStoreFormat(
   return Object.hasOwn(MOLRS_STORE_READERS, format);
 }
 
+/** Whether the worker has a molrs byte-range stream for `format`. */
+export function isStreamFormat(format: string): format is StreamFormat {
+  return Object.hasOwn(MOLRS_TRAJ_STREAMS, format);
+}
+
 /** Construct the MolRS stream for `format`. Never a host-local parser. */
 export function makeStream(format: StreamFormat): MolrsTrajStream {
   return new MOLRS_TRAJ_STREAMS[format]();

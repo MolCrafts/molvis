@@ -53,7 +53,7 @@ export {
 export type {
   ModifierCategory,
   ModifierFactory,
-  RegisterModifierOptions,
+  RegistryEntry,
 } from "./modifier_registry";
 // Modifier registry
 export {
@@ -69,7 +69,13 @@ export {
   NATO_ALPHABET,
 } from "./nato_ids";
 // Pipeline execution
-export { ModifierPipeline, PipelineEvents } from "./pipeline";
+export {
+  ModifierPipeline,
+  PipelineEvents,
+  type PipelineResult,
+} from "./pipeline";
+export { evaluateSeries, PipelineTrajectory } from "./pipeline_trajectory";
+export { PipelineCancelledError } from "./run_steps";
 export { Session } from "./session";
 export {
   StreamDataSource,

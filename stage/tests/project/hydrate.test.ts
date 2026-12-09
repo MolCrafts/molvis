@@ -2,11 +2,15 @@ import { expect, it, rstest } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
 import { BALL_AND_STICK } from "../../src/artist/representation";
 import { hydrateProject } from "../../src/project/hydrate";
+import { fakeApp } from "./project_fixture";
 
 rstest.mock("../../src/camera/control", () => ({
   setCameraPose: (camera: { saved?: unknown }, pose: unknown) => {
     camera.saved = pose;
   },
+  setCameraProjection: () => {},
+  isCameraProjection: (value: unknown) =>
+    value === "perspective" || value === "orthographic",
 }));
 
 function document() {
@@ -57,63 +61,50 @@ it("validates the entire appearance before touching the current scene", async ()
   );
   await expect(
     hydrateProject({} as MolvisApp, { ...document(), version: 99 }),
-  ).rejects.toThrow(/invalid/);
+  ).rejects.toThrow(/unsupported format/);
 });
 
-it("installs restored style and camera before the final geometry build", async () => {
-  const state: Record<string, unknown> = {};
-  const camera: {
+async function hydrateInto(
+  project: ReturnType<typeof document>,
+  expectPalette: string,
+  expectColors: Record<string, string>,
+): Promise<number> {
+  const { app, values } = fakeApp();
+  const camera = app.world.camera as typeof app.world.camera & {
     saved?: unknown;
-    upVector?: { x: number; y: number; z: number };
-  } = {};
+  };
   let draws = 0;
-  const app = {
-    system: { resetToEmpty() {} },
-    modifierPipeline: { clear() {} },
-    styleManager: {
-      setRepresentation: (value: unknown) => {
-        state.geometry = value;
-      },
-      setMaterial: (target: string, value: unknown) => {
-        state[target] = value;
-      },
-      setCategoricalTheme: (value: unknown) => {
-        state.theme = value;
-      },
-      setBondColorMode: (value: unknown) => {
-        state.colorMode = value;
-      },
-      setShowBox: (value: unknown) => {
-        state.box = value;
-      },
-    },
-    settings: {
-      setLighting: (value: unknown) => {
-        state.lighting = value;
-      },
-      setEffects: (value: unknown) => {
-        state.effects = value;
-      },
-    },
-    setBackgroundColor: (value: unknown) => {
-      state.background = value;
-    },
-    world: { camera, renderOnce() {} },
-    events: { emit() {} },
-    applyPipeline: async () => {
+  (app as unknown as { applyPipeline: () => Promise<void> }).applyPipeline =
+    async () => {
       draws++;
-      expect(state.atom).toEqual(document().view.materials.atom);
-      expect(state.geometry).toEqual(BALL_AND_STICK);
-      expect(state.theme).toBe("ovito");
-      expect(state.background).toBe("#12345680");
+      const style = app.styleManager;
+      expect(style.getMaterial("atom")).toEqual(document().view.materials.atom);
+      expect(style.getRepresentation()).toEqual(BALL_AND_STICK);
+      expect(style.getCategoricalTheme()).toBe("ovito");
+      expect(style.getElementPalette()).toBe(expectPalette);
+      expect(style.getElementColors()).toEqual(expectColors);
+      expect(values.background).toBe("#12345680");
       expect(camera.saved).toEqual(document().view.camera);
-      expect([
-        camera.upVector?.x,
-        camera.upVector?.y,
-        camera.upVector?.z,
-      ]).toEqual([0, 1, 0]);
-    },
-  } as unknown as MolvisApp;
-  await hydrateProject(app, document());
-  expect(draws).toBe(1);
+      expect([camera.upVector.x, camera.upVector.y, camera.upVector.z]).toEqual(
+        [0, 1, 0],
+      );
+    };
+  await hydrateProject(app, project);
+  return draws;
+}
+
+it("installs restored style and camera before the final geometry build", async () => {
+  // Saved before element colours were kept: back to the defaults.
+  expect(await hydrateInto(document(), "ovito", {})).toBe(1);
+});
+
+it("restores the element palette and per-element colour overrides", async () => {
+  const project = document();
+  Object.assign(project.view.coloring, {
+    elementPalette: "vesta",
+    elementColors: { Zr: "#3B8FC4", la: "#e0b04a" },
+  });
+  expect(
+    await hydrateInto(project, "vesta", { Zr: "#3b8fc4", La: "#e0b04a" }),
+  ).toBe(1);
 });

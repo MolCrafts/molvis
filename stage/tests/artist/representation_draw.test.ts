@@ -3,12 +3,11 @@ import { toDomainUint } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
+import { buildAtomColorOnly } from "../../src/artist/atom_buffer";
 import type { LabelRenderer } from "../../src/artist/label_renderer";
 import {
   drawBondsRepresentation,
   type RepresentationDrawHost,
-  resolveAtomColorForBondsFallback,
 } from "../../src/artist/representation_draw";
 import { StyleManager } from "../../src/artist/style_manager";
 
@@ -33,36 +32,33 @@ function makeHost(registeredAtomColor: Float32Array): {
 } {
   const styleManager = new StyleManager(new Scene(new NullEngine()));
   let registered: RegisteredBondFrame | null = null;
-  const app = {
-    styleManager,
-    world: {
-      sceneIndex: {
-        meshRegistry: {
-          getAtomState: () => ({
-            frameOffset: registeredAtomColor.length / 4,
-            buffers: new Map([
-              ["instanceColor", { data: registeredAtomColor, stride: 4 }],
-            ]),
-          }),
-        },
-        registerBondFrame: (options: RegisteredBondFrame) => {
-          registered = {
-            buffers: options.buffers,
-            instanceCount: options.instanceCount,
-          };
-        },
-      },
+  const sceneIndex = {
+    meshRegistry: {
+      getAtomState: () => ({
+        frameOffset: registeredAtomColor.length / 4,
+        buffers: new Map([
+          ["instanceColor", { data: registeredAtomColor, stride: 4 }],
+        ]),
+      }),
     },
-  } as unknown as MolvisApp;
+    registerBondFrame: (options: RegisteredBondFrame) => {
+      registered = {
+        buffers: options.buffers,
+        instanceCount: options.instanceCount,
+      };
+    },
+  } as unknown as RepresentationDrawHost["sceneIndex"];
   const host: RepresentationDrawHost = {
-    app,
+    services: { styleManager } as unknown as RepresentationDrawHost["services"],
+    sceneIndex,
+    representation: styleManager.getRepresentation(),
     atomMesh: null as unknown as Mesh,
     bondMesh: { uniqueId: BOND_MESH_ID } as unknown as Mesh,
     labelRenderer: null as unknown as LabelRenderer,
     ensureShadersForVisibleGeometry: async () => {},
     collectVisibleTargets: () => [],
     resolveAtomColorForBonds: (atomsBlock) =>
-      resolveAtomColorForBondsFallback(app, atomsBlock),
+      buildAtomColorOnly(atomsBlock, styleManager),
     computeBondMIDisplacements: () => undefined,
   };
   return {

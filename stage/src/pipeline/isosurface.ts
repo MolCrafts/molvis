@@ -13,8 +13,7 @@
  * and Bonds do for atoms: opening a CUBE file should show the density.
  */
 
-import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { marchingCubes } from "../algo/marching_cubes";
+import { type Frame, marchingCubes } from "@molcrafts/molvis-core/molrs";
 import {
   channelIsSigned,
   defaultIsovalueFor,
@@ -22,19 +21,26 @@ import {
   hasMeshableGrid,
   readGridField,
 } from "../algo/surface/grid_field";
-import type { SurfacePart } from "../algo/surface_mesh";
+import {
+  type SurfaceMesh,
+  type SurfacePart,
+  surfaceMeshOf,
+} from "../algo/surface_mesh";
 import { DrawSurfaceModifier } from "./draw_surface";
 import {
   BaseModifier,
   type GeometryProducer,
   ModifierCapability,
 } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 export class IsosurfaceModifier
   extends BaseModifier
   implements GeometryProducer
 {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "isosurface";
   static readonly NAME = "Isosurface";
 
   private _channel: string | null = null;
@@ -47,6 +53,71 @@ export class IsosurfaceModifier
       IsosurfaceModifier.NAME,
       new Set([ModifierCapability.ProducesGeometry]),
     );
+  }
+
+  /**
+   * `null` stands for "not chosen yet": the next run picks the channel and
+   * the isovalue from the frame, as a fresh step does.
+   */
+  readonly schema: ModifierSchema = {
+    params: {
+      channel: {
+        kind: "string",
+        label: "Channel",
+        description: "Grid channel to mesh; null picks density or total",
+        default: null,
+        nullable: true,
+      },
+      isovalue: {
+        kind: "number",
+        label: "Isovalue",
+        description:
+          "Level set to mesh; null picks one from the channel's data",
+        default: null,
+        nullable: true,
+        min: 0,
+        minExclusive: true,
+      },
+      showNegative: {
+        kind: "boolean",
+        label: "Negative lobe",
+        description: "Also mesh the level set at minus the isovalue",
+        default: false,
+      },
+    },
+    io: { reads: ["grid"], writes: [], produces: ["surface"] },
+  };
+
+  override params(): ParamValues {
+    return {
+      channel: this._channel,
+      isovalue: this._isovalue,
+      showNegative: this.showNegative,
+    };
+  }
+
+  /**
+   * Writes only the fields that changed, so a patch that leaves the sign
+   * choice alone keeps it automatic, and a new channel without an isovalue
+   * of its own gets a fresh one (see {@link setChannel}).
+   */
+  protected override assignParams(values: ParamValues): void {
+    const current = this.params();
+    if (values.channel !== current.channel) {
+      const channel = values.channel as string | null;
+      if (channel === null) {
+        this._channel = null;
+        this._isovalue = null;
+      } else {
+        this.setChannel(channel);
+      }
+    }
+    if (values.isovalue !== current.isovalue) {
+      this._isovalue = values.isovalue as number | null;
+    }
+    if (values.showNegative !== current.showNegative) {
+      this._showNegative = values.showNegative as boolean;
+    }
   }
 
   createDraw(): DrawSurfaceModifier {
@@ -90,10 +161,6 @@ export class IsosurfaceModifier
     return hasMeshableGrid(frame);
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:c=${this._channel ?? "auto"}:iv=${this._isovalue ?? "auto"}:neg=${this._showNegative ?? "auto"}`;
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
     const channel = this._channel ?? pickChannel(input);
     if (!channel) return input;
@@ -109,33 +176,34 @@ export class IsosurfaceModifier
       this._showNegative = channelIsSigned(channel);
     }
 
+    const mesh = (isovalue: number): SurfaceMesh => {
+      const raw = marchingCubes(
+        field.data,
+        Uint32Array.from(field.shape),
+        field.cell,
+        field.origin,
+        isovalue,
+        field.gridType === "periodic",
+      );
+      try {
+        return surfaceMeshOf(raw);
+      } finally {
+        raw.free();
+      }
+    };
     const parts: SurfacePart[] = [];
-    const positive = marchingCubes(
-      field.data,
-      field.shape,
-      field.cell,
-      field.origin,
-      this._isovalue,
-      field.gridType,
-    );
+    const positive = mesh(this._isovalue);
     if (positive.indices.length > 0) {
       parts.push({ mesh: positive, role: "primary" });
     }
     if (this._showNegative) {
-      const negative = marchingCubes(
-        field.data,
-        field.shape,
-        field.cell,
-        field.origin,
-        -this._isovalue,
-        field.gridType,
-      );
+      const negative = mesh(-this._isovalue);
       if (negative.indices.length > 0) {
         parts.push({ mesh: negative, role: "complement" });
       }
     }
 
-    ctx.surfaces.set(this.id, parts);
+    ctx.outputs.surfaces.set(this.id, parts);
     return input;
   }
 }

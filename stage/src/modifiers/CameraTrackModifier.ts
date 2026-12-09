@@ -9,11 +9,12 @@
 
 import type { Observer, Scene, TargetCamera } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import type { MolvisApp } from "../app";
 import { applyPose, type CameraPose, type Vec3 } from "../camera/pose";
 import { KeyframeTrack } from "../camera/track";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
+import type { MolecularObject } from "../scene/molecular_object";
 
 export type CameraTrackKey = {
   position: Vec3;
@@ -40,6 +41,8 @@ export type CameraTrackSpec = {
 };
 
 export class CameraTrackModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "camera-track";
   static readonly NAME = "Camera track";
 
   private _keys: CameraTrackKey[] = [];
@@ -60,6 +63,79 @@ export class CameraTrackModifier extends BaseModifier {
       // Draws: side-effect visual; applyVisibility is invoked on enable/remove.
       new Set([ModifierCapability.Draws]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      keys: {
+        kind: "list",
+        label: "Key poses",
+        description: "Camera poses along the path; none, or at least two",
+        default: [],
+        item: {
+          kind: "record",
+          label: "Pose",
+          fields: {
+            position: {
+              kind: "vector3",
+              label: "Position",
+              default: [0, 0, 0],
+            },
+            target: { kind: "vector3", label: "Target", default: [0, 0, 0] },
+            up: { kind: "vector3", label: "Up", default: [0, 0, 1] },
+          },
+        },
+      },
+      duration: {
+        kind: "number",
+        label: "Duration",
+        description: "Content seconds for one lap",
+        default: 12,
+        min: 0,
+        minExclusive: true,
+        unit: "s",
+      },
+      loop: {
+        kind: "boolean",
+        label: "Loop",
+        description: "Wrap around forever",
+        default: true,
+      },
+      rate: {
+        kind: "number",
+        label: "Rate",
+        description: "Speed multiplier: a lap takes duration / rate seconds",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+        unit: "×",
+      },
+    },
+    io: { reads: [], writes: [], produces: ["drawing"] },
+  };
+
+  protected override checkParams(values: ParamValues): string[] {
+    return (values.keys as unknown[]).length === 1
+      ? ["keys: a camera track needs at least two key poses"]
+      : [];
+  }
+
+  /**
+   * A path of two or more poses goes through {@link setSpec}, which rebuilds
+   * the track; an empty one clears it and keeps the timing.
+   */
+  protected override assignParams(values: ParamValues): void {
+    const spec = values as unknown as CameraTrackSpec;
+    if (spec.keys.length >= 2) {
+      this.setSpec(spec);
+      return;
+    }
+    this._keys = [];
+    this._duration = spec.duration;
+    this._loop = spec.loop;
+    this._rate = spec.rate;
+    this._track = null;
+    this._elapsed = 0;
   }
 
   get keys(): readonly CameraTrackKey[] {
@@ -120,22 +196,18 @@ export class CameraTrackModifier extends BaseModifier {
     this._elapsed = 0;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:d=${this._duration}:l=${this._loop}:r=${this._rate}:k=${this._keys.length}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (this.enabled && this._keys.length >= 2) {
-      this.start(context.app);
+      this.start(context.object);
     } else {
       this.stop();
     }
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (visible && this.enabled && this._keys.length >= 2) {
-      this.start(app);
+      this.start(object);
     } else {
       this.stop();
     }
@@ -146,11 +218,11 @@ export class CameraTrackModifier extends BaseModifier {
     this.stop();
   }
 
-  start(app: MolvisApp): void {
+  start(object: MolecularObject): void {
     if (this._keys.length < 2) return;
 
-    const scene = app.world.scene;
-    const camera = app.world.camera as TargetCamera;
+    const scene = object.services.world.scene;
+    const camera = object.services.world.camera as TargetCamera;
     // Already bound to this scene/camera with an observer — keep going.
     if (
       this._playing &&

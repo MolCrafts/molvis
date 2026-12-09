@@ -7,7 +7,7 @@ import json
 import molpy as mp
 import numpy as np
 import pytest
-from molpy.core import keys
+from molpy.core import MetaValue, keys
 from molvis.wire import (
     BUFFER_REF_MARKER,
     WireError,
@@ -218,13 +218,53 @@ class TestRoundTrip:
                 energy = energy.value
         assert float(energy) == pytest.approx(-12.25)
 
-    def test_drops_non_numeric_metadata_rather_than_stringifying_it(self):
-        # molrs-wasm can only read scalars back, so a string label would be a
-        # one-way trip that silently looks like it round-tripped.
-        payload, _ = encode_frame(
-            {"blocks": {"atoms": {"x": [0.0]}}, "metadata": {"note": "run-42"}}
+    def test_string_and_json_metadata_round_trip_tagged(self):
+        # molrs-wasm stores both by JS type (setMeta: string → string,
+        # array/object → json), so each comes back with the dtype it left with.
+        payload, buffers = encode_frame(
+            {
+                "blocks": {"atoms": {"x": [0.0]}},
+                "metadata": {"note": "run-42", "symops": ("x,y,z",)},
+            }
         )
-        assert "meta" not in payload
+        assert payload["meta"] == {
+            "note": {"dtype": "string", "data": "run-42"},
+            "symops": {"dtype": "json", "data": ["x,y,z"]},
+        }
+        frame = decode_frame(payload, [bytes(b) for b in buffers])
+        assert frame.meta["note"] == "run-42"
+        assert list(frame.meta["symops"]) == ["x,y,z"]
+
+    def test_a_crystal_read_from_cif_keeps_its_p1_statement(self, tmp_path):
+        # The browser's Boundary step attaches to a frame stating P1.
+        crystal = mp.builder.Lattice.rocksalt(5.64, "Na", "Cl").crystal((1, 1, 1))
+        path = tmp_path / "salt.cif"
+        mp.io.write_cif(path, crystal)
+        payload, _ = encode_frame(mp.io.read_cif(path))
+        assert payload["meta"]["symops"] == {"dtype": "json", "data": ["x,y,z"]}
+
+    def test_metadata_the_wire_cannot_carry_is_left_out_with_a_warning(self):
+        # A non-finite number, alone or in a document, and three booleans
+        # (the page would store them as bool3): left out, the frame still sent.
+        meta = {"nan": float("nan"), "doc": [float("nan")], "flags": [True, False, True], "ok": 1.5}
+        with pytest.warns(UserWarning) as caught:
+            payload, _ = encode_frame({"blocks": {}, "meta": meta})
+        assert payload["meta"] == {"ok": 1.5}
+        assert {str(w.message).split("'")[1] for w in caught} == {"nan", "doc", "flags"}
+
+    def test_a_json_scalar_travels_as_that_scalar(self):
+        # setMeta would store a JSON string as a string: send it as one, so it
+        # returns with the dtype it was sent with.
+        payload, _ = encode_frame(
+            {"blocks": {}, "meta": {"label": MetaValue("json", "abc"), "n": MetaValue("json", 3)}}
+        )
+        assert payload["meta"]["label"] == {"dtype": "string", "data": "abc"}
+        assert payload["meta"]["n"] == {"dtype": "i64", "data": "3"}
+
+    def test_rejects_malformed_tagged_string_or_json_metadata(self):
+        for value in ({"dtype": "string", "data": 3}, {"dtype": "json"}):
+            with pytest.raises(WireError, match="meta.note"):
+                decode_frame({"blocks": {}, "meta": {"note": value}})
 
 
 class TestMolrsSchemaValidation:

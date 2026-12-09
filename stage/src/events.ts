@@ -4,6 +4,7 @@ import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
 import type { DatasetExploration } from "./analysis/exploration";
 import type { MaterialStyle } from "./artist/material";
 import type { RepresentationStyle } from "./artist/representation";
+import type { CameraProjection } from "./camera/control";
 import type { ModeId } from "./mode/mode_type";
 import type { Overlay } from "./overlays/types";
 import type { FrameChangeKind } from "./pipeline/types";
@@ -61,6 +62,7 @@ export interface MolvisEventMap extends AppEventMap {
   "graphics-change": GraphicsConfig;
   "coloring-change": undefined;
   "background-change": string;
+  "projection-change": CameraProjection;
   "fence-select-change": boolean;
   /**
    * Which selection producer is active in Select mode (list row).

@@ -32,20 +32,45 @@ function channels(frame: Frame): [Float64Array, Float64Array, Float64Array] {
 }
 
 describe("AtomColorModifier", () => {
-  it("restores explicit colors from project parameters", () => {
+  it("restores explicit colors from saved parameters", () => {
     const source = new AtomColorModifier();
     source.assign([0], "#FF0000");
     source.assign([2], "#0000FF");
     const restored = new AtomColorModifier();
     restored.assign([1], "#00FF00");
-    restored.fromProjectParams(
-      JSON.parse(JSON.stringify(source.toProjectParams())),
-    );
+    expect(
+      restored.restoreParams(JSON.parse(JSON.stringify(source.params()))),
+    ).toEqual([]);
     const [r, g, b] = channels(restored.apply(makeFrame(3)));
     expect(r[0]).toBeCloseTo(1, 6);
     expect(Number.isNaN(g[1])).toBe(true);
     expect(b[2]).toBeCloseTo(1, 6);
     expect(restored.size).toBe(2);
+  });
+
+  it("sets colors as index/color records and refuses a bad one whole", () => {
+    const mod = new AtomColorModifier();
+    mod.setParams({ colors: [{ index: 1, color: "#00ff00" }] });
+    expect(mod.params()).toEqual({ colors: [{ index: 1, color: "#00FF00" }] });
+    expect(() =>
+      mod.setParams({
+        colors: [
+          { index: 0, color: "#FF0000" },
+          { index: -1, color: "#FF0000" },
+        ],
+      }),
+    ).toThrow(/colors\[1\]\.index/);
+    expect(() =>
+      mod.setParams({ colors: [{ index: 0, color: "red" }] }),
+    ).toThrow(/colors\[0\]\.color/);
+    expect(mod.size).toBe(1);
+  });
+
+  it("drops a malformed saved record and keeps the current colors", () => {
+    const mod = new AtomColorModifier();
+    mod.assign([0], "#FF0000");
+    expect(mod.restoreParams({ colors: [[0, "#00FF00"]] })).toHaveLength(1);
+    expect(mod.params()).toEqual({ colors: [{ index: 0, color: "#FF0000" }] });
   });
 
   it("preserves other blocks and metadata without mutating the input", () => {
@@ -110,10 +135,9 @@ describe("AtomColorModifier", () => {
   it("rejects a bad color or index and changes nothing", () => {
     const mod = new AtomColorModifier();
     mod.assign([0], "#FF0000");
-    const key = mod.getCacheKey();
     expect(() => mod.assign([1], "red")).toThrow();
     expect(() => mod.assign([-1], "#00FF00")).toThrow();
     expect(() => mod.assign([0, 1.5], "#00FF00", { reset: true })).toThrow();
-    expect(mod.getCacheKey()).toBe(key);
+    expect(mod.params()).toEqual({ colors: [{ index: 0, color: "#FF0000" }] });
   });
 });

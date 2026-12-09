@@ -28,6 +28,12 @@ and test boundaries. `package.json` and workflow files own executable checks.
    behavior, inspect the affected view manually; plain Node tests do not prove
    appearance. Report that verification accurately without adding a browser
    test lane.
-7. After relevant checks pass, stop repeating them unless another edit or
+7. Render speed is measured by the benchmark lane, not by tests:
+   `npm run bench` (`stage-viewer/bench/`, nightly CI, see
+   [Render benchmarks](../../../docs/development/benchmarks.md)). Run it, with
+   `MOLVIS_BENCH_GPU=1` on a GPU machine, after changes to loading, the
+   pipeline or the impostor buffers; it records numbers and asserts no
+   thresholds.
+8. After relevant checks pass, stop repeating them unless another edit or
    unresolved failure justifies it. Summarize behavior, checks, and material
    limitations in the reply; do not create acceptance logs or task journals.

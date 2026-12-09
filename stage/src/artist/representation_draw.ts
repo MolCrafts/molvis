@@ -9,25 +9,31 @@ import { AtomSpecies } from "@molcrafts/molvis-core";
 import { Color3, type Mesh } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
-import type { MolvisApp } from "../app";
 import {
   COLOR_OVERRIDE_B,
   COLOR_OVERRIDE_G,
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
+import type { EventEmitter, MolvisEventMap } from "../events";
+import type { SceneServices } from "../scene/molecular_object";
+import type { SceneIndex } from "../scene_index";
 import { normalizeElement } from "../system/elements";
 import {
   type AtomBufferOptions,
-  buildAtomBuffers,
   buildAtomColorOnly,
+  buildAtomInstances,
 } from "./atom_buffer";
-import { buildBondBuffers } from "./bond_buffer";
+import { buildBondInstances } from "./bond_buffer";
 import { BondTopology } from "./bond_topology";
 import { type LabelRenderer, skeletalLabelFontSize } from "./label_renderer";
 import type { ImpostorTarget } from "./material_spec";
+import type { RepresentationStyle } from "./representation";
 
 export interface RepresentationDrawHost {
-  app: MolvisApp;
+  services: SceneServices;
+  sceneIndex: SceneIndex;
+  /** The representation this draw paints. */
+  representation: RepresentationStyle;
   atomMesh: Mesh;
   bondMesh: Mesh;
   labelRenderer: LabelRenderer;
@@ -50,19 +56,22 @@ function readElements(atomsBlock: Block): string[] | undefined {
     : undefined;
 }
 
-// Origin-sentinel dropping is a molpack convention (see system/occupancy.ts):
+// Dropping unplaced atoms is a molpack convention (molrs `unplacedAtoms`):
 // it hides rows from the canvas, so it must not be silent. Announce the first
-// time (per app) the heuristic starts hiding rows, naming the count. Dedupe on
+// time (per event bus) the heuristic starts hiding rows, naming the count. Dedupe on
 // the dropping/not-dropping transition so scrubbing a growth trajectory does
 // not spam the status bar every frame.
-const lastSentinelDrop = new WeakMap<MolvisApp, number>();
+const lastUnplacedDrop = new WeakMap<EventEmitter<MolvisEventMap>, number>();
 
-function announceOriginSentinelDrop(app: MolvisApp, dropped: number): void {
-  const wasDropping = (lastSentinelDrop.get(app) ?? 0) > 0;
-  lastSentinelDrop.set(app, dropped);
+function announceUnplacedDrop(
+  events: EventEmitter<MolvisEventMap>,
+  dropped: number,
+): void {
+  const wasDropping = (lastUnplacedDrop.get(events) ?? 0) > 0;
+  lastUnplacedDrop.set(events, dropped);
   if (dropped > 0 && !wasDropping) {
-    app.events.emit("status-message", {
-      text: `Hiding ${dropped} unplaced origin-sentinel atom(s) parked at (0,0,0) — molpack convention.`,
+    events.emit("status-message", {
+      text: `Hiding ${dropped} unplaced atom(s) parked at (0,0,0) — molpack convention.`,
       type: "info",
     });
   }
@@ -105,20 +114,21 @@ export async function drawAtomsRepresentation(
     }),
   );
 
-  const built = buildAtomBuffers(
+  const built = await buildAtomInstances(
     atomsBlock,
-    host.app.styleManager,
-    host.atomMesh.uniqueId,
-    options,
-    frame,
+    host.services.styleManager,
+    {
+      ...options,
+      representation: host.representation,
+    },
   );
 
-  announceOriginSentinelDrop(
-    host.app,
+  announceUnplacedDrop(
+    host.services.events,
     built.instanceMap ? atomsBlock.nRows - built.instanceMap.length : 0,
   );
 
-  host.app.world.sceneIndex.registerAtomFrame({
+  host.sceneIndex.registerAtomFrame({
     frame,
     mesh: host.atomMesh,
     block: atomsBlock,
@@ -148,12 +158,15 @@ export async function drawBondsRepresentation(
     }),
   );
 
-  const sceneIndex = host.app.world.sceneIndex;
-  const representation = host.app.styleManager.getRepresentation();
+  const sceneIndex = host.sceneIndex;
+  const representation = host.representation;
   const hiddenHydrogens = representation.hideCarbonHydrogens
     ? carbonBoundHydrogens(atomsBlock, bondsBlock)
     : new Set<number>();
-  const bondStyle = host.app.styleManager.getBondStyle(1);
+  const bondStyle = host.services.styleManager.getBondStyle(
+    1,
+    host.representation,
+  );
   const bondColor = Color3.FromHexString(bondStyle.color).toLinearSpace();
 
   // When atoms carry property / cluster color overrides, force split bond
@@ -164,20 +177,21 @@ export async function drawBondsRepresentation(
     atomsBlock.has(COLOR_OVERRIDE_G) &&
     atomsBlock.has(COLOR_OVERRIDE_B);
   const atomColor = hasAtomColorOverride
-    ? buildAtomColorOnly(atomsBlock, host.app.styleManager)
+    ? buildAtomColorOnly(atomsBlock, host.services.styleManager)
     : host.resolveAtomColorForBonds(atomsBlock);
   const bondColorMode = hasAtomColorOverride
     ? "split"
-    : host.app.styleManager.getBondColorMode();
+    : host.services.styleManager.getBondColorMode();
 
   const visible = options?.visible;
-  const bondResult = buildBondBuffers(
+  const bondResult = await buildBondInstances(
     bondsBlock,
     atomsBlock,
     atomColor,
-    host.bondMesh.uniqueId,
     {
-      radius: options?.radii ?? host.app.styleManager.getBondStyle(1).radius,
+      radius:
+        options?.radii ??
+        host.services.styleManager.getBondStyle(1, host.representation).radius,
       visible: visible ? (i: number) => visible[i] : undefined,
       visibleBond: (_bondIndex, i, j) =>
         !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
@@ -209,7 +223,7 @@ function syncRepresentationLabels(
   frame: Frame,
   atomsBlock: Block,
 ): void {
-  const representation = host.app.styleManager.getRepresentation();
+  const representation = host.representation;
   if (representation.labels !== "skeletal") {
     host.labelRenderer.clearLabels();
     return;
@@ -232,14 +246,14 @@ function syncRepresentationLabels(
   const colors = new Array<string>(atomsBlock.nRows);
   for (let i = 0; i < atomsBlock.nRows; i++) {
     const element = normalizeElement(elements[i] ?? "");
-    colors[i] = host.app.styleManager.getAtomStyle(element).color;
+    colors[i] = host.services.styleManager.getAtomStyle(element).color;
     if (element !== "C" && !hiddenHydrogens.has(i)) indices.push(i);
   }
 
-  const background = host.app.world.scene.clearColor;
+  const background = host.services.world.scene.clearColor;
   const luma =
     background.r * 0.2126 + background.g * 0.7152 + background.b * 0.0722;
-  const renderH = host.app.world.scene.getEngine().getRenderHeight();
+  const renderH = host.services.world.scene.getEngine().getRenderHeight();
   host.labelRenderer.setConfig({
     mode: "all",
     template: "{element}",
@@ -256,22 +270,6 @@ function syncRepresentationLabels(
     indices,
     colors,
     outlineColor: luma > 0.42 ? "#111827" : "#FFFFFF",
-    outlineWidth: host.app.settings.getEffects().outlineEnabled ? 4 : 2,
+    outlineWidth: host.services.settings.getEffects().outlineEnabled ? 4 : 2,
   });
-}
-
-/**
- * Bond endpoint colors from the frame.
- *
- * The atom layer's registered `instanceColor` belongs to the previous pass
- * (`Bonds` draws ahead of `Particles`) and is indexed by render slot, not by
- * atom row. On the first frame it is still the zeroed capacity allocation, and
- * sampling it paints every stick with alpha 0. Color comes from element style
- * and per-atom overrides instead.
- */
-export function resolveAtomColorForBondsFallback(
-  app: MolvisApp,
-  atomsBlock: Block,
-): Float32Array {
-  return buildAtomColorOnly(atomsBlock, app.styleManager);
 }

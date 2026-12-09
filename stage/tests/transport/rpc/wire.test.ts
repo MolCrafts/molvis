@@ -319,6 +319,55 @@ describe("encodeFrame", () => {
     }
   });
 
+  it("round-trips string and JSON metadata, tagged", () => {
+    const source = new Frame();
+    source.setMeta("note", "run-42");
+    source.setMeta("symops", ["x,y,z"]);
+    source.setMeta("doc", { a: [1, 2], b: null });
+    const encoded = encodeFrame(source);
+    const wire = JSON.parse(JSON.stringify(encoded.frame));
+    expect(wire.meta.note).toEqual({ dtype: "string", data: "run-42" });
+    expect(wire.meta.symops).toEqual({ dtype: "json", data: ["x,y,z"] });
+    const restored = decodeFrame(wire);
+    try {
+      expect(restored.getMeta("note")).toBe("run-42");
+      expect(restored.getMeta("symops")).toEqual(["x,y,z"]);
+      expect(restored.getMeta("doc")).toEqual({ a: [1, 2], b: null });
+    } finally {
+      source.free();
+      restored.free();
+    }
+  });
+
+  it("sends bool3 metadata as nothing, not as a JSON array", () => {
+    // setMeta stores [b, b, b] as bool3, a dtype the wire does not carry.
+    const source = new Frame();
+    source.setMeta("pbc", [true, false, true]);
+    source.setMeta("pair", [true, false]);
+    try {
+      const wire = encodeFrame(source).frame;
+      expect(wire.meta).toEqual({
+        pair: { dtype: "json", data: [true, false] },
+      });
+    } finally {
+      source.free();
+    }
+  });
+
+  it("rejects malformed tagged string or JSON metadata", () => {
+    for (const value of [
+      { dtype: "string", data: 3 },
+      { dtype: "json" },
+      // setMeta would store these as a string and bool3, not json
+      { dtype: "json", data: "abc" },
+      { dtype: "json", data: [true, true, false] },
+    ]) {
+      expect(() => decodeFrame({ blocks: {}, meta: { note: value } })).toThrow(
+        /meta.note/,
+      );
+    }
+  });
+
   it("rejects malformed or out-of-range tagged integer metadata", () => {
     for (const value of [
       { dtype: "i64", data: "9223372036854775808" },

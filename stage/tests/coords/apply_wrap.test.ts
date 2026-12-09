@@ -163,7 +163,7 @@ describe("applyWrapIfEnabled", () => {
 
 function withBoxStub(frame: Frame) {
   return createDefaultContext(frame, {
-    styleManager: { getShowBox: () => true },
+    services: { styleManager: { getShowBox: () => true } },
     artist: { drawBox: () => {} },
   } as never);
 }

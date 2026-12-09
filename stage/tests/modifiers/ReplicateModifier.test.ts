@@ -2,10 +2,10 @@ import { toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { BondTopology } from "../../src/artist/bond_topology";
 import { ReplicateModifier } from "../../src/modifiers/ReplicateModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function twoAtomBox(): Frame {
   const frame = new Frame();
@@ -28,7 +28,28 @@ function twoAtomBox(): Frame {
 }
 
 describe("ReplicateModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
+
+  test("a frame the core refuses fails loudly, not drawn unrepeated", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("element", ["H"]);
+    frame.set("atoms", atoms);
+    frame.box = new Box(
+      Cell.lengths(new Float64Array([10, 10, 10])),
+      new Float64Array(3),
+      [true, true, true],
+    );
+    const mod = new ReplicateModifier();
+    mod.setCounts(2, 1, 1);
+    try {
+      expect(() =>
+        mod.apply(frame, createDefaultContext(frame, mockApp)),
+      ).toThrow();
+    } finally {
+      frame.free();
+    }
+  });
 
   test("nx=2 doubles atom and bond counts", () => {
     const frame = twoAtomBox();
@@ -197,7 +218,7 @@ describe("ReplicateModifier", () => {
 function replicate(frame: Frame, nx: number, ny: number, nz: number): Frame {
   const mod = new ReplicateModifier();
   mod.setCounts(nx, ny, nz);
-  return mod.apply(frame, createDefaultContext(frame, {} as MolvisApp));
+  return mod.apply(frame, createDefaultContext(frame, {} as MolecularObject));
 }
 
 function placedFrame(

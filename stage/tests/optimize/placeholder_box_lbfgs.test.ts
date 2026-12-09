@@ -2,11 +2,11 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import { SpatialNeighborQuery } from "../../src/algo/neighbor_list";
 import { shouldDrawBox } from "../../src/io/box_presence";
-import { ComputeBondsModifier } from "../../src/modifiers/ComputeBondsModifier";
 import {
   classifyOptimizeFailure,
   formatOptimizeError,
 } from "../../src/optimize/assess";
+import { perceiveForceFieldBonds } from "../../src/optimize/job_runner";
 import { runLbfgsOptimize } from "../../src/optimize/relax";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
@@ -127,7 +127,7 @@ describe("free-boundary neighbor policy when !shouldDrawBox", () => {
     let out: Frame | null = null;
     try {
       // Neighbor search → filter → bond topology (not the NL itself).
-      out = ComputeBondsModifier.perceiveForForceField(f);
+      out = perceiveForceFieldBonds(f);
       const nb = out.get("bonds").nRows;
       expect(nb).toBeGreaterThan(100);
       expect(nb).toBeLessThan(5_000);

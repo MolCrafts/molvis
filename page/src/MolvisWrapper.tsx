@@ -29,7 +29,6 @@ import {
   sceneHasUnsavedEdits,
   UnsavedSceneDialog,
 } from "@/components/unsaved-scene-dialog";
-import { EmptyCanvas } from "@/components/viewer/MobileOpenHint";
 import {
   OpenStructureDialog,
   type OpenStructureRequest,
@@ -43,6 +42,7 @@ import { type OpenTarget, resolveDropTarget } from "@/lib/mrec-open";
 import {
   bindLaunchQueue,
   fetchStructureFile,
+  originOf,
   parseStructureSourceFromParams,
   stripStructureParamsFromLocation,
   takeSharedStructureFile,
@@ -53,7 +53,6 @@ import { isViewportHidden } from "@/lib/viewport-visibility";
 interface MolvisWrapperProps {
   onMount?: (app: Molvis) => void;
   openFile: React.RefObject<(() => void) | null>;
-  hasStructure: boolean;
   linkOpen: boolean;
   onLinkOpenChange: (open: boolean) => void;
   /**
@@ -118,7 +117,6 @@ function mergeUiConfig(
 const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   onMount,
   openFile,
-  hasStructure,
   linkOpen,
   onLinkOpenChange,
   onDropUris,
@@ -158,7 +156,6 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   /** Deep-link / share-target / launch-queue processed once per mount. */
   const openIngressDoneRef = useRef(false);
 
-  const openStructure = useCallback(() => openFile.current?.(), [openFile]);
   const reportOpenFailure = useCallback((filename: string, cause: unknown) => {
     reportStatus(
       `Could not open ${filename}.`,
@@ -185,6 +182,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
           pickFormatRef.current,
           mode,
           pickBondMappingRef.current,
+          originOf(file),
         );
         if (outcome === "cancelled") {
           throw new DOMException("File loading cancelled", "AbortError");
@@ -606,7 +604,6 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
       ),
     [enqueueOrLoadFile],
   );
-  const editable = !isReadonlySurface(surface) && surface !== "canvas";
   return (
     <>
       <div
@@ -614,9 +611,6 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
         aria-busy={running}
         style={{ position: "absolute", inset: 0, overflow: "hidden" }}
       />
-      {editable && viewerReady && !hasStructure && !running && (
-        <EmptyCanvas onOpen={openStructure} />
-      )}
       <OpenStructureDialog
         open={linkOpen}
         onOpenChange={onLinkOpenChange}

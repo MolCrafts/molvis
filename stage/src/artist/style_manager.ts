@@ -6,9 +6,15 @@ import {
 } from "../system/elements";
 import {
   type CategoricalColorStrategy,
-  OvitoStrategy,
-  Tab10Strategy,
+  type CategoricalThemeId,
+  findCategoricalTheme,
 } from "./categorical_theme";
+import {
+  type ElementColors,
+  type ElementPaletteId,
+  findElementPalette,
+  parseElementColorsPatch,
+} from "./element_palette";
 import {
   Material,
   type MaterialInput,
@@ -25,13 +31,13 @@ import {
 } from "./representation";
 import type { AtomStyle, BondStyle, Theme } from "./theme";
 
-/** Product categorical theme id (`view.set_theme`). */
-export type CategoricalThemeId = "tab10" | "ovito";
-
 export class StyleManager {
   private currentTheme: Theme;
   private categoricalId: CategoricalThemeId = "tab10";
-  private categoricalStrategy: CategoricalColorStrategy = new Tab10Strategy();
+  private elementPaletteId: ElementPaletteId = "ovito";
+  private elementColors: ElementColors = {};
+  private categoricalStrategy: CategoricalColorStrategy =
+    findCategoricalTheme("tab10").strategy;
   private scene: Scene;
   private materialCache: Map<string, StandardMaterial> = new Map();
 
@@ -76,18 +82,59 @@ export class StyleManager {
   }
 
   /**
-   * @description Select the product categorical theme (`tab10` or `ovito`).
-   * Element CPK stays on {@link ModernTheme}.
-   * @param id - Theme id. Other strings throw.
+   * @description Select a registered categorical theme (`tab10`, `ovito`
+   * or a plugin's). Element colours stay on {@link ModernTheme}.
+   * @param id - Registered theme id. Other strings throw.
    */
   public setCategoricalTheme(id: CategoricalThemeId): void {
-    if (id !== "tab10" && id !== "ovito") {
-      throw new Error(`theme must be one of 'tab10', 'ovito'; got '${id}'`);
-    }
+    this.categoricalStrategy = findCategoricalTheme(id).strategy;
     this.categoricalId = id;
-    this.categoricalStrategy =
-      id === "ovito" ? new OvitoStrategy() : new Tab10Strategy();
     this.materialCache.clear();
+  }
+
+  /**
+   * @description Select the registered element palette atoms (and the
+   * polyhedra around them) are drawn in. Callers re-run the pipeline to
+   * repaint.
+   * @param id - Registered palette id. Other strings throw.
+   */
+  public setElementPalette(id: ElementPaletteId): void {
+    this.currentTheme = new ModernTheme(findElementPalette(id).colorMap);
+    this.elementPaletteId = id;
+    this.materialCache.clear();
+  }
+
+  /** @returns Current element palette id. */
+  public getElementPalette(): ElementPaletteId {
+    return this.elementPaletteId;
+  }
+
+  /**
+   * @description Override the colour of single elements on top of the
+   * active palette (VESTA's per-element colour edit). The overrides outlive
+   * palette switches; atoms and the polyhedra around them follow. Callers
+   * re-run the pipeline to repaint.
+   * @param patch - `{element: "#rrggbb" | null}`; `null` drops an override.
+   *   Validated whole first ({@link parseElementColorsPatch}): an invalid
+   *   entry throws and changes nothing.
+   * @param replace - Drop every override not in `patch` first.
+   */
+  public setElementColors(patch: unknown, replace = false): void {
+    const parsed = parseElementColorsPatch(patch);
+    const next: Record<string, string> = replace
+      ? {}
+      : { ...this.elementColors };
+    for (const [element, color] of Object.entries(parsed)) {
+      if (color === null) delete next[element];
+      else next[element] = color;
+    }
+    this.elementColors = next;
+    this.materialCache.clear();
+  }
+
+  /** @returns Copy of the per-element colour overrides. */
+  public getElementColors(): Record<string, string> {
+    return { ...this.elementColors };
   }
 
   /** @returns Current product theme id. */
@@ -172,45 +219,64 @@ export class StyleManager {
     return this.currentTheme;
   }
 
-  public getAtomStyle(element: string): AtomStyle {
+  /**
+   * An element's colour and radius. The radius follows `representation`
+   * — the global one unless a representation layer draws its own.
+   */
+  public getAtomStyle(
+    element: string,
+    representation: RepresentationStyle = this._representation,
+  ): AtomStyle {
     const normalized = normalizeElement(element);
     const style = this.currentTheme.getAtomStyle(normalized);
     return {
       ...style,
-      radius: this.resolveAtomRadius(style.radius, normalized),
+      color: this.elementColors[normalized] ?? style.color,
+      radius: this.resolveAtomRadius(style.radius, representation, normalized),
     };
   }
 
-  public getTypeStyle(type: string): AtomStyle {
+  public getTypeStyle(
+    type: string,
+    representation: RepresentationStyle = this._representation,
+  ): AtomStyle {
     const style = this.currentTheme.getTypeStyle(type);
     return {
       ...style,
-      radius: this.resolveAtomRadius(style.radius),
+      radius: this.resolveAtomRadius(style.radius, representation),
     };
   }
 
-  public getBondStyle(order: number): BondStyle {
+  public getBondStyle(
+    order: number,
+    representation: RepresentationStyle = this._representation,
+  ): BondStyle {
     const style = this.currentTheme.getBondStyle(order);
     return {
       ...style,
-      radius: style.radius * this._representation.bondRadiusScale,
+      radius: style.radius * representation.bondRadiusScale,
     };
   }
 
-  public getBoxMaterial(): StandardMaterial {
-    const key = `box_${this.currentTheme.name}`;
+  /** @param color - `#RRGGBB` edge colour; the theme's when omitted. */
+  public getBoxMaterial(color?: string): StandardMaterial {
+    const hex = color ?? this.currentTheme.boxColor;
+    const key = `box_${this.currentTheme.name}_${hex}`;
     const cached = this.materialCache.get(key);
     if (cached) return cached;
 
     const mat = new StandardMaterial(key, this.scene);
-    mat.diffuseColor = Color3.FromHexString(this.currentTheme.boxColor);
+    mat.diffuseColor = Color3.FromHexString(hex);
 
     this.materialCache.set(key, mat);
     return mat;
   }
 
-  private resolveAtomRadius(themeRadius: number, element?: string): number {
-    const representation = this._representation;
+  private resolveAtomRadius(
+    themeRadius: number,
+    representation: RepresentationStyle,
+    element?: string,
+  ): number {
     const tubeJoint =
       representation.atomVisibility === "tube-joints" ||
       (representation.atomVisibility === "metal-tube-joints" &&

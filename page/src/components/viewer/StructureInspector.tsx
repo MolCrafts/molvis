@@ -38,13 +38,9 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground1,
   },
   rail: {
-    width: "44px",
     flexShrink: 0,
-    alignItems: "center",
-    paddingBlock: tokens.spacingVerticalXS,
-    backgroundColor: tokens.colorNeutralBackground3,
+    backgroundColor: tokens.colorNeutralBackground1,
     borderLeft: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
-    "& button": { width: "36px", height: "36px", justifyContent: "center" },
   },
   heading: {
     display: "flex",
@@ -100,7 +96,6 @@ export function ModeRail({
     <TabList
       vertical
       aria-label="Viewer modes"
-      size="small"
       className={styles.rail}
       selectedValue={currentMode}
       disabled={!app}

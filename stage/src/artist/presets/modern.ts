@@ -1,8 +1,6 @@
 import { PeriodicTable } from "../../system/elements";
-import { getColorMap } from "../palette";
+import { type ColorMap, getColorMap } from "../palette";
 import type { AtomStyle, BondStyle, Theme } from "../theme";
-
-const ovito = getColorMap("ovito-elements");
 
 export class ModernTheme implements Theme {
   public readonly name = "Modern";
@@ -11,8 +9,16 @@ export class ModernTheme implements Theme {
   public readonly selectionColor = "#89CFF0";
   public readonly boxColor = "#FFFFFF";
 
+  /**
+   * @param elementColors Element colour lookup; OVITO's table unless the
+   *   scene picked another element palette.
+   */
+  constructor(
+    private readonly elementColors: ColorMap = getColorMap("ovito-elements"),
+  ) {}
+
   public getAtomStyle(element: string): AtomStyle {
-    const [r, g, b] = ovito.colorForKey(element);
+    const [r, g, b] = this.elementColors.colorForKey(element);
     const toHex = (v: number) => {
       const s = Math.round(Math.min(1, Math.max(0, v)) ** (1 / 2.2) * 255);
       return s.toString(16).padStart(2, "0");

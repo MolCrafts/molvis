@@ -1,8 +1,9 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
+import { executionOrder } from "../../src/pipeline/execution_order";
 import type { Modifier } from "../../src/pipeline/modifier";
 import { ModifierCapability } from "../../src/pipeline/modifier";
-import { executionOrder, ModifierPipeline } from "../../src/pipeline/pipeline";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
 
 function makeTestModifier(
   id: string,
@@ -14,6 +15,7 @@ function makeTestModifier(
   return {
     id,
     name,
+    typeId: "test",
     enabled: true,
     selectionScopeId: null,
     sourceOwnerId: null,
@@ -23,8 +25,11 @@ function makeTestModifier(
     isApplicable: () => true,
     apply: (frame: Frame) => frame,
     validate: () => ({ valid: true }),
-    getCacheKey: () => `${id}:true`,
     applyVisibility: () => {},
+    schema: { params: {}, io: { reads: [], writes: [], produces: [] } },
+    params: () => ({}),
+    setParams: () => {},
+    restoreParams: () => [],
   };
 }
 
@@ -110,6 +115,58 @@ describe("Pipeline System", () => {
       pipeline.addModifier(wrap);
       const ids = pipeline.getEntries().map((m) => m.name);
       expect(ids.indexOf("Wrap")).toBeLessThan(ids.indexOf("Draw"));
+    });
+
+    it("puts a step that reads the periodic cell before the step that ends it", () => {
+      const pipeline = new ModifierPipeline();
+      const cap = ModifierCapability;
+      pipeline.addModifier(
+        makeTestModifier("draw", "Draw", new Set([cap.Draws])),
+      );
+      pipeline.addModifier(
+        makeTestModifier(
+          "boundary",
+          "Boundary",
+          new Set([cap.TransformsData, cap.EndsPeriodicCell]),
+        ),
+      );
+      pipeline.addModifier(makeTestModifier("bonds", "Create bonds"));
+      pipeline.addModifier(
+        makeTestModifier(
+          "replicate",
+          "Replicate",
+          new Set([cap.TransformsData, cap.NeedsPeriodicCell]),
+        ),
+      );
+      // Replicate tiles the cell, Boundary closes it, bonds see the cluster.
+      expect(pipeline.getEntries().map((m) => m.name)).toEqual([
+        "Replicate",
+        "Boundary",
+        "Create bonds",
+        "Draw",
+      ]);
+    });
+
+    it("refuses a drag that puts the cell's reader after the step that ends it", () => {
+      const pipeline = new ModifierPipeline();
+      const cap = ModifierCapability;
+      const replicate = makeTestModifier(
+        "replicate",
+        "Replicate",
+        new Set([cap.TransformsData, cap.NeedsPeriodicCell]),
+      );
+      const boundary = makeTestModifier(
+        "boundary",
+        "Boundary",
+        new Set([cap.TransformsData, cap.EndsPeriodicCell]),
+      );
+      pipeline.addModifier(replicate);
+      pipeline.addModifier(boundary);
+      const names = () => pipeline.getEntries().map((m) => m.name);
+      // Either side of the pair dragged past the other: the order stays.
+      expect(pipeline.reorderEntry(replicate.id, 1)).toBe(false);
+      expect(pipeline.reorderEntry(boundary.id, 0)).toBe(false);
+      expect(names()).toEqual(["Replicate", "Boundary"]);
     });
   });
 
@@ -251,6 +308,32 @@ describe("Pipeline System", () => {
         "Wrap",
         "Particles",
       ]);
+    });
+  });
+
+  describe("restoreEntry", () => {
+    it("appends under the given id, without placement by capability", () => {
+      const pipeline = new ModifierPipeline();
+      const draw = makeTestModifier(
+        "x",
+        "Draw",
+        new Set([ModifierCapability.Draws]),
+      );
+      const slice = makeTestModifier("y", "Slice");
+      pipeline.restoreEntry(draw, "Bravo");
+      pipeline.restoreEntry(slice, "Alpha");
+      expect(pipeline.getEntries().map((e) => e.id)).toEqual([
+        "Bravo",
+        "Alpha",
+      ]);
+    });
+
+    it("refuses an id already in the list", () => {
+      const pipeline = new ModifierPipeline();
+      pipeline.restoreEntry(makeTestModifier("x"), "Alpha");
+      expect(() =>
+        pipeline.restoreEntry(makeTestModifier("y"), "Alpha"),
+      ).toThrow(/"Alpha"/);
     });
   });
 });

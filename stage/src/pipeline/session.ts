@@ -1,4 +1,6 @@
+import type { RemoteCall } from "../transport/remote_calls";
 import type { PipelineEntry } from "./entry";
+import { SessionEventFilter } from "./session_events";
 
 /**
  * Wire category for `pipeline.list`. A session is not a modifier and not a
@@ -53,12 +55,23 @@ export class Session implements PipelineEntry {
    * @param address The controller's WebSocket URL, shown in the list.
    * @param disconnect Tears down the transport. Invoked by {@link onRemoved};
    *   removal *is* disconnection.
+   * @param options.events The events the controller receives;
+   *   `events.subscribe` and `events.unsubscribe` change it.
+   * @param options.call Sends a request to the controller (a remote
+   *   modifier's frame); `null` for a session that takes none.
    */
   constructor(
     public readonly id: string,
     public readonly address: string,
     private readonly disconnect: () => void,
-  ) {}
+    options: { events?: SessionEventFilter; call?: RemoteCall } = {},
+  ) {
+    this.events = options.events ?? new SessionEventFilter();
+    this.call = options.call ?? null;
+  }
+
+  readonly events: SessionEventFilter;
+  readonly call: RemoteCall | null;
 
   get name(): string {
     return "Session";

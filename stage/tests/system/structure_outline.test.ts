@@ -100,4 +100,24 @@ describe("buildStructureOutline", () => {
     expect(root.atomRange).toEqual({ start: 0, end: 2 });
     expect(root.children?.map((c) => c.atomIndices)).toEqual([[0], [1]]);
   });
+
+  it("groups residues as byres does: chain, res_id and insertion code", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", new Float64Array(4));
+    atoms.set("y", new Float64Array(4));
+    atoms.set("z", new Float64Array(4));
+    atoms.set("name", ["N", "CA", "N", "CA"]);
+    atoms.set("chain", ["A", "A", "A", "A"]);
+    atoms.set("res_id", toDomainUint([27, 27, 27, 27]));
+    atoms.set("icode", ["", "", "A", "A"]);
+    atoms.set("res_name", ["SER", "SER", "GLY", "GLY"]);
+    frame.set("atoms", atoms);
+
+    const residues = buildStructureOutline(frame).roots[0].children ?? [];
+    expect(residues.map((r) => [r.label, r.atomIndices])).toEqual([
+      ["SER 27", [0, 1]],
+      ["GLY 27A", [2, 3]],
+    ]);
+  });
 });

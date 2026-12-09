@@ -13,7 +13,7 @@ import molpy as mp
 import numpy as np
 import pytest
 from molvis import Molvis
-from molvis.commands.catalog import FrontendCommands, rpc_method_names
+from molvis.commands.registry import COMMANDS
 from molvis.wire import BUFFER_REF_MARKER
 
 
@@ -56,8 +56,7 @@ def _wire_send_cmd(scene: Molvis) -> list[dict[str, Any]]:
 
 
 def test_append_frame_is_in_the_catalog() -> None:
-    assert FrontendCommands.APPEND_FRAME.method == "scene.append_frame"
-    assert "scene.append_frame" in rpc_method_names()
+    assert "scene.append_frame" in COMMANDS
 
 
 def test_sends_one_frame_not_a_trajectory() -> None:

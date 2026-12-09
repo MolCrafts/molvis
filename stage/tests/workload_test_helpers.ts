@@ -20,6 +20,7 @@ import {
   type WorkloadRequest,
   type WorkloadResponse,
 } from "@molcrafts/molvis-core/workload";
+import { buildMolecularSurface } from "../src/algo/surface/molecular_surface_build";
 import type {
   ComputeJob,
   ComputeProgress,
@@ -145,4 +146,42 @@ export function installScriptedComputeHost(
   });
   setComputeRuntimeForTests(host);
   return fake;
+}
+
+/**
+ * A compute host that builds molecular surfaces in-process with the same
+ * code the worker runs. `held` jobs wait until `release()`, so a test can
+ * cancel one in flight; every other job kind is answered with an error.
+ */
+export function installInProcessSurfaceHost(options: { hold?: boolean } = {}): {
+  worker: ScriptedComputeWorker;
+  /** Surface jobs posted so far. */
+  readonly posted: number[];
+  /** Answer every held job. */
+  release: () => void;
+} {
+  const posted: number[] = [];
+  const held: Array<() => void> = [];
+  const worker = installScriptedComputeHost(({ id, job, emit }) => {
+    if (job.kind !== "surface") {
+      emit({ type: "error", id, message: `no ${job.kind} in this host` });
+      return;
+    }
+    posted.push(id);
+    const answer = () =>
+      emit({
+        type: "done",
+        id,
+        result: { kind: "surface", result: buildMolecularSurface(job.payload) },
+      });
+    if (options.hold) held.push(answer);
+    else answer();
+  });
+  return {
+    worker,
+    posted,
+    release: () => {
+      for (const answer of held.splice(0)) answer();
+    },
+  };
 }

@@ -501,7 +501,7 @@ export async function runOptimize(
       new ScenePaintTick(
         app.artist,
         app.world.sceneIndex,
-        app.world.highlighter,
+        app.primary.highlighter,
       ),
       baseAtomCount,
     );

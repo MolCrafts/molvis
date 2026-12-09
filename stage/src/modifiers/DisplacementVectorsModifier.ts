@@ -6,9 +6,11 @@
  * Pair with **Vector field** for drawing.
  */
 
-import { type Box, Frame, NDArray } from "@molcrafts/molvis-core/molrs";
+import { Frame } from "@molcrafts/molvis-core/molrs";
+import { micDisplacements } from "../coords/mic";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
@@ -17,6 +19,8 @@ export const DISPLACEMENT_Y = "Displacement.Y";
 export const DISPLACEMENT_Z = "Displacement.Z";
 
 export class DisplacementVectorsModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "displacement-vectors";
   static readonly NAME = "Displacement vectors";
 
   private _referenceFrame = 0;
@@ -29,6 +33,32 @@ export class DisplacementVectorsModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      referenceFrame: {
+        kind: "number",
+        label: "Reference frame",
+        description: "Trajectory frame the displacements are measured from",
+        default: 0,
+        min: 0,
+        integer: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: [
+        `atoms.${DISPLACEMENT_X}`,
+        `atoms.${DISPLACEMENT_Y}`,
+        `atoms.${DISPLACEMENT_Z}`,
+      ],
+      produces: ["atom-property"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setReferenceFrame(values.referenceFrame as number);
+  }
+
   get referenceFrame(): number {
     return this._referenceFrame;
   }
@@ -37,12 +67,15 @@ export class DisplacementVectorsModifier extends BaseModifier {
     this._referenceFrame = Math.max(0, Math.floor(i));
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._referenceFrame}`;
-  }
-
-  apply(input: Frame, context: PipelineContext): Frame {
+  /** Measures from the upstream output at the reference frame. */
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!input.has("atoms")) return input;
+    // Read the reference first: evaluating it may grow WASM memory, which
+    // detaches any coordinate view taken before.
+    const refFrame =
+      this._referenceFrame === context.frameIndex
+        ? input
+        : await context.upstreamAt(this._referenceFrame);
     const atoms = input.get("atoms");
     const coords = viewAtomCoords(atoms);
     if (!coords?.x || !coords.y || !coords.z) {
@@ -50,26 +83,6 @@ export class DisplacementVectorsModifier extends BaseModifier {
       return input;
     }
     const n = atoms.nRows;
-
-    const traj = context.app?.system?.trajectory;
-    let refFrame: Frame | null = null;
-    if (traj && typeof traj.get === "function") {
-      try {
-        refFrame = traj.get(this._referenceFrame) ?? null;
-      } catch {
-        refFrame = null;
-      }
-    }
-    if (!refFrame) {
-      // Unit tests / no traj: zero displacement
-      return writeDisplacement(
-        input,
-        n,
-        new Float64Array(n),
-        new Float64Array(n),
-        new Float64Array(n),
-      );
-    }
 
     const refAtoms = refFrame.has("atoms") ? refFrame.get("atoms") : undefined;
     const refCoords = refAtoms ? viewAtomCoords(refAtoms) : null;
@@ -94,7 +107,7 @@ export class DisplacementVectorsModifier extends BaseModifier {
     let dy: Float64Array;
     let dz: Float64Array;
     if (box) {
-      const d = micDelta(
+      const d = micDisplacements(
         box,
         refCoords.x,
         refCoords.y,
@@ -148,50 +161,4 @@ function writeDisplacement(
   }
   if (input.box) result.box = input.box;
   return result;
-}
-
-function micDelta(
-  box: Box,
-  ax: Float64Array,
-  ay: Float64Array,
-  az: Float64Array,
-  bx: Float64Array,
-  by: Float64Array,
-  bz: Float64Array,
-  n: number,
-): { dx: Float64Array; dy: Float64Array; dz: Float64Array } {
-  const a = new Float64Array(n * 3);
-  const b = new Float64Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const i3 = i * 3;
-    a[i3] = ax[i];
-    a[i3 + 1] = ay[i];
-    a[i3 + 2] = az[i];
-    b[i3] = bx[i];
-    b[i3 + 1] = by[i];
-    b[i3 + 2] = bz[i];
-  }
-  const aArr = NDArray.from(a, new Uint32Array([n, 3]));
-  const bArr = NDArray.from(b, new Uint32Array([n, 3]));
-  try {
-    const delta = box.delta(aArr, bArr, true);
-    try {
-      const d = delta.toCopy();
-      const dx = new Float64Array(n);
-      const dy = new Float64Array(n);
-      const dz = new Float64Array(n);
-      for (let i = 0; i < n; i++) {
-        const i3 = i * 3;
-        dx[i] = d[i3];
-        dy[i] = d[i3 + 1];
-        dz[i] = d[i3 + 2];
-      }
-      return { dx, dy, dz };
-    } finally {
-      delta.free();
-    }
-  } finally {
-    aArr.free();
-    bArr.free();
-  }
 }

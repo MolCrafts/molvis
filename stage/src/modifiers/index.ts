@@ -1,11 +1,16 @@
 // Re-export all modifiers for convenience
 
 export {
+  MAX_ALPHA_SHAPE_ATOMS,
+  type SurfaceReport,
+} from "../algo/surface/molecular_surface_build";
+export {
   type AffineMatrix3,
   AffineTransformationModifier,
 } from "./AffineTransformationModifier";
 export { AssignColorModifier } from "./AssignColorModifier";
 export { AtomColorModifier } from "./AtomColorModifier";
+export { BoundaryModifier } from "./BoundaryModifier";
 export {
   type CameraTrackKey,
   CameraTrackModifier,
@@ -49,12 +54,10 @@ export {
   DEFAULT_SOLVENT_PARAMS,
   type GaussianSurfaceParams,
   isMeshAlgorithm,
-  MAX_ALPHA_SHAPE_ATOMS,
   type MeshAlgorithm,
   MolecularSurfaceModifier,
   type SolventSurfaceParams,
   type SurfaceAlgorithm,
-  type SurfaceReport,
 } from "./MolecularSurfaceModifier";
 export { RadiusOfGyrationModifier } from "./RadiusOfGyrationModifier";
 export { ReplicateModifier } from "./ReplicateModifier";

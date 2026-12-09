@@ -111,13 +111,25 @@ export function LightingEffectsSection({
             ))}
           <Field
             label="Ambient occlusion"
-            hint="Screen-space ambient occlusion strengthens contact shading."
+            hint="Darkens crevices and contacts between atoms; refines while the view is still."
           >
             <Switch
               aria-label="Ambient occlusion"
               checked={state.effects.ssao}
               onChange={(_, { checked: ssao }) =>
                 update(() => app.settings.setEffects({ ssao }))
+              }
+            />
+          </Field>
+          <Field
+            label="Soft shadows"
+            hint="Atoms and bonds shadow each other from the key light; edges soften while the view is still."
+          >
+            <Switch
+              aria-label="Soft shadows"
+              checked={state.effects.shadows}
+              onChange={(_, { checked: shadows }) =>
+                update(() => app.settings.setEffects({ shadows }))
               }
             />
           </Field>

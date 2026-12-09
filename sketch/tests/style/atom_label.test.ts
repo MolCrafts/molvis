@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@rstest/core";
-import { AtomLabel, chargeLabel } from "../../src/style/atom_label";
+import { AtomLabel } from "../../src/style/atom_label";
 
 describe("AtomLabel", () => {
   it("puts hydrogens on the side away from the bonds", () => {
@@ -32,12 +32,53 @@ describe("AtomLabel", () => {
     expect(lone.freeDirection).toEqual({ x: 0, y: -1 });
   });
 
-  it("formats charges", () => {
-    expect(chargeLabel(undefined)).toBe("");
-    expect(chargeLabel(0)).toBe("");
-    expect(chargeLabel(1)).toBe("+");
-    expect(chargeLabel(2)).toBe("2+");
-    expect(chargeLabel(-1)).toBe("−");
-    expect(chargeLabel(-3)).toBe("3−");
+  it("rings a unit charge and draws its sign as strokes", () => {
+    const mark = (charge: number) =>
+      new AtomLabel({ element: "N", x: 0, y: 0, charge }, { x: 0, y: 0 }, []);
+    const plus = mark(1).chargeMark(20);
+    const minus = mark(-1).chargeMark(20);
+    expect(plus?.strokes).toHaveLength(2);
+    expect(minus?.strokes).toHaveLength(1);
+    // Superscript position: right of the symbol and above the baseline.
+    expect((plus?.cx ?? 0) - (plus?.radius ?? 0)).toBeGreaterThan(
+      mark(1).extent(20).right,
+    );
+    expect(plus?.cy).toBeLessThan(0);
+    // The sign stays inside its ring.
+    for (const stroke of plus?.strokes ?? []) {
+      for (const end of [stroke.from, stroke.to]) {
+        expect(
+          Math.hypot(end.x - (plus?.cx ?? 0), end.y - (plus?.cy ?? 0)),
+        ).toBeLessThan(plus?.radius ?? 0);
+      }
+    }
+    expect(
+      mark(1)
+        .runs(20)
+        .map((run) => run.text),
+    ).toEqual(["N"]);
+    expect(mark(0).chargeMark(20)).toBeNull();
+    expect(
+      new AtomLabel(
+        { element: "N", x: 0, y: 0 },
+        { x: 0, y: 0 },
+        [],
+      ).chargeMark(20),
+    ).toBeNull();
+  });
+
+  it("writes a multiple charge as its magnitude before the ringed sign", () => {
+    const label = new AtomLabel(
+      { element: "Ca", x: 0, y: 0, charge: 2 },
+      { x: 0, y: 0 },
+      [],
+    );
+    const magnitude = label.runs(20).find((run) => run.role === "charge");
+    const mark = label.chargeMark(20);
+    expect(magnitude?.text).toBe("2");
+    expect((mark?.cx ?? 0) - (mark?.radius ?? 0)).toBeGreaterThan(
+      magnitude?.dx ?? Infinity,
+    );
+    expect(mark?.strokes).toHaveLength(2);
   });
 });

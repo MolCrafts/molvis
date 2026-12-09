@@ -5,7 +5,7 @@
  * another:
  *
  * - {@link DataSource} **contributes** a `Trajectory`. It is consumed by the
- *   composition head (`system/source_composition.ts`) before any transform
+ *   composition head (`composeSources` in `data_source.ts`) before any transform
  *   runs, so its position in the list carries no execution meaning.
  * - {@link Modifier} **transforms** a `Frame`. It runs in list order, and that
  *   order is its whole semantics.

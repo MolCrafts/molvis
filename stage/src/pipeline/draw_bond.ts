@@ -1,5 +1,7 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -11,12 +13,40 @@ import type { PipelineContext } from "./types";
  * the user toggles representations.
  */
 export class DrawBondModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "bonds";
   /** OVITO-style visual-element name (not "Draw …"). */
   static readonly NAME = "Bonds";
   private _radius: number | undefined = undefined;
 
   constructor(id = "draw-bond") {
     super(id, DrawBondModifier.NAME, new Set([ModifierCapability.Draws]));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      radius: {
+        kind: "number",
+        label: "Radius",
+        description:
+          "Bond radius of this layer; null follows the representation default",
+        default: null,
+        nullable: true,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+    },
+    io: { reads: ["atoms.*", "bonds.*"], writes: [], produces: ["drawing"] },
+  };
+
+  /** `undefined` (follow the representation) is saved as `0`. */
+  override params(): ParamValues {
+    return { radius: this._radius ?? null };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.radius = (values.radius as number | null) ?? undefined;
   }
 
   matches(frame: Frame): boolean {
@@ -38,12 +68,8 @@ export class DrawBondModifier extends BaseModifier {
     this._radius = value;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:r=${this._radius ?? "auto"}`;
-  }
-
   async apply(input: Frame, ctx: PipelineContext): Promise<Frame> {
-    const artist = ctx.app.artist;
+    const artist = ctx.object.artist;
     if (ctx.changeKind === "position") {
       artist.refreshBondPositions(input);
     } else {
@@ -57,7 +83,7 @@ export class DrawBondModifier extends BaseModifier {
     return input;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
-    app.artist.bondMesh.setEnabled(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.bondMesh.setEnabled(visible);
   }
 }

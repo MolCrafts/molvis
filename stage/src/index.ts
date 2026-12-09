@@ -3,6 +3,13 @@ import type { MolvisConfig } from "./config";
 
 import type { MolvisSetting } from "./settings";
 
+export {
+  type MeasureFormat,
+  type MeasurementKind,
+  Measurements,
+  type Reading,
+  type SavedMeasurements,
+} from "./measure/measurements";
 export { MeasureMode } from "./mode/measure";
 export { MOLVIS_VERSION } from "./version";
 
@@ -39,13 +46,17 @@ export {
   SpatialNeighborQuery,
   type SpatialNeighborQueryOptions,
 } from "./algo/neighbor_list";
-export { RADIUS_SETS, type RadiusSet } from "./algo/surface/atom_radii";
 export {
   type ChannelStats,
   channelStats,
   gridChannels,
   hasMeshableGrid,
 } from "./algo/surface/grid_field";
+export {
+  MAX_ALPHA_SHAPE_ATOMS,
+  type PoreReport,
+  type SurfaceReport,
+} from "./algo/surface/molecular_surface_build";
 export type {
   SurfaceMesh,
   SurfacePart,
@@ -177,9 +188,25 @@ export {
 } from "./artist/categorical_palette";
 export {
   type CategoricalColorStrategy,
+  type CategoricalTheme,
+  type CategoricalThemeDescriptor,
+  type CategoricalThemeId,
+  CycleStrategy,
+  findCategoricalTheme,
+  listCategoricalThemes,
   OvitoStrategy,
-  Tab10Strategy,
+  registerCategoricalTheme,
 } from "./artist/categorical_theme";
+export {
+  type ElementColors,
+  type ElementColorsPatch,
+  type ElementPalette,
+  type ElementPaletteDescriptor,
+  type ElementPaletteId,
+  findElementPalette,
+  listElementPalettes,
+  registerElementPalette,
+} from "./artist/element_palette";
 export {
   DEFAULT_LABEL_CONFIG,
   type LabelConfig,
@@ -228,9 +255,9 @@ export {
   BUBBLE,
   findRepresentation,
   GRAPH,
+  listRepresentations,
   METAL_TUBE,
-  REPRESENTATION_IDS,
-  REPRESENTATIONS,
+  registerRepresentation,
   SKELETAL,
   SPACEFILL,
   TUBE,
@@ -240,7 +267,6 @@ export type {
   RibbonColorMode,
   RibbonStyle,
 } from "./artist/ribbon/ribbon_style";
-export type { CategoricalThemeId } from "./artist/style_manager";
 export {
   DEFAULT_SURFACE_DRAW_STYLE,
   type SurfaceDrawStyle,
@@ -265,11 +291,15 @@ export {
 export { pickViewDirection } from "./camera/auto_view";
 export type { CameraPosePayload } from "./camera/control";
 export {
+  CAMERA_PROJECTIONS,
+  type CameraProjection,
   fitCameraView,
+  getCameraProjection,
   lookAtCamera,
   readCameraPose,
   resetCameraView,
   setCameraPose,
+  setCameraProjection,
 } from "./camera/control";
 export {
   aabbToObb,
@@ -295,10 +325,23 @@ export type {
   TurntableConfig,
 } from "./camera/track";
 export { KeyframeTrack, TurntableTrack } from "./camera/track";
-export { commands, registerDefaultCommands } from "./commands";
+export {
+  BinaryResult,
+  type CommandDescription,
+  CommandRegistry,
+  type CommandSpec,
+  commandForKey,
+  commands,
+  formatShortcut,
+  type KeyChord,
+  matchesShortcut,
+  type PaletteCommand,
+  paletteCommands,
+} from "./commands";
 export { MarkAtomCommand, UnmarkAtomCommand } from "./commands/mark_atom";
 export {
   AddOverlayCommand,
+  type OverlaySpec,
   RemoveOverlayCommand,
   UpdateOverlayCommand,
 } from "./commands/overlays";
@@ -369,6 +412,7 @@ export {
   AffineTransformationModifier,
 } from "./modifiers/AffineTransformationModifier";
 export { AssignColorModifier } from "./modifiers/AssignColorModifier";
+export { BoundaryModifier } from "./modifiers/BoundaryModifier";
 export {
   type CameraTrackKey,
   CameraTrackModifier,
@@ -380,10 +424,15 @@ export { ColorByPropertyModifier } from "./modifiers/ColorByPropertyModifier";
 export { ColorByTypeModifier } from "./modifiers/ColorByTypeModifier";
 export {
   type BondCriterion,
+  type BondPairSpec,
   ComputeBondsModifier,
 } from "./modifiers/ComputeBondsModifier";
 export { ComputePropertyModifier } from "./modifiers/ComputePropertyModifier";
-export { CoordinationPolyhedraModifier } from "./modifiers/CoordinationPolyhedraModifier";
+export {
+  CoordinationPolyhedraModifier,
+  DEFAULT_POLYHEDRA_STYLE,
+  type PolyhedraStyle,
+} from "./modifiers/CoordinationPolyhedraModifier";
 export { DeleteSelectedModifier } from "./modifiers/DeleteSelectedModifier";
 export {
   DISPLACEMENT_X,
@@ -408,10 +457,10 @@ export {
   DEFAULT_SOLVENT_PARAMS,
   type GaussianSurfaceParams,
   isMeshAlgorithm,
-  MAX_ALPHA_SHAPE_ATOMS,
   type MeshAlgorithm,
   MolecularSurfaceModifier,
-  type PoreReport,
+  RADIUS_SETS,
+  type RadiusSet,
   type SolventSurfaceParams,
   SURFACE_COLORINGS,
   SURFACE_DOMAINS,
@@ -420,7 +469,6 @@ export {
   type SurfaceColoring,
   type SurfaceDomain,
   type SurfacePhase,
-  type SurfaceReport,
 } from "./modifiers/MolecularSurfaceModifier";
 export { RadiusOfGyrationModifier } from "./modifiers/RadiusOfGyrationModifier";
 export { ReplicateModifier } from "./modifiers/ReplicateModifier";
@@ -498,6 +546,12 @@ export { MarkAtomOverlay } from "./overlays/mark_atom";
 // Overlay system
 export { OverlayManager } from "./overlays/overlay_manager";
 export {
+  getOverlayType,
+  listOverlayTypes,
+  type OverlayTypeDescriptor,
+  registerOverlayType,
+} from "./overlays/overlay_types";
+export {
   type PointMarker,
   PointMarkersOverlay,
   type PointMarkersProps,
@@ -528,7 +582,11 @@ export type {
   VectorFieldProps,
 } from "./overlays/types";
 export { VectorFieldOverlay } from "./overlays/vector_field";
-export { ModifierPipeline, PipelineEvents } from "./pipeline";
+export {
+  ModifierPipeline,
+  PipelineEvents,
+  type PipelineResult,
+} from "./pipeline";
 export { applyAutoAttach } from "./pipeline/auto_attach";
 export {
   type BondColumnMapping,
@@ -559,11 +617,16 @@ export {
   RG_ANALYSIS_ID,
 } from "./pipeline/cluster_pipeline";
 export {
+  type CompositionSource,
+  composeSources,
   DATA_SOURCE_CATEGORY,
   DataSource,
   type DataSourceOptions,
+  extendFrames,
+  extendSourcesToTrajectory,
   FileDataSource,
   MemoryDataSource,
+  type SourceReference,
 } from "./pipeline/data_source";
 export { DrawAtomModifier } from "./pipeline/draw_atom";
 export { DrawBondModifier } from "./pipeline/draw_bond";
@@ -591,7 +654,7 @@ export {
 } from "./pipeline/modifier";
 export type {
   ModifierCategory,
-  RegisterModifierOptions,
+  RegistryEntry,
 } from "./pipeline/modifier_registry";
 export {
   MODIFIER_CATEGORIES,
@@ -603,6 +666,42 @@ export {
   isSelectionProducer,
   isTopologyChanging,
 } from "./pipeline/nato_ids";
+export {
+  type AttributeValue,
+  type DataTable,
+  PipelineOutputs,
+  type TableColumn,
+} from "./pipeline/outputs";
+export {
+  type BooleanParam,
+  type ColorParam,
+  type DataKind,
+  defaultOf,
+  defaultParams,
+  type ElementParam,
+  type EnumParam,
+  type ExpressionParam,
+  type ListParam,
+  type ModifierIO,
+  type ModifierSchema,
+  type NumberParam,
+  ParamError,
+  type ParamFields,
+  type ParamSpec,
+  type ParamValues,
+  type RecordParam,
+  type StringParam,
+  type Vector3Param,
+} from "./pipeline/param_schema";
+export {
+  type PipelineEdit,
+  SetModifierParamsCommand,
+} from "./pipeline/pipeline_edit";
+export {
+  evaluateSeries,
+  PipelineTrajectory,
+} from "./pipeline/pipeline_trajectory";
+export { PipelineCancelledError } from "./pipeline/run_steps";
 export { Session } from "./pipeline/session";
 export {
   StreamDataSource,
@@ -620,15 +719,25 @@ export {
   pluginIdLeaf,
 } from "./plugin_id";
 export {
+  DATA_SOURCE_TYPE,
   downloadProjectJson,
+  type HydrateOptions,
   hydrateProject,
-  isMolvisProject,
+  isProjectPath,
+  listProjectStates,
   MOLVIS_PROJECT_FORMAT,
   type MolvisProject,
   type PortableFrame,
+  PROJECT_FILE_SUFFIX,
+  type ProjectObject,
   type ProjectPipelineEntry,
+  type ProjectStateProvider,
+  registerProjectState,
+  type SerializeOptions,
+  type SourceReader,
   serializeProject,
   serializeProjectJson,
+  upgradeProject,
 } from "./project";
 export {
   type AnimationOptions,
@@ -637,6 +746,25 @@ export {
   type RenderInput,
   type SnapshotOptions,
 } from "./renderer";
+export {
+  MolecularObject,
+  type MolecularObjectParts,
+  type ObjectRender,
+  type SceneServices,
+} from "./scene/molecular_object";
+export { type AtomRef, MolecularScene } from "./scene/molecular_scene";
+export {
+  type NamedSelection,
+  NamedSelections,
+  type SelectionDefinition,
+} from "./scene/named_selections";
+export {
+  type LayerPatch,
+  type LayerSpec,
+  type LayerStyle,
+  type RepresentationLayer,
+  RepresentationLayers,
+} from "./scene/representation_layers";
 export {
   type Point2D,
   pointInPolygon,
@@ -684,40 +812,24 @@ export {
   Trajectory,
 } from "./system/index";
 export {
-  type CompositionSource,
-  type CompositionValidationResult,
-  composeSources,
-  extendFrames,
-  extendSourcesToTrajectory,
-  validateSourceComposition,
-} from "./system/source_composition";
-export {
   buildStructureOutline,
   type StructureOutline,
   type StructureOutlineNode,
 } from "./system/structure_outline";
-export { Topology } from "./system/topology";
 export {
   type AttachWebSocketBridgeOpts,
   applyBackendState,
   attachWebSocketBridge,
-  BinaryResult,
   type BridgeConnectResult,
   decodeBox,
   decodeFrame,
   EventForwarder,
   encodeFrame,
   FramePayloadError,
-  isRpcMethodName,
   type JsonRPCRequest,
   type JsonRPCResponse,
-  listRpcExtensionHandlers,
-  listRpcMethods,
-  RPC_METHODS,
   type RPCResponseEnvelope,
   RPCRouter,
-  type RpcMethodName,
-  registerRpcExtensionHandler,
   WebSocketBridge,
 } from "./transport";
 export { createLogger, logger } from "./utils/logger";

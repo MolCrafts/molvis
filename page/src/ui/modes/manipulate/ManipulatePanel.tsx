@@ -133,10 +133,7 @@ export const ManipulatePanel: React.FC<ManipulatePanelProps> = ({ app }) => {
     }
     refreshFromMode();
     const onMode = () => refreshFromMode();
-    const unsubscribe = app.world.selectionManager.on(
-      "selection-change",
-      onMode,
-    );
+    const unsubscribe = app.primary.selection.on("selection-change", onMode);
     app.events.on("mode-change", onMode);
     // info-text-change is emitted on tool/drag/selection updates from mode.
     app.events.on("info-text-change", onMode);

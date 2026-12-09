@@ -30,7 +30,7 @@ import type { ModifierPipeline } from "./pipeline";
  * Returns the list of registry entry names that were attached, so the
  * caller can persist this on the trajectory for UI / unload accounting.
  *
- * @param suppressedIds Registry entry names the user has explicitly
+ * @param suppressedIds Modifier types the user has explicitly
  *   removed in this session — skip them so reload doesn't resurrect.
  * @param sourceOwner If provided, attached modifiers are owned under
  *   this DataSource (visual grouping in the pipeline tree).
@@ -45,14 +45,14 @@ export function applyAutoAttach(
   ModifierRegistry.initialize();
 
   // Idempotent: file load / renderer / replaceScene may all call this on the
-  // same pipeline. Skip registry names already present so we never stack a
-  // second Particles / Bonds layer.
-  const present = new Set(pipeline.modifiers().map((m) => m.name));
+  // same pipeline. Skip types already present so we never stack a second
+  // Particles / Bonds layer — or a second Isosurface for its legacy name.
+  const present = new Set(pipeline.modifiers().map((m) => m.typeId));
 
   const attached: string[] = [];
-  for (const entry of ModifierRegistry.getAvailableModifiers()) {
-    if (suppressedIds?.has(entry.name)) continue;
-    if (present.has(entry.name)) continue;
+  for (const entry of ModifierRegistry.types()) {
+    if (suppressedIds?.has(entry.type)) continue;
+    if (present.has(entry.type)) continue;
 
     const probe = entry.factory();
     if (!safeMatches(probe, frame, entry.name)) continue;
@@ -66,12 +66,38 @@ export function applyAutoAttach(
     }
 
     pipeline.addModifier(probe);
-    present.add(entry.name);
+    present.add(entry.type);
     nestUnderSource(pipeline, probe.id, sourceOwner);
     attached.push(entry.name);
     logger.info(`[auto-attach] attached ${entry.name}`);
   }
   return attached;
+}
+
+/**
+ * Give a scene that has gained a cell its Simulation cell: attach one under
+ * `sourceOwner` when `frame` carries a box and the pipeline has none. The
+ * commit path calls this when its other layers already exist (a box drawn
+ * or placed into a scene that had none), where a full {@link applyAutoAttach}
+ * would bring back layers the user removed.
+ *
+ * @returns Whether a Simulation cell was attached.
+ */
+export function attachSimulationCell(
+  pipeline: ModifierPipeline,
+  frame: Frame,
+  sourceOwner?: DataSource,
+): boolean {
+  if (pipeline.modifiers().some((m) => m instanceof DrawBoxModifier)) {
+    return false;
+  }
+  const cell = new DrawBoxModifier();
+  if (!cell.matches(frame)) return false;
+  cell.enabled = defaultSimulationCellEnabled(frame);
+  pipeline.addModifier(cell);
+  nestUnderSource(pipeline, cell.id, sourceOwner);
+  logger.info(`[auto-attach] attached ${DrawBoxModifier.NAME}`);
+  return true;
 }
 
 function nestUnderSource(

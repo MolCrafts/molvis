@@ -3,7 +3,7 @@
  *
  * Every surface algorithm ends in triangles, so every surface algorithm can
  * share this. A producer publishes {@link SurfacePart}s into
- * `context.surfaces` under its own id; this reads the ones belonging to its
+ * `context.outputs.surfaces` under its own id; this reads the ones belonging to its
  * producer and hands them to the surface renderer. Adding a seventh algorithm
  * touches no rendering code at all.
  *
@@ -14,22 +14,32 @@
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { SurfacePart } from "../algo/surface_mesh";
-import type { MolvisApp } from "../app";
 import {
   DEFAULT_SURFACE_DRAW_STYLE,
   type SurfaceDrawStyle,
+  type SurfaceFinish,
 } from "../artist/surface/surface_mesh_renderer";
-import { type ProjectParams, readEnum, readNumber } from "../project/params";
+import type { MolecularObject } from "../scene/molecular_object";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
+const SURFACE_FINISHES: readonly SurfaceFinish[] = [
+  "solid",
+  "mesh",
+  "contour",
+  "dot",
+];
+
 export class DrawSurfaceModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "draw-surface";
   static readonly NAME = "Draw surface";
 
   /** The `ProducesGeometry` modifier whose parts this paints. */
   producerId: string | null = null;
   private _style: SurfaceDrawStyle = { ...DEFAULT_SURFACE_DRAW_STYLE };
-  private _app: MolvisApp | null = null;
+  private _object: MolecularObject | null = null;
   /**
    * The parts array painted onto the GPU, for the identity check in
    * {@link apply}. A producer that recomputes every pass hands back a new
@@ -57,39 +67,81 @@ export class DrawSurfaceModifier extends BaseModifier {
    * Appearance has to survive a save, and so does the producer link — a draw
    * whose producer id was not remapped on load paints nothing forever.
    */
-  toProjectParams(): ProjectParams {
+  readonly schema: ModifierSchema = {
+    params: {
+      producerId: {
+        kind: "string",
+        label: "Producer",
+        description:
+          "Id of the geometry step whose surface this paints; null for none",
+        default: null,
+        nullable: true,
+      },
+      color: {
+        kind: "vector3",
+        label: "Color",
+        description: "Surface RGB, each channel in [0, 1]",
+        default: DEFAULT_SURFACE_DRAW_STYLE.color,
+        min: 0,
+        max: 1,
+      },
+      secondaryColor: {
+        kind: "vector3",
+        label: "Secondary color",
+        description: "RGB of the second vertex class (closed pores)",
+        default: DEFAULT_SURFACE_DRAW_STYLE.secondaryColor,
+        min: 0,
+        max: 1,
+      },
+      opacity: {
+        kind: "number",
+        label: "Opacity",
+        default: DEFAULT_SURFACE_DRAW_STYLE.opacity,
+        min: 0,
+        max: 1,
+      },
+      finish: {
+        kind: "enum",
+        label: "Finish",
+        description: "Shading of the surface",
+        options: SURFACE_FINISHES,
+        default: DEFAULT_SURFACE_DRAW_STYLE.finish,
+      },
+      contourSpacing: {
+        kind: "number",
+        label: "Contour spacing",
+        description: "Distance between view-depth contour bands",
+        default: DEFAULT_SURFACE_DRAW_STYLE.contourSpacing,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+    },
+    io: { reads: [], writes: [], produces: ["drawing"] },
+  };
+
+  override params(): ParamValues {
+    const { color, secondaryColor, opacity, finish, contourSpacing } =
+      this._style;
     return {
       producerId: this.producerId,
-      color: [...this._style.color],
-      secondaryColor: [...this._style.secondaryColor],
-      opacity: this._style.opacity,
-      finish: this._style.finish,
-      contourSpacing: this._style.contourSpacing,
+      color: [...color],
+      secondaryColor: [...secondaryColor],
+      opacity,
+      finish,
+      contourSpacing,
     };
   }
 
-  fromProjectParams(params: ProjectParams): void {
-    if (typeof params.producerId === "string") {
-      this.producerId = params.producerId;
-    }
-    this._style = {
-      color: readColor(params.color, this._style.color),
-      secondaryColor: readColor(
-        params.secondaryColor,
-        this._style.secondaryColor,
-      ),
-      opacity: readNumber(params.opacity, this._style.opacity),
-      finish: readEnum(
-        params.finish,
-        ["solid", "mesh", "contour", "dot"] as const,
-        this._style.finish,
-      ),
-      contourSpacing: readNumber(
-        params.contourSpacing,
-        this._style.contourSpacing,
-      ),
-    };
-    this._paintedParts = null;
+  protected override assignParams(values: ParamValues): void {
+    this.producerId = values.producerId as string | null;
+    this.setStyle({
+      color: values.color as [number, number, number],
+      secondaryColor: values.secondaryColor as [number, number, number],
+      opacity: values.opacity as number,
+      finish: values.finish as SurfaceFinish,
+      contourSpacing: values.contourSpacing as number,
+    });
   }
 
   /** Never a default layer: it arrives with the producer that needs it. */
@@ -97,20 +149,15 @@ export class DrawSurfaceModifier extends BaseModifier {
     return false;
   }
 
-  getCacheKey(): string {
-    const s = this._style;
-    return `${super.getCacheKey()}:p=${this.producerId ?? "-"}:rgb=${s.color.join(",")}:rgb2=${s.secondaryColor.join(",")}:o=${s.opacity}:f=${s.finish}`;
-  }
-
   apply(input: Frame, ctx: PipelineContext): Frame {
-    this._app = ctx.app;
+    this._object = ctx.object;
     const parts = this.producerId
-      ? (ctx.surfaces.get(this.producerId) ?? [])
+      ? (ctx.outputs.surfaces.get(this.producerId) ?? [])
       : [];
     // A producer that is disabled, refused, or found nothing publishes
     // nothing — clearing here is what makes the surface disappear with it.
     if (parts.length === 0) {
-      ctx.app.artist.surfaceLayer(this.id).dispose();
+      ctx.object.artist.surfaceLayer(this.id).dispose();
       this._paintedParts = null;
       return input;
     }
@@ -119,37 +166,22 @@ export class DrawSurfaceModifier extends BaseModifier {
     // whenever the layer came back empty.
     if (
       parts === this._paintedParts &&
-      ctx.app.artist.surfaceLayer(this.id).hasData
+      ctx.object.artist.surfaceLayer(this.id).hasData
     ) {
       return input;
     }
-    ctx.app.artist.drawSurfaceParts(this.id, parts, this._style);
+    ctx.object.artist.drawSurfaceParts(this.id, parts, this._style);
     this._paintedParts = parts;
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
-    app.artist.surfaceLayer(this.id).setVisible(visible);
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    object.artist.surfaceLayer(this.id).setVisible(visible);
   }
 
   onRemoved(): void {
-    this._app?.artist.releaseSurfaceLayer(this.id);
-    this._app = null;
+    this._object?.artist.releaseSurfaceLayer(this.id);
+    this._object = null;
     this._paintedParts = null;
   }
-}
-
-function readColor(
-  value: unknown,
-  fallback: [number, number, number],
-): [number, number, number] {
-  if (!Array.isArray(value) || value.length !== 3) return fallback;
-  const channels = value.map((c) =>
-    typeof c === "number" && Number.isFinite(c)
-      ? Math.max(0, Math.min(1, c))
-      : null,
-  );
-  return channels.every((c) => c !== null)
-    ? (channels as [number, number, number])
-    : fallback;
 }

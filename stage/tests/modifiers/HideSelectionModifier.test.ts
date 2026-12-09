@@ -2,13 +2,13 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { HideSelectionModifier } from "../../src/modifiers/HideSelectionModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("HideSelectionModifier", () => {
   // Mock app
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("Should pass through when selection is empty", () => {
     const frame = new Frame();

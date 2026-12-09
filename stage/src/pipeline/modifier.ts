@@ -1,4 +1,12 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { MolecularObject } from "../scene/molecular_object";
+import {
+  type ModifierSchema,
+  ParamError,
+  type ParamValues,
+  sanitizeParams,
+  validateParams,
+} from "./param_schema";
 import type {
   PipelineContext,
   SelectionMask as SelectionMaskType,
@@ -14,18 +22,34 @@ import { SelectionMask } from "./types";
 export enum ModifierCapability {
   /** Reads context.currentSelection. Drives default selection scoping. */
   ConsumesSelection = "consumes-selection",
-  /** Writes to context.selectionCache / context.currentSelection. */
+  /** Writes to context.outputs.selections / context.currentSelection. */
   ProducesSelection = "produces-selection",
   /** Returns a Frame distinct from input (filters atoms, adds blocks, etc). */
   TransformsData = "transforms-data",
   /**
-   * Publishes surface geometry into `context.surfaces` for a paired draw
+   * Publishes surface geometry into `context.outputs.surfaces` for a paired draw
    * step to paint. Runs after every frame edit and before any draw, so the
    * geometry it computes is the geometry the user is looking at.
    */
   ProducesGeometry = "produces-geometry",
-  /** Performs render side-effects via ctx.app.artist. */
+  /** Performs render side-effects via ctx.object.artist. */
   Draws = "draws",
+  /**
+   * Reads the frame as one periodic cell (tiles it, follows atoms across
+   * it). Placed before any {@link EndsPeriodicCell} step.
+   */
+  NeedsPeriodicCell = "needs-periodic-cell",
+  /**
+   * Turns the periodic cell into a finite set of atoms (a crystal viewer's
+   * boundary copies): steps after it see no periodicity.
+   */
+  EndsPeriodicCell = "ends-periodic-cell",
+  /**
+   * Writes the frame's `bonds` block from geometry (`Create bonds`). Placed
+   * after every {@link EndsPeriodicCell} step: Boundary copies atoms alone
+   * and cannot carry a bonds block, and the bonds belong to its copies.
+   */
+  PerceivesBonds = "perceives-bonds",
 }
 
 /**
@@ -55,6 +79,30 @@ export function producesGeometry(
 }
 
 /**
+ * A modifier whose output only a shared draw layer paints: `Create bonds`
+ * writes the frame's `bonds` block, and only a `Bonds` layer draws bonds. A
+ * file read without bonds never auto-attached that layer, so the perceived
+ * topology would go unseen.
+ *
+ * Unlike a {@link GeometryProducer}'s companion, the layer is shared, not
+ * owned: one `Bonds` layer paints every bond in the frame, whoever made it.
+ * {@link ModifierPipeline.addModifier} adds it only when no layer of that
+ * name is present.
+ */
+export interface SharedDrawUser {
+  /** Build the shared draw layer; only called when the pipeline lacks one. */
+  createSharedDraw(): Modifier;
+}
+
+export function usesSharedDraw(
+  modifier: Modifier,
+): modifier is Modifier & SharedDrawUser {
+  return (
+    typeof (modifier as Partial<SharedDrawUser>).createSharedDraw === "function"
+  );
+}
+
+/**
  * Base interface for all modifiers in the pipeline.
  */
 export interface Modifier {
@@ -63,6 +111,13 @@ export interface Modifier {
 
   /** Human-readable name for UI display. */
   readonly name: string;
+
+  /**
+   * Stable type id (`slice`, `plugin.<id>.<kind>`): what a saved project
+   * records and the registry builds from. Never changes when {@link name}
+   * does.
+   */
+  readonly typeId: string;
 
   /** Whether this modifier is currently enabled. */
   enabled: boolean;
@@ -132,7 +187,7 @@ export interface Modifier {
    * Modifiers should not mutate the input frame.
    *
    * Draw modifiers return the input frame unchanged and instead perform
-   * render side-effects via `context.app.artist`. They inspect
+   * render side-effects via `context.object.artist`. They inspect
    * `context.changeKind` to decide between full rebuild and
    * position-only update.
    *
@@ -148,25 +203,37 @@ export interface Modifier {
   apply(input: Frame, context: PipelineContext): Frame | Promise<Frame>;
 
   /**
-   * Get a cache key for this modifier's current state.
-   * Used for caching modifier results.
-   */
-  getCacheKey(): string;
-
-  /**
    * Sync this modifier's render layer to `visible`. Default no-op on
    * `BaseModifier`; `Draws`-capability modifiers override (mesh
    * `setEnabled`, ribbon `setVisible`, …). `MolvisApp.applyPipeline`
    * calls this with `m.enabled` after every compute() so toggling a
    * modifier's checkbox in the UI hides its mesh.
    */
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void;
+  applyVisibility(object: MolecularObject, visible: boolean): void;
 
   /**
    * Optional teardown when the modifier is removed from the pipeline.
    * Side-effect modifiers (e.g. Camera track) stop observers here.
    */
   onRemoved?(): void;
+
+  /** Declared parameters and data flow (see `param_schema.ts`). */
+  readonly schema: ModifierSchema;
+
+  /** Current value of every declared parameter; a fresh copy. */
+  params(): ParamValues;
+
+  /**
+   * Apply a partial parameter record. Throws a `ParamError` naming every
+   * field that breaks the schema, applying nothing.
+   */
+  setParams(patch: unknown): void;
+
+  /**
+   * Apply a saved record leniently: each field that breaks the schema keeps
+   * its value. Returns the problems with the dropped fields.
+   */
+  restoreParams(saved: unknown): string[];
 }
 
 /**
@@ -197,6 +264,20 @@ export abstract class BaseModifier implements Modifier {
     return this._name;
   }
 
+  /**
+   * The `static readonly TYPE` of this modifier's own class — not an
+   * ancestor's, so a subclass cannot silently save as its parent.
+   */
+  get typeId(): string {
+    const type: unknown = Object.hasOwn(this.constructor, "TYPE")
+      ? (this.constructor as { TYPE?: unknown }).TYPE
+      : undefined;
+    if (typeof type !== "string" || type === "") {
+      throw new Error(`${this.constructor.name} declares no TYPE`);
+    }
+    return type;
+  }
+
   /** Default: not auto-attached. Subclasses override to opt in. */
   matches(_frame: Frame): boolean {
     return false;
@@ -224,13 +305,71 @@ export abstract class BaseModifier implements Modifier {
    * modifier in the UI hides its mesh on the next pipeline tick — and
    * re-enabling it restores visibility without forcing a full rebuild.
    */
-  applyVisibility(_app: import("../app").MolvisApp, _visible: boolean): void {
+  applyVisibility(_object: MolecularObject, _visible: boolean): void {
     // no-op
   }
 
   /** Optional teardown; see {@link Modifier.onRemoved}. */
   onRemoved(): void {
     // no-op
+  }
+
+  /** Every modifier declares its parameters and data flow. */
+  abstract readonly schema: ModifierSchema;
+
+  /**
+   * Reads each declared parameter from the property of the same name.
+   * A modifier whose state is not shaped that way overrides this and
+   * {@link assignParams} together.
+   */
+  params(): ParamValues {
+    const self = this as unknown as ParamValues;
+    const values: ParamValues = {};
+    for (const key of Object.keys(this.schema.params)) {
+      values[key] = structuredClone(self[key]);
+    }
+    return values;
+  }
+
+  setParams(patch: unknown): void {
+    const next = validateParams(this.schema.params, patch, this.params());
+    const problems = this.checkParams(next);
+    if (problems.length > 0) throw new ParamError(problems);
+    this.assignParams(next);
+  }
+
+  restoreParams(saved: unknown): string[] {
+    const current = this.params();
+    const { values, dropped } = sanitizeParams(
+      this.schema.params,
+      saved,
+      current,
+    );
+    // A field a cross-field check refuses keeps its current value too.
+    const problems = this.checkParams(values);
+    for (const problem of problems) {
+      const key = /^\w+/.exec(problem)?.[0];
+      if (key !== undefined && key in values) values[key] = current[key];
+    }
+    this.assignParams(values);
+    return [...dropped, ...problems];
+  }
+
+  /**
+   * Checks the schema cannot state field by field (`min` ≤ `max`). Returns
+   * problems as `path: reason`, the path starting with the field it
+   * concerns. Default: none.
+   */
+  protected checkParams(_values: ParamValues): string[] {
+    return [];
+  }
+
+  /** Writes checked values back; see {@link params}. */
+  protected assignParams(values: ParamValues): void {
+    const self = this as unknown as ParamValues;
+    for (const key of Object.keys(this.schema.params)) {
+      self[key] = values[key];
+    }
   }
 
   /**
@@ -243,14 +382,6 @@ export abstract class BaseModifier implements Modifier {
     input: Frame,
     context: PipelineContext,
   ): Frame | Promise<Frame>;
-
-  /**
-   * Default cache key: modifier id + enabled state.
-   * Override in subclasses to include modifier-specific parameters.
-   */
-  getCacheKey(): string {
-    return `${this.id}:${this.enabled}`;
-  }
 
   /**
    * Helper: Get the effective selection for this modifier.

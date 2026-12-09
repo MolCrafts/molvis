@@ -22,7 +22,8 @@
     "@molcrafts/ui": "file:../vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-resizable-panels": "^4.11.2"
+    "react-resizable-panels": "^4.11.2",
+    "semver": "^7.8.6"
   },
   "devDependencies": {
     "@rsbuild/core": "^2.1.10",
@@ -31,6 +32,7 @@
     "@types/node": "^25.9.1",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "@types/semver": "^7.8.0",
     "typescript": "^7.0.2"
   },
   "scripts": {
@@ -48,7 +50,7 @@
         "../stage:dev",
         "../sketch:dev",
         "../plugin:dev",
-        "../sketch-viewer:build"
+        "../sketch-viewer:dev"
       ],
       "service": {
         "readyWhen": {
@@ -63,7 +65,7 @@
         "../stage:dev",
         "../sketch:dev",
         "../plugin:dev",
-        "../sketch-viewer:build"
+        "../sketch-viewer:dev"
       ],
       "service": true
     }

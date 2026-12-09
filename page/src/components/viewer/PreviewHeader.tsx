@@ -2,9 +2,11 @@ import { makeStyles } from "@fluentui/react-components";
 import { productMarkUrl } from "@molcrafts/molvis-core/native-chrome";
 
 import {
+  getCameraProjection,
+  listRepresentations,
   type Molvis,
-  REPRESENTATIONS,
   type RepresentationId,
+  setCameraProjection,
 } from "@molcrafts/molvis-stage";
 import {
   type MountedPreviewHeader,
@@ -26,7 +28,6 @@ const useStyles = makeStyles({
   overlay: { position: "absolute", inset: "0px" },
 });
 
-const ORTHOGRAPHIC = 1;
 const ZOOM_STEP = 0.8;
 
 interface Counts {
@@ -87,26 +88,6 @@ function previewNotice(
   };
 }
 
-function setOrthographic(app: Molvis, on: boolean): void {
-  const camera = app.world.camera;
-  app.world.viewportSettings.setPerspective(!on);
-  if (!on) {
-    camera.orthoTop = null;
-    camera.orthoBottom = null;
-    camera.orthoLeft = null;
-    camera.orthoRight = null;
-    return;
-  }
-  // Same framing as the view panel: the ortho box matches what perspective showed at the target.
-  const height = 2 * camera.radius * Math.tan(camera.fov / 2);
-  const width = height * app.world.scene.getEngine().getAspectRatio(camera);
-  camera.orthoTop = height / 2;
-  camera.orthoBottom = -height / 2;
-  camera.orthoLeft = -width / 2;
-  camera.orthoRight = width / 2;
-  camera.mode = ORTHOGRAPHIC;
-}
-
 async function downloadView(
   app: Molvis,
   title: string | undefined,
@@ -154,6 +135,15 @@ export const PreviewHeader: React.FC<{ app: Molvis | null }> = ({ app }) => {
     if (!app) return;
     return app.events.on("representation-change", (style) =>
       setRepresentation(style.id),
+    );
+  }, [app]);
+
+  // Python (`camera.set_projection`) switches it too: follow the camera.
+  useEffect(() => {
+    if (!app) return;
+    setOrtho(getCameraProjection(app) === "orthographic");
+    return app.events.on("projection-change", (projection) =>
+      setOrtho(projection === "orthographic"),
     );
   }, [app]);
 
@@ -250,8 +240,7 @@ export const PreviewHeader: React.FC<{ app: Molvis | null }> = ({ app }) => {
         disabled: !ready,
         onToggle: (next) => {
           if (!app) return;
-          setOrthographic(app, next);
-          setOrtho(next);
+          setCameraProjection(app, next ? "orthographic" : "perspective");
         },
       },
       {
@@ -275,7 +264,7 @@ export const PreviewHeader: React.FC<{ app: Molvis | null }> = ({ app }) => {
         icon: "style",
         group: "inspect",
         disabled: !ready,
-        items: REPRESENTATIONS.map((style) => ({
+        items: listRepresentations().map((style) => ({
           id: style.id,
           label: style.name,
           checked: style.id === representation,

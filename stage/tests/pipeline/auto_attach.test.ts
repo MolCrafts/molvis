@@ -1,7 +1,11 @@
 import { toDomainUint } from "@molcrafts/molvis-core";
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
-import { applyAutoAttach } from "../../src/pipeline/auto_attach";
+import {
+  applyAutoAttach,
+  attachSimulationCell,
+} from "../../src/pipeline/auto_attach";
+import { DrawBoxModifier } from "../../src/pipeline/draw_box";
 import { IsosurfaceModifier } from "../../src/pipeline/isosurface";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 
@@ -76,7 +80,7 @@ describe("applyAutoAttach", () => {
         chain: ["A"],
       },
     );
-    const ids = applyAutoAttach(pipeline, frame, new Set(["Cartoon"]));
+    const ids = applyAutoAttach(pipeline, frame, new Set(["cartoon"]));
     expect(ids).not.toContain("Cartoon");
   });
 
@@ -151,9 +155,48 @@ describe("applyAutoAttach isosurface", () => {
     expect(attached).toContain(IsosurfaceModifier.NAME);
   });
 
+  it("attaches one Isosurface, not one more for its legacy name", () => {
+    const pipeline = new ModifierPipeline();
+    applyAutoAttach(pipeline, syntheticGridFrame());
+    const isosurfaces = pipeline
+      .modifiers()
+      .filter((m) => m instanceof IsosurfaceModifier);
+    expect(isosurfaces).toHaveLength(1);
+  });
+
   it("does not attach Isosurface for atoms-only frames", () => {
     const pipeline = new ModifierPipeline();
     const attached = applyAutoAttach(pipeline, xyzShapedFrame());
     expect(attached).not.toContain(IsosurfaceModifier.NAME);
+  });
+});
+
+describe("attachSimulationCell", () => {
+  function boxedFrame(edge: number): Frame {
+    const frame = xyzShapedFrame();
+    frame.box = new Box(
+      Cell.lengths(new Float64Array([edge, edge, edge])),
+      new Float64Array([0, 0, 0]),
+      [true, true, true],
+    );
+    return frame;
+  }
+
+  it("adds one enabled Simulation cell for a frame that gained a cell", () => {
+    const pipeline = new ModifierPipeline();
+    expect(attachSimulationCell(pipeline, boxedFrame(10))).toBe(true);
+    // A second commit must not stack another cell.
+    expect(attachSimulationCell(pipeline, boxedFrame(10))).toBe(false);
+    const cells = pipeline
+      .modifiers()
+      .filter((m) => m instanceof DrawBoxModifier);
+    expect(cells).toHaveLength(1);
+    expect(cells[0].enabled).toBe(true);
+  });
+
+  it("adds nothing for a frame without a cell", () => {
+    const pipeline = new ModifierPipeline();
+    expect(attachSimulationCell(pipeline, xyzShapedFrame())).toBe(false);
+    expect(pipeline.modifiers()).toHaveLength(0);
   });
 });

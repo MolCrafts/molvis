@@ -105,7 +105,7 @@ export const RingsPanel: React.FC<RingsPanelProps> = ({ app }) => {
     for (let i = 0; i < result.atomRingMask.length; i++) {
       if (result.atomRingMask[i]) atoms.push(i);
     }
-    app.world.selectionManager.apply({ type: "replace", atoms });
+    app.primary.selection.apply({ type: "replace", atoms });
   }, [app, result]);
 
   const ringAtomCount = useMemo(() => {

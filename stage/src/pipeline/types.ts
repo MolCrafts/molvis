@@ -1,4 +1,4 @@
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { type Frame, Selection } from "@molcrafts/molvis-core/molrs";
 
 /**
  * Selection mask representing a subset of atoms/bonds.
@@ -37,6 +37,47 @@ export class SelectionMask {
       }
     }
     return mask;
+  }
+
+  /**
+   * Create a mask from one 0/1 flag per entry (nonzero = selected), as a
+   * molrs selection returns it. The flags are copied.
+   */
+  /**
+   * The atoms of `frame` that `expression` (molrs selection language)
+   * selects; `named` supplies the masks `$name` refers to.
+   *
+   * @throws molrs' `SelectError` (naming the expression and the offending
+   * range) when it does not parse or cannot be evaluated on `frame`.
+   */
+  static byExpression(
+    frame: Frame,
+    expression: string,
+    named: ReadonlyMap<string, SelectionMask> = new Map(),
+  ): SelectionMask {
+    const flags: Record<string, Uint8Array> = {};
+    for (const [name, mask] of named) flags[name] = mask.flags();
+    const selection = new Selection(expression);
+    try {
+      return SelectionMask.fromFlags(selection.mask(frame, flags));
+    } finally {
+      selection.free();
+    }
+  }
+
+  static fromFlags(flags: Uint8Array): SelectionMask {
+    const mask = new SelectionMask(flags.length, false);
+    for (let i = 0; i < flags.length; i++) {
+      mask.mask[i] = flags[i] === 0 ? 0 : 1;
+    }
+    return mask;
+  }
+
+  /**
+   * A copy of the mask as one 0/1 flag per entry (a molrs `$name` mask).
+   */
+  flags(): Uint8Array {
+    return this.mask.slice();
   }
 
   /**
@@ -151,8 +192,22 @@ export class SelectionMask {
   }
 }
 
-import type { SurfacePart } from "../algo/surface_mesh";
-import type { MolvisApp } from "../app";
+import type { MolecularObject } from "../scene/molecular_object";
+import { PipelineOutputs } from "./outputs";
+
+/** A coordination polyhedron a producer publishes in {@link PipelineOutputs.polyhedra}. */
+export interface CoordinationPolyhedron {
+  /** Atom row of the centre. */
+  center: number;
+  /** Element symbol of the centre. */
+  element: string;
+  /** Vertex (ligand) positions in Å, xyz triples, unwrapped around the centre. */
+  vertices: Float64Array;
+  /** Faces: index triples into {@link vertices}, wound outward. */
+  triangles: Uint32Array;
+  /** Edges: index pairs into {@link vertices}, face diagonals left out. */
+  edges: Uint32Array;
+}
 
 /**
  * What kind of frame change triggered this pipeline run. Threaded into
@@ -171,27 +226,9 @@ export type FrameChangeKind = "position" | "full";
  */
 export interface PipelineContext {
   /**
-   * Named selections available for reference.
-   */
-  selectionSet: Map<string, SelectionMask>;
-
-  /**
    * The current active selection used implicitly by selection-consuming modifiers.
    */
   currentSelection: SelectionMask;
-
-  /**
-   * Logical bond IDs selected by the current pipeline run.
-   * Set by selection modifiers that carry bond info (e.g., SelectModifier).
-   * Read by the COMPUTED sync handler to update SelectionManager.
-   */
-  selectedBondIds: number[];
-
-  /**
-   * When true, the pipeline selection should not trigger visual highlighting.
-   * Set by SelectModifier when its highlight property is false.
-   */
-  suppressHighlight: boolean;
 
   /**
    * Callbacks to run AFTER rendering + highlighting.
@@ -200,24 +237,25 @@ export interface PipelineContext {
   postRenderEffects: Array<() => void>;
 
   /**
-   * Cache of selection masks keyed by modifier ID.
-   * Selection-producing modifiers store their output here so that
-   * selection-consuming modifiers can look up a scoped selection by ID.
+   * Everything the run publishes besides its frame: selections, global
+   * attributes, tables, surfaces, polyhedra. Rebuilt every run.
    */
-  selectionCache: Map<string, SelectionMask>;
+  readonly outputs: PipelineOutputs;
 
   /**
-   * Surface geometry published this run, keyed by the producing modifier's
-   * id. `ProducesGeometry` modifiers write; their paired draw modifier reads.
-   *
-   * It lives on the context rather than on the frame because a triangle mesh
-   * is view geometry, not molecular data — round-tripping megabytes through
-   * WASM to reach a renderer that runs in JS would buy nothing. The context
-   * is rebuilt every run, which also makes the channel self-clearing: a
-   * disabled producer publishes nothing and its draw goes dark on the same
-   * pass.
+   * Aborted when a newer run supersedes this one or the pipeline is
+   * cancelled. A step that waits (a worker job) passes it on; the pipeline
+   * checks it between steps and never presents an aborted run.
    */
-  surfaces: Map<string, SurfacePart[]>;
+  readonly signal: AbortSignal;
+
+  /**
+   * What the steps before the running one produce at another frame: the
+   * input of a cross-frame step (smoothing, displacements, freezing). The
+   * pipeline evaluates it without presenting; outside a pipeline it is the
+   * object's trajectory frame.
+   */
+  upstreamAt: (frameIndex: number) => Promise<Frame>;
 
   /**
    * Frame index in trajectory (if applicable).
@@ -225,9 +263,10 @@ export interface PipelineContext {
   frameIndex?: number;
 
   /**
-   * Application instance for modifiers to trigger refreshes.
+   * The object whose pipeline is running: its layers (`artist`), playhead
+   * (`system`) and the shared scene services.
    */
-  readonly app: MolvisApp;
+  readonly object: MolecularObject;
 
   /**
    * What kind of frame change triggered this pipeline run.
@@ -241,22 +280,21 @@ export interface PipelineContext {
  */
 export function createDefaultContext(
   frame: Frame,
-  app: MolvisApp,
+  object: MolecularObject,
   frameIndex?: number,
   changeKind: FrameChangeKind = "full",
+  signal: AbortSignal = new AbortController().signal,
 ): PipelineContext {
   const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
   const atomCount = atomsBlock?.nRows ?? 0;
   return {
-    selectionSet: new Map(),
     currentSelection: SelectionMask.all(atomCount),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
+    outputs: new PipelineOutputs(),
+    signal,
+    upstreamAt: (index) => object.system.trajectory.frame(index),
     frameIndex,
-    app,
+    object,
     changeKind,
   };
 }

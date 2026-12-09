@@ -1,4 +1,9 @@
-import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  type Box,
+  Frame,
+  frameChange,
+  frameChangeByRevision,
+} from "@molcrafts/molvis-core/molrs";
 import { logger } from "../utils/logger";
 
 /**
@@ -8,6 +13,47 @@ import { logger } from "../utils/logger";
  * comparing that block's values. A block absent at the frame is not a key.
  */
 export type SectionUpdates = ReadonlyMap<string, number>;
+
+/** How far a frame step reaches into the scene: coordinates, bonds, or all. */
+export type FrameUpdateKind = "position" | "bond" | "full";
+
+const UPDATE_KIND: Record<string, FrameUpdateKind> = {
+  positions: "position",
+  bonds: "bond",
+  full: "full",
+};
+
+/**
+ * molrs' verdict on the step from `previous` to `next` (`frameChange`, with
+ * molpack's origin placeholders counted as occupancy). When both frames come
+ * with the store's {@link SectionUpdates}, those decide which blocks changed
+ * (`frameChangeByRevision`) instead of comparing their values.
+ */
+export function frameUpdateKind(
+  previous: Frame,
+  next: Frame,
+  updates?: { previous?: SectionUpdates; next?: SectionUpdates },
+): { kind: FrameUpdateKind; reason: string } {
+  const before = updates?.previous;
+  const after = updates?.next;
+  const change =
+    before && after
+      ? frameChangeByRevision(
+          previous,
+          next,
+          [...before.keys()],
+          Float64Array.from(before.values()),
+          [...after.keys()],
+          Float64Array.from(after.values()),
+          true,
+        )
+      : frameChange(previous, next, true);
+  try {
+    return { kind: UPDATE_KIND[change.kind], reason: change.reason };
+  } finally {
+    change.free();
+  }
+}
 
 /**
  * Interface for lazy frame providers that load frames on demand.
@@ -65,6 +111,7 @@ export class Trajectory {
   private _knownLength: number | null;
   private _indexComplete: boolean;
   private _providerOverrides = new Map<number, Frame>();
+  private _edited = false;
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
     // Copy, never alias: `dropOldestFrame` and `addFrame` mutate these arrays,
@@ -553,6 +600,14 @@ export class Trajectory {
   }
 
   /**
+   * Whether a frame was replaced since the trajectory was read: its frames
+   * are no longer what its file holds.
+   */
+  get edited(): boolean {
+    return this._edited;
+  }
+
+  /**
    * Replace a frame at the specified index.
    * NOTE: This mutates the trajectory in place for performance — it is called
    * on every pipeline-driven visual update. The caller (System.updateCurrentFrame)
@@ -562,6 +617,7 @@ export class Trajectory {
     if (index < 0 || index >= this._indexedLength) {
       return false;
     }
+    this._edited = true;
 
     if (this._asyncProvider) {
       // Edits survive LRU eviction and invalidate the provider's section ids.

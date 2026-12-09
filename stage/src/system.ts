@@ -58,15 +58,20 @@ export class System {
     this.trajectory = this._emptyTrajectory;
   }
 
-  /** True while {@link _emptyTrajectory} still holds exactly one empty Frame. */
+  /**
+   * True while {@link _emptyTrajectory} still holds exactly one empty Frame:
+   * no atoms and no cell (a box drawn into the empty scene sets one).
+   */
   private emptyTrajectoryIsPristine(): boolean {
     const candidate = this._emptyTrajectory;
     if (candidate.indexedLength !== 1 || candidate.isLazy) return false;
-    return (
-      (candidate.currentFrame.has("atoms")
-        ? candidate.currentFrame.get("atoms").nRows
-        : 0) === 0
-    );
+    const frame = candidate.currentFrame;
+    const box = frame.box;
+    if (box) {
+      box.free();
+      return false;
+    }
+    return (frame.has("atoms") ? frame.get("atoms").nRows : 0) === 0;
   }
 
   /**

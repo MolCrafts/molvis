@@ -2,6 +2,7 @@ import { AtomSpecies } from "@molcrafts/molvis-core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { readAtomTypeKeys } from "../atom_type";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
 
@@ -16,6 +17,8 @@ import { SelectionMask } from "../pipeline/types";
  * API for hard-coded unit tests and a future property panel.
  */
 export class SelectTypeModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "select-type";
   static readonly NAME = "Select Type";
 
   private _elements: string[] = [];
@@ -28,6 +31,36 @@ export class SelectTypeModifier extends BaseModifier {
       new Set([ModifierCapability.ProducesSelection]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      elements: {
+        kind: "list",
+        label: "Elements",
+        description:
+          "Element symbols to select, matched exactly as the frame spells them",
+        default: [],
+        item: { kind: "string", label: "Element", default: "" },
+      },
+      types: {
+        kind: "list",
+        label: "Types",
+        description: "Atom types to select (type column or type_id ordinal)",
+        default: [],
+        item: { kind: "string", label: "Type", default: "" },
+      },
+    },
+    io: {
+      reads: [
+        "atoms.element",
+        "atoms.atomic_number",
+        "atoms.type",
+        "atoms.type_id",
+      ],
+      writes: [],
+      produces: ["selection"],
+    },
+  };
 
   get elements(): readonly string[] {
     return this._elements;
@@ -45,14 +78,10 @@ export class SelectTypeModifier extends BaseModifier {
     this._types = [...value];
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._elements.join(",")}:${this._types.join(",")}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) {
       context.currentSelection = SelectionMask.none(0);
-      context.selectionSet.set(this.id, context.currentSelection);
+      context.outputs.selections.set(this.id, context.currentSelection);
       return input;
     }
     const atoms = input.get("atoms");
@@ -61,7 +90,7 @@ export class SelectTypeModifier extends BaseModifier {
     if (this._elements.length === 0 && this._types.length === 0) {
       const empty = SelectionMask.none(n);
       context.currentSelection = empty;
-      context.selectionSet.set(this.id, empty);
+      context.outputs.selections.set(this.id, empty);
       return input;
     }
 
@@ -91,7 +120,7 @@ export class SelectTypeModifier extends BaseModifier {
 
     const mask = SelectionMask.fromIndices(n, indices);
     context.currentSelection = mask;
-    context.selectionSet.set(this.id, mask);
+    context.outputs.selections.set(this.id, mask);
     return input;
   }
 }

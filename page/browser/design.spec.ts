@@ -7,7 +7,7 @@ async function bounds(locator: Locator) {
   return box;
 }
 
-test("C4.4 C5.2 C5.3 C8.7 commands stay ordered in a 40px application bar and expose their names on hover", async ({
+test("C4.4 C5.2 C5.3 C8.7 commands stay ordered in one row of the application bar and expose their names on hover", async ({
   page,
   baseURL,
 }) => {
@@ -15,7 +15,12 @@ test("C4.4 C5.2 C5.3 C8.7 commands stay ordered in a 40px application bar and ex
   const bar = page
     .locator("header")
     .filter({ has: page.getByRole("toolbar", { name: "File commands" }) });
-  expect((await bar.boundingBox())?.height).toBe(40);
+  // The bar sizes to its content: one row of commands.
+  const barBox = await bar.boundingBox();
+  const commandBox = await bar.getByRole("button").first().boundingBox();
+  if (!barBox || !commandBox) throw Error("Missing application bar");
+  expect(barBox.height).toBeGreaterThanOrEqual(commandBox.height);
+  expect(barBox.height).toBeLessThan(2 * commandBox.height);
   const mark = bar.getByRole("img", { name: "MolVis", exact: true });
   await expect(mark).toBeVisible();
   await expect(bar.getByText("MolVis", { exact: true })).toBeHidden();
@@ -243,16 +248,13 @@ test("C5.5 numeric coordinates share their header's right edge and the element c
   await expect(headers.locator("svg")).toHaveCount(1);
 });
 
-test("C7.3 C8.2 the empty canvas offers Open, and a no-match palette filter can be cleared with the keyboard", async ({
+test("C7.3 C8.2 with nothing loaded the bar still offers Open structure, and a no-match palette filter can be cleared with the keyboard", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(
-    page.getByText("Drop a structure file here", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Open", exact: true }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Open structure", exact: true }),
+  ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Screenshot", exact: true }),
   ).toBeDisabled();
@@ -269,6 +271,26 @@ test("C7.3 C8.2 the empty canvas offers Open, and a no-match palette filter can 
   await expect(
     page.getByRole("option", { name: /File: Open structure/ }),
   ).toBeVisible();
+});
+
+test("C4.4 on a narrow screen the command palette opens just below the application bar", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await loadWater(page, baseURL);
+  const bar = page
+    .locator("header")
+    .filter({ has: page.getByRole("toolbar", { name: "File commands" }) });
+  await page.getByRole("combobox", { name: "Search commands" }).click();
+  const list = page.getByRole("listbox", { name: "Commands" });
+  await expect(list).toBeVisible();
+  const barBox = await bar.boundingBox();
+  const popupBox = await list.locator("..").boundingBox();
+  if (!barBox || !popupBox) throw Error("Missing bar or palette");
+  expect(Math.abs(popupBox.y - (barBox.y + barBox.height))).toBeLessThanOrEqual(
+    1,
+  );
 });
 
 test("C8.2 C9.3 the named 3D canvas follows the application bar in keyboard order and describes its frame", async ({
@@ -290,8 +312,8 @@ test("Frames 01 and 03 · C4.2 C5.1 the empty stage has no projection or step co
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("button", { name: "Open", exact: true }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Open structure", exact: true }),
+  ).toBeEnabled();
   await expect(page.getByLabel("Camera view", { exact: true })).toBeHidden();
   await expect(
     page.getByRole("button", { name: "Add source or modifier" }),

@@ -3,11 +3,11 @@ site_name = "MolVis Documentation"
 site_url = "https://docs.molcrafts.org/molvis/"
 site_description = "Interactive molecular visualization toolkit built with modern web technologies."
 site_author = "MolCrafts Team"
-repo_url = "https://github.com/molcrafts/molvis"
-repo_name = "molcrafts/molvis"
+repo_url = "https://github.com/MolCrafts/molvis"
+repo_name = "MolCrafts/molvis"
 docs_dir = "docs"
 site_dir = "site"
-copyright = "Copyright &copy; 2026 MolCrafts Team"
+copyright = "Copyright &copy; 2024-2026 MolCrafts"
 # Live-reload when the staged npm packages change (workspace links).
 # Formatters stage from node_modules/@molcrafts/*/dist only — never
 # monorepo-relative engine paths. The 3D custom elements live on
@@ -35,6 +35,7 @@ nav = [
     "tutorial/pipeline.md",
     "tutorial/trajectory.md",
     "tutorial/export.md",
+    "tutorial/sketch.md",
   ]},
   { "Interfaces" = [
     { "Web and TypeScript" = [
@@ -43,6 +44,7 @@ nav = [
       "interfaces/web/application.md",
       "interfaces/web/components.md",
       "interfaces/web/lifecycle.md",
+      "interfaces/web/mobile-pwa.md",
     ]},
     { "Python and Jupyter" = [
       "interfaces/python/index.md",
@@ -52,6 +54,7 @@ nav = [
       "interfaces/python/data.md",
       "interfaces/python/streaming.md",
       "interfaces/python/events.md",
+      "interfaces/python/modifiers.md",
       "interfaces/python/agents.md",
       "interfaces/python/video.md",
     ]},
@@ -72,6 +75,7 @@ nav = [
     "development/extending.md",
     "development/plugins.md",
     "development/headless-rendering.md",
+    "development/benchmarks.md",
     "development/frame-presentation-spec.md",
     "development/ovito-parity.md",
     "development/pca-tool.md",
@@ -98,7 +102,7 @@ enabled = true
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
-link = "https://github.com/molcrafts/molvis"
+link = "https://github.com/MolCrafts/molvis"
 
 # Declaring markdown_extensions replaces Zensical defaults — keep the standard
 # set, then add MolVis / MolPlot fences from the shared theme.

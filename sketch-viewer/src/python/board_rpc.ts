@@ -26,7 +26,7 @@ export type RpcBoard = Pick<
   | "selectedAtomIndices"
   | "deleteSelection"
   | "getMoleculeData"
-  | "loadMoleculeData"
+  | "loadTopology"
   | "getSketchDocument"
   | "loadSketchDocument"
   | "toSvg"
@@ -34,11 +34,6 @@ export type RpcBoard = Pick<
   | "fitToView"
   | "getState"
 >;
-
-/** Completes a topology with 2D coordinates (`MoleculeLayout`). */
-export interface TopologyPlacer {
-  place(topology: SketchTopology): MoleculeData;
-}
 
 /** One fragment template id and its category, as `fragment_templates` lists them. */
 export interface TemplateEntry {
@@ -73,7 +68,6 @@ export class SketchBoardRpc {
 
   constructor(
     private readonly board: RpcBoard,
-    private readonly placer: TopologyPlacer,
     private readonly templates: () => readonly TemplateEntry[],
   ) {
     this.handlers = new Map<string, Handler>([
@@ -199,7 +193,7 @@ export class SketchBoardRpc {
 
   /**
    * Replace the document. Atoms may omit `x`/`y`: then the whole molecule is
-   * laid out (`MoleculeLayout`). The view is fitted to the result.
+   * laid out (`SketchBoard.loadTopology`). The view is fitted to the result.
    */
   private load(p: Params): MoleculeData {
     const data = p.data;
@@ -214,8 +208,7 @@ export class SketchBoardRpc {
         "sketch.load needs data = {atoms: [...], bonds: [...]}",
       );
     }
-    const placed = this.placer.place(data as SketchTopology);
-    this.board.loadMoleculeData(placed);
+    this.board.loadTopology(data as SketchTopology);
     this.board.fitToView();
     return this.board.getMoleculeData();
   }

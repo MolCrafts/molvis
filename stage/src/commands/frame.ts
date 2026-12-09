@@ -1,12 +1,11 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import { materializeFrameFromScene } from "../scene_sync";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 /**
  * Command to create a new frame and set it as current.
  */
-@command("new_frame")
 export class NewFrameCommand extends Command<void> {
   private clear: boolean;
   private frameName?: string;
@@ -43,7 +42,6 @@ export class NewFrameCommand extends Command<void> {
  * Ownership passes to the caller, which must `free()` the frame once it has
  * serialized it.
  */
-@command("export_frame")
 export class ExportFrameCommand extends Command<{
   frame: Frame;
   atomIds: number[];

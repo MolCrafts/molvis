@@ -1,8 +1,10 @@
 /**
- * Fixed categorical coloring strategies (product theme ids `tab10` / `ovito`).
+ * Categorical coloring strategies and the registry of categorical themes
+ * (`view.set_theme`). Built-ins: `tab10` (a {@link CycleStrategy} over the
+ * Tableau 10 swatches) and `ovito` ({@link OvitoStrategy}); plugins add
+ * themes as a plain colour list through {@link registerCategoricalTheme}.
  *
- * These are stateless assignment algorithms, not generated palettes. Callers
- * construct them directly (`new Tab10Strategy()`) and map keys to uppercase
+ * Strategies are stateless assignment algorithms that map keys to uppercase
  * sRGB `#RRGGBB` hex.
  */
 import { normalizeElement } from "../system/elements";
@@ -55,28 +57,29 @@ export interface CategoricalColorStrategy {
   colorAt(key: string, numericId?: number): string;
 }
 
-function tab10At(numericId: number | undefined): string {
-  const id = Number.isInteger(numericId) ? Math.abs(numericId as number) : 0;
-  return TAB10_COLORS[id % TAB10_COLORS.length];
-}
-
 /**
- * @description Tableau 10 cycle. `colorForKeys` sorts unique keys with
- * {@link compareNaturalKeys} then walks the ten swatches; `colorAt` is the
- * ordinal primitive (`numericId % 10`) and ignores `key`.
+ * @description Cycle through a swatch list (Tableau 10 by default).
+ * `colorForKeys` sorts unique keys with {@link compareNaturalKeys} then walks
+ * the swatches; `colorAt` is the ordinal primitive (`numericId % n`) and
+ * ignores `key`.
  *
  * @example
  * ```ts
- * const theme = new Tab10Strategy();
+ * const theme = new CycleStrategy();
  * theme.colorForKeys(["opls_10", "opls_2", "opls_1"]).get("opls_1");
  * // "#4E79A7"
  * ```
  */
-export class Tab10Strategy implements CategoricalColorStrategy {
+export class CycleStrategy implements CategoricalColorStrategy {
+  /** @param colors - Uppercase `#RRGGBB` swatches, at least one. */
+  public constructor(
+    private readonly colors: readonly string[] = TAB10_COLORS,
+  ) {}
+
   /**
-   * @description Map each distinct key to a Tableau 10 swatch.
+   * @description Map each distinct key to a swatch.
    * @param keys - Category keys; order does not affect the mapping.
-   * @param _numericIds - Ignored; Tab10 is sort-order, not type-id.
+   * @param _numericIds - Ignored; the cycle is sort-order, not type-id.
    * @returns New `Map` of key → uppercase `#RRGGBB`.
    */
   public colorForKeys(
@@ -87,19 +90,20 @@ export class Tab10Strategy implements CategoricalColorStrategy {
     unique.sort(compareNaturalKeys);
     const out = new Map<string, string>();
     for (let i = 0; i < unique.length; i++) {
-      out.set(unique[i], TAB10_COLORS[i % TAB10_COLORS.length]);
+      out.set(unique[i], this.colors[i % this.colors.length]);
     }
     return out;
   }
 
   /**
-   * @description Tableau 10 colour at a numeric ordinal.
+   * @description Swatch at a numeric ordinal.
    * @param _key - Unused.
    * @param numericId - 0-based ordinal; defaults to 0. Negative values use abs.
    * @returns Uppercase `#RRGGBB`.
    */
   public colorAt(_key: string, numericId?: number): string {
-    return tab10At(numericId);
+    const id = Number.isInteger(numericId) ? Math.abs(numericId as number) : 0;
+    return this.colors[id % this.colors.length];
   }
 }
 
@@ -195,3 +199,93 @@ export class OvitoStrategy implements CategoricalColorStrategy {
     return undefined;
   }
 }
+
+/** A registered categorical theme's id: a built-in or a plugin's own. */
+export type CategoricalThemeId = string;
+
+/**
+ * A categorical theme as registered: a plain swatch list cycled in key order
+ * (plugin themes, `tab10`), or an assignment strategy of its own (`ovito`).
+ */
+export type CategoricalThemeDescriptor = {
+  readonly id: CategoricalThemeId;
+  readonly label: string;
+} & (
+  | { readonly colors: readonly string[] }
+  | { readonly strategy: CategoricalColorStrategy }
+);
+
+/** A registered categorical theme. */
+export interface CategoricalTheme {
+  readonly id: CategoricalThemeId;
+  readonly label: string;
+  readonly strategy: CategoricalColorStrategy;
+}
+
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
+const THEMES = new Map<CategoricalThemeId, CategoricalTheme>();
+
+function themeStrategy(
+  descriptor: CategoricalThemeDescriptor,
+): CategoricalColorStrategy {
+  if ("strategy" in descriptor) return descriptor.strategy;
+  const { colors } = descriptor;
+  if (!Array.isArray(colors) || colors.length === 0)
+    throw new Error(
+      `Categorical theme '${descriptor.id}' colors must be a non-empty list`,
+    );
+  for (const color of colors)
+    if (typeof color !== "string" || !HEX_COLOR.test(color))
+      throw new Error(
+        `Categorical theme '${descriptor.id}' colors must be #rrggbb; got ${JSON.stringify(color)}`,
+      );
+  return new CycleStrategy(colors.map((color) => color.toUpperCase()));
+}
+
+/**
+ * Add a categorical theme to the catalog `view.set_theme` and the View tab
+ * read. A second theme under one id is refused.
+ * @returns A disposer that removes this registration (a no-op once removed).
+ */
+export function registerCategoricalTheme(
+  descriptor: CategoricalThemeDescriptor,
+): () => void {
+  const { id, label } = descriptor;
+  if (typeof id !== "string" || id.trim() === "")
+    throw new Error("Categorical theme id must be a non-empty string");
+  if (typeof label !== "string")
+    throw new Error(`Categorical theme '${id}' label must be a string`);
+  if (THEMES.has(id))
+    throw new Error(`Categorical theme '${id}' is already registered`);
+  const theme: CategoricalTheme = Object.freeze({
+    id,
+    label,
+    strategy: themeStrategy(descriptor),
+  });
+  THEMES.set(id, theme);
+  return () => {
+    if (THEMES.get(id) === theme) THEMES.delete(id);
+  };
+}
+
+/** Every registered categorical theme, built-ins first. */
+export function listCategoricalThemes(): readonly CategoricalTheme[] {
+  return [...THEMES.values()];
+}
+
+/** The registered categorical theme `id`; throws naming the registered ids. */
+export function findCategoricalTheme(id: CategoricalThemeId): CategoricalTheme {
+  const theme = THEMES.get(id);
+  if (!theme)
+    throw new Error(
+      `Unknown categorical theme '${id}'; registered: ${[...THEMES.keys()].join(", ")}`,
+    );
+  return theme;
+}
+
+registerCategoricalTheme({ id: "tab10", label: "Tab10", colors: TAB10_COLORS });
+registerCategoricalTheme({
+  id: "ovito",
+  label: "OVITO",
+  strategy: new OvitoStrategy(),
+});

@@ -13,7 +13,16 @@
  */
 
 import { installWorkloadHandler } from "@molcrafts/molvis-core/workload";
+import { buildMolecularSurface } from "../algo/surface/molecular_surface_build";
 import { runAnalysisJob } from "../analysis/job_runner";
+import {
+  atomInstanceTransfer,
+  fillAtomInstances,
+} from "../artist/atom_instances";
+import {
+  bondInstanceTransfer,
+  fillBondInstances,
+} from "../artist/bond_instances";
 import { runOptimizeJob } from "../optimize/job_runner";
 import { optimizeResultTransferList } from "../optimize/protocol";
 import type { ComputeJob, ComputeProgress, ComputeResult } from "./protocol";
@@ -81,6 +90,36 @@ export function installComputeWorker(): void {
         // the payload is structured-cloned, i.e. copied once (RDF series are
         // `nBins` floats; the MSD series is `nAtoms` floats per frame).
         return { result: { kind: "analysis", result } };
+      }
+
+      if (job.kind === "surface") {
+        // One WASM call per stage, so a cancel lands between jobs, not
+        // inside one: the host stops waiting the moment it fires.
+        // Copied, not transferred: a mesh array that views WASM memory
+        // would detach the worker's whole heap.
+        return {
+          result: {
+            kind: "surface",
+            result: buildMolecularSurface(job.payload),
+          },
+        };
+      }
+
+      if (job.kind === "atom-instances") {
+        // Fresh arrays the worker owns: transferred, never copied.
+        const result = fillAtomInstances(job.payload);
+        return {
+          result: { kind: "atom-instances", result },
+          transfer: atomInstanceTransfer(result),
+        };
+      }
+
+      if (job.kind === "bond-instances") {
+        const result = fillBondInstances(job.payload);
+        return {
+          result: { kind: "bond-instances", result },
+          transfer: bondInstanceTransfer(result),
+        };
       }
 
       throw new Error(

@@ -17,7 +17,7 @@ import {
   Tooltip,
   tokens,
 } from "@fluentui/react-components";
-import { DismissRegular } from "@fluentui/react-icons";
+import { DismissRegular, StopRegular } from "@fluentui/react-icons";
 import {
   DataSource,
   DrawBoxModifier,
@@ -55,10 +55,6 @@ const useStyles = makeStyles({
     minWidth: "0px",
     flex: "1",
     flexDirection: "column",
-  },
-  empty: {
-    paddingInline: tokens.spacingHorizontalS,
-    color: tokens.colorNeutralForeground2,
   },
   scrollArea: {
     overflow: "auto",
@@ -406,7 +402,9 @@ export function PipelineList({
     void runPipelineOperation(async () => {
       await app.addDataSource(source);
       source.connect(() => {
-        void app.applyPipeline({ fullRebuild: false });
+        void app.applyPipeline({ fullRebuild: false }).catch((error) => {
+          console.error("[pipeline] stream frame failed", error);
+        });
       });
     }, STREAM_CONNECT_COPY);
   };
@@ -421,6 +419,18 @@ export function PipelineList({
         <div className={styles.column2}>
           <header className={styles.row}>
             <Caption1Strong as="h3">Pipeline</Caption1Strong>
+            {pipelineOperationRunning && app && (
+              // Stays enabled while the rest is busy: it is how a long
+              // compute (a molecular surface) is stopped.
+              <Tooltip content="Stop computing" relationship="label">
+                <Button
+                  appearance="subtle"
+                  size="small"
+                  icon={<StopRegular />}
+                  onClick={() => app.modifierPipeline.cancel()}
+                />
+              </Tooltip>
+            )}
             {hasSources && (
               <PipelineAddMenu
                 busy={pipelineOperationRunning}
@@ -438,9 +448,7 @@ export function PipelineList({
             onReorder={onReorder}
             items={flatNodes.map((n) => n.entry.id)}
           >
-            {flatNodes.length === 0 ? (
-              <p className={styles.empty}>No structure</p>
-            ) : (
+            {flatNodes.length === 0 ? null : (
               <div className={styles.surface}>
                 {flatNodes.map((node, index) => {
                   const meta = siblingMeta.get(node.entry.id);

@@ -1,5 +1,5 @@
 import type { MolvisApp } from "../app";
-import { Command, command } from "./base";
+import { Command } from "./base";
 
 /** Arguments for {@link CameraAnimateCommand}. */
 export interface CameraAnimateArgs {
@@ -21,7 +21,6 @@ const DEFAULT_DURATION = 8;
  * `this` and the command never enters the undo history. Stopping the preview
  * is a separate view action, not an undo.
  */
-@command("animate_camera")
 export class CameraAnimateCommand extends Command<void> {
   private readonly args: CameraAnimateArgs;
 

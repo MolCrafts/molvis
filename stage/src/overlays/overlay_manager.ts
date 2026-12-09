@@ -15,6 +15,7 @@ import type { Overlay, OverlayEventMap } from "./types";
  */
 export class OverlayManager extends EventEmitter<OverlayEventMap> {
   private _overlays = new Map<string, Overlay>();
+  private readonly _derived = new Set<string>();
   private _scene: Scene;
   private _labelTexture: AdvancedDynamicTexture | null = null;
 
@@ -40,8 +41,13 @@ export class OverlayManager extends EventEmitter<OverlayEventMap> {
 
   // ── CRUD ───────────────────────────────────────────────────────────────────
 
-  add<T extends Overlay>(overlay: T): T {
+  /**
+   * Add `overlay`. `derived`: drawn by something that rebuilds it (a
+   * modifier from its pipeline), so a saved project leaves it out.
+   */
+  add<T extends Overlay>(overlay: T, options?: { derived?: boolean }): T {
     this._overlays.set(overlay.id, overlay);
+    if (options?.derived) this._derived.add(overlay.id);
     this.emit("overlay-added", { overlay });
     return overlay;
   }
@@ -51,7 +57,13 @@ export class OverlayManager extends EventEmitter<OverlayEventMap> {
     if (!overlay) return;
     overlay.dispose();
     this._overlays.delete(id);
+    this._derived.delete(id);
     this.emit("overlay-removed", { id });
+  }
+
+  /** The overlays a project saves: every one not added as derived. */
+  persistent(): readonly Overlay[] {
+    return this.list().filter((o) => !this._derived.has(o.id));
   }
 
   get(id: string): Overlay | undefined {
@@ -105,6 +117,7 @@ export class OverlayManager extends EventEmitter<OverlayEventMap> {
       overlay.dispose();
     }
     this._overlays.clear();
+    this._derived.clear();
   }
 
   dispose(): void {

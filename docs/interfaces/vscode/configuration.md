@@ -53,9 +53,19 @@ Unknown forward-compatible fields are allowed.
 
 ## `molvis.plugins`
 
-**Reserved.** Quick look and the Page now run the same shell, so the plugin
-runtime is present — but no surface passes this setting to it yet. Kept so
-wiring it later needs no schema break.
+Plugin sources every page panel — the Page, Quick look and the molecular
+custom editors — loads, beside the plugins installed from the page's
+Settings:
+
+```json
+"molvis.plugins": ["MolCrafts/molvis-plugins-official@v0.5.0"]
+```
+
+Each entry is `owner/repo` (the latest GitHub Release), `owner/repo@tag`, or
+an `https://` URL for a locally served build — the same sources the web page
+takes as `?plugins=` and Python as `Molvis(plugins=[…])`. A plugin whose
+manifest `molvis` range excludes this MolVis version is refused, with the
+reason in its Settings row. The list is read when a panel opens or reloads.
 
 ## Apply changes
 

@@ -2,6 +2,7 @@ import { toDomainUint } from "@molcrafts/molvis-core";
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import { DrawRibbonModifier } from "../../src/pipeline/draw_ribbon";
+import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
 
 /** Minimal `PipelineContext` for unit tests. The merged
@@ -11,16 +12,14 @@ import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
 function testContext(): PipelineContext {
   const stubApp = {
     artist: { drawRibbon: () => {} },
-  } as unknown as PipelineContext["app"];
+  } as unknown as PipelineContext["object"];
   return {
-    selectionSet: new Map(),
     currentSelection: SelectionMask.all(0),
-    selectedBondIds: [],
-    suppressHighlight: false,
     postRenderEffects: [],
-    selectionCache: new Map(),
-    surfaces: new Map(),
-    app: stubApp,
+    outputs: new PipelineOutputs(),
+    signal: new AbortController().signal,
+    upstreamAt: () => Promise.reject(new Error("no upstream")),
+    object: stubApp,
     changeKind: "full",
   };
 }
@@ -147,6 +146,29 @@ describe("DrawRibbonModifier.apply", () => {
     expect(oX[1]).toBe(6);
     expect(oX[2]).toBe(11);
     expect([...ss]).toEqual(["coil", "coil", "coil"]);
+  });
+
+  it("keeps an insertion-code residue as its own trace point", () => {
+    const frame = pdbShapedFrame(
+      { x: [0, 1, 4, 5, 8, 9], y: [0, 0, 0, 0, 0, 0], z: [0, 0, 0, 0, 0, 0] },
+      {
+        name: ["N", "CA", "N", "CA", "N", "CA"],
+        res_name: ["SER", "SER", "GLY", "GLY", "ALA", "ALA"],
+        res_id: [27, 27, 27, 27, 28, 28],
+        chain: ["A", "A", "A", "A", "A", "A"],
+      },
+    );
+    frame.get("atoms").set("icode", ["", "", "A", "A", "", ""]);
+    const out = new DrawRibbonModifier().apply(frame, testContext());
+    const residues = out.get("residues");
+    expect([...(residues.copy("res_name") as string[])]).toEqual([
+      "SER",
+      "GLY",
+      "ALA",
+    ]);
+    expect(Array.from(residues.copy("ca_x") as Float64Array)).toEqual([
+      1, 5, 9,
+    ]);
   });
 
   it("drops residues that lack a CA atom", () => {
@@ -312,18 +334,13 @@ describe("DrawRibbonModifier product name and SS colors", () => {
     expect(new DrawRibbonModifier().name).toBe("Cartoon");
   });
 
-  it("defaults SS colors to PyMOL-like hex and includes them in the cache key", () => {
+  it("defaults SS colors to PyMOL-like hex and accepts a new helix color", () => {
     const mod = new DrawRibbonModifier();
     expect([...mod.helixColor]).toEqual([229 / 255, 83 / 255, 61 / 255]);
     expect([...mod.sheetColor]).toEqual([240 / 255, 196 / 255, 25 / 255]);
     expect([...mod.coilColor]).toEqual([125 / 255, 206 / 255, 122 / 255]);
-    const key = mod.getCacheKey();
-    expect(key).toContain("hx=#E5533D");
-    expect(key).toContain("sx=#F0C419");
-    expect(key).toContain("cx=#7DCE7A");
     mod.setHelixColor("#112233");
-    expect(mod.getCacheKey()).not.toBe(key);
-    expect(mod.getCacheKey()).toContain("hx=#112233");
+    expect([...mod.helixColor]).toEqual([0x11 / 255, 0x22 / 255, 0x33 / 255]);
   });
 
   it("accepts display RGB and rejects bad hex", () => {

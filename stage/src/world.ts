@@ -8,7 +8,6 @@ import {
   FxaaPostProcess,
   HemisphericLight,
   Scene,
-  SSAO2RenderingPipeline,
   Tools,
   Vector3,
 } from "@babylonjs/core";
@@ -28,12 +27,12 @@ import {
 import { computeObb } from "./camera/obb";
 import { AxisHelper } from "./gizmo/axis_helper";
 import { GridGround } from "./grid";
-import { Highlighter } from "./highlighter";
 import { shouldDrawBox } from "./io/box_presence";
 import type { ModeManager } from "./mode";
 import { Picker } from "./picker";
+import { OcclusionRenderer } from "./render/occlusion";
+import { OcclusionPass } from "./render/occlusion_pass";
 import { SceneIndex } from "./scene_index";
-import { SelectionManager } from "./selection_manager";
 import { TargetIndicator } from "./target_indicator";
 import { logger } from "./utils/logger";
 import { ViewportSettings } from "./viewport_settings";
@@ -57,7 +56,10 @@ export class World {
   private _camera: ArcRotateCamera;
   private _canvas: HTMLCanvasElement | null = null;
   private _fxaa?: FxaaPostProcess;
-  private _ssao?: SSAO2RenderingPipeline;
+  /** Ambient occlusion and shadows of the impostors (shared with captures). */
+  private _occlusion?: OcclusionRenderer;
+  /** Their progressive accumulation on the viewport (Settings → Effects). */
+  private _occlusionPass?: OcclusionPass;
   /** Depth-of-field pipeline (Settings → Graphics). Off by default. */
   private _dof?: DefaultRenderingPipeline;
   private _modeManager?: ModeManager;
@@ -85,8 +87,6 @@ export class World {
 
   // New unified selection system
   public sceneIndex: SceneIndex;
-  public selectionManager: SelectionManager;
-  public highlighter: Highlighter;
   public picker: Picker;
 
   private renderOrientation = false;
@@ -185,12 +185,7 @@ export class World {
     dirLight.intensity = 0.48;
     dirLight.specular = new Color3(0.6, 0.6, 0.6);
     this.sceneIndex = new SceneIndex();
-    this.selectionManager = new SelectionManager(this.sceneIndex);
-    this.highlighter = new Highlighter(app, scene);
-    this.picker = new Picker(app, scene);
-    this.selectionManager.on("selection-change", (state) =>
-      this.highlighter.highlightSelection(state),
-    );
+    this.picker = new Picker(() => app.objects.objects, scene);
 
     this._scene = scene;
     this._camera = camera;
@@ -450,6 +445,8 @@ export class World {
     this.camera.detachControl();
     this.releaseOrientation();
     this.axisHelper?.dispose();
+    this._occlusionPass?.dispose();
+    this._occlusion?.dispose();
     this._scene.dispose();
   }
 
@@ -483,36 +480,38 @@ export class World {
     }
   }
 
+  /**
+   * The occlusion renderer over this world's objects, created on first use.
+   * Captures draw their own samples with it.
+   */
+  public occlusionRenderer(): OcclusionRenderer {
+    this._occlusion ??= new OcclusionRenderer(
+      this._scene,
+      () => this._app.objects.objects,
+      this._app,
+    );
+    return this._occlusion;
+  }
+
   public applyEffectsSettings(
-    config: Pick<import("./settings").EffectsSettings, "ssao" | "dof">,
+    config: Pick<
+      import("./settings").EffectsSettings,
+      "ssao" | "shadows" | "dof"
+    >,
   ) {
-    // 3. SSAO2 (screen-space ambient occlusion)
-    if (config.ssao) {
-      if (!this._ssao) {
-        try {
-          const ssao = new SSAO2RenderingPipeline(
-            "molvis_ssao2",
-            this._scene,
-            { ssaoRatio: 0.5, blurRatio: 0.5 },
-            [this._camera],
-          );
-          ssao.radius = 2.0;
-          ssao.totalStrength = 1.2;
-          ssao.base = 0.4;
-          ssao.expensiveBlur = true;
-          ssao.samples = 16;
-          this._ssao = ssao;
-        } catch (err) {
-          throw new Error("SSAO2 is unavailable", { cause: err });
-        }
-      }
-    } else if (this._ssao) {
-      this._scene.postProcessRenderPipelineManager.detachCamerasFromRenderPipeline(
-        "molvis_ssao2",
-        [this._camera],
-      );
-      this._ssao.dispose();
-      this._ssao = undefined;
+    // 3. Ambient occlusion and soft shadows, refined over still frames.
+    const terms = { ao: config.ssao, shadows: config.shadows };
+    if (terms.ao || terms.shadows) {
+      if (this._occlusionPass) this._occlusionPass.setTerms(terms);
+      else
+        this._occlusionPass = new OcclusionPass(
+          this._camera,
+          this.occlusionRenderer(),
+          terms,
+        );
+    } else if (this._occlusionPass) {
+      this._occlusionPass.dispose();
+      this._occlusionPass = undefined;
     }
 
     // 4. Depth of field — focus plane tracks camera radius (orbit target).

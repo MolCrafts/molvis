@@ -49,6 +49,7 @@ export function bootstrapPage(
 
   const mounted = mountMolvisApp(container, {
     surface: boot.surface ?? "full",
+    plugins: boot.plugins,
     // A drag from the Explorer carries workspace URIs and no `File`; only the
     // host can read those, so it claims the drop. Without this, migrating a
     // panel to this bundle silently loses Explorer drag-and-drop.

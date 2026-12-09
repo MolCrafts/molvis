@@ -2,7 +2,9 @@ import { toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { matchBondEndpointColumns } from "../io/formats";
 import { DType } from "../utils/dtype";
+import { idColumnRowMap } from "./atom_identity";
 import { BaseModifier, ModifierCapability } from "./modifier";
+import type { ModifierSchema } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 /**
@@ -33,6 +35,8 @@ export interface BondColumnMapping {
  * `atomi`/`atomj` passes through untouched, so re-runs never shift twice.
  */
 export class BondColumnRemapModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "bond-column-remap";
   static readonly NAME = "Bond Column Remap";
 
   private _mapping: BondColumnMapping;
@@ -46,16 +50,46 @@ export class BondColumnRemapModifier extends BaseModifier {
     this._mapping = mapping ?? { atomiSource: "", atomjSource: "", offset: 0 };
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      mapping: {
+        kind: "record",
+        label: "Mapping",
+        description: "Bond columns holding the endpoint atom ids",
+        fields: {
+          atomiSource: {
+            kind: "string",
+            label: "First atom column",
+            default: "",
+          },
+          atomjSource: {
+            kind: "string",
+            label: "Second atom column",
+            default: "",
+          },
+          offset: {
+            kind: "number",
+            label: "Offset",
+            description:
+              "Added to the ids to give rows when the atoms have no id column",
+            default: 0,
+            integer: true,
+          },
+        },
+      },
+    },
+    io: {
+      reads: ["bonds.*", "atoms.id"],
+      writes: ["bonds.atomi", "bonds.atomj"],
+      produces: [],
+    },
+  };
+
   get mapping(): BondColumnMapping {
     return this._mapping;
   }
   set mapping(value: BondColumnMapping) {
     this._mapping = value;
-  }
-
-  getCacheKey(): string {
-    const m = this._mapping;
-    return `${super.getCacheKey()}:${m.atomiSource}>atomi:${m.atomjSource}>atomj:${m.offset}`;
   }
 
   apply(input: Frame, _ctx: PipelineContext): Frame {
@@ -74,7 +108,7 @@ export class BondColumnRemapModifier extends BaseModifier {
 
     const atoms = input.has("atoms") ? input.get("atoms") : undefined;
     const idMap =
-      atoms !== undefined && atoms.nRows > 0 ? buildAtomIdMap(atoms) : null;
+      atoms !== undefined && atoms.nRows > 0 ? idColumnRowMap(atoms) : null;
 
     const ai =
       idMap !== null
@@ -137,20 +171,6 @@ function applyOffset(raw: BigUint64Array, offset: number): BigUint64Array {
   const delta = BigInt(offset);
   for (let k = 0; k < raw.length; k++) out[k] = raw[k] + delta;
   return out;
-}
-
-function buildAtomIdMap(
-  atomsBlock: import("@molcrafts/molvis-core/molrs").Block,
-): Map<number, number> | null {
-  // molrs pins the canonical "id" column to domain uint / u64
-  // (Block::insert refuses any other dtype under that key).
-  if (!atomsBlock.has("id") || atomsBlock.dtype("id") !== DType.Uint)
-    return null;
-  const ids = atomsBlock.copy("id") as BigUint64Array;
-  if (!ids) return null;
-  const map = new Map<number, number>();
-  for (let r = 0; r < ids.length; r++) map.set(toRowIndex(ids[r]), r);
-  return map;
 }
 
 function readNumericColumnAsU32(

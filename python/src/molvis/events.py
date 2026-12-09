@@ -67,6 +67,8 @@ class ViewerState:
     mode: str = "view"
     frame_index: int = 0
     total_frames: int = 0
+    can_undo: bool = False
+    can_redo: bool = False
 
 
 # ----------------------------------------------------------------------
@@ -229,6 +231,11 @@ class EventBus:
             total = params.get("total")
             if isinstance(total, int):
                 self._state.total_frames = total
+            return
+
+        if name == "history_changed":
+            self._state.can_undo = bool(params.get("can_undo"))
+            self._state.can_redo = bool(params.get("can_redo"))
             return
 
     # Pass-through for tests and snapshot refresh.

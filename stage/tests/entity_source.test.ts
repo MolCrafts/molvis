@@ -5,7 +5,7 @@ import { toDomainUint } from "@molcrafts/molvis-core";
 import { AtomSource, BondSource } from "../src/entity_source";
 import { BOND_TYPE_AROMATIC, BOND_TYPE_SINGLE } from "../src/utils/bond_order";
 
-/** Two atoms at (0,0,0) and (1,2,3); one bond 1→0. PerceiveBonds writes only atomi/atomj. */
+/** Two atoms at (0,0,0) and (1,2,3); one bond 1→0. Bond perception writes only atomi/atomj. */
 function diatomicFrame(bondType?: number, bondNumber?: number): Frame {
   const frame = new Frame();
   const atoms = new Block();

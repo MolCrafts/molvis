@@ -11,18 +11,7 @@ import { EventForwarder } from "./event_forwarder";
 import { WebSocketBridge } from "./ws_bridge";
 
 export { EventForwarder } from "./event_forwarder";
-export {
-  isRpcMethodName,
-  listRpcMethods,
-  RPC_METHODS,
-  type RpcMethodName,
-} from "./rpc/catalog";
-export {
-  BinaryResult,
-  listRpcExtensionHandlers,
-  RPCRouter,
-  registerRpcExtensionHandler,
-} from "./rpc/router";
+export { RPCRouter } from "./rpc/router";
 // The molecular payload codec, re-exported so page plugins registering their
 // own RPC methods decode Frames the same way the built-in handlers do instead
 // of hand-rolling it. Shapes live in `@molcrafts/molvis-core/wire`.
@@ -90,10 +79,18 @@ export function attachWebSocketBridge(
       // operator can act on lives in one list; a live resource does not
       // belong in a settings dialog.
       app.modifierPipeline.setSession(
-        new Session("session", opts.wsUrl, () => {
-          forwarder.stop();
-          bridge.disconnect();
-        }),
+        new Session(
+          "session",
+          opts.wsUrl,
+          () => {
+            forwarder.stop();
+            bridge.disconnect();
+          },
+          {
+            call: (method, params, buffers, options) =>
+              bridge.call(method, params, buffers, options),
+          },
+        ),
       );
       opts.onConnected?.();
       // Ask the controller for whatever it last pushed — the reply

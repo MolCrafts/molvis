@@ -1,4 +1,3 @@
-import { arrayMove } from "@dnd-kit/sortable";
 import {
   CenterOfMassModifier,
   ClusterModifier,
@@ -107,6 +106,14 @@ const REORDER_COPY = {
   error: "Could not reorder the pipeline",
 };
 
+/** Remove modifier `id` (and its children) as one undo step. */
+function removeStep(app: Molvis, id: string): Promise<void> {
+  return app.editPipeline(async (pipeline) => {
+    pipeline.removeEntry(id);
+    await app.applyPipeline({ fullRebuild: true });
+  });
+}
+
 export function usePipelineTabState(app: Molvis | null): PipelineState {
   const { run, running: pipelineRunning } = usePipelineOperation();
   const leftShell = useLeftShellOptional();
@@ -196,6 +203,7 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
     pipeline.on(PipelineEvents.MODIFIER_SCOPE_CHANGED, refreshModifiers);
     pipeline.on(PipelineEvents.MODIFIER_OWNER_CHANGED, refreshModifiers);
     pipeline.on(PipelineEvents.PIPELINE_CLEARED, refreshModifiers);
+    pipeline.on(PipelineEvents.LAYOUT_RESTORED, refreshModifiers);
 
     return () => {
       pipeline.off(PipelineEvents.ENTRY_ADDED, refreshModifiers);
@@ -204,6 +212,7 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       pipeline.off(PipelineEvents.MODIFIER_SCOPE_CHANGED, refreshModifiers);
       pipeline.off(PipelineEvents.MODIFIER_OWNER_CHANGED, refreshModifiers);
       pipeline.off(PipelineEvents.PIPELINE_CLEARED, refreshModifiers);
+      pipeline.off(PipelineEvents.LAYOUT_RESTORED, refreshModifiers);
     };
   }, [app, refreshModifiers]);
 
@@ -348,14 +357,19 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
         }
       }
 
-      pipeline.addModifier(modifier);
-      // New selection producers become active so the result lights up.
-      if (isSelectionProducer(modifier)) {
-        app.activateSelection(modifier.id);
-      }
+      // One undo step. The edit runs synchronously up to its first await,
+      // so the step is in the list when it is selected below.
+      const added = app.editPipeline(async (pipeline) => {
+        pipeline.addModifier(modifier);
+        // New selection producers become active so the result lights up.
+        if (isSelectionProducer(modifier)) {
+          app.activateSelection(modifier.id);
+        }
+        await app.applyPipeline({ fullRebuild: true });
+      });
       setSelectedId(modifier.id);
       // setSelectedId already opens left config when applicable
-      void run(() => app.applyPipeline({ fullRebuild: true }), ADD_COPY);
+      void run(() => added, ADD_COPY);
     },
     [app, pipelineRunning, run, setSelectedId],
   );
@@ -381,8 +395,7 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       if (mod instanceof DataSource) {
         void run(() => app.removeDataSource(id), REMOVE_COPY);
       } else {
-        app.modifierPipeline.removeEntry(id);
-        void run(() => app.applyPipeline({ fullRebuild: true }), REMOVE_COPY);
+        void run(() => removeStep(app, id), REMOVE_COPY);
       }
       setSelectedIdState((prev) => (prev === id ? null : prev));
     },
@@ -397,8 +410,7 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
     if (target instanceof DataSource) {
       void run(() => app.removeDataSource(target.id), REMOVE_COPY);
     } else {
-      app.modifierPipeline.removeEntry(target.id);
-      void run(() => app.applyPipeline({ fullRebuild: true }), REMOVE_COPY);
+      void run(() => removeStep(app, target.id), REMOVE_COPY);
     }
     setSelectedId(null);
     setPendingDelete(null);
@@ -444,9 +456,18 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       const overIsSource = overModifier instanceof DataSource;
       if (activeIsSource !== overIsSource) return;
 
-      setEntries((current) => arrayMove(current, oldIndex, newIndex));
-      app.modifierPipeline.reorderEntry(fromId, newIndex);
-      void run(() => app.applyPipeline({ fullRebuild: true }), REORDER_COPY);
+      // The pipeline may refuse the move (a periodic-cell step dragged past
+      // the step that ends the cell). An accepted move emits ENTRY_REORDERED,
+      // which reloads the list in the pipeline's order; moving it here too
+      // would move it twice, i.e. back.
+      void run(
+        () =>
+          app.editPipeline(async (pipeline) => {
+            if (!pipeline.reorderEntry(fromId, newIndex)) return false;
+            await app.applyPipeline({ fullRebuild: true });
+          }),
+        REORDER_COPY,
+      );
     },
     [app, entries, pipelineRunning, run],
   );

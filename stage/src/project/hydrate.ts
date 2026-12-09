@@ -1,159 +1,92 @@
 /**
- * Rebuild a scene from a {@link MolvisProject}: DataSources first, then
- * non-DS modifiers from the registry, then view state.
+ * Rebuild a scene from a project document: every object's sources and
+ * modifiers, selections and layers, then the view.
  */
 
 import { Vector3 } from "@babylonjs/core";
-import { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
-import { setCameraPose } from "../camera/control";
-import {
-  type DataSource,
-  FileDataSource,
-  MemoryDataSource,
-} from "../pipeline/data_source";
-import { DrawSurfaceModifier } from "../pipeline/draw_surface";
+import { setCameraPose, setCameraProjection } from "../camera/control";
 import { bootstrapEmptyPipeline } from "../pipeline/empty_scene";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
-import { Trajectory } from "../system/trajectory";
-import { carriesProjectParams } from "./params";
-import { portableToFrame } from "./portable_frame";
-import { isMolvisProject } from "./serialize";
-import type { ProjectPipelineEntry } from "./types";
-import { ProjectView } from "./view";
+import { upgradeProject } from "./migrate";
+import { prepareObject } from "./object_state";
+import { restoreOverlays } from "./overlay_state";
+import { restoreProjectStates } from "./plugin_state";
+import { readReferencedSources, type SourceReader } from "./source_reference";
 
-function factoryByRegistryName(typeName: string) {
-  ModifierRegistry.initialize();
-  const entry = ModifierRegistry.getAvailableModifiers().find(
-    (e) => e.name === typeName,
-  );
-  return entry?.factory;
+export interface HydrateOptions {
+  /**
+   * Reads the sources saved by a `path` reference (a URL is fetched);
+   * without one, such a project cannot load.
+   */
+  readSource?: SourceReader;
 }
 
 /**
- * Replace the current scene with a project document.
- *
- * Clears the pipeline, rebuilds every DataSource from embedded frames
- * (MemoryDataSource / FileDataSource trajectory — **sole molecular truth**),
- * re-adds known modifiers by registry name, then restores camera / style.
+ * Replace the current scene with a project document. The whole document is
+ * upgraded, built and checked first; a file that fails leaves the scene as
+ * it was.
  */
 export async function hydrateProject(
   app: MolvisApp,
-  project: unknown,
+  document: unknown,
+  options?: HydrateOptions,
 ): Promise<void> {
-  if (!isMolvisProject(project)) {
-    throw new Error("hydrateProject: invalid molvis.project document");
+  ModifierRegistry.initialize();
+  const project = upgradeProject(document);
+  const read = await readReferencedSources(
+    project.objects.flatMap((object) => object.pipeline),
+    options?.readSource,
+  );
+  const prepared = [];
+  for (const object of project.objects) {
+    prepared.push(await prepareObject(object, read));
   }
+  const { view, settings } = project;
 
-  const view = new ProjectView(project.view, project.version === 1);
-  // Prepare data before replacing the current scene, including invalid frame payloads.
-  const preparedSources = project.pipeline
-    .filter((entry) => entry.type === "DataSource")
-    .map((entry) => ({ entry, ds: materializeDataSource(entry) }));
-
+  for (const object of app.objects.objects) {
+    if (object !== app.primary) app.objects.remove(object.id);
+  }
   bootstrapEmptyPipeline(app.system, app.modifierPipeline);
   app.styleManager.setRepresentation(view.representation);
   app.styleManager.setMaterial("atom", view.materials.atom);
   app.styleManager.setMaterial("bond", view.materials.bond);
   app.styleManager.setCategoricalTheme(view.coloring.categoricalTheme);
   app.styleManager.setBondColorMode(view.coloring.bondColorMode);
+  // Projects saved before these were kept get the defaults, not whatever
+  // the previous scene left behind.
+  app.styleManager.setElementPalette(view.coloring.elementPalette ?? "ovito");
+  app.styleManager.setElementColors(view.coloring.elementColors ?? {}, true);
   app.styleManager.setShowBox(view.showBox);
   app.settings.setLighting(view.lighting);
   app.settings.setEffects(view.effects);
+  app.settings.setGrid(settings.grid);
   app.setBackgroundColor(view.background);
   app.world.camera.upVector = new Vector3(...view.camera.up);
   setCameraPose(app.world.camera, view.camera);
+  // After the pose: the orthographic box is sized from the restored radius.
+  setCameraProjection(app, view.projection ?? "perspective");
 
-  const idMap = new Map<string, string>();
-  const dsEntries = project.pipeline.filter((e) => e.type === "DataSource");
-  const otherEntries = project.pipeline.filter((e) => e.type !== "DataSource");
-
-  if (dsEntries.length === 0) {
-    // Empty project → empty pipeline (user opens a Source).
-  } else {
-    let first = true;
-    for (const { entry, ds } of preparedSources) {
-      if (first) {
-        app.system.trajectory = ds.trajectory;
-        app.modifierPipeline.addSource(ds);
-        first = false;
-      } else {
-        await app.addDataSource(ds);
-      }
-      idMap.set(entry.id, ds.id);
-    }
+  const [primary, ...others] = prepared;
+  await primary.restoreInto(app.primary);
+  for (const object of others) {
+    const created = app.objects.create(object.saved.name);
+    await object.restoreInto(created);
+    await created.render();
   }
-
-  for (const entry of otherEntries) {
-    const factory = factoryByRegistryName(entry.type);
-    if (!factory) {
-      console.warn(
-        `[molvis.project] no factory for modifier "${entry.type}" — skipping`,
-      );
-      continue;
-    }
-    const mod = factory();
-    mod.enabled = entry.enabled;
-    if (
-      typeof entry.params?.highlightColor === "string" &&
-      /^#[0-9a-fA-F]{6}$/.test(entry.params.highlightColor)
-    ) {
-      mod.highlightColor = entry.params.highlightColor;
-    }
-    if (carriesProjectParams(mod) && entry.params) {
-      mod.fromProjectParams(entry.params);
-    }
-    if (entry.selection_scope_id) {
-      mod.selectionScopeId =
-        idMap.get(entry.selection_scope_id) ?? entry.selection_scope_id;
-    }
-    if (entry.source_owner_id) {
-      mod.sourceOwnerId =
-        idMap.get(entry.source_owner_id) ?? entry.source_owner_id;
-    }
-    // The saved pipeline already contains each producer's Draw surface, so
-    // pairing here would add a second one on every load.
-    if (mod instanceof DrawSurfaceModifier && mod.producerId) {
-      mod.producerId = idMap.get(mod.producerId) ?? mod.producerId;
-    }
-    app.modifierPipeline.addModifier(mod, { attachDraw: false });
-    idMap.set(entry.id, mod.id);
-  }
-
   await app.applyPipeline({ fullRebuild: true });
+  // After the draw: marks resolve their atoms against the restored scene.
+  restoreOverlays(app, project.overlays);
+  const box = app.system.frame.box;
+  try {
+    app.measurements.restore(project.measurements, box);
+  } finally {
+    box?.free();
+  }
+  await restoreProjectStates(project.plugins);
 
   app.events.emit("representation-change", view.representation);
   app.events.emit("material-change", view.materials);
   app.events.emit("coloring-change", undefined);
   app.world.renderOnce();
-}
-
-function materializeDataSource(entry: ProjectPipelineEntry): DataSource {
-  const payload = entry.dataSource;
-  if (!payload || payload.frames.length === 0) {
-    return new MemoryDataSource(new Frame(), {
-      filename: payload?.filename ?? "Empty Scene",
-      sourceType: payload?.sourceType ?? "empty",
-      contributedBlocks: payload?.contributedBlocks,
-    });
-  }
-
-  const frames = payload.frames.map((pf, i) =>
-    portableToFrame(pf, `project.dataSource[${entry.id}].frames[${i}]`),
-  );
-
-  if (payload.typeName === "FileDataSource" || frames.length > 1) {
-    const traj = new Trajectory(frames);
-    return new FileDataSource(traj, {
-      filename: payload.filename || "trajectory",
-      sourceType: payload.sourceType === "file" ? "file" : "backend",
-      contributedBlocks: payload.contributedBlocks,
-    });
-  }
-
-  return new MemoryDataSource(frames[0], {
-    filename: payload.filename || "Scene",
-    sourceType: payload.sourceType === "empty" ? "backend" : payload.sourceType,
-    contributedBlocks: payload.contributedBlocks,
-  });
 }

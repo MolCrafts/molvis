@@ -203,3 +203,5 @@ umbrella/src/**/*.js
 **/.rsdoctor/
 
 /page/test-results/
+/stage-viewer/bench/results/
+/stage-viewer/test-results/

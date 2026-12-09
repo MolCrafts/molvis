@@ -2,9 +2,9 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { SelectTypeModifier } from "../../src/modifiers/SelectTypeModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function hchFrame(): Frame {
   const frame = new Frame();
@@ -18,7 +18,7 @@ function hchFrame(): Frame {
 }
 
 describe("SelectTypeModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("rejects an element query without species before replacing selection", () => {
     const frame = new Frame();
@@ -30,7 +30,7 @@ describe("SelectTypeModifier", () => {
       mod.elements = ["O"];
       expect(() => mod.apply(frame, context)).toThrow(/species/);
       expect(context.currentSelection).toBe(before);
-      expect(context.selectionSet.has(mod.id)).toBe(false);
+      expect(context.outputs.selections.has(mod.id)).toBe(false);
     } finally {
       frame.free();
     }

@@ -123,7 +123,7 @@ export class FileTreeMrecStoreHost implements MrecStoreHost {
  * Per-section update ids of frame `t`: block name → the CSR update index the
  * frame resolves to (`blockUpdateAt`). A block absent at `t` is left out.
  * Two frames mapping a block to the same id carry identical rows — the
- * whole basis of index-driven change classification (`system/frame_diff.ts`).
+ * whole basis of index-driven change classification (`frameUpdateKind`).
  */
 export function sectionUpdatesAt(
   reader: Pick<MrecReader, "blockUpdateAt">,

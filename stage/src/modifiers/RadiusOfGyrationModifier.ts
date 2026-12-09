@@ -7,7 +7,6 @@ import {
   computeClusterMaskProperties,
   readClusterMask,
 } from "../analysis/cluster_mask";
-import type { MolvisApp } from "../app";
 import { categoricalColorAt, type LinearRGB } from "../artist/palette";
 import {
   type PointMarker,
@@ -15,7 +14,9 @@ import {
 } from "../overlays/point_markers";
 import { RegionWireframeOverlay } from "../overlays/region_wireframe";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
+import type { MolecularObject } from "../scene/molecular_object";
 
 function linearToDisplay(rgb: LinearRGB): [number, number, number] {
   const conv = (c: number) => {
@@ -34,6 +35,8 @@ function rgbToHex(r: number, g: number, b: number): string {
 }
 
 export class RadiusOfGyrationModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "radius-of-gyration";
   static readonly NAME = "Radius of gyration";
 
   /** Empty = auto (latest `cluster_N` on the frame). */
@@ -44,7 +47,7 @@ export class RadiusOfGyrationModifier extends BaseModifier {
   private _wireOpacity = 0.55;
   private _centerOverlayId: string | null = null;
   private _sphereOverlayIds: string[] = [];
-  private _app: MolvisApp | null = null;
+  private _object: MolecularObject | null = null;
 
   constructor(id = "rg-default") {
     super(
@@ -52,6 +55,57 @@ export class RadiusOfGyrationModifier extends BaseModifier {
       RadiusOfGyrationModifier.NAME,
       new Set([ModifierCapability.Draws]),
     );
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      maskColumn: {
+        kind: "string",
+        label: "Mask column",
+        description: "cluster_N column to read; blank takes the latest one",
+        default: "",
+      },
+      useMassColumn: {
+        kind: "boolean",
+        label: "Mass weighted",
+        description: "Weight by the atoms' mass column when present",
+        default: true,
+      },
+      showCenters: {
+        kind: "boolean",
+        label: "Show centers",
+        description: "Mark each cluster's center of mass",
+        default: true,
+      },
+      markerRadius: {
+        kind: "number",
+        label: "Marker radius",
+        default: 0.3,
+        min: 0.05,
+        unit: "Å",
+      },
+      wireOpacity: {
+        kind: "number",
+        label: "Sphere opacity",
+        description: "Opacity of the radius-of-gyration wireframe spheres",
+        default: 0.55,
+        min: 0,
+        max: 1,
+      },
+    },
+    io: {
+      reads: ["atoms.*"],
+      writes: [],
+      produces: ["drawing", "table", "global"],
+    },
+  };
+
+  protected override assignParams(values: ParamValues): void {
+    this.setMaskColumn(values.maskColumn as string);
+    this.setUseMassColumn(values.useMassColumn as boolean);
+    this.setShowCenters(values.showCenters as boolean);
+    this.setMarkerRadius(values.markerRadius as number);
+    this.setWireOpacity(values.wireOpacity as number);
   }
 
   get maskColumn(): string {
@@ -98,17 +152,13 @@ export class RadiusOfGyrationModifier extends BaseModifier {
     return readClusterMask(frame, this._maskColumn || null) !== null;
   }
 
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:col=${this._maskColumn}:massCol=${this._useMassColumn}:ctr=${this._showCenters}:r=${this._markerRadius}:op=${this._wireOpacity}`;
-  }
-
   apply(input: Frame, context: PipelineContext): Frame {
     if (!this.enabled) return input;
-    this._app = context.app;
+    this._object = context.object;
 
     const resolved = readClusterMask(input, this._maskColumn || null);
     if (!resolved) {
-      this._clearOverlays(context.app);
+      this._clearOverlays(context.object);
       return input;
     }
     const { mask, column } = resolved;
@@ -120,9 +170,27 @@ export class RadiusOfGyrationModifier extends BaseModifier {
       column,
     );
     if (!props || props.numClusters === 0) {
-      this._clearOverlays(context.app);
+      this._clearOverlays(context.object);
       return input;
     }
+
+    const n = props.numClusters;
+    const axis = (k: number) =>
+      Float64Array.from(
+        { length: n },
+        (_, c) => props.centersOfMass[c * 3 + k],
+      );
+    context.outputs.tables.set(this.id, {
+      title: "Radii of gyration",
+      columns: [
+        { name: "cluster", values: props.clusterIds },
+        { name: "rg", values: props.radiiOfGyration, unit: "Å" },
+        { name: "x", values: axis(0), unit: "Å" },
+        { name: "y", values: axis(1), unit: "Å" },
+        { name: "z", values: axis(2), unit: "Å" },
+      ],
+    });
+    context.outputs.attributes.set(`${this.id}.clusters`, n);
 
     const points: PointMarker[] = [];
     const spheres: Array<{
@@ -154,7 +222,7 @@ export class RadiusOfGyrationModifier extends BaseModifier {
       }
     }
 
-    const app = context.app;
+    const object = context.object;
     const centerOverlayId = this._centerOverlayId;
     const oldSphereIds = [...this._sphereOverlayIds];
     const showCenters = this._showCenters;
@@ -164,8 +232,11 @@ export class RadiusOfGyrationModifier extends BaseModifier {
     context.postRenderEffects.push(() => {
       // Centers
       if (showCenters && points.length > 0) {
-        if (centerOverlayId && app.overlayManager.get(centerOverlayId)) {
-          const existing = app.overlayManager.get(
+        if (
+          centerOverlayId &&
+          object.services.overlayManager.get(centerOverlayId)
+        ) {
+          const existing = object.services.overlayManager.get(
             centerOverlayId,
           ) as PointMarkersOverlay;
           existing.update({
@@ -173,25 +244,28 @@ export class RadiusOfGyrationModifier extends BaseModifier {
             radius: markerRadius,
             name: "ClusterRgCenters",
           });
-          app.events.emit("overlay-changed", { overlay: existing });
+          object.services.events.emit("overlay-changed", { overlay: existing });
         } else {
-          const overlay = PointMarkersOverlay.create(app.scene, {
-            points,
-            radius: markerRadius,
-            name: "ClusterRgCenters",
-          });
+          const overlay = PointMarkersOverlay.create(
+            object.services.world.scene,
+            {
+              points,
+              radius: markerRadius,
+              name: "ClusterRgCenters",
+            },
+          );
           this._centerOverlayId = overlay.id;
-          app.overlayManager.add(overlay);
-          app.events.emit("overlay-added", { overlay });
+          object.services.overlayManager.add(overlay, { derived: true });
+          object.services.events.emit("overlay-added", { overlay });
         }
       } else if (centerOverlayId) {
-        app.overlayManager.remove(centerOverlayId);
+        object.services.overlayManager.remove(centerOverlayId);
         this._centerOverlayId = null;
       }
 
       // Wireframe spheres — recreate each pass (radii change often)
       for (const id of oldSphereIds) {
-        app.overlayManager.remove(id);
+        object.services.overlayManager.remove(id);
       }
       this._sphereOverlayIds = [];
       for (let i = 0; i < spheres.length; i++) {
@@ -208,42 +282,42 @@ export class RadiusOfGyrationModifier extends BaseModifier {
             longitudes: 14,
             segments: 36,
           },
-          app.scene,
+          object.services.world.scene,
         );
-        app.overlayManager.add(overlay);
+        object.services.overlayManager.add(overlay, { derived: true });
         this._sphereOverlayIds.push(overlay.id);
-        app.events.emit("overlay-added", { overlay });
+        object.services.events.emit("overlay-added", { overlay });
       }
     });
 
     return input;
   }
 
-  applyVisibility(app: MolvisApp, visible: boolean): void {
+  applyVisibility(object: MolecularObject, visible: boolean): void {
     if (this._centerOverlayId) {
-      const o = app.overlayManager.get(this._centerOverlayId);
+      const o = object.services.overlayManager.get(this._centerOverlayId);
       if (o) o.visible = visible;
     }
     for (const id of this._sphereOverlayIds) {
-      const o = app.overlayManager.get(id);
+      const o = object.services.overlayManager.get(id);
       if (o) o.visible = visible;
     }
   }
 
   onRemoved(): void {
-    if (this._app) {
-      this._clearOverlays(this._app);
+    if (this._object) {
+      this._clearOverlays(this._object);
     }
-    this._app = null;
+    this._object = null;
   }
 
-  private _clearOverlays(app: MolvisApp): void {
+  private _clearOverlays(object: MolecularObject): void {
     if (this._centerOverlayId) {
-      app.overlayManager.remove(this._centerOverlayId);
+      object.services.overlayManager.remove(this._centerOverlayId);
       this._centerOverlayId = null;
     }
     for (const id of this._sphereOverlayIds) {
-      app.overlayManager.remove(id);
+      object.services.overlayManager.remove(id);
     }
     this._sphereOverlayIds = [];
   }

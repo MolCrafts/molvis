@@ -77,7 +77,7 @@ molvis-context-menu {
 
 .molvis-info-panel {
   color: var(--colorNeutralForegroundStaticInverted);
-  bottom: max(3.5rem, 20cqmin);
+  bottom: 0.75rem;
   box-sizing: border-box;
   max-height: 48%;
   overflow: auto;

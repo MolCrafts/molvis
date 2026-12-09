@@ -57,12 +57,15 @@ from .commands import (
     ModifierInfo,
     OverlayCommandsMixin,
     PipelineCommandsMixin,
+    RemoteModifierMixin,
     SelectionCommandsMixin,
     SnapshotCommandsMixin,
 )
+from .commands.registry import check_call
 from .control import ControlMixin
 from .errors import MolvisRPCError
 from .events import EventBus, EventHandle, Selection, ViewerState
+from .extensions import ExtensionError, set_up_stage
 from .palettes import normalize_hex_color
 from .runtime import (
     Appearance,
@@ -113,6 +116,7 @@ class Molvis(
     SnapshotCommandsMixin,
     OverlayCommandsMixin,
     PipelineCommandsMixin,
+    RemoteModifierMixin,
 ):
     """A MolVis viewer driven by JSON-RPC (WebSocket or in-process).
 
@@ -148,6 +152,10 @@ class Molvis(
         surface: ``True`` when headless, ``None`` in a script or REPL,
         ``False`` in a notebook. The headless page is ``width`` x
         ``height`` CSS pixels, which is the size of :meth:`snapshot`.
+    extensions
+        Run the installed ``molvis.extensions`` entry points' ``setup(stage)``
+        (default). ``False`` starts the stage without any; see
+        :mod:`molvis.extensions`.
 
     Example
     -------
@@ -188,6 +196,7 @@ class Molvis(
         background: str | None = None,
         plugins: list[str] | None = None,
         headless: bool | None | _Unset = _UNSET,
+        extensions: bool = True,
     ) -> Self:
         scene_name = name or cls._DEFAULT_NAME
         existing = cls._scene_registry.get(scene_name)
@@ -221,6 +230,7 @@ class Molvis(
         background: str | None = None,
         plugins: list[str] | None = None,
         headless: bool | None | _Unset = _UNSET,
+        extensions: bool = True,
     ) -> None:
         if getattr(self, "_initialised", False):
             # Reuse path: the registry already holds this instance.
@@ -280,6 +290,7 @@ class Molvis(
 
         self._state = ViewerState()
         self._events = EventBus(self._state)
+        self._python_modifiers = {}
 
         if transport is None:
             # Browser pop-up is only appropriate when we (a) are serving
@@ -331,6 +342,14 @@ class Molvis(
 
         Molvis._scene_registry[self.name] = self
         Molvis._instances.add(self)
+        #: The ``molvis.extensions`` entry points that set this stage up.
+        self.extensions: list[str] = []
+        if extensions:
+            try:
+                self.extensions = set_up_stage(self)
+            except ExtensionError:
+                Molvis._scene_registry.pop(self.name, None)
+                raise
         logger.debug(
             "Molvis '%s' created (gui=%s, %dx%d)",
             self.name,
@@ -730,6 +749,9 @@ class Molvis(
 
         Raises
         ------
+        CommandCallError
+            *method* is no frontend command, or *params* names an unknown
+            param or leaves out a required one (checked before sending).
         TimeoutError
             The transport never received a response.
         MolvisRPCError
@@ -742,6 +764,7 @@ class Molvis(
         from .interrupt import check as _check_interrupt
 
         _check_interrupt()
+        check_call(method, params)
         self._ensure_started()
         self._ensure_inline_mount()
         response = self._transport.send_request(
@@ -784,6 +807,24 @@ class Molvis(
         """Subscribe to a frontend event. See :class:`~molvis.events.EventBus`."""
         return self._events.on(event, callback)
 
+    def subscribe(self, *events: str) -> list[str]:
+        """Also receive *events* (names, or prefixes ending in ``*``).
+
+        ``camera_changed`` is off until subscribed; ``events.list`` names
+        them all. Returns every event this session now receives.
+        """
+        reply = self.send_cmd(
+            "events.subscribe", {"events": list(events)}, wait_for_response=True
+        )
+        return list(reply.get("events", [])) if isinstance(reply, dict) else []
+
+    def unsubscribe(self, *events: str) -> list[str]:
+        """Stop *events*; returns every event this session still receives."""
+        reply = self.send_cmd(
+            "events.unsubscribe", {"events": list(events)}, wait_for_response=True
+        )
+        return list(reply.get("events", [])) if isinstance(reply, dict) else []
+
     def wait_for(
         self,
         event: str,
@@ -818,6 +859,16 @@ class Molvis(
     @property
     def n_frames(self) -> int:
         return self._state.total_frames
+
+    @property
+    def can_undo(self) -> bool:
+        """Whether the canvas has a scene edit to undo."""
+        return self._state.can_undo
+
+    @property
+    def can_redo(self) -> bool:
+        """Whether the canvas has an undone edit to apply again."""
+        return self._state.can_redo
 
     @property
     def events(self) -> EventBus:

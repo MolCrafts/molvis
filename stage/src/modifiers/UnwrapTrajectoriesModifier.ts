@@ -17,10 +17,13 @@ import {
   type UnwrapState,
 } from "../coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
 
 export class UnwrapTrajectoriesModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "unwrap-trajectories";
   static readonly NAME = "Unwrap trajectories";
 
   private _moleculeAware = true;
@@ -30,25 +33,47 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
     super(
       id,
       UnwrapTrajectoriesModifier.NAME,
-      new Set([ModifierCapability.TransformsData]),
+      new Set([
+        ModifierCapability.TransformsData,
+        ModifierCapability.NeedsPeriodicCell,
+      ]),
     );
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      moleculeAware: {
+        kind: "boolean",
+        label: "Molecule aware",
+        description:
+          "Reserved: keep bonded atoms on one image (unwrapping is per atom today)",
+        default: true,
+      },
+    },
+    io: {
+      reads: ["atoms.x", "atoms.y", "atoms.z"],
+      writes: ["atoms.x", "atoms.y", "atoms.z"],
+      produces: [],
+    },
+  };
 
   get moleculeAware(): boolean {
     return this._moleculeAware;
   }
+  set moleculeAware(v: boolean) {
+    this.setMoleculeAware(v);
+  }
 
+  /** A different mode unwraps from scratch. */
   setMoleculeAware(v: boolean): void {
+    if (v === this._moleculeAware) return;
     this._moleculeAware = v;
+    this._state = null;
   }
 
   /** Reset unwrap state (e.g. after disable). */
   resetState(): void {
     this._state = null;
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._moleculeAware}:${this._state?.lastFrameIndex ?? -1}`;
   }
 
   apply(input: Frame, context: PipelineContext): Frame {

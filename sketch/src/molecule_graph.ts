@@ -1,12 +1,20 @@
-import { AtomSpecies, toDomainUint, toRowIndex } from "@molcrafts/molvis-core";
+import { AtomSpecies, toRowIndex } from "@molcrafts/molvis-core";
 import {
   type Column,
+  Depictor,
   Frame,
   fillAtomicNumbers,
 } from "@molcrafts/molvis-core/molrs";
-import { MoleculeLayout } from "./geometry/molecule_layout";
+import { DEFAULT_BOND_LENGTH } from "./geometry/snap";
 import { normalizeSketchColor } from "./style/custom_color";
-import type { Atom2D, Bond2D, MoleculeData, TopologyAtom } from "./types";
+import { topologyFrame } from "./topology_frame";
+import type {
+  Atom2D,
+  Bond2D,
+  MoleculeData,
+  SketchTopology,
+  TopologyAtom,
+} from "./types";
 
 function cloneAtom(a: Atom2D): Atom2D {
   return {
@@ -182,59 +190,18 @@ export class MoleculeGraph {
   }
 
   /**
-   * Export molrs Frame for `Conformer.generate`.
-   * Columns: atoms.element (str); bonds.atomi/atomj (u64), bond_type +
-   * bond_number (u64, sketch Kekulé 1–3). No x/y (the conformer embeds coords).
+   * Export molrs Frame for `Conformer.generate` ({@link topologyFrame}: no
+   * x/y, the conformer embeds coords).
    */
   toFrame(runtime = { Frame, fillAtomicNumbers }): Frame {
-    // Conformer consumes a handle in its own WASM instance. A CDN host can
-    // load the drawing and Stage from independently bundled modules.
-    const frame = new runtime.Frame();
-    try {
-      const atoms = frame.createBlock("atoms");
-      try {
-        atoms.set(
-          "element",
-          this.atoms.map((atom) => atom.element),
-        );
-        atoms.set(
-          "formal_charge",
-          BigInt64Array.from(this.atoms, (atom) => BigInt(atom.charge ?? 0)),
-        );
-        if (this.atoms.some((atom) => atom.hydrogens !== undefined)) {
-          atoms.set(
-            "h_count",
-            toDomainUint(this.atoms.map((atom) => atom.hydrogens ?? 0)),
-          );
-        }
-      } finally {
-        atoms.free();
-      }
-      if (this.bonds.length) {
-        const bonds = frame.createBlock("bonds");
-        try {
-          const orders = toDomainUint(this.bonds.map((bond) => bond.order));
-          bonds.set("atomi", toDomainUint(this.bonds.map((bond) => bond.i)));
-          bonds.set("atomj", toDomainUint(this.bonds.map((bond) => bond.j)));
-          bonds.set("bond_type", orders);
-          bonds.set("bond_number", orders);
-        } finally {
-          bonds.free();
-        }
-      }
-      runtime.fillAtomicNumbers(frame);
-      return frame;
-    } catch (error) {
-      frame.free();
-      throw error;
-    }
+    return topologyFrame({ atoms: this.atoms, bonds: this.bonds }, runtime);
   }
 
   /**
    * Import a Frame. Reads `formal_charge`, `h_count` (implicit hydrogens) and
    * a molpy `ports` block when present. Planar `x`/`y` (no `z`, or `z` all
    * zero) are used as the 2D picture; otherwise — no coordinates, or a 3D
-   * conformer — {@link MoleculeLayout} computes a depiction.
+   * conformer — {@link MoleculeGraph.completeTopology} lays it out.
    */
   fromFrame(frame: Frame): void {
     const atomBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
@@ -292,7 +259,80 @@ export class MoleculeGraph {
         });
       }
     }
-    this.loadMoleculeData(new MoleculeLayout().place({ atoms, bonds }));
+    this.loadMoleculeData(MoleculeGraph.completeTopology({ atoms, bonds }));
+  }
+
+  /**
+   * `topology` with every atom placed: its own coordinates when every atom
+   * has a finite `x` and `y`, otherwise a layout of every atom by molrs'
+   * `Depictor` (rings as regular polygons, chains as a 120° zigzag, sp
+   * centres straight, disconnected species side by side), every bond
+   * `bondLength` long. Returns new objects; the input is not modified.
+   *
+   * @throws Error when a bond breaks the graph's rules (an endpoint out of
+   * range, a self-bond, a bad order) or `bondLength` is not a finite
+   * positive number.
+   */
+  static completeTopology(
+    topology: SketchTopology,
+    bondLength: number = DEFAULT_BOND_LENGTH,
+  ): MoleculeData {
+    const n = topology.atoms.length;
+    const rules = new MoleculeGraph();
+    topology.bonds.forEach((bond, k) => {
+      rules.validateBond(bond, n, topology.bonds.slice(0, k));
+    });
+    const [x, y] = MoleculeGraph.depict(topology, bondLength);
+    return {
+      atoms: topology.atoms.map((atom, k) => ({ ...atom, x: x[k], y: y[k] })),
+      bonds: topology.bonds.map(cloneBond),
+    };
+  }
+
+  /** `x` / `y` of every atom from molrs `Depictor.complete`. */
+  private static depict(
+    topology: SketchTopology,
+    bondLength: number,
+  ): [ArrayLike<number>, ArrayLike<number>] {
+    const depictor = new Depictor(bondLength);
+    try {
+      if (topology.atoms.length === 0) return [[], []];
+      const frame = topologyFrame(topology);
+      try {
+        const atoms = frame.get("atoms");
+        try {
+          // A missing coordinate is NaN: Depictor then lays out every atom.
+          atoms.set(
+            "x",
+            Float64Array.from(topology.atoms, (a) => a.x ?? NaN),
+          );
+          atoms.set(
+            "y",
+            Float64Array.from(topology.atoms, (a) => a.y ?? NaN),
+          );
+        } finally {
+          atoms.free();
+        }
+        const placed = depictor.complete(frame);
+        try {
+          const out = placed.get("atoms");
+          try {
+            return [
+              out.copy("x") as Float64Array,
+              out.copy("y") as Float64Array,
+            ];
+          } finally {
+            out.free();
+          }
+        } finally {
+          placed.free();
+        }
+      } finally {
+        frame.free();
+      }
+    } finally {
+      depictor.free();
+    }
   }
 
   /** Internal: add atom; returns new index. */

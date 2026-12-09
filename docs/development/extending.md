@@ -22,29 +22,43 @@ than a *mode*, and a *command* composes better than direct mutation.
 ## Modifiers
 
 A `Modifier` is a pure function `(frame, context) → frame`. It never
-mutates the input; it returns a new `Frame` derived from the last
-block of columns it was handed.
+mutates the input; it returns a new `Frame` derived from it. Extend
+`BaseModifier` and declare a `schema`: its parameters and what the step
+reads, writes and produces.
 
 ```typescript
-import type { Modifier, PipelineContext } from "@molcrafts/molvis-stage";
-import { ModifierCategory, nextModifierId } from "@molcrafts/molvis-stage";
-import { Frame } from "@molcrafts/molvis-stage";
+import {
+  BaseModifier,
+  Frame,
+  ModifierCapability,
+  type ModifierSchema,
+  type PipelineContext,
+} from "@molcrafts/molvis-stage";
 
-interface ScaleXOptions {
-  factor: number;
-}
+export class ScaleXModifier extends BaseModifier {
+  factor = 1;
 
-export class ScaleXModifier implements Modifier<ScaleXOptions> {
-  readonly id = nextModifierId();
-  readonly kind = "scale-x";
-  readonly category = ModifierCategory.Data;
-  readonly label = "Scale X";
-  enabled = true;
-  options: ScaleXOptions = { factor: 1 };
+  constructor(id = "scale-x") {
+    super(id, "Scale X", new Set([ModifierCapability.TransformsData]));
+  }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      factor: {
+        kind: "number",
+        label: "Factor",
+        description: "Multiplies every x coordinate",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+      },
+    },
+    io: { reads: ["atoms.x"], writes: ["atoms.x"], produces: [] },
+  };
 
   apply(frame: Frame, _ctx: PipelineContext): Frame {
     const x = frame.get("atoms").copy("x") as Float64Array;
-    for (let i = 0; i < x.length; i++) x[i] *= this.options.factor;
+    for (let i = 0; i < x.length; i++) x[i] *= this.factor;
 
     // `Frame.set` stores a deep copy, so `next` never aliases the input.
     const next = new Frame();
@@ -53,12 +67,37 @@ export class ScaleXModifier implements Modifier<ScaleXOptions> {
     next.get("atoms").set("x", x);
     return next;
   }
-
-  inspect(): Record<string, unknown> {
-    return { factor: this.options.factor };
-  }
 }
 ```
+
+The schema is the one contract for the step's parameters:
+
+- `params()` reads each declared field from the same-named property, and
+  `setParams(patch)` validates the patch and assigns it. RPC
+  `pipeline.set_params` calls `setParams`; a bad value throws a
+  `ParamError` that lists every problem, and the step keeps its old values.
+- A project saves `params()` and loads with `restoreParams(saved)`, which
+  keeps the default for each bad field and reports it instead of failing.
+- The pipeline panel draws a form from the schema when the step has no
+  hand-written panel.
+- Kinds: `number`, `boolean`, `enum`, `string`, `expression` (parsed as a
+  selection), `element`, `color`, `vector3`, `list`, `record`. Number,
+  string, element and color fields take `nullable: true` for "none" or
+  "automatic".
+- Override `checkParams` for rules across fields (`min` ≤ `max`), and
+  `params()` / `assignParams` when the state is not stored as one property
+  per field.
+- The pipeline reuses a step's last result while its input frame, scope,
+  `params()` and frame index are unchanged, so everything that affects the
+  result must be a parameter. A step that colours by the categorical theme
+  lists `STYLE_CATEGORICAL` in `io.reads`; a selection producer is also
+  rerun when the selections its `$name` references can read change.
+- A step that reads other frames (a smoothing window, a reference frame)
+  calls `await context.upstreamAt(k)`, which evaluates the steps before it at
+  frame k. Copy coordinate views out of a frame before the next `await`: an
+  evaluation can grow WASM memory and detach them.
+- A number published under `context.outputs.attributes` as `<step id>.<name>`
+  can be plotted over the timeline from the step's properties.
 
 Register it at startup:
 
@@ -107,52 +146,78 @@ button to add a right-side pipeline modifier (e.g. Color by Property).
 
 ## Commands
 
-A `Command<T>` is an object with `do()` and `undo()`. The registry maps
-a string name to a factory; the manager tracks history.
+Two pieces, kept apart:
+
+- A `Command<T>` class (`do()` / `undo()`) is an undoable user edit. Run it
+  through `app.commandManager.execute(new SomeCommand(app, args))` to put it
+  on the undo stack. `undo()` must itself reverse the edit (returning an
+  inverse command does nothing). Optional members: `mergeWith(next)` folds a
+  following step into this one, `isEmpty()` keeps a no-op out of the history,
+  and `discard()` frees what the step kept alive once it leaves the history.
+  A change to the pipeline list goes through `app.editPipeline(edit)`, which
+  records the list before and after.
+- The registry `commands` holds everything a caller can do by name — over
+  RPC, through `app.execute`, from a plugin. Each entry is a `CommandSpec`:
+  a dotted name (`group.verb`), a title, a description, a params schema with
+  the same kinds a modifier declares, and `run`. The registry checks params
+  before `run` (defaults filled; an unknown, missing `required` or ill-typed
+  field throws a `ParamError` naming each), and `rpc.describe` publishes
+  every command's params as JSON Schema.
 
 ```typescript
-import { command, type Command } from "@molcrafts/molvis-stage";
+import { commands } from "@molcrafts/molvis-stage";
 
-interface RotateArgs { axis: [number, number, number]; angle: number; }
+commands.register({
+  name: "camera.spin",
+  title: "Spin camera",
+  description: "Rotate the orbit camera about the vertical axis",
+  params: {
+    angle: { kind: "number", label: "Angle", default: Math.PI / 4, unit: "rad" },
+  },
+  run: (app, { angle }) => {
+    app.world.camera.alpha += angle as number;
+    app.world.renderOnce();
+  },
+});
 
-@command("rotate_camera")
-class RotateCameraCommand implements Command<RotateArgs> {
-  private previous?: { alpha: number; beta: number; radius: number };
-
-  do(ctx, args: RotateArgs) {
-    const cam = ctx.world.camera;
-    this.previous = { alpha: cam.alpha, beta: cam.beta, radius: cam.radius };
-    // … apply the rotation
-  }
-
-  undo(ctx) {
-    if (!this.previous) return;
-    ctx.world.camera.alpha = this.previous.alpha;
-    ctx.world.camera.beta = this.previous.beta;
-    ctx.world.camera.radius = this.previous.radius;
-  }
-}
+await app.execute("camera.spin", { angle: Math.PI / 2 });
 ```
 
-Execute it:
+The built-in commands live in `stage/src/commands/catalog/`, one module per
+group (`scene`, `io`, `selection`, `pipeline`, `view`, `camera`, `overlay`,
+`history`, `analysis`, `measure`, `edit`). A command that fails on the caller's input throws `ParamError`,
+which RPC answers as invalid params.
 
-```typescript
-app.execute("rotate_camera", { axis: [0, 0, 1], angle: Math.PI / 4 });
-app.commandManager.undo();
-```
+Three optional fields put a command on the page's surfaces, so nothing is
+wired twice:
+
+- `shortcut: "Mod+Shift+Z"` binds a key chord (`Mod` is Command on macOS,
+  Ctrl elsewhere). The page runs the bound command from anywhere outside a
+  text field, and the shortcuts dialog lists it.
+- `palette: true` lists it in the command palette, which runs it with no
+  params — so a palette command may not take a `required` param.
+- `available(app)` says whether it can run now; the palette shows it
+  disabled and its shortcut does nothing while it returns false.
+
+After adding or changing a command, run `npm run gen:python-commands` to
+regenerate the Python bindings (`python/src/molvis/commands/registry.json`);
+Python checks every request against them before sending.
 
 ### `changeKind`: buffer update vs full rebuild
 
 A single gotcha worth calling out: there are two ways to refresh the
 scene, and they do **different** things. You do not choose between them
-by picking a command — `classifyFrameTransition`
-(`system/frame_diff.ts`) compares the incoming frame against the last
+by picking a command — `frameUpdateKind` (`system/trajectory.ts`, molrs
+`frameChange`) compares the incoming frame against the last
 rendered one and threads the verdict through `PipelineContext.changeKind`,
-which the Draw modifiers read.
+which the Draw modifiers read. The comparison itself (box, atom count,
+species, bonds, molpack's origin-placeholder occupancy) is molrs
+`frameChange`, or `frameChangeByRevision` when the store's section update ids
+say which blocks changed.
 
 - **`changeKind: "full"`** — full rebuild. Clears `SceneIndex`, re-creates
   `ImpostorState` buffers, then renders from scratch. Chosen when the
-  topology (atom count, bond count, element types) changes.
+  topology (box, atom count, bond count, species) changes.
 - **`changeKind: "position"`** — buffer-only update. Writes new positions
   into existing `ImpostorState` buffers. Chosen when only coordinates
   change between frames of a trajectory.
@@ -193,30 +258,153 @@ Modes are mutually exclusive — entering one calls `finish()` on the
 previous one first. Keep heavyweight state inside the mode object so
 leaving and re-entering is cheap.
 
-## Artist plugins
+## Overlays
 
-The `Artist` singleton owns GPU resources for atoms and bonds. To draw
-something outside the atom/bond contract — arrows for forces, cages for
-clusters, labels — register an **overlay**:
+The `Artist` owns GPU resources for atoms and bonds. To draw something
+outside the atom/bond contract — arrows for forces, cages for clusters,
+labels — add an **overlay** to `app.overlayManager`. Built-in overlays are
+created through a static factory and own their BabylonJS meshes:
 
 ```typescript
-import type { OverlaySpec } from "@molcrafts/molvis-stage";
+import { Arrow3DOverlay } from "@molcrafts/molvis-stage";
 
-const spec: OverlaySpec = {
-  id: "com-marker",
-  build(ctx) {
-    const mesh = /* BabylonJS mesh */;
-    return { mesh, dispose: () => mesh.dispose() };
-  },
-  update(ctx, instance) { /* keep mesh in sync with frame */ },
-};
-
-app.overlays.add(spec);
+const arrow = app.overlayManager.add(
+  Arrow3DOverlay.create(app.scene, { from: [0, 0, 0], to: [0, 0, 2] }),
+);
+app.overlayManager.setVisible(arrow.id, false);
+app.overlayManager.remove(arrow.id); // calls arrow.dispose()
 ```
 
-Overlays never go through `ImpostorState`; they own their own meshes
-and a `dispose()` lifecycle. The `OverlayManager` runs `update` on
-every `frame-rendered` event.
+A custom overlay implements the `Overlay` interface: a stable `id`, a
+`type` tag, a `visible` flag and `dispose()`, which releases its meshes.
+Implement `updateScreenPositions()` only for screen-space elements; the
+manager calls it once per rendered frame. An overlay that follows an
+atom also implements `AtomAnchored`: after every rendered frame the app
+reads `getAnchorAtomId()` and calls `syncToAtomPosition(x, y, z)` with
+that atom's canvas position.
+
+```typescript
+import type { AtomAnchored, Overlay } from "@molcrafts/molvis-stage";
+
+class ComMarker implements Overlay, AtomAnchored {
+  readonly type = "com-marker";
+  visible = true;
+  constructor(readonly id: string, private atomId: number /* , mesh … */) {}
+  get props() { return { atomId: this.atomId }; }
+  getAnchorAtomId() { return this.atomId; }
+  syncToAtomPosition(x: number, y: number, z: number) { /* move mesh */ }
+  dispose() { /* mesh.dispose() */ }
+}
+
+app.overlayManager.add(new ComMarker("com", 0));
+```
+
+Overlays never go through `ImpostorState` and are not part of the
+pipeline. Adding through `overlayManager.add` is not undoable.
+
+### Overlay types
+
+An overlay kind that callers build by name is a registered **overlay
+type**: a `type` name, a `params` schema (the same `ParamSpec` kinds
+modifiers declare) and a `create(app, props)` factory. The built-in types
+`arrow3d`, `arrow2d`, `text_label` and `vector_field` register through the
+same `registerOverlayType` call a plugin uses; `listOverlayTypes()` lists
+every registered type with its schema.
+
+```typescript
+import { registerOverlayType } from "@molcrafts/molvis-stage";
+
+const unregister = registerOverlayType<{ atomId: number }>({
+  type: "com-marker",
+  label: "COM marker",
+  params: {
+    atomId: { kind: "number", label: "Atom", default: 0, integer: true, required: true },
+  },
+  create: (app, props) => new ComMarker(`com_${props.atomId}`, props.atomId),
+});
+```
+
+Registering a type that is already registered throws; the returned
+function unregisters it. A plugin registers through
+`api.overlays.registerType(descriptor)`, which namespaces the type
+(`plugin.<pluginId>.<type>`) and unregisters it when the plugin unloads.
+
+The `overlay.add` command builds a registered type and is undoable:
+`{ type, props }`, with `props` checked against the type's `params` (an
+unknown type or a bad prop is an invalid-params error over RPC). To undo
+`overlay.remove`, the type's `create` is called again with the removed
+overlay's `props`, so an overlay of a registered type exposes the props it
+was built from as `props`, and `create` accepts them. From code, run the
+command through the command manager:
+
+```typescript
+import { AddOverlayCommand } from "@molcrafts/molvis-stage";
+
+await app.commandManager.execute(
+  new AddOverlayCommand(app, {
+    type: "arrow3d",
+    props: { from: [0, 0, 0], to: [0, 0, 2] },
+  }),
+);
+```
+
+Atom marks are not an overlay type: `overlay.mark_atom` and
+`overlay.unmark_atom` own them.
+
+## Representations and palettes
+
+Representations, element palettes and categorical themes are registries.
+The built-ins register through the same calls a plugin uses, and every
+consumer — `view.set_representation`, `view.set_element_palette`,
+`view.set_theme`, the View tab and the preview Style menu — reads the
+registry when it runs, so a registered entry is selectable at once.
+
+```typescript
+import {
+  BALL_AND_STICK,
+  registerCategoricalTheme,
+  registerElementPalette,
+  registerRepresentation,
+} from "@molcrafts/molvis-stage";
+
+const disposers = [
+  registerRepresentation({ ...BALL_AND_STICK, id: "dots", name: "Dots", showBonds: false }),
+  registerElementPalette({
+    id: "mono",
+    label: "Monochrome",
+    colors: { O: "#d03c3c" }, // element symbol → #rrggbb
+    fallback: "#b0b0b0",      // every unlisted element
+  }),
+  registerCategoricalTheme({ id: "pair", label: "Pair", colors: ["#1f77b4", "#ff7f0e"] }),
+];
+```
+
+Each call validates the descriptor whole, refuses an id that is already
+registered, and returns a function that unregisters the entry.
+`listRepresentations()`, `listElementPalettes()` and
+`listCategoricalThemes()` return the live lists; `findRepresentation`,
+`findElementPalette` and `findCategoricalTheme` throw for an unknown id. A
+categorical theme's colours are cycled over the keys in natural sort order.
+A saved project that names a plugin's theme or palette loads only while that
+plugin is registered.
+
+A plugin registers these through `api.representations.register(style)`,
+`api.palettes.registerElementPalette(palette)` and
+`api.palettes.registerCategoricalTheme(theme)`; the host namespaces the id
+(`plugin.<pluginId>.<id>`) and unregisters the entry when the plugin unloads.
+
+## File formats
+
+Reading and writing are registries too. `registerFormatReader(descriptor,
+reader)` adds a whole readable format — extensions, payload and the reader —
+and `registerFormatWriter(format, writer)` adds export; both come from
+`@molcrafts/molvis-stage/io` and return disposers. The built-in molrs formats
+register through the same calls (`stage/src/io/builtin_formats.ts`). Plugin
+formats are eager-only: the streaming worker runs molrs streams alone. A
+plugin uses `api.formats.registerReader(descriptor, reader)` and
+`api.formats.registerWriter(format, writer)` (its own relative format id);
+the format id is namespaced like every plugin id. See
+[Registering a file format](../api/typescript.md#registering-a-file-format).
 
 ## Checklist for a new feature
 

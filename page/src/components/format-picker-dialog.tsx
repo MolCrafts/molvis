@@ -14,13 +14,16 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { DismissRegular } from "@fluentui/react-icons";
-
-import type { Molvis } from "@molcrafts/molvis-stage";
+import {
+  hydrateProject,
+  isProjectPath,
+  type Molvis,
+  type SourceReference,
+} from "@molcrafts/molvis-stage";
 import {
   BondMappingCancelledError,
   CancellationError,
   decideIngest,
-  FILE_FORMAT_REGISTRY,
   type FileContent,
   type FileFormat,
   inferFormatFromFilename,
@@ -29,6 +32,7 @@ import {
   type LoadFileStreamOptions,
   type LoadFileStreamResult,
   type LoadMode,
+  listFileFormats,
   loadFileContent,
   loadFileStream,
   loadMeshOverlay,
@@ -37,7 +41,6 @@ import {
   TRAJECTORY_WHOLE_FILE_CAP_BYTES,
   toIoError,
 } from "@molcrafts/molvis-stage/io";
-
 import {
   createContext,
   type ReactNode,
@@ -47,12 +50,12 @@ import {
   useRef,
   useState,
 } from "react";
-
 import {
   isMrecDirectoryOpen,
   isMrecZipFile,
   type OpenTarget,
 } from "@/lib/mrec-open";
+import type { SourceOrigin } from "@/lib/open-structure";
 
 const useStyles = makeStyles({
   dialogSurface: {
@@ -173,6 +176,13 @@ export function useFormatPicker(): PickFormat {
   return value;
 }
 
+function referenceTo(
+  origin: SourceOrigin | undefined,
+  format: string | null | undefined,
+): SourceReference | undefined {
+  return origin && format ? { ...origin, format } : undefined;
+}
+
 /**
  * Resolve a FileFormat for `filename` (by extension, otherwise by prompting
  * the user) and call `loadFileContent`. Returns `true` if the load began,
@@ -188,6 +198,7 @@ export async function loadFileWithFormatPrompt(
   pickFormat: PickFormat,
   mode: LoadMode = "replace",
   pickBondMapping?: PickBondMapping,
+  origin?: SourceOrigin,
 ): Promise<boolean> {
   // Non-string payloads (Uint8Array for binary formats, Record for zarr
   // directories) skip the format prompt — the caller has already
@@ -196,6 +207,12 @@ export async function loadFileWithFormatPrompt(
   // will infer the format from the filename or throw if the descriptor
   // doesn't match the payload kind.
   if (typeof content !== "string") {
+    // Bytes are a binary format named by the extension; a record is an mrec
+    // store.
+    const format =
+      content instanceof Uint8Array
+        ? inferFormatFromFilename(filename)
+        : "mrec";
     await loadFileContent(
       app,
       content,
@@ -203,6 +220,7 @@ export async function loadFileWithFormatPrompt(
       undefined,
       mode,
       pickBondMapping,
+      referenceTo(origin, format),
     );
     return true;
   }
@@ -216,6 +234,7 @@ export async function loadFileWithFormatPrompt(
       inferred,
       mode,
       pickBondMapping,
+      referenceTo(origin, inferred),
     );
     return true;
   }
@@ -225,7 +244,15 @@ export async function loadFileWithFormatPrompt(
   if (!picked) {
     return false;
   }
-  await loadFileContent(app, content, filename, picked, mode, pickBondMapping);
+  await loadFileContent(
+    app,
+    content,
+    filename,
+    picked,
+    mode,
+    pickBondMapping,
+    referenceTo(origin, picked),
+  );
   return true;
 }
 
@@ -246,6 +273,7 @@ export async function loadFileStreamWithFormatPrompt(
   options?: LoadFileStreamOptions,
   mode: LoadMode = "replace",
   pickBondMapping?: PickBondMapping,
+  origin?: SourceOrigin,
 ): Promise<LoadFileStreamResult | null> {
   const filename = file.name;
   const inferred = inferFormatFromFilename(filename);
@@ -255,7 +283,7 @@ export async function loadFileStreamWithFormatPrompt(
       file,
       filename,
       inferred,
-      options,
+      { ...options, reference: referenceTo(origin, inferred) },
       mode,
       pickBondMapping,
     );
@@ -268,7 +296,7 @@ export async function loadFileStreamWithFormatPrompt(
     file,
     filename,
     picked,
-    options,
+    { ...options, reference: referenceTo(origin, picked) },
     mode,
     pickBondMapping,
   );
@@ -303,6 +331,7 @@ export async function loadFileSmart(
   pickFormat: PickFormat,
   mode: LoadMode = "replace",
   pickBondMapping?: PickBondMapping,
+  origin?: SourceOrigin,
 ): Promise<LoadFileResult> {
   try {
     // mrec stores have no FileFormat: both forms go straight to the store
@@ -318,6 +347,12 @@ export async function loadFileSmart(
       return "started";
     }
     const file = target;
+    // A saved scene replaces the scene whatever `mode` asks: it is the
+    // whole scene, not one more source.
+    if (isProjectPath(file.name)) {
+      await hydrateProject(app, JSON.parse(await file.text()));
+      return "started";
+    }
     // An STL is scene geometry, not scene data: no format parser, no data
     // source, and no `mode` — the mesh is added to whatever is already
     // there. Routed before format inference because it has no `FileFormat`
@@ -337,6 +372,7 @@ export async function loadFileSmart(
         file.name,
         mode,
         pickBondMapping,
+        referenceTo(origin, "mrec"),
       );
       return "started";
     }
@@ -395,6 +431,7 @@ export async function loadFileSmart(
           },
           mode,
           pickBondMapping,
+          origin,
         );
         if (!result) {
           app.events.emit("status-message", {
@@ -430,6 +467,7 @@ export async function loadFileSmart(
       pickFormat,
       mode,
       pickBondMapping,
+      origin,
     );
     if (!started) {
       app.events.emit("status-message", {
@@ -506,8 +544,10 @@ const FormatPickerDialog: React.FC<FormatPickerDialogProps> = ({
   const styles = useStyles();
 
   const guessed = useMemo(() => guessFormatFromBasename(filename), [filename]);
+  // Read at render so formats a plugin registered are offered too.
+  const formats = listFileFormats();
   const [selected, setSelected] = useState<FileFormat | "">(
-    guessed ?? FILE_FORMAT_REGISTRY[0]?.format ?? "",
+    guessed ?? formats[0]?.format ?? "",
   );
 
   const handleConfirm = useCallback(() => {
@@ -551,7 +591,7 @@ const FormatPickerDialog: React.FC<FormatPickerDialogProps> = ({
                   id="file-format-select"
                   className={styles.select}
                 >
-                  {FILE_FORMAT_REGISTRY.map((d) => (
+                  {formats.map((d) => (
                     <option key={d.format} value={d.format}>
                       {d.label}
                     </option>

@@ -9,29 +9,28 @@ import {
 import type {
   CoordinationPolyhedraModifier as Core,
   Molvis,
+  PolyhedraStyle,
 } from "@molcrafts/molvis-stage";
 
 import type React from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
 import type { ModifierPanelSurface } from "@/plugins/types";
+import { NumericSetting } from "@/ui/layout/NumericSetting";
 import { ScalarSliderRow } from "./ScalarSliderRow";
 
 const useStyles = makeStyles({
   fieldset: {
     "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalM },
   },
-  row: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: tokens.spacingHorizontalS,
+  hint: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: tokens.colorNeutralForeground3,
+    margin: 0,
   },
   label: {
     fontSize: tokens.fontSizeBase200,
     lineHeight: tokens.lineHeightBase200,
-  },
-  content: {
-    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalSNudge },
   },
   input: { height: "24px", width: "100%", padding: tokens.spacingHorizontalXS },
 });
@@ -43,89 +42,84 @@ interface Props {
   surface?: ModifierPanelSurface;
 }
 
+const PIPELINE_COPY = {
+  running: "Drawing polyhedra…",
+  success: "Polyhedra updated",
+  error: "Could not draw polyhedra",
+};
+
+/**
+ * How `Create bonds`' polyhedra look. Which atoms are centres is set on the
+ * pair table of `Create bonds` (its Polyhedra column); faces take the
+ * central atom's element colour, as in VESTA.
+ */
 export const CoordinationPolyhedraModifier: React.FC<Props> = ({
   modifier,
   app,
   onUpdate,
-  surface = "full",
 }) => {
   const styles = useStyles();
-
   const { applyPipeline, pipelineRunning } = useApplyPipelineOperation(
     app,
     onUpdate,
-    {
-      running: "Building polyhedra…",
-      success: "Polyhedra updated",
-      error: "Could not build polyhedra",
-    },
+    PIPELINE_COPY,
   );
-  const showCompute = surface === "full" || surface === "compute";
-  const showDraw = surface === "full" || surface === "draw";
+  const style = modifier.style;
+  const commit = (patch: Partial<PolyhedraStyle>) => {
+    modifier.setStyle(patch);
+    void applyPipeline();
+  };
 
   return (
-    <fieldset disabled={!app || pipelineRunning} className={styles.fieldset}>
-      {showCompute && (
+    <fieldset
+      disabled={!app || pipelineRunning}
+      aria-busy={pipelineRunning}
+      className={styles.fieldset}
+    >
+      <p className={styles.hint}>
+        Centres come from Create bonds pairs marked Polyhedra.
+      </p>
+      <ScalarSliderRow
+        label="Face opacity"
+        value={style.opacity}
+        min={0}
+        max={1}
+        step={0.05}
+        onPreview={(opacity) => {
+          modifier.setStyle({ opacity });
+          onUpdate();
+        }}
+        onCommit={() => void applyPipeline()}
+      />
+      <Field
+        label={{ children: "Edges", className: styles.label }}
+        orientation="horizontal"
+      >
+        <Switch
+          checked={style.showEdges}
+          onChange={(_, { checked }) => commit({ showEdges: checked })}
+        />
+      </Field>
+      {style.showEdges && (
         <>
-          <ScalarSliderRow
-            label="Cutoff"
+          <NumericSetting
+            label="Edge width"
             unit="Å"
-            value={modifier.cutoff}
-            min={0.5}
-            max={8}
-            step={0.1}
-            onPreview={(c) => {
-              modifier.setCutoff(c);
-              onUpdate();
-            }}
-            onCommit={() => void applyPipeline()}
+            value={style.edgeWidth}
+            min={0}
+            max={1}
+            step={0.01}
+            onCommit={(edgeWidth) => commit({ edgeWidth })}
           />
-          <Field
-            className={styles.row}
-            label={{
-              children: "Only selection as centers",
-              className: styles.label,
-            }}
-          >
-            <Switch
-              checked={modifier.onlySelection}
-              onChange={(_, { checked: on }) => {
-                modifier.setOnlySelection(on);
-                void applyPipeline();
-              }}
-            />
-          </Field>
-        </>
-      )}
-      {showDraw && (
-        <>
-          <Field
-            className={styles.content}
-            label={{ children: "Color", className: styles.label }}
-          >
+          <Field label={{ children: "Edge color", className: styles.label }}>
             <Input
               appearance="underline"
               className={styles.input}
-              value={modifier.color}
-              onChange={(e) => {
-                modifier.setColor(e.target.value);
-                void applyPipeline();
-              }}
+              value={style.edgeColor}
+              onChange={(_, { value }) => commit({ edgeColor: value })}
               input={{ type: "color" }}
             />
           </Field>
-          <ScalarSliderRow
-            label="Opacity"
-            value={modifier.opacity}
-            min={0}
-            max={1}
-            step={0.05}
-            onPreview={(o) => {
-              modifier.setOpacity(o);
-              onUpdate();
-            }}
-            onCommit={() => void applyPipeline()}
-          />
         </>
       )}
     </fieldset>

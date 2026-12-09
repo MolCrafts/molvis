@@ -40,6 +40,22 @@ export interface CommandHost {
 export interface Reversible<TResult = unknown> {
   do(): TResult | Promise<TResult>;
   undo(): unknown;
+  /**
+   * Absorb `next`, executed straight after this step, into this one and
+   * return true — a slider drag becomes one undo step. `next` has already
+   * run; the merged step's `undo` must reverse both.
+   */
+  mergeWith?(next: Reversible): boolean;
+  /**
+   * After `do()`: it changed nothing (or nothing that can be undone), so it
+   * stays out of the history.
+   */
+  isEmpty?(): boolean;
+  /**
+   * The step left the history for good (evicted past the limit, dropped
+   * redo, cleared): free what it kept alive for undo.
+   */
+  discard?(): void;
 }
 
 /**
@@ -69,25 +85,43 @@ export abstract class Command<TApp, TResult = unknown>
 /** Optional debug sink; hosts pass their own logger, core stays dependency-free. */
 export type CommandLog = (message: string) => void;
 
+/** How a {@link CommandManager} keeps its history. */
+export interface HistoryOptions {
+  /** Most undo steps kept; the oldest is discarded past it. Default 100. */
+  readonly limit?: number;
+  readonly log?: CommandLog;
+}
+
+const DEFAULT_HISTORY_LIMIT = 100;
+
 /**
- * Undo/redo history.
+ * Undo/redo history: bounded, and a step may merge into the one before it.
  *
  * `execute` clears the redo stack — the semantics every implementation of this
- * has copied, asserted here once.
+ * has copied, asserted here once. A step merges only into the step executed
+ * just before it; an undo or redo in between closes that step.
  */
 function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
   return typeof (value as Promise<T>)?.then === "function";
 }
 
+function discardAll(steps: readonly Reversible[]): void {
+  for (const step of steps) step.discard?.();
+}
+
 export class CommandManager<TApp extends CommandHost> {
   private readonly app: TApp;
   private readonly log: CommandLog;
+  private readonly limit: number;
   private undoStack: Reversible[] = [];
   private redoStack: Reversible[] = [];
+  /** The top undo step was the last one executed: the next may merge. */
+  private mergeOpen = false;
 
-  constructor(app: TApp, log: CommandLog = () => {}) {
+  constructor(app: TApp, options: HistoryOptions = {}) {
     this.app = app;
-    this.log = log;
+    this.log = options.log ?? (() => {});
+    this.limit = Math.max(1, options.limit ?? DEFAULT_HISTORY_LIMIT);
   }
 
   /**
@@ -172,19 +206,35 @@ export class CommandManager<TApp extends CommandHost> {
   }
 
   private commit(command: Reversible<unknown>): void {
-    this.undoStack.push(command);
+    if (command.isEmpty?.()) {
+      command.discard?.();
+      return;
+    }
+    discardAll(this.redoStack);
     this.redoStack = [];
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (!(this.mergeOpen && top?.mergeWith?.(command))) {
+      this.undoStack.push(command);
+      while (this.undoStack.length > this.limit) {
+        this.undoStack.shift()?.discard?.();
+      }
+    }
+    this.mergeOpen = true;
     this.emitHistoryChange();
   }
 
   private settle(command: Reversible<unknown>, target: Reversible[]): void {
     target.push(command);
+    this.mergeOpen = false;
     this.emitHistoryChange();
   }
 
   public clearHistory(): void {
+    discardAll(this.undoStack);
+    discardAll(this.redoStack);
     this.undoStack = [];
     this.redoStack = [];
+    this.mergeOpen = false;
     this.emitHistoryChange();
     this.log("History cleared");
   }

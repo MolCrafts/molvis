@@ -172,7 +172,7 @@ function trajectoryFromReader(
   };
 
   // Store index seam: block name → CSR update id per frame, straight from
-  // the reader (a binary search per block, no decode). `frame_diff` keeps a
+  // the reader (a binary search per block, no decode). `frameUpdateKind` keeps a
   // "position" pass whenever every topology block's id is unchanged.
   const blockNames = reader.blockNames();
   const provider: FrameProvider = {

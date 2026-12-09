@@ -1,9 +1,9 @@
 import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { UnwrapTrajectoriesModifier } from "../../src/modifiers/UnwrapTrajectoriesModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function frameAt(x: number): Frame {
   const frame = new Frame();
@@ -22,7 +22,7 @@ function frameAt(x: number): Frame {
 }
 
 describe("UnwrapTrajectoriesModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("accumulates MIC jump across box boundary", () => {
     const mod = new UnwrapTrajectoriesModifier();

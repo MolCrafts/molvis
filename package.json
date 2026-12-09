@@ -54,6 +54,7 @@
     "vsc-ext"
   ],
   "scripts": {
+    "gen:python-commands": "npm run gen:python-commands -w @molcrafts/molvis-stage",
     "prepare": "node -e \"process.exit(process.env.CI ? 0 : 1)\" || pre-commit install --hook-type pre-commit --hook-type pre-push",
     "dev:core": "npm run dev -w @molcrafts/molvis-core",
     "dev:stage": "npm run dev -w @molcrafts/molvis-stage",
@@ -91,9 +92,10 @@
     "test:page": "npm run test -w page",
     "test:plugin": "npm run test -w @molcrafts/molvis-plugin",
     "test:sketch-viewer": "npm run test -w @molcrafts/molvis-sketch-viewer",
+    "test:stage-viewer": "npm run test -w @molcrafts/molvis-stage-viewer",
     "test:python": "cd python && MOLVIS_SKIP_UI_BUILD=1 uv run --extra dev python -m pytest tests",
     "test:vsc-ext": "npm run test:unit -w vsc-ext",
-    "test:js": "npm run test:core && npm run test:stage && npm run test:sketch && npm run test:sketch-viewer && npm run test:plugin && npm run test:page",
+    "test:js": "npm run test:core && npm run test:stage && npm run test:sketch && npm run test:sketch-viewer && npm run test:stage-viewer && npm run test:plugin && npm run test:page",
     "test": "npm run test:js && npm run test:python && npm run test:vsc-ext",
     "test:watch": "npm run test:watch -w @molcrafts/molvis-stage",
     "release:stage:check": "npm run release:check -w @molcrafts/molvis-stage",
@@ -106,11 +108,12 @@
     "check:versions": "node -e \"const f=require('fs'),r=require('./package.json').version,ws=['.',...require('./package.json').workspaces];let b=[];for(const d of ws){const p=(d==='.'?'':d+'/')+'package.json',j=JSON.parse(f.readFileSync(p));if(j.version!==r)b.push(p+': version '+j.version);for(const s of ['dependencies','peerDependencies','devDependencies'])for(const[k,v]of Object.entries(j[s]||{}))if(k.startsWith('@molcrafts/molvis')&&!/^[\\\\^~]?'+r+'$/.test(v)&&v.replace(/^[\\\\^~]/,'')!==r)b.push(p+': '+s+'.'+k+'='+v);}const py=f.readFileSync('python/pyproject.toml','utf8').match(/^version = \\\"([^\\\"]+)\\\"/m);if(!py)b.push('python/pyproject.toml: no version line');else if(py[1]!==r)b.push('python/pyproject.toml: version '+py[1]);if(b.length){console.error('version drift (expected '+r+'):\\n'+b.join('\\n'));process.exit(1);}console.log('versions in sync: '+r+' ('+ws.length+' workspaces + python)');\"",
     "lint:fix": "biome check --write",
     "build:packages": "wireit",
-    "build:molwasm": "CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat wasm-pack build ../molpy/molwasm --release --target bundler --scope molcrafts --out-name molrs -- --locked",
+    "build:molwasm": "CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat wasm-pack build ../molpy/molwasm --release --target bundler --scope molcrafts -- --locked",
     "check:commit": "molci run workflows && npm run lint && npm run check:python-lint && npm run check:molrs-gateway && npm run check:versions && uv lock --check --project python && npm run check:ui",
     "check:push": "npm run build && npm run typecheck && npm run check:pack && npm run check:page-public-path",
     "check:ui": "molcrafts-ui-conformance page/ui-conformance.json plugin/ui-conformance.json sketch-viewer/ui-conformance.json vsc-ext/ui-conformance.json sketch/ui-conformance.json stage/ui-conformance.json",
-    "test:browser": "playwright test --config page/playwright.config.ts"
+    "test:browser": "playwright test --config page/playwright.config.ts",
+    "bench": "npm run bench -w @molcrafts/molvis-stage-viewer"
   },
   "dependencies": {
     "@molcrafts/molvis-plugin": "0.4.0",

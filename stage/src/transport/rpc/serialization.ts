@@ -14,6 +14,11 @@
  */
 
 import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { normalizeFrameBox } from "../../io/box_presence";
+import {
+  normalizeAtomCoords,
+  normalizeAtomElements,
+} from "../../io/normalize_coords";
 import {
   decodeBox as decodeWireBox,
   decodeFrame as decodeWireFrame,
@@ -92,4 +97,18 @@ export function encodeFrame(frame: Frame, context = ""): EncodedFrame {
   } catch (error) {
     rethrow(context, error);
   }
+}
+
+/**
+ * A frame a backend sent, normalized the way a file the page opened is
+ * (`io/reader.ts`): canonical coordinate columns, atomic numbers from the
+ * symbols the frame carries, and no zero-size box. Nothing is inferred: a
+ * frame without symbols stays without them. Without this a structure pushed
+ * over the wire differs from the same file dropped on the page.
+ */
+export function normalizedFrame(frame: Frame): Frame {
+  normalizeAtomCoords(frame);
+  normalizeAtomElements(frame);
+  normalizeFrameBox(frame);
+  return frame;
 }

@@ -16,8 +16,11 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { VectorFieldOverlay } from "../overlays/vector_field";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
+
+const COLOR_MODES = ["uniform", "magnitude", "direction"] as const;
 
 export interface VectorFieldModifierConfig {
   /** Column name for X coordinates (default: "x"). */
@@ -35,7 +38,7 @@ export interface VectorFieldModifierConfig {
   /** Arrow scale. Default: 1. */
   scale?: number;
   /** Color mode. Default: "magnitude". */
-  colorMode?: "uniform" | "magnitude" | "direction";
+  colorMode?: (typeof COLOR_MODES)[number];
   /** Base color for "uniform" mode. Default: "#4488ff". */
   color?: string;
   /** Max arrows. Default: 5000. */
@@ -45,6 +48,8 @@ export interface VectorFieldModifierConfig {
 }
 
 export class VectorFieldModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "vector-field";
   static readonly NAME = "Vector field";
 
   private _cfg: Required<VectorFieldModifierConfig>;
@@ -74,6 +79,64 @@ export class VectorFieldModifier extends BaseModifier {
     };
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      xCol: column("Position X", "x"),
+      yCol: column("Position Y", "y"),
+      zCol: column("Position Z", "z"),
+      vxCol: column("Vector X", "fx"),
+      vyCol: column("Vector Y", "fy"),
+      vzCol: column("Vector Z", "fz"),
+      scale: {
+        kind: "number",
+        label: "Scale",
+        description: "Arrow length per unit of the vector",
+        default: 1,
+        min: 0,
+        minExclusive: true,
+      },
+      colorMode: {
+        kind: "enum",
+        label: "Color mode",
+        options: COLOR_MODES,
+        default: "magnitude",
+      },
+      color: {
+        kind: "color",
+        label: "Color",
+        description: "Arrow colour of the uniform mode",
+        default: "#4488ff",
+      },
+      maxArrows: {
+        kind: "number",
+        label: "Max arrows",
+        default: 5000,
+        min: 1,
+        integer: true,
+      },
+      shaftRadius: {
+        kind: "number",
+        label: "Shaft radius",
+        default: 0.03,
+        min: 0,
+        minExclusive: true,
+        unit: "Å",
+      },
+    },
+    // The columns are parameters, so any atom column may be read.
+    io: { reads: ["atoms.*"], writes: [], produces: ["drawing"] },
+  };
+
+  override params(): ParamValues {
+    return { ...this._cfg };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this._cfg = {
+      ...(values as unknown as Required<VectorFieldModifierConfig>),
+    };
+  }
+
   get config(): Readonly<Required<VectorFieldModifierConfig>> {
     return this._cfg;
   }
@@ -100,11 +163,6 @@ export class VectorFieldModifier extends BaseModifier {
       (has("vx") && has("vy") && has("vz")) ||
       (has(this._cfg.vxCol) && has(this._cfg.vyCol) && has(this._cfg.vzCol))
     );
-  }
-
-  getCacheKey(): string {
-    const c = this._cfg;
-    return `${super.getCacheKey()}:${c.vxCol}:${c.vyCol}:${c.vzCol}:${c.scale}:${c.colorMode}`;
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
@@ -167,13 +225,13 @@ export class VectorFieldModifier extends BaseModifier {
       vectors[i * 3 + 2] = vz[i];
     }
 
-    const app = context.app;
+    const object = context.object;
     const overlayId = this._overlayId;
 
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
+      if (overlayId && object.services.overlayManager.get(overlayId)) {
         // Update existing overlay in-place
-        const existing = app.overlayManager.get(
+        const existing = object.services.overlayManager.get(
           overlayId,
         ) as VectorFieldOverlay;
         existing.update({
@@ -185,10 +243,10 @@ export class VectorFieldModifier extends BaseModifier {
           maxArrows,
           shaftRadius,
         });
-        app.events.emit("overlay-changed", { overlay: existing });
+        object.services.events.emit("overlay-changed", { overlay: existing });
       } else {
         // Create new overlay
-        const overlay = VectorFieldOverlay.create(app.scene, {
+        const overlay = VectorFieldOverlay.create(object.services.world.scene, {
           positions,
           vectors,
           scale,
@@ -199,8 +257,8 @@ export class VectorFieldModifier extends BaseModifier {
           name: `VectorField[${this._cfg.vxCol}]`,
         });
         this._overlayId = overlay.id;
-        app.overlayManager.add(overlay);
-        app.events.emit("overlay-added", { overlay });
+        object.services.overlayManager.add(overlay, { derived: true });
+        object.services.events.emit("overlay-added", { overlay });
       }
     });
 
@@ -217,4 +275,14 @@ export class VectorFieldModifier extends BaseModifier {
       this._overlayId = null;
     }
   }
+}
+
+/** A float column of the atoms block, named by a parameter. */
+function column(label: string, name: string) {
+  return {
+    kind: "string",
+    label,
+    description: "Float column of the atoms block",
+    default: name,
+  } as const;
 }

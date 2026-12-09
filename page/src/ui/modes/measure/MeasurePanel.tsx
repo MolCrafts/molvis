@@ -13,7 +13,11 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { DeleteRegular } from "@fluentui/react-icons";
-import { MeasureMode, type Molvis } from "@molcrafts/molvis-stage";
+import {
+  type MeasureFormat,
+  MeasureMode,
+  type Molvis,
+} from "@molcrafts/molvis-stage";
 import { useEffect, useReducer } from "react";
 
 const useStyles = makeStyles({
@@ -39,9 +43,14 @@ export function MeasurePanel({ app }: { app: Molvis | null }) {
   const styles = useStyles();
   const [, refresh] = useReducer((value) => value + 1, 0);
   useEffect(() => app?.events.on("measurements-change", refresh), [app]);
-  const mode = app?.mode;
-  if (!(mode instanceof MeasureMode)) return null;
-  const rows = mode.readings;
+  if (!app) return null;
+  const mode = app.mode;
+  const { measurements } = app;
+  // Measurements outlive the mode: the panel stays while any remain.
+  if (!(mode instanceof MeasureMode) && measurements.items.length === 0) {
+    return null;
+  }
+  const rows = measurements.readings();
   return (
     <section aria-label="Measurements">
       <header className={styles.header}>
@@ -50,10 +59,11 @@ export function MeasurePanel({ app }: { app: Molvis | null }) {
           appearance="underline"
           size="small"
           aria-label="Distance unit"
-          value={mode.distanceUnit}
+          value={measurements.format.distanceUnit}
           onChange={(_, data) => {
-            mode.distanceUnit = data.value;
-            mode.updateAllLabels();
+            measurements.setFormat({
+              distanceUnit: data.value as MeasureFormat["distanceUnit"],
+            });
           }}
         >
           <option value="angstrom">Å</option>
@@ -64,10 +74,11 @@ export function MeasurePanel({ app }: { app: Molvis | null }) {
           appearance="underline"
           size="small"
           aria-label="Angle unit"
-          value={mode.angleUnit}
+          value={measurements.format.angleUnit}
           onChange={(_, data) => {
-            mode.angleUnit = data.value;
-            mode.updateAllLabels();
+            measurements.setFormat({
+              angleUnit: data.value as MeasureFormat["angleUnit"],
+            });
           }}
         >
           <option value="degrees">°</option>
@@ -79,7 +90,11 @@ export function MeasurePanel({ app }: { app: Molvis | null }) {
             size="small"
             icon={<DeleteRegular />}
             disabled={!rows.length}
-            onClick={() => mode.clearAllMeasurements()}
+            onClick={() =>
+              mode instanceof MeasureMode
+                ? mode.clearAllMeasurements()
+                : measurements.clear()
+            }
           />
         </Tooltip>
       </header>

@@ -1,6 +1,8 @@
 import { toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { keptIdentities } from "../pipeline/atom_identity";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
 import { DType } from "../utils/dtype";
@@ -11,6 +13,8 @@ import { DType } from "../utils/dtype";
  * This is topology-changing: it removes atoms and remaps bond indices.
  */
 export class HideSelectionModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "hide-selection";
   private _lastCount = 0;
 
   constructor(id = "hide-selection-default") {
@@ -24,13 +28,14 @@ export class HideSelectionModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {},
+    io: { reads: [], writes: ["atoms", "bonds", "atoms.id"], produces: [] },
+  };
+
   /** Atoms hidden by the last pipeline run (0 before the first run). */
   get hiddenCount(): number {
     return this._lastCount;
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}`;
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
@@ -145,6 +150,13 @@ export class HideSelectionModifier extends BaseModifier {
     }
 
     const result = new Frame();
+    // Without an `id` column the kept atoms' identity is their old row:
+    // write it, or every atom past a dropped one would take another's.
+    if (!atoms.has("id")) {
+      const kept: number[] = [];
+      for (let i = 0; i < nrows; i++) if (indexMap[i] !== -1) kept.push(i);
+      newAtoms.set("id", keptIdentities(atoms, kept));
+    }
     result.set("atoms", newAtoms);
     if (newBonds) result.set("bonds", newBonds);
 

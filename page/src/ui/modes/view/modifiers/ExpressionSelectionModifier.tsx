@@ -87,9 +87,9 @@ export const ExpressionSelectionModifier: React.FC<ModifierProps> = ({
           id="expr-input"
           value={expression}
           onChange={(e) => setExpression(e.target.value)}
-          placeholder="element == 'C'"
+          placeholder="element C and x > 5"
           className={styles.input}
-          title="Variables: x, y, z, element, id, index"
+          title="Atom columns (name, res_name, charge, x …), element, index; and / or / not, within R of, bonded, byres, bymol, $Selection"
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               handleApply();

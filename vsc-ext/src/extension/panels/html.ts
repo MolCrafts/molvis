@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { getPluginSources } from "../configuration";
 import { type PageMountInject, renderMountInject } from "./mountInject";
 
 // --- Asset URIs ---
@@ -135,7 +136,13 @@ export function getPageHtml(
   const nonce = getNonce();
   const src = scriptUri(webview, extensionUri, "page", "index.js");
   const csp = buildCsp(webview, nonce);
-  const inject = renderMountInject(nonce, mount);
+  // Every page panel loads the configured plugins, as the web page and the
+  // Jupyter widget load theirs.
+  const plugins = getPluginSources();
+  const inject = renderMountInject(
+    nonce,
+    plugins.length > 0 ? { ...mount, plugins } : mount,
+  );
 
   return `<!doctype html>
 <html lang="en">

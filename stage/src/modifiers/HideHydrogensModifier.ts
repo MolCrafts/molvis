@@ -1,6 +1,7 @@
 import { AtomSpecies, toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
 import { DType } from "../utils/dtype";
@@ -10,11 +11,29 @@ import { DType } from "../utils/dtype";
  * Filters atoms where element === "H" and remaps bond indices.
  */
 export class HideHydrogensModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "hide-hydrogens";
   private _hideHydrogens = true;
 
   constructor(id = "hide-hydrogens-default") {
     super(id, "Hide Hydrogens", new Set([ModifierCapability.TransformsData]));
   }
+
+  readonly schema: ModifierSchema = {
+    params: {
+      hideHydrogens: {
+        kind: "boolean",
+        label: "Hide hydrogens",
+        description: "Drop hydrogen atoms and their bonds",
+        default: true,
+      },
+    },
+    io: {
+      reads: ["atoms.element", "atoms.atomic_number"],
+      writes: ["atoms", "bonds"],
+      produces: [],
+    },
+  };
 
   get hideHydrogens(): boolean {
     return this._hideHydrogens;
@@ -22,10 +41,6 @@ export class HideHydrogensModifier extends BaseModifier {
 
   set hideHydrogens(value: boolean) {
     this._hideHydrogens = value;
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._hideHydrogens}`;
   }
 
   apply(input: Frame, _context: PipelineContext): Frame {

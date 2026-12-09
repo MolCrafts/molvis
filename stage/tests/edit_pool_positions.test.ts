@@ -16,7 +16,7 @@ import type { AtomMeta, BondMeta } from "../src/entity_source";
 // the concrete `SceneIndex` class — passing these fakes must typecheck.
 //
 // The fake ImpostorState mirrors stage/tests/impostor_index_maps.test.ts:
-// stride-16 `matrix` + stride-4 `instanceData` Float32Array buffers and the
+// stride-4 `instanceData` Float32Array buffers and the
 // real getIndex / renderIndicesForLogicalId resolution order
 // (frameIdToIndex → identity frame segment → idToIndex + frameOffset).
 
@@ -32,13 +32,11 @@ interface BufferDef {
 
 /** Subset of ATOM_IMPOSTOR_SPEC.bufferDefs that the position writer touches. */
 const ATOM_BUFFER_DEFS: readonly BufferDef[] = [
-  { name: "matrix", stride: 16 },
   { name: "instanceData", stride: 4 },
 ];
 
 /** Subset of BOND_IMPOSTOR_SPEC.bufferDefs; refreshBond only needs the mesh id. */
 const BOND_BUFFER_DEFS: readonly BufferDef[] = [
-  { name: "matrix", stride: 16 },
   { name: "instanceData0", stride: 4 },
   { name: "instanceData1", stride: 4 },
 ];
@@ -302,7 +300,7 @@ function singleBondMeta(
 
 describe("TestEditPoolPositions", () => {
   describe("writeAtom", () => {
-    it("writes translation + xyz of a frame-segment atom (identity mapping)", () => {
+    it("writes the xyz of a frame-segment atom (identity mapping)", () => {
       const kit = makeKit();
       kit.atomState.frameOffset = 8; // ids 0..7 map to rows 0..7
       const writer = new EditPoolPositions(kit.sceneIndex, kit.bondStyles);
@@ -310,11 +308,6 @@ describe("TestEditPoolPositions", () => {
       writer.writeAtom(3, 1.5, -2.25, 0.5);
 
       // 1.5 / -2.25 / 0.5 are exact in float32, so exact equality is valid.
-      const matrix = kit.atomState.desc("matrix").data;
-      expect(matrix[3 * 16 + 12]).toBe(1.5);
-      expect(matrix[3 * 16 + 13]).toBe(-2.25);
-      expect(matrix[3 * 16 + 14]).toBe(0.5);
-
       const instanceData = kit.atomState.desc("instanceData").data;
       expect(instanceData[3 * 4 + 0]).toBe(1.5);
       expect(instanceData[3 * 4 + 1]).toBe(-2.25);
@@ -330,15 +323,15 @@ describe("TestEditPoolPositions", () => {
 
       writer.writeAtom(7, 1.5, -2.25, 0.5);
 
-      const matrix = kit.atomState.desc("matrix").data;
-      expect(matrix[7 * 16 + 12]).toBe(1.5);
-      expect(matrix[7 * 16 + 13]).toBe(-2.25);
-      expect(matrix[7 * 16 + 14]).toBe(0.5);
+      const data = kit.atomState.desc("instanceData").data;
+      expect(data[7 * 4 + 0]).toBe(1.5);
+      expect(data[7 * 4 + 1]).toBe(-2.25);
+      expect(data[7 * 4 + 2]).toBe(0.5);
       // The raw edit index (2) is NOT a render row — dropping frameOffset
       // would corrupt a frame atom instead of moving the edited one.
-      expect(matrix[2 * 16 + 12]).toBe(0);
-      expect(matrix[2 * 16 + 13]).toBe(0);
-      expect(matrix[2 * 16 + 14]).toBe(0);
+      expect(data[2 * 4 + 0]).toBe(0);
+      expect(data[2 * 4 + 1]).toBe(0);
+      expect(data[2 * 4 + 2]).toBe(0);
     });
 
     it("ignores an unmapped id: no buffer mutation, no throw", () => {
@@ -346,7 +339,6 @@ describe("TestEditPoolPositions", () => {
       kit.atomState.frameOffset = 3;
       kit.atomState.idToIndex.set(7, 2);
       const writer = new EditPoolPositions(kit.sceneIndex, kit.bondStyles);
-      const matrixBefore = kit.atomState.desc("matrix").data.slice();
       const dataBefore = kit.atomState.desc("instanceData").data.slice();
 
       // id 4 is neither a frame row (< 3) nor an edit-pool key.
@@ -354,9 +346,6 @@ describe("TestEditPoolPositions", () => {
         writer.writeAtom(4, 1.5, -2.25, 0.5);
       }).not.toThrow();
 
-      expect(Array.from(kit.atomState.desc("matrix").data)).toEqual(
-        Array.from(matrixBefore),
-      );
       expect(Array.from(kit.atomState.desc("instanceData").data)).toEqual(
         Array.from(dataBefore),
       );
@@ -364,16 +353,14 @@ describe("TestEditPoolPositions", () => {
       expect(kit.sceneIndex.updateAtomCalls).toEqual([]);
     });
 
-    it("marks only matrix + instanceData dirty, never all buffers", () => {
+    it("marks only instanceData dirty, never all buffers", () => {
       const kit = makeKit();
       kit.atomState.frameOffset = 8;
       const writer = new EditPoolPositions(kit.sceneIndex, kit.bondStyles);
 
       writer.writeAtom(3, 1.5, -2.25, 0.5);
 
-      expect(kit.atomState.markDirtyCalls).toEqual([
-        ["matrix", "instanceData"],
-      ]);
+      expect(kit.atomState.markDirtyCalls).toEqual([["instanceData"]]);
       expect(kit.atomState.markAllDirtyCount).toBe(0);
     });
 
@@ -395,26 +382,16 @@ describe("TestEditPoolPositions", () => {
       expect(call[3]).toBeUndefined();
     });
 
-    it("preserves matrix scale slots and the instance radius", () => {
+    it("preserves the instance radius", () => {
       const kit = makeKit();
       kit.atomState.frameOffset = 8;
-      const matrix = kit.atomState.desc("matrix").data;
       const instanceData = kit.atomState.desc("instanceData").data;
-      matrix[3 * 16 + 0] = 1.25;
-      matrix[3 * 16 + 5] = 1.25;
-      matrix[3 * 16 + 10] = 1.25;
       instanceData[3 * 4 + 3] = 0.77;
-      const scaleX = matrix[3 * 16 + 0];
-      const scaleY = matrix[3 * 16 + 5];
-      const scaleZ = matrix[3 * 16 + 10];
       const radius = instanceData[3 * 4 + 3];
       const writer = new EditPoolPositions(kit.sceneIndex, kit.bondStyles);
 
       writer.writeAtom(3, 1.5, -2.25, 0.5);
 
-      expect(matrix[3 * 16 + 0]).toBe(scaleX);
-      expect(matrix[3 * 16 + 5]).toBe(scaleY);
-      expect(matrix[3 * 16 + 10]).toBe(scaleZ);
       expect(instanceData[3 * 4 + 3]).toBe(radius);
     });
   });
@@ -444,7 +421,7 @@ describe("TestEditPoolPositions", () => {
       // golden stops at "non-empty rebuilt buffers reached updateBond".
       const buffers = call[3];
       expect(buffers).toBeDefined();
-      expect((buffers?.get("matrix")?.length ?? 0) > 0).toBe(true);
+      expect((buffers?.get("instanceData0")?.length ?? 0) > 0).toBe(true);
       // Radius comes from the narrow BondRadiusSource, keyed by stick count.
       expect(kit.bondStyles.getBondStyleCalls).toEqual([1]);
     });

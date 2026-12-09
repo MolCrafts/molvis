@@ -7,6 +7,8 @@
  * is one compute modifier and no renderer work at all.
  */
 
+import type { SurfaceMesh as MolrsSurfaceMesh } from "@molcrafts/molvis-core/molrs";
+
 export interface SurfaceMesh {
   /** Flat xyz triples, length = 3 * nVertices. */
   positions: Float32Array;
@@ -49,4 +51,18 @@ export function isEmptySurface(mesh: SurfaceMesh): boolean {
 /** Convenience for the common case of one unsigned surface. */
 export function primaryPart(mesh: SurfaceMesh): SurfacePart[] {
   return isEmptySurface(mesh) ? [] : [{ mesh, role: "primary" }];
+}
+
+/**
+ * Copy a molrs surface mesh out of WASM into the renderer's typed arrays.
+ * The molrs mesh stays owned by the caller.
+ */
+export function surfaceMeshOf(mesh: MolrsSurfaceMesh): SurfaceMesh {
+  const classes = mesh.classes();
+  return {
+    positions: mesh.positions(),
+    indices: mesh.indices(),
+    normals: mesh.normals(),
+    ...(classes ? { classes } : {}),
+  };
 }

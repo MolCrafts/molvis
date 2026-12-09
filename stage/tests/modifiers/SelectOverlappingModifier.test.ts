@@ -1,9 +1,9 @@
 import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { SelectOverlappingModifier } from "../../src/modifiers/SelectOverlappingModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 describe("SelectOverlappingModifier", () => {
   test("selects close pair, not distant atom", () => {
@@ -19,7 +19,7 @@ describe("SelectOverlappingModifier", () => {
       new Float64Array(3),
       [true, true, true],
     );
-    const ctx = createDefaultContext(frame, {} as MolvisApp);
+    const ctx = createDefaultContext(frame, {} as MolecularObject);
     const mod = new SelectOverlappingModifier();
     mod.setCutoff(0.5);
     mod.apply(frame, ctx);

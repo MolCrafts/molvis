@@ -19,6 +19,11 @@
  */
 
 import type { MolvisApp } from "../app";
+import {
+  OutboundCalls,
+  type RemoteCallOptions,
+  type RemoteReply,
+} from "./remote_calls";
 import { RPCRouter } from "./rpc/router";
 import type { RPCResponseEnvelope } from "./rpc/types";
 import { createErrorResponse } from "./rpc/types";
@@ -154,8 +159,37 @@ export class WebSocketBridge {
     console.error("[molvis] an inbound message failed:", error);
   });
 
+  /** The canvas's own requests to the controller, until each is answered. */
+  private readonly calls = new OutboundCalls();
+
   constructor(readonly app: MolvisApp) {
     this.router = new RPCRouter(app);
+  }
+
+  /** Ask the controller to run `method` (a remote modifier's frame). */
+  call(
+    method: string,
+    params: Record<string, unknown>,
+    buffers: ArrayBuffer[],
+    options: RemoteCallOptions,
+  ): Promise<RemoteReply> {
+    return this.calls.call(
+      (json, payload) => {
+        const ws = this.ws;
+        if (!ws || !this.ready || ws.readyState !== WebSocket.OPEN) {
+          throw new Error("the controller is not connected");
+        }
+        ws.send(
+          payload.length > 0
+            ? encodeBinaryFrame(json, payload)
+            : JSON.stringify(json),
+        );
+      },
+      method,
+      params,
+      buffers,
+      options,
+    );
   }
 
   /**
@@ -209,7 +243,10 @@ export class WebSocketBridge {
 
       ws.addEventListener("close", (event) => {
         if (this.pendingWs === ws) this.pendingWs = null;
-        if (this.ws === ws) this.ws = null;
+        if (this.ws === ws) {
+          this.ws = null;
+          this.calls.failAll("the controller disconnected");
+        }
         this.ready = false;
         this.cleanupBeforeUnload?.();
         this.cleanupBeforeUnload = null;
@@ -264,6 +301,7 @@ export class WebSocketBridge {
       this.ws = null;
     }
     this.ready = false;
+    this.calls.failAll("the controller disconnected");
   }
 
   /**
@@ -314,6 +352,11 @@ export class WebSocketBridge {
 
     // Ignore non-RPC control messages (e.g. future server-initiated pings).
     if (request.type !== undefined && request.jsonrpc === undefined) {
+      return;
+    }
+
+    // A reply to one of the canvas's own requests, not a request to it.
+    if (request.method === undefined && this.calls.settle(request, buffers)) {
       return;
     }
 

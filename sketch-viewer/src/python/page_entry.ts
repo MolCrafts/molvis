@@ -10,7 +10,6 @@ import {
 import {
   createSketchCommandMenu,
   listFragmentTemplates,
-  MoleculeLayout,
   SketchComposer,
   type SketchDocument,
 } from "@molcrafts/molvis-sketch";
@@ -146,11 +145,7 @@ function onStatus(status: BridgeStatus): void {
 const bridge = endpoint
   ? new SketchPageBridge(
       endpoint,
-      new SketchBoardRpc(
-        composer.board,
-        new MoleculeLayout(),
-        listFragmentTemplates,
-      ),
+      new SketchBoardRpc(composer.board, listFragmentTemplates),
       (url) => new WebSocket(url) as unknown as BridgeSocket,
       onStatus,
     )

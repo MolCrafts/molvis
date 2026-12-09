@@ -16,6 +16,7 @@ import {
 import { DismissRegular } from "@fluentui/react-icons";
 import { getModifierName } from "@molcrafts/molvis-core/platform";
 
+import { commands, formatShortcut } from "@molcrafts/molvis-stage";
 import type React from "react";
 
 interface KeyboardShortcutsDialogProps {
@@ -26,6 +27,18 @@ interface KeyboardShortcutsDialogProps {
 interface Shortcut {
   keys: string;
   description: string;
+}
+
+/** Every command bound to a key, as the registry declares it (save, undo …). */
+function commandShortcuts(): Shortcut[] {
+  return commands
+    .list()
+    .map((name) => commands.get(name))
+    .filter((spec) => spec.shortcut)
+    .map((spec) => ({
+      keys: formatShortcut(spec.shortcut as string),
+      description: spec.title,
+    }));
 }
 
 const SECTIONS: { title: string; shortcuts: Shortcut[] }[] = [
@@ -40,19 +53,8 @@ const SECTIONS: { title: string; shortcuts: Shortcut[] }[] = [
     ],
   },
   {
-    title: "File",
-    shortcuts: [
-      {
-        keys: "Ctrl+S",
-        description: "Save canvas edits into the structure (any mode)",
-      },
-    ],
-  },
-  {
     title: "Edit",
     shortcuts: [
-      { keys: "Ctrl+Z", description: "Undo" },
-      { keys: "Ctrl+Shift+Z", description: "Redo" },
       { keys: "Delete", description: "Delete selected" },
       { keys: "Escape", description: "Cancel tool, then return to selection" },
     ],
@@ -112,7 +114,10 @@ export const KeyboardShortcutsDialog: React.FC<
             Keyboard shortcuts
           </DialogTitle>
           <DialogContent>
-            {SECTIONS.map((section) => (
+            {[
+              { title: "Commands", shortcuts: commandShortcuts() },
+              ...SECTIONS,
+            ].map((section) => (
               <section key={section.title}>
                 <Subtitle2 as="h3">{section.title}</Subtitle2>
                 <Table aria-label={section.title} size="small">

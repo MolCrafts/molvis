@@ -9,8 +9,6 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .catalog import FrontendCommands
-
 if TYPE_CHECKING:
     from ..scene import Molvis
 
@@ -51,6 +49,7 @@ class SnapshotCommandsMixin:
         transparent: bool = False,
         axes: bool = True,
         crop_margin: int | None = None,
+        samples: int | None = None,
     ) -> bytes:
         """Take a snapshot of the current view as PNG bytes.
 
@@ -62,6 +61,7 @@ class SnapshotCommandsMixin:
             transparent=transparent,
             axes=axes,
             crop_margin=crop_margin,
+            samples=samples,
         ).png
 
     def capture(
@@ -72,6 +72,7 @@ class SnapshotCommandsMixin:
         transparent: bool = False,
         axes: bool = True,
         crop_margin: int | None = None,
+        samples: int | None = None,
     ) -> Capture:
         """Take a snapshot of the current view, with its pixel mapping.
 
@@ -81,7 +82,10 @@ class SnapshotCommandsMixin:
         multisampled, at ``scale`` times the canvas size, which is what a
         figure wants; ``transparent`` clears the background, and
         ``crop_margin`` trims the image to its content plus that many pixels
-        (a cropped snapshot is transparent).
+        (a cropped snapshot is transparent). Each offscreen pixel is the mean
+        of ``samples`` jittered renders (default 4, or 16 with ambient
+        occlusion or soft shadows on, which converge over the samples); the
+        image is rendered in tiles, so it may exceed the GPU's texture limit.
 
         Args:
             timeout: Maximum time to wait for the response, in seconds.
@@ -91,6 +95,8 @@ class SnapshotCommandsMixin:
             axes: Draw the axis gizmo (default ``True``).
             crop_margin: Crop to the content with this margin in output
                 pixels; needs ``axes=False``.
+            samples: Jittered renders averaged per pixel, 1 to 256; needs
+                ``axes=False``.
 
         Raises:
             TimeoutError: If the frontend does not respond within the timeout
@@ -102,8 +108,10 @@ class SnapshotCommandsMixin:
             params["transparent"] = True
         if crop_margin is not None:
             params["crop_margin"] = int(crop_margin)
+        if samples is not None:
+            params["samples"] = int(samples)
         data = self.send_cmd(
-            FrontendCommands.SNAPSHOT.method,
+            "snapshot.take",
             params,
             wait_for_response=True,
             timeout=timeout,
@@ -119,7 +127,12 @@ class SnapshotCommandsMixin:
             png=base64.b64decode(base64_str),
             scale=float(data.get("scale", scale)),
             crop=(
-                (int(crop["x"]), int(crop["y"]), int(crop["width"]), int(crop["height"]))
+                (
+                    int(crop["x"]),
+                    int(crop["y"]),
+                    int(crop["width"]),
+                    int(crop["height"]),
+                )
                 if crop
                 else None
             ),

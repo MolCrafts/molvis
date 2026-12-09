@@ -7,10 +7,13 @@ import { fillAtomicNumbers } from "@molcrafts/molvis-core/molrs";
 
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
+import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
 
 export class EditTypesModifier extends BaseModifier {
+  /** Stable type id: what a saved project records. */
+  static readonly TYPE: string = "edit-types";
   static readonly NAME = "Edit types";
 
   private _element: string | null = "C";
@@ -27,6 +30,40 @@ export class EditTypesModifier extends BaseModifier {
     );
   }
 
+  readonly schema: ModifierSchema = {
+    params: {
+      element: {
+        kind: "element",
+        label: "Element",
+        description: "Element given to the selected atoms; null leaves it",
+        default: "C",
+        nullable: true,
+      },
+      typeValue: {
+        kind: "string",
+        label: "Type",
+        description:
+          "Type given to the selected atoms (an integer for an integer type column); null leaves it",
+        default: null,
+        nullable: true,
+      },
+    },
+    io: {
+      reads: ["atoms.element", "atoms.type"],
+      writes: ["atoms.element", "atoms.type", "atoms.atomic_number"],
+      produces: [],
+    },
+  };
+
+  override params(): ParamValues {
+    return { element: this._element, typeValue: this._typeValue };
+  }
+
+  protected override assignParams(values: ParamValues): void {
+    this.setElement(values.element as string | null);
+    this.setTypeValue(values.typeValue as string | null);
+  }
+
   get element(): string | null {
     return this._element;
   }
@@ -40,10 +77,6 @@ export class EditTypesModifier extends BaseModifier {
 
   setTypeValue(v: string | null): void {
     this._typeValue = v?.trim() ? v.trim() : null;
-  }
-
-  getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._element ?? ""}:${this._typeValue ?? ""}`;
   }
 
   apply(input: Frame, context: PipelineContext): Frame {

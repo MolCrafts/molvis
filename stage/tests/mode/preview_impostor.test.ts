@@ -12,7 +12,7 @@ function expectVec(actual: ArrayLike<number>, expected: readonly number[]) {
 }
 
 describe("PreviewAtomBuffers", () => {
-  it("writes the sphere centre, diameter, and visible flag", () => {
+  it("writes the sphere centre, radius, and visible flag", () => {
     const buffers = new PreviewAtomBuffers();
     buffers.write(
       { x: 1, y: 2, z: 3 },
@@ -22,13 +22,6 @@ describe("PreviewAtomBuffers", () => {
     );
 
     expectVec(buffers.instanceData, [1, 2, 3, 0.4]);
-    expect(buffers.matrix[0]).toBeCloseTo(0.8);
-    expect(buffers.matrix[5]).toBeCloseTo(0.8);
-    expect(buffers.matrix[10]).toBeCloseTo(0.8);
-    expect(buffers.matrix[15]).toBe(1);
-    expect(buffers.matrix[12]).toBe(1);
-    expect(buffers.matrix[13]).toBe(2);
-    expect(buffers.matrix[14]).toBe(3);
     expectVec(buffers.instanceColor, [0.2, 0.4, 0.6, 0.4]);
     expect(buffers.instanceStyle[0]).toBe(1);
   });
@@ -39,8 +32,6 @@ describe("PreviewAtomBuffers", () => {
     buffers.write({ x: 4, y: 5, z: 6 }, 0.2, { r: 0, g: 0, b: 1, a: 1 }, 1);
 
     expectVec(buffers.instanceData, [4, 5, 6, 0.2]);
-    expect(buffers.matrix[0]).toBeCloseTo(0.4);
-    expect(buffers.matrix[12]).toBe(4);
     expect(buffers.instanceColor[2]).toBe(1);
   });
 });
@@ -63,8 +54,6 @@ describe("PreviewBondBuffers", () => {
     expect(buffers.instanceData1[1]).toBeCloseTo(1);
     expect(buffers.instanceData1[2]).toBeCloseTo(0);
     expect(buffers.instanceData1[3]).toBeCloseTo(2);
-    expect(buffers.matrix[0]).toBeCloseTo(2.2);
-    expect(buffers.matrix[13]).toBeCloseTo(1);
     expectVec(buffers.instanceColor0, [1, 0, 0, 0.5]);
     expectVec(buffers.instanceColor1, [0, 0, 1, 0.25]);
     expect(buffers.instanceSplit[0]).toBe(0);

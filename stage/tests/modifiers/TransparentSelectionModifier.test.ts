@@ -2,9 +2,9 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { TransparentSelectionModifier } from "../../src/modifiers/TransparentSelectionModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 function makeFrame(elements: string[]): Frame {
   const frame = new Frame();
@@ -20,17 +20,30 @@ function makeFrame(elements: string[]): Frame {
 describe("TransparentSelectionModifier", () => {
   // `context.app` is only touched inside the post-render effect, which these
   // tests queue but never run — the seam just has to exist.
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   it("restores selection opacity and keeps it when an old record omits it", () => {
     const source = new TransparentSelectionModifier();
     source.opacity = 0.085;
     const restored = new TransparentSelectionModifier();
-    restored.fromProjectParams(source.toProjectParams());
-    restored.fromProjectParams({});
+    expect(restored.restoreParams(source.params())).toEqual([]);
+    expect(restored.restoreParams({})).toEqual([]);
     expect(restored.opacity).toBe(0.085);
-    restored.fromProjectParams({ opacity: 2 });
-    expect(restored.opacity).toBe(1);
+    // Out of range: reported and dropped, the restored opacity kept.
+    expect(restored.restoreParams({ opacity: 2 })).toEqual([
+      "opacity: must be <= 1, got 2",
+    ]);
+    expect(restored.opacity).toBe(0.085);
+  });
+
+  it("refuses an opacity outside [0, 1] when set", () => {
+    const mod = new TransparentSelectionModifier();
+    mod.setParams({ opacity: 0.5 });
+    expect(mod.opacity).toBe(0.5);
+    expect(() => mod.setParams({ opacity: -0.1 })).toThrow(
+      /opacity: must be >= 0/,
+    );
+    expect(mod.opacity).toBe(0.5);
   });
 
   it("should pass through when selection is empty", () => {

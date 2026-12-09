@@ -1,5 +1,6 @@
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogBody,
@@ -75,6 +76,12 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
   const styles = useStyles();
 
   const [filename, setFilename] = useState("scene.molvis.json");
+  const [embed, setEmbed] = useState(false);
+  // Sources loaded from a URL or a host path are saved by reference.
+  const referenced =
+    app?.objects.objects.some((object) =>
+      object.pipeline.sources().some((source) => source.reference !== null),
+    ) ?? false;
   const {
     feedback,
     running: isExporting,
@@ -91,7 +98,10 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
     if (!app || isExporting || !filename.trim()) return;
     void runExport(async () => {
       const stem = filename.replace(/\.json$/i, "").replace(/\.molvis$/i, "");
-      const json = await serializeProjectJson(app, { title: stem || "scene" });
+      const json = await serializeProjectJson(app, {
+        title: stem || "scene",
+        embed,
+      });
       downloadProjectJson(
         json,
         filename.endsWith(".json") ? filename : `${filename}.json`,
@@ -116,9 +126,9 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
           </DialogTitle>
           <DialogContent>
             <p className={styles.text}>
-              Saves pipeline + DataSource frames + camera (OVITO-style
-              document). Molecular data comes only from DataSources — save the
-              scene first if you have unsaved canvas edits.
+              Saves every object's data and pipeline, the view, overlays,
+              measurements and plugin state. Molecular data comes only from data
+              sources — save the scene first if you have unsaved canvas edits.
             </p>
             <Field className={styles.content} label="Filename">
               <Input
@@ -132,6 +142,13 @@ export const ExportProjectDialog: React.FC<ExportProjectDialogProps> = ({
                 className={styles.input}
               />
             </Field>
+            {referenced && (
+              <Checkbox
+                checked={embed}
+                onChange={(_, data) => setEmbed(data.checked === true)}
+                label="Include data loaded from URLs and paths, so the project opens on its own"
+              />
+            )}
             {feedback && <ViewerOperationState {...feedback} />}
           </DialogContent>
           <DialogActions>

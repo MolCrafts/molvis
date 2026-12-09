@@ -2,9 +2,9 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import type { MolvisApp } from "../../src/app";
 import { SelectMaskModifier } from "../../src/modifiers/SelectMaskModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 import { MaskFileSyntaxError } from "../../src/selection/mask_file";
 
 function threeAtomFrame(): Frame {
@@ -20,7 +20,7 @@ function threeAtomFrame(): Frame {
 }
 
 describe("SelectMaskModifier", () => {
-  const mockApp = {} as MolvisApp;
+  const mockApp = {} as MolecularObject;
 
   test("apply resolves atom ids to rows and writes selection", () => {
     const frame = threeAtomFrame();
@@ -33,7 +33,9 @@ describe("SelectMaskModifier", () => {
     expect(context.currentSelection.isSelected(0)).toBe(true);
     expect(context.currentSelection.isSelected(1)).toBe(false);
     expect(context.currentSelection.isSelected(2)).toBe(true);
-    expect(context.selectionSet.get("mask")?.getIndices()).toEqual([0, 2]);
+    expect(context.outputs.selections.get("mask")?.getIndices()).toEqual([
+      0, 2,
+    ]);
   });
 
   test("empty mask selects nothing, never all", () => {
@@ -93,23 +95,24 @@ describe("SelectMaskModifier", () => {
     expect(() => mod.setMaskText("10\n-1")).toThrow(MaskFileSyntaxError);
   });
 
-  test("cache key is stable for the same set and changes for a different set", () => {
+  test("the same set in any order yields the same ids", () => {
     const mod = new SelectMaskModifier("mask");
     mod.setMaskText("30 10");
-    const first = mod.getCacheKey();
+    const first = [...mod.ids];
     mod.setMaskText("10 30");
-    expect(mod.getCacheKey()).toBe(first);
+    expect([...mod.ids]).toEqual(first);
     mod.setMaskText("10 20");
-    expect(mod.getCacheKey()).not.toBe(first);
+    expect([...mod.ids]).not.toEqual(first);
   });
 
-  test("fromProjectParams hydrates sorted, deduped ids", () => {
+  test("restoreParams hydrates sorted, deduped ids", () => {
     const mod = new SelectMaskModifier("mask");
-    mod.fromProjectParams({
+    const problems = mod.restoreParams({
       ids: [30, 10, 30],
       expectedCount: 3,
       sourceLabel: "surface.mask",
     });
+    expect(problems).toEqual([]);
     expect(mod.ids).toEqual([10, 30]);
     expect(mod.expectedCount).toBe(3);
     expect(mod.sourceLabel).toBe("surface.mask");
@@ -118,6 +121,22 @@ describe("SelectMaskModifier", () => {
     const context = createDefaultContext(frame, mockApp);
     mod.apply(frame, context);
     expect(context.currentSelection.getIndices()).toEqual([0, 2]);
+  });
+
+  test("a mask without @atoms or a source saves null for both", () => {
+    const mod = new SelectMaskModifier("mask");
+    mod.setMaskText("30 10");
+    expect(mod.params()).toEqual({
+      ids: [10, 30],
+      expectedCount: null,
+      sourceLabel: null,
+    });
+    const restored = new SelectMaskModifier("mask");
+    restored.restoreParams({ expectedCount: 4, sourceLabel: "a.mask" });
+    expect(restored.restoreParams(mod.params())).toEqual([]);
+    expect(restored.expectedCount).toBeNull();
+    expect(restored.sourceLabel).toBeNull();
+    expect(restored.ids).toEqual([10, 30]);
   });
 
   test("selects nothing when no atoms block exists", () => {

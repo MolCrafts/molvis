@@ -21,7 +21,7 @@ export const composerStyles = `
   grid-template-columns: minmax(0, 1fr);
 }
 [data-readonly="false"][data-gui="true"].molvis-sketch-composer {
-  grid-template: 40px 40px minmax(0, 1fr) / 48px minmax(0, 1fr) auto;
+  grid-template: auto auto minmax(0, 1fr) / auto minmax(0, 1fr) auto;
 }
 .molvis-sketch-composer__common,
 .molvis-sketch-composer__assoc {
@@ -33,13 +33,19 @@ export const composerStyles = `
   white-space: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
-  padding-inline: var(--spacingHorizontalS);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+  /* As tall as the tallest small control a tool shows (the bracket style
+     dropdown, 26px), so the row and the drawing below it keep their place
+     whichever tool is active. */
+  box-sizing: border-box;
+  min-height: calc(
+    26px + 2 * var(--spacingVerticalXS) + var(--strokeWidthThin)
+  );
   background: var(--colorNeutralBackground1);
   border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
 }
 .molvis-sketch-composer__common {
   grid-row: 1;
-  background: var(--colorNeutralBackground3);
 }
 .molvis-sketch-composer__assoc {
   grid-row: 2;
@@ -140,7 +146,9 @@ export const composerStyles = `
   grid-column: 1;
   width: 100%;
   box-sizing: border-box;
-  background: var(--colorNeutralBackground2);
+  padding-inline: var(--spacingHorizontalXS);
+  scrollbar-width: none;
+  background: var(--colorNeutralBackground1);
   border-inline-end: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
   align-items: center;
 }
@@ -224,8 +232,8 @@ export const composerStyles = `
 }
 @container (max-width: 34rem) {
   .molvis-sketch-properties {
-    position: absolute;
-    inset: 80px 0 0 auto;
+    grid-column: 2 / -1;
+    justify-self: end;
     width: min(19rem, 80%);
     z-index: 2;
   }
@@ -254,6 +262,12 @@ export const composerStyles = `
 .molvis-geometry-affix {
   color: var(--colorNeutralForeground2);
   font: var(--fontSizeBase300) / var(--lineHeightBase300) var(--fontFamilyBase);
+}
+/* A tool option field is named by a visually hidden caption in its label
+   slot; out of flow, the label part adds no height to the one-row options
+   bar, and the caption still names the field. */
+.molvis-tool-option-field::part(label) {
+  position: absolute;
 }
 .molvis-figure-style {
   display: flex;

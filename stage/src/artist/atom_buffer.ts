@@ -1,20 +1,24 @@
 import { Color3 } from "@babylonjs/core";
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { type Block, unplacedAtoms } from "@molcrafts/molvis-core/molrs";
 import { readAtomTypeKeys } from "../atom_type";
 import {
   COLOR_OVERRIDE_B,
   COLOR_OVERRIDE_G,
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
+import type { ComputeJob } from "../compute/protocol";
+import { getComputeRuntime } from "../compute/runtime";
 import { viewAtomCoords } from "../io/atom_coords";
-import { encodePickingColorInto } from "../picker";
 import { isMetalElement } from "../system/elements";
 import {
-  shouldSkipOriginSentinels,
-  shouldSkipOriginSentinelsForFrame,
-} from "../system/occupancy";
+  type AtomInstanceInput,
+  type AtomInstanceOutput,
+  fillAtomInstances,
+} from "./atom_instances";
+import { CHUNK_INSTANCES } from "./impostor_chunks";
 import { buildCategoricalColorLookup, type LinearRGB } from "./palette";
+import type { RepresentationStyle } from "./representation";
 import type { StyleManager } from "./style_manager";
 
 export interface AtomBufferOptions {
@@ -27,6 +31,8 @@ export interface AtomBufferOptions {
    */
   radiusScale?: number;
   visible?: boolean[];
+  /** The representation to draw; the style manager's global one if omitted. */
+  representation?: RepresentationStyle;
 }
 
 interface CachedAtomStyle {
@@ -37,66 +43,102 @@ interface CachedAtomStyle {
   radius: number;
 }
 
+/** Atom instance buffers ready for `SceneIndex.registerAtomFrame`. */
+export interface AtomBufferBuild {
+  buffers: Map<string, Float32Array>;
+  /** Render instance → original atom row when unplaced atoms were dropped
+   *  or a chunked layer orders its instances in space. */
+  instanceMap?: Uint32Array;
+}
+
 /**
- * Build GPU buffers for all atoms in a frame block.
+ * Frames at least this large fill their instance buffers on the compute
+ * worker; smaller ones are cheaper to fill than to post.
+ */
+export const ATOM_WORKER_THRESHOLD = 100_000;
+
+/**
+ * Build GPU buffers for all atoms in a frame block, in this thread.
  * Pure computation — no BabylonJS mesh interaction.
  *
  * When the color-override columns are present (injected by a color modifier;
  * see `../color_override_keys`), uses them instead of element/type colors.
  * Radius is always resolved from the style system.
  */
-export interface AtomBufferBuild {
-  buffers: Map<string, Float32Array>;
-  /** Render instance → original atom row when origin sentinels were dropped. */
-  instanceMap?: Uint32Array;
-}
-
 export function buildAtomBuffers(
   atomsBlock: Block,
   styleManager: StyleManager,
-  atomMeshUniqueId: number,
   options?: AtomBufferOptions,
-  /** Owning frame, when known — lets the origin-sentinel scan reuse the
-   *  per-frame memo shared with frame_diff / perceive. */
-  frame?: Frame,
 ): AtomBufferBuild {
+  return toBuild(
+    fillAtomInstances(atomInstanceInput(atomsBlock, styleManager, options)),
+  );
+}
+
+/**
+ * {@link buildAtomBuffers}, with frames of `threshold` atoms or more filled
+ * on the compute worker: this thread only resolves one style per species and
+ * copies the coordinates out of WASM memory; the worker fills the buffers and
+ * hands them back by transfer.
+ */
+export async function buildAtomInstances(
+  atomsBlock: Block,
+  styleManager: StyleManager,
+  options?: AtomBufferOptions,
+  threshold = ATOM_WORKER_THRESHOLD,
+): Promise<AtomBufferBuild> {
+  const input = atomInstanceInput(atomsBlock, styleManager, options);
+  if (input.x.length < threshold) return toBuild(fillAtomInstances(input));
+  // The input owns every array it holds (see atomInstanceInput), so the
+  // coordinates move to the worker instead of being copied again.
+  const ticket = getComputeRuntime().submit(
+    { kind: "atom-instances", payload: input } satisfies ComputeJob,
+    {
+      cancelMode: "reject",
+      transfer: [input.x.buffer, input.y.buffer, input.z.buffer],
+    },
+  );
+  const reply = await ticket.result;
+  if (reply.kind !== "atom-instances") {
+    throw new Error(`Unexpected compute result kind: ${reply.kind}`);
+  }
+  return toBuild(reply.result);
+}
+
+function toBuild(out: AtomInstanceOutput): AtomBufferBuild {
+  return {
+    buffers: new Map([
+      ["instanceData", out.instanceData],
+      ["instanceColor", out.instanceColor],
+      ["instanceStyle", out.instanceStyle],
+    ]),
+    instanceMap: out.instanceMap,
+  };
+}
+
+/**
+ * The plain columns {@link fillAtomInstances} reads: coordinates, a species
+ * index per atom, and each species' style resolved once.
+ */
+function atomInstanceInput(
+  atomsBlock: Block,
+  styleManager: StyleManager,
+  options?: AtomBufferOptions,
+): AtomInstanceInput {
   const atomCount = atomsBlock.nRows;
-  const coords = viewAtomCoords(atomsBlock);
-  const xCoords = coords?.x;
-  const yCoords = coords?.y;
-  const zCoords = coords?.z;
+  const view = viewAtomCoords(atomsBlock);
+  if (!view) throw new Error("No coordinates column");
+  // Copied before any other WASM call: one that grows WASM memory (reading
+  // species, or unplacedAtoms copying x in) detaches every view taken
+  // before it. The copies are also what a worker build transfers.
+  const coords = { x: view.x.slice(), y: view.y.slice(), z: view.z.slice() };
 
   // Canonical: `element` is String. Secondary: `type` / `type_id` via
   // {@link readAtomTypeKeys} (LAMMPS data/dump write the ordinal as
   // `type_id`). These are the only two sources the renderer reads.
-  const elementsColumn = new AtomSpecies(atomsBlock).has()
-    ? new AtomSpecies(atomsBlock).symbols()
-    : undefined;
+  const species = new AtomSpecies(atomsBlock);
+  const elementsColumn = species.has() ? species.symbols() : undefined;
   const typesColumn = elementsColumn ? undefined : readAtomTypeKeys(atomsBlock);
-
-  if (!xCoords || !yCoords || !zCoords)
-    throw new Error("No coordinates column");
-
-  // Color-override columns (see ../color_override_keys) beat element/type color.
-  const overrideR = atomsBlock.has(COLOR_OVERRIDE_R)
-    ? (atomsBlock.view(COLOR_OVERRIDE_R) as Float64Array)
-    : undefined;
-  const overrideG = atomsBlock.has(COLOR_OVERRIDE_G)
-    ? (atomsBlock.view(COLOR_OVERRIDE_G) as Float64Array)
-    : undefined;
-  const overrideB = atomsBlock.has(COLOR_OVERRIDE_B)
-    ? (atomsBlock.view(COLOR_OVERRIDE_B) as Float64Array)
-    : undefined;
-  const hasColorOverride = overrideR && overrideG && overrideB;
-
-  const atomMatrix = new Float32Array(atomCount * 16);
-  const atomData = new Float32Array(atomCount * 4);
-  const atomColor = new Float32Array(atomCount * 4);
-  // x = normally visible, y = reveal highlight, z = pick while hidden.
-  const atomStyle = new Float32Array(atomCount * 4);
-  const atomPick = new Float32Array(atomCount * 4);
-
-  const styleCache = new Map<string, CachedAtomStyle>();
   const typeColorLookup =
     !elementsColumn && typesColumn
       ? buildCategoricalColorLookup(
@@ -104,32 +146,14 @@ export function buildAtomBuffers(
           { strategy: styleManager.getCategoricalStrategy() },
         )
       : null;
-  const customRadii = options?.radii;
-  const radiusScale = options?.radiusScale ?? 1.0;
-  const visibleArr = options?.visible;
-  const representation = styleManager.getRepresentation();
-  const dropSentinels = frame
-    ? shouldSkipOriginSentinelsForFrame(
-        frame,
-        xCoords,
-        yCoords,
-        zCoords,
-        atomCount,
-      )
-    : shouldSkipOriginSentinels(xCoords, yCoords, zCoords, atomCount);
-  const instanceMap = dropSentinels ? new Uint32Array(atomCount) : undefined;
-  let written = 0;
+  const representation =
+    options?.representation ?? styleManager.getRepresentation();
 
+  const styleCache = new Map<string, CachedAtomStyle>();
+  const rows = new Map<CachedAtomStyle, number>();
+  const table: number[] = [];
+  const speciesOf = new Uint32Array(atomCount);
   for (let i = 0; i < atomCount; i++) {
-    if (
-      dropSentinels &&
-      xCoords[i] === 0 &&
-      yCoords[i] === 0 &&
-      zCoords[i] === 0
-    ) {
-      continue;
-    }
-    // Always resolve style for radius (and fallback color)
     const style = resolveAtomStyle(
       i,
       elementsColumn,
@@ -137,70 +161,68 @@ export function buildAtomBuffers(
       typeColorLookup,
       styleManager,
       styleCache,
+      representation,
     );
-
-    const radius = (customRadii?.[i] ?? style.radius) * radiusScale;
-    const scale = radius * 2;
-    const matOffset = written * 16;
-    const idx4 = written * 4;
-
-    // Matrix (scale + translation)
-    atomMatrix[matOffset + 0] = scale;
-    atomMatrix[matOffset + 5] = scale;
-    atomMatrix[matOffset + 10] = scale;
-    atomMatrix[matOffset + 15] = 1;
-    atomMatrix[matOffset + 12] = xCoords[i];
-    atomMatrix[matOffset + 13] = yCoords[i];
-    atomMatrix[matOffset + 14] = zCoords[i];
-
-    // Instance data (position + radius)
-    atomData[idx4 + 0] = xCoords[i];
-    atomData[idx4 + 1] = yCoords[i];
-    atomData[idx4 + 2] = zCoords[i];
-    atomData[idx4 + 3] = radius;
-
-    // Color: use override if present and finite, otherwise fall back to style
-    const visible = visibleArr ? visibleArr[i] : true;
-    const useOverride = hasColorOverride && Number.isFinite(overrideR[i]);
-    if (useOverride) {
-      atomColor[idx4 + 0] = overrideR[i];
-      atomColor[idx4 + 1] = overrideG[i];
-      atomColor[idx4 + 2] = overrideB[i];
-      atomColor[idx4 + 3] = visible ? style.a : 0.2;
-    } else {
-      atomColor[idx4 + 0] = style.r;
-      atomColor[idx4 + 1] = style.g;
-      atomColor[idx4 + 2] = style.b;
-      atomColor[idx4 + 3] = visible ? style.a : 0.2;
+    let row = rows.get(style);
+    if (row === undefined) {
+      row = rows.size;
+      rows.set(style, row);
+      const shown =
+        representation.atomVisibility === "all" ||
+        representation.atomVisibility === "tube-joints" ||
+        representation.atomVisibility === "metal-tube-joints" ||
+        (representation.atomVisibility === "metals" &&
+          elementsColumn !== undefined &&
+          isMetalElement(elementsColumn[i]));
+      table.push(
+        style.r,
+        style.g,
+        style.b,
+        style.a,
+        style.radius,
+        shown ? 1 : 0,
+      );
     }
-
-    // Picking color (zero-allocation write)
-    encodePickingColorInto(atomMeshUniqueId, written, atomPick, idx4);
-
-    atomStyle[idx4] =
-      representation.atomVisibility === "all" ||
-      representation.atomVisibility === "tube-joints" ||
-      representation.atomVisibility === "metal-tube-joints" ||
-      (representation.atomVisibility === "metals" &&
-        elementsColumn !== undefined &&
-        isMetalElement(elementsColumn[i]))
-        ? 1
-        : 0;
-    atomStyle[idx4 + 2] = representation.labels === "skeletal" ? 1 : 0;
-    if (instanceMap) instanceMap[written] = i;
-    written += 1;
+    speciesOf[i] = row;
   }
 
-  const buffers = new Map<string, Float32Array>();
-  buffers.set("matrix", atomMatrix.subarray(0, written * 16));
-  buffers.set("instanceData", atomData.subarray(0, written * 4));
-  buffers.set("instanceColor", atomColor.subarray(0, written * 4));
-  buffers.set("instanceStyle", atomStyle.subarray(0, written * 4));
-  buffers.set("instancePickingColor", atomPick.subarray(0, written * 4));
+  const overrideR = copyColumn(atomsBlock, COLOR_OVERRIDE_R);
+  const overrideG = copyColumn(atomsBlock, COLOR_OVERRIDE_G);
+  const overrideB = copyColumn(atomsBlock, COLOR_OVERRIDE_B);
+  // Judged on every build: a frame's coordinates may be rewritten in place.
+  const unplaced = unplacedAtoms(coords.x, coords.y, coords.z);
+  const radii = options?.radii;
+  const visible = options?.visible;
   return {
-    buffers,
-    instanceMap: instanceMap?.subarray(0, written),
+    x: coords.x,
+    y: coords.y,
+    z: coords.z,
+    species: speciesOf,
+    table: Float64Array.from(table),
+    radiusScale: options?.radiusScale ?? 1.0,
+    skeletal: representation.labels === "skeletal",
+    radii: radii
+      ? Float64Array.from(
+          { length: atomCount },
+          (_, i) => radii[i] ?? Number.NaN,
+        )
+      : undefined,
+    visible: visible
+      ? Uint8Array.from({ length: atomCount }, (_, i) => (visible[i] ? 1 : 0))
+      : undefined,
+    overrides:
+      overrideR && overrideG && overrideB
+        ? { r: overrideR, g: overrideG, b: overrideB }
+        : undefined,
+    unplaced: unplaced.includes(1) ? Uint8Array.from(unplaced) : undefined,
+    // A layer drawn in chunks culls them only if they are compact in space.
+    spatialOrder: atomCount > CHUNK_INSTANCES,
   };
+}
+
+/** An owned copy of a column: a view would detach when WASM memory grows. */
+function copyColumn(block: Block, key: string): Float64Array | undefined {
+  return block.has(key) ? (block.copy(key) as Float64Array) : undefined;
 }
 
 /**
@@ -208,16 +230,14 @@ export function buildAtomBuffers(
  * draw path when the atom layer hasn't been registered yet
  * (e.g. user disabled `DrawAtomModifier` but kept `DrawBondModifier`),
  * so the bond bicolor pass still has a per-atom color source without
- * paying the matrix / instanceData / picking allocations.
+ * paying the instanceData / style allocations.
  */
 /**
  * In-place position refresh for the frame + edit atom segments.
  *
- * Only `instanceData` (xyz, radius) is rewritten and uploaded: the impostor
- * vertex shader reads the sphere centre from `instanceData` and never touches
- * the thin-instance `matrix` (`world0..3`), so the 16-float matrix stays as
- * the full build left it. That keeps the per-frame upload at 4 floats per
- * atom instead of 20 and drops the matrix re-upload entirely.
+ * Only `instanceData` (xyz, radius) is rewritten and uploaded — the sphere
+ * centre is all that moves between frames — so the per-frame upload is 4
+ * floats per atom into the persistent GPU buffer.
  */
 export function refreshAtomPositions(
   x: ArrayLike<number>,
@@ -225,19 +245,25 @@ export function refreshAtomPositions(
   z: ArrayLike<number>,
   atomState: {
     getTotalCount(): number;
+    /** Atom row drawn in a render slot (differs from the slot once unplaced
+     *  atoms are compacted out of the full build). */
+    getIdByIndex(slot: number): number | undefined;
     uploadBuffer(name: string): void;
     buffers: Map<string, { data: Float32Array }>;
   },
 ): void {
   const dataDesc = atomState.buffers.get("instanceData");
   if (!dataDesc) return;
-  const count = Math.min(x.length, atomState.getTotalCount());
+  const total = atomState.getTotalCount();
+  const rows = x.length;
   const data = dataDesc.data;
-  for (let i = 0; i < count; i++) {
-    const o = i * 4;
-    data[o] = x[i];
-    data[o + 1] = y[i];
-    data[o + 2] = z[i];
+  for (let slot = 0; slot < total; slot++) {
+    const row = atomState.getIdByIndex(slot);
+    if (row === undefined || row >= rows) continue;
+    const o = slot * 4;
+    data[o] = x[row];
+    data[o + 1] = y[row];
+    data[o + 2] = z[row];
   }
   atomState.uploadBuffer("instanceData");
 }
@@ -305,12 +331,13 @@ function resolveAtomStyle(
   typeColorLookup: Map<string, LinearRGB> | null,
   styleManager: StyleManager,
   cache: Map<string, CachedAtomStyle>,
+  representation?: RepresentationStyle,
 ): CachedAtomStyle {
   if (elementsColumn) {
     const element = elementsColumn[index];
     let cached = cache.get(element);
     if (!cached) {
-      const s = styleManager.getAtomStyle(element);
+      const s = styleManager.getAtomStyle(element, representation);
       const c = Color3.FromHexString(s.color).toLinearSpace();
       cached = { r: c.r, g: c.g, b: c.b, a: s.alpha ?? 1.0, radius: s.radius };
       cache.set(element, cached);
@@ -322,7 +349,7 @@ function resolveAtomStyle(
   const key = `TYPE:${type}`;
   let cached = cache.get(key);
   if (!cached) {
-    const s = styleManager.getTypeStyle(type);
+    const s = styleManager.getTypeStyle(type, representation);
     const datasetColor = typeColorLookup?.get(type);
     const fallback = Color3.FromHexString(s.color).toLinearSpace();
     cached = {

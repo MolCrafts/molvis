@@ -1,7 +1,6 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
 import { buildAtomBuffers } from "../../src/artist/atom_buffer";
 import { buildCategoricalColorLookup } from "../../src/artist/palette";
 import {
@@ -17,6 +16,7 @@ import {
 } from "../../src/color_override_keys";
 import { ColorByPropertyModifier } from "../../src/modifiers/ColorByPropertyModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import type { MolecularObject } from "../../src/scene/molecular_object";
 
 // StyleManager only supplies radius for __color-override frames; mock it like
 // core/tests/atom_buffer.test.ts (a real StyleManager needs a Babylon Scene).
@@ -39,7 +39,7 @@ function makeStyleManager(): StyleManager {
 /**
  * Mock app without a StyleManager — lookup falls back to Tab10.
  */
-const mockApp = {} as MolvisApp;
+const mockApp = {} as MolecularObject;
 
 /** Atoms block with x/y/z F64 + element string, optional Int32 source_id. */
 function makeAtoms(sourceIds?: number[]): Frame {
@@ -208,20 +208,6 @@ describe("ColorByPropertyModifier — categorical numeric (source_id)", () => {
     expect(triples2).toEqual(triples1);
   });
 
-  it("ac-007: getCacheKey differs between categorical=true and categorical=false", () => {
-    const off = new ColorByPropertyModifier();
-    off.columnName = "source_id";
-    off.categorical = false;
-    const keyOff = off.getCacheKey();
-
-    const on = new ColorByPropertyModifier();
-    on.columnName = "source_id";
-    on.categorical = true;
-    const keyOn = on.getCacheKey();
-
-    expect(keyOn).not.toBe(keyOff);
-  });
-
   it("ac-009: buildAtomBuffers honors injected __color override over default colors", () => {
     const mod = makeCategoricalSourceModifier();
     const frame = makeAtoms([0, 1, 2]);
@@ -230,7 +216,7 @@ describe("ColorByPropertyModifier — categorical numeric (source_id)", () => {
     expect(atoms).toBeTruthy();
     if (!atoms) return;
 
-    const buffers = buildAtomBuffers(atoms, makeStyleManager(), 0).buffers;
+    const buffers = buildAtomBuffers(atoms, makeStyleManager()).buffers;
     const instanceColor = buffers.get("instanceColor");
     expect(instanceColor).toBeTruthy();
     if (!instanceColor) return;

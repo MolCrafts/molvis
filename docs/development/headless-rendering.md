@@ -7,9 +7,9 @@ Every capture path below renders in a real browser — WebGL for the stage, a
 2D canvas for the sketch — and reads the result back. On a machine with no
 display (a coding agent's terminal, CI, an HPC login node) molvis starts that
 browser itself: headless Chromium, driven by Playwright, loads the bundled page
-and dials back over the same WebSocket a tab would use. WebGL runs on
-SwiftShader, Chromium's software rasterizer, so no GPU or display server is
-needed.
+and dials back over the same WebSocket a tab would use. WebGL runs on the
+GPU when the machine has one and on SwiftShader, Chromium's software
+rasterizer, when it does not, so no GPU or display server is needed.
 
 ## Setup
 
@@ -23,6 +23,24 @@ python -m playwright install chromium     # once per machine, no root needed
 `MOLVIS_CHROMIUM=/path/to/chrome` uses an installed Chrome/Chromium instead of
 the one Playwright downloads. When either piece is missing, the first command
 raises `HeadlessBrowserUnavailable` naming these commands.
+
+## GPU or software rendering
+
+| `MOLVIS_HEADLESS_GPU` | Behaviour |
+|-----------------------|-----------|
+| `auto` (default) | the GPU when Chromium can reach one, else SwiftShader |
+| `1` | require a GPU: a software renderer raises `HeadlessBrowserUnavailable` naming it |
+| `0` | always SwiftShader (pixel-stable across machines) |
+
+On the GPU path molvis launches the full Chromium build in its headless mode
+(`channel="chromium"`); Playwright's headless shell has no GPU process.
+`python -m playwright install chromium` installs both. With
+`MOLVIS_CHROMIUM` the named executable is launched as it is.
+
+The browser logs the renderer it got (`MolVis headless page renders on …`,
+at INFO), and `transport.headless_browser.renderer` / `.uses_gpu` report it.
+Large scenes and progressive renders are far faster on the GPU; CI runners
+without one keep working on SwiftShader.
 
 ## When molvis goes headless
 
@@ -82,10 +100,10 @@ methods are `sketch.*` JSON-RPC requests, answered by
   ring and the descriptor.
 - **2D coordinates.** Flat `x`/`y` on the structure (no `z`, or `z` all zero)
   are drawn as given. Otherwise — no coordinates, or a 3D conformer — the page
-  lays the molecule out (`MoleculeLayout` in `@molcrafts/molvis-sketch`:
-  regular rings, fused/spiro ring systems, 120° zig-zag chains, branches,
-  linear `sp` centres, fragments side by side). A 2D coordinate generator in
-  molpy would take over without changes here.
+  lays the molecule out with molrs' `Depictor` (through
+  `MoleculeGraph.completeTopology` in `@molcrafts/molvis-sketch`): regular rings, fused/spiro ring systems, 120°
+  zig-zag chains, linear `sp` centres, fragments side by side — the same
+  layout molpy's `Depictor` gives in Python.
 - `export_svg(path)` / `export_png(path)` write fitted, selection-free images.
 
 ## The one primitive
@@ -171,6 +189,17 @@ write_video([png_bytes, ...], "out.mp4", fps=24)
 
 The page's screenshot dialog uses the same capture path and adds resampling,
 alpha-bounds cropping and DPI metadata for publication figures.
+
+An offscreen capture (`axes=False`) is rendered in tiles, so its size is not
+limited by the GPU's largest texture: a 7680 × 4320 image is four tiles. Each
+pixel is the mean of `samples` renders jittered inside it — anti-aliasing,
+and, when ambient occlusion or soft shadows are on, a converged occlusion
+term (the viewport refines the same terms over still frames). The default is
+4 samples, or 16 with occlusion; pass more for a cleaner print:
+
+```python
+png = mv.snapshot(axes=False, scale=4, samples=32)
+```
 
 Two constraints are worth knowing before scripting captures in a page:
 

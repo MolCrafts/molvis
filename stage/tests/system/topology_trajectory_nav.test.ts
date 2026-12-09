@@ -2,8 +2,8 @@ import { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
+import { composeSources } from "../../src/pipeline/data_source";
 import { System } from "../../src/system";
-import { composeSources } from "../../src/system/source_composition";
 import { Trajectory } from "../../src/system/trajectory";
 
 function topoFrame(): Frame {

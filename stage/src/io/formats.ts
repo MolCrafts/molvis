@@ -1,29 +1,23 @@
 /**
- * File-format registry and extension inference.
+ * File-format descriptor registry and extension inference.
  *
  * This module intentionally has **no dependencies** on the rest of core
  * (no BabylonJS, no WASM, no logger) so that host-side tooling — such as
  * the VS Code extension's activation bundle — can import the registry and
  * run `inferFormatFromFilename` / `getAllAcceptExtensions` without
- * dragging in the rendering engine. The parser dispatch itself lives in
- * `reader.ts`, which imports from here.
+ * dragging in the rendering engine. The built-in descriptors register here,
+ * through {@link registerFileFormat}, when the module loads. Readers and
+ * writers register engine-side (`format_readers.ts`, `format_writers.ts`).
  */
 
-export type FileFormat =
-  | "pdb"
-  | "xyz"
-  | "cif"
-  | "lammps"
-  | "lammps-dump"
-  | "sdf"
-  | "dcd"
-  | "cube"
-  | "chgcar"
-  | "gro"
-  | "mol2"
-  | "poscar"
-  | "trr"
-  | "xtc";
+// project/types imports nothing at runtime: this adds no dependency.
+import { PROJECT_FILE_SUFFIX } from "../project/types";
+
+/**
+ * A registered format id: a built-in (`"pdb"`, `"xyz"`, …) or one a plugin
+ * added through {@link registerFileFormat} / `registerFormatReader`.
+ */
+export type FileFormat = string;
 
 /**
  * Whether a format's reader consumes the file as a UTF-8 string (`"text"`)
@@ -116,11 +110,10 @@ export interface FileFormatDescriptor {
   readonly streaming: StreamingCapability;
   /** Structure = one frame, no index. Trajectory = N frames + index. */
   readonly ingest: IngestKind;
-  /** Whether molrs (via WASM) has a writer for this format (export support). */
-  readonly writable: boolean;
 }
 
-export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
+/** Descriptors of the formats molrs reads, registered at module load. */
+const BUILTIN_FILE_FORMATS: readonly FileFormatDescriptor[] = [
   {
     format: "pdb",
     label: "PDB structure",
@@ -129,7 +122,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "streaming-preferred",
     ingest: "trajectory",
-    writable: true,
   },
   {
     format: "xyz",
@@ -140,7 +132,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "streaming-preferred",
     ingest: "trajectory",
-    writable: true,
   },
   {
     format: "cif",
@@ -151,7 +142,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "eager-only",
     ingest: "structure",
-    writable: true,
   },
   {
     format: "lammps",
@@ -162,7 +152,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "streaming-preferred",
     ingest: "structure",
-    writable: true,
   },
   {
     format: "lammps-dump",
@@ -173,7 +162,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "streaming-preferred",
     ingest: "trajectory",
-    writable: true,
   },
   {
     format: "sdf",
@@ -184,7 +172,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "streaming-preferred",
     ingest: "trajectory",
-    writable: false,
   },
   {
     format: "dcd",
@@ -195,7 +182,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "binary",
     streaming: "streaming-preferred",
     ingest: "trajectory",
-    writable: true,
   },
   {
     format: "cube",
@@ -206,7 +192,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "eager-only",
     ingest: "structure",
-    writable: true,
   },
   {
     format: "chgcar",
@@ -217,7 +202,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "eager-only",
     ingest: "structure",
-    writable: false,
   },
   {
     format: "gro",
@@ -228,7 +212,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "eager-only",
     ingest: "structure",
-    writable: true,
   },
   {
     format: "mol2",
@@ -239,7 +222,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "eager-only",
     ingest: "structure",
-    writable: true,
   },
   {
     format: "poscar",
@@ -250,7 +232,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "text",
     streaming: "eager-only",
     ingest: "structure",
-    writable: true,
   },
   {
     format: "trr",
@@ -261,7 +242,6 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "binary",
     streaming: "streaming-preferred",
     ingest: "trajectory",
-    writable: true,
   },
   {
     format: "xtc",
@@ -272,16 +252,64 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     payload: "binary",
     streaming: "streaming-preferred",
     ingest: "trajectory",
-    writable: true,
   },
 ];
 
+const registry = new Map<FileFormat, FileFormatDescriptor>();
+
 /**
- * A directory-store product that is deliberately **not** a
+ * Register a file-format descriptor. Its extensions join
+ * {@link inferFormatFromFilename} and {@link getAllAcceptExtensions} at once.
+ *
+ * Extensions are lowercase and undotted (`"pdb"`, not `".PDB"`).
+ *
+ * @returns a disposer that removes the descriptor again.
+ * @throws when the id is empty or already registered, an extension is
+ *   malformed, or another format already claims one of the extensions.
+ */
+export function registerFileFormat(
+  descriptor: FileFormatDescriptor,
+): () => void {
+  const id = descriptor.format;
+  if (id.trim() === "") {
+    throw new Error("File format id must be non-empty.");
+  }
+  if (registry.has(id)) {
+    throw new Error(`File format "${id}" is already registered.`);
+  }
+  for (const ext of descriptor.extensions) {
+    if (ext === "" || ext !== ext.toLowerCase() || ext.startsWith(".")) {
+      throw new Error(
+        `File format "${id}": extension "${ext}" must be lowercase and undotted.`,
+      );
+    }
+    const owner = [...registry.values()].find((d) =>
+      d.extensions.includes(ext),
+    );
+    if (owner) {
+      throw new Error(
+        `File format "${id}": extension "${ext}" already belongs to "${owner.format}".`,
+      );
+    }
+  }
+  registry.set(id, descriptor);
+  return () => {
+    if (registry.get(id) === descriptor) registry.delete(id);
+  };
+}
+
+for (const descriptor of BUILTIN_FILE_FORMATS) registerFileFormat(descriptor);
+
+/** Every registered descriptor, in registration order (built-ins first). */
+export function listFileFormats(): readonly FileFormatDescriptor[] {
+  return [...registry.values()];
+}
+
+/**
+ * A directory-store product that is deliberately **not** a registered
  * {@link FileFormat}. mrec is a Zarr-v3 *encoding*; molvis opens the whole
  * store through molrs's `MrecReader`, never a per-extension parser.
- * Keeping it out of the parser-dispatch {@link FileFormat} union is a pinned
- * invariant (`stage/tests/io/formats.test.ts`): hosts recognise the
+ * Keeping it out of the format registry is a pinned invariant (`stage/tests/io/formats.test.ts`): hosts recognise the
  * `.mrec` directory suffix and stream the store — they never route its bytes
  * to a format reader.
  */
@@ -317,7 +345,7 @@ export const STL_SUFFIX = ".stl";
 /**
  * Whether `filePath` names an STL triangle mesh.
  *
- * STL is deliberately absent from {@link FILE_FORMAT_REGISTRY}: it carries no
+ * STL is deliberately absent from the format registry: it carries no
  * atoms, so no reader turns it into a `Frame` and it never becomes a
  * `DataSource`. It opens as scene geometry (`io/stl.ts` → `loadMeshOverlay`),
  * the same way an mrec store opens as a store rather than through a format
@@ -329,7 +357,7 @@ export function isStlPath(filePath: string): boolean {
 
 /**
  * Directory-store products — the directory-shaped sibling of
- * {@link FILE_FORMAT_REGISTRY}. Unioned into {@link getAllAcceptExtensions}
+ * {@link listFileFormats}. Unioned into {@link getAllAcceptExtensions}
  * so an open dialog / `accept` list offers `.mrec` alongside the file formats.
  */
 export const directoryFormats: readonly DirectoryFormatDescriptor[] = [
@@ -392,9 +420,9 @@ export function mrecStoreRootPath(filePath: string): string | undefined {
   return undefined;
 }
 
-/** Returns the descriptor for a canonical FileFormat. */
+/** Returns the descriptor of a registered format. */
 export function describeFormat(format: FileFormat): FileFormatDescriptor {
-  const descriptor = FILE_FORMAT_REGISTRY.find((d) => d.format === format);
+  const descriptor = registry.get(format);
   if (!descriptor) {
     throw new Error(`No descriptor registered for format "${format}"`);
   }
@@ -408,7 +436,7 @@ export function describeFormat(format: FileFormat): FileFormatDescriptor {
  */
 export function getAllAcceptExtensions(): string {
   const exts: string[] = [];
-  for (const entry of FILE_FORMAT_REGISTRY) {
+  for (const entry of registry.values()) {
     for (const ext of entry.extensions) {
       exts.push(`.${ext}`);
     }
@@ -425,6 +453,8 @@ export function getAllAcceptExtensions(): string {
   // Scene geometry rather than a parsed format, for the same reason mrec is
   // listed here rather than in the registry.
   exts.push(STL_SUFFIX);
+  // A saved scene: opening one replaces the scene with it.
+  exts.push(PROJECT_FILE_SUFFIX);
   return exts.join(",");
 }
 
@@ -519,7 +549,7 @@ export function inferFormatFromFilename(filename: string): FileFormat | null {
   // 3. Extension match.
   const ext = extensionOf(filename);
   if (!ext) return null;
-  for (const entry of FILE_FORMAT_REGISTRY) {
+  for (const entry of registry.values()) {
     if (entry.extensions.includes(ext)) {
       return entry.format;
     }
@@ -543,18 +573,10 @@ export function isBinaryFormat(format: FileFormat): boolean {
  * streaming load paths — typically: `canStream(fmt) && file.size > N`
  * routes through `loadFileStream`, otherwise eager.
  *
- * Acts as a TypeScript type predicate that narrows to the
- * streaming-capable subset of {@link FileFormat}. The streaming worker's
- * `Format` type (in `transport/trajectory_worker/protocol.ts`) and this
- * narrowed type must agree — keep them in sync when a new format is
- * registered with a non-`eager-only` streaming capability.
+ * Only built-in formats stream: the worker runs molrs streams alone, so
+ * `registerFormatReader` refuses a non-`eager-only` plugin format.
  */
-export function canStream(
-  format: FileFormat,
-): format is Exclude<
-  FileFormat,
-  "cif" | "cube" | "chgcar" | "gro" | "mol2" | "poscar"
-> {
+export function canStream(format: FileFormat): boolean {
   return describeFormat(format).streaming !== "eager-only";
 }
 

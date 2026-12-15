@@ -5,27 +5,59 @@
 [![PyPI](https://img.shields.io/pypi/v/molcrafts-molvis?label=PyPI)](https://pypi.org/project/molcrafts-molvis/)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-MolVis is a molecular visualization and editing program for structures,
-periodic cells and trajectories. It renders in the browser with WebGL2 and runs
-as a web application, a VS Code custom editor and a Jupyter or Python-driven
-viewer, with the same viewport, modes and commands in each. MolVis is written
-in TypeScript: the 3D engine is built on Babylon.js, the 2D editor on the
-Canvas API and the application interface on React, and file parsing, topology
-perception and analysis kernels come from the WebAssembly build of
-[molpy](https://github.com/MolCrafts/molpy).
+## Vision
 
-Molecular visualization has long meant choosing between a desktop application
-that is hard to install and to share and a web viewer that falls short once the
-work becomes demanding. MolVis is built to remove that choice: one rendering
-stack that runs wherever a browser does, so that a structure dropped on a web
-page, opened next to its input file in an editor or shown in a notebook cell is
-the same viewer. It also treats visualization as a place where work is done
-rather than only shown. Editing, measurement, pipeline transformations and
-analysis are reversible operations on live molecular data, and the scene is
-also driven over a JSON-RPC interface, which makes the viewer the shared visual
-boundary between a person and a script or an agent: the agent acts on the
-scene, the person inspects the result and selects atoms, and the selection
-returns as molecular data.
+A selection made by eye should be useful in the next calculation. MolVis
+brings molecular inspection and editing into the analysis workflow, so a
+researcher can move between a 3D view and a script while working on the same
+structure.
+
+## Example
+
+Given a page element named `container` and a PDB file served at
+`/structure.pdb`, the following code mounts the viewer and loads the structure.
+
+```typescript
+import { mountMolvis } from "@molcrafts/molvis-stage";
+import { loadFileContent } from "@molcrafts/molvis-stage/io";
+
+const app = mountMolvis(container);
+await app.start();
+
+const text = await fetch("/structure.pdb").then((r) => r.text());
+await loadFileContent(app, text, "structure.pdb");
+```
+
+In Python, `frames` is a sequence of molpy snapshots. The modifier below
+computes each atom’s height relative to the lowest atom in that snapshot.
+Select `height` in the colour modifier to inspect the result.
+
+```python
+import numpy as np
+import molvis as mv
+
+stage = mv.Molvis()
+stage.set_trajectory(frames)
+
+@stage.python_modifier(name="Height above the slab")
+def height(frame, frame_index):
+    atoms = frame["atoms"]
+    z = np.asarray(atoms["z"])
+    atoms["height"] = z - z.min()
+    return frame
+
+stage.add_modifier("Color by Property")
+```
+
+## One viewer across environments
+
+The web application, editor extension and notebook viewer share a viewport and
+command model. A script can add a quantity to each atom, the viewer can map it
+to colour, and a selection can return to the script as molecular data.
+
+The browser uses [molpy](https://github.com/MolCrafts/molpy) for file parsing,
+topology perception and analysis. The modifier pipeline describes how a
+structure becomes the scene on screen.
 
 ## Installing MolVis
 
@@ -61,89 +93,6 @@ npm test
 
 `npm run dev:page` serves the application with live reload and `npm run lint`
 runs the static checks.
-
-## Example
-
-Embedding the 3D engine in a web page takes a container element and two calls;
-a file is then loaded by name and content:
-
-```typescript
-import { mountMolvis } from "@molcrafts/molvis-stage";
-import { loadFileContent } from "@molcrafts/molvis-stage/io";
-
-const app = mountMolvis(container);
-await app.start();
-
-const text = await fetch("/structure.pdb").then((r) => r.text());
-await loadFileContent(app, text, "structure.pdb");
-```
-
-From Python the same viewer is a `Molvis` object. Here a trajectory of molpy
-frames is drawn and a Python function becomes a pipeline step that adds a
-per-atom column, which the next modifier colours by:
-
-```python
-import numpy as np
-import molvis as mv
-
-stage = mv.Molvis()
-stage.set_trajectory(frames)
-
-@stage.python_modifier(name="Height above the slab")
-def height(frame, frame_index):
-    atoms = frame["atoms"]
-    z = np.asarray(atoms["z"])
-    atoms["height"] = z - z.min()
-    return frame
-
-stage.add_modifier("Color by Property")
-```
-
-## Capabilities
-
-- Rendering
-  - Representations: ball-and-stick, flat, ball-and-tube, tube, metal-tube,
-    wireframe, bubble, spacefill, skeletal, graph
-  - Molecular surfaces and coordination polyhedra
-  - Vector fields, displacement vectors and trajectory lines
-  - Volumetric data: isosurfaces and volume clouds of cube and CHGCAR grids
-  - Periodic cells: replication and slicing
-- Interaction
-  - Modes: view, select, edit, manipulate, measure
-  - Picking: atoms, bonds, residues
-  - Selection: by type, property, mask or expression
-  - Measurement: distance, angle, dihedral
-  - Editing: building and modifying atoms and bonds, with undo
-- Modifier pipeline
-  - Selection and visibility: select, expand, invert, hide, delete, hide
-    hydrogens
-  - Colouring: by type, by property, assigned colour
-  - Structure: bond computation, affine transformation, replication, slicing
-  - Trajectories: unwrapping, smoothing, camera tracking
-  - Analysis modifiers: clusters, Steinhardt order parameters, solid–liquid
-    classification, centre of mass, radius of gyration
-  - Python functions as pipeline steps
-- Analysis
-  - Radial distribution functions
-  - Mean-squared displacement
-  - Cluster statistics
-  - Ring perception
-  - Shape descriptors
-- File formats
-  - Structures: PDB, XYZ and extended XYZ, CIF and mmCIF, SDF and MOL, MOL2,
-    GRO, LAMMPS data, VASP POSCAR
-  - Volumetric data: Gaussian cube, VASP CHGCAR
-  - Trajectories: LAMMPS dump, DCD, XTC, TRR
-  - Records: MolRec (`.mrec`) stores and live frame streams
-- 2D sketching
-  - Canvas editor for structural formulae with fragment templates
-  - SMILES input
-  - SVG export
-- Scripting
-  - Python package: drawing molpy frames, styles, selection events, snapshots
-  - Hosts: browser tab, Jupyter cell, headless Chromium
-  - Batch rendering of images and video
-  - JSON-RPC control for agents
 
 ## Documentation
 
@@ -194,3 +143,49 @@ the architecture, the extension points and the testing rules.
 ## License
 
 MolVis is distributed under the [BSD 3-Clause License](LICENSE).
+
+## Capabilities
+
+- Rendering
+  - Representations: ball-and-stick, flat, ball-and-tube, tube, metal-tube,
+    wireframe, bubble, spacefill, skeletal, graph
+  - Molecular surfaces and coordination polyhedra
+  - Vector fields, displacement vectors and trajectory lines
+  - Volumetric data: isosurfaces and volume clouds of cube and CHGCAR grids
+  - Periodic cells: replication and slicing
+- Interaction
+  - Modes: view, select, edit, manipulate, measure
+  - Picking: atoms, bonds, residues
+  - Selection: by type, property, mask or expression
+  - Measurement: distance, angle, dihedral
+  - Editing: building and modifying atoms and bonds, with undo
+- Modifier pipeline
+  - Selection and visibility: select, expand, invert, hide, delete, hide
+    hydrogens
+  - Colouring: by type, by property, assigned colour
+  - Structure: bond computation, affine transformation, replication, slicing
+  - Trajectories: unwrapping, smoothing, camera tracking
+  - Analysis modifiers: clusters, Steinhardt order parameters, solid–liquid
+    classification, centre of mass, radius of gyration
+  - Python functions as pipeline steps
+- Analysis
+  - Radial distribution functions
+  - Mean-squared displacement
+  - Cluster statistics
+  - Ring perception
+  - Shape descriptors
+- File formats
+  - Structures: PDB, XYZ and extended XYZ, CIF and mmCIF, SDF and MOL, MOL2,
+    GRO, LAMMPS data, VASP POSCAR
+  - Volumetric data: Gaussian cube, VASP CHGCAR
+  - Trajectories: LAMMPS dump, DCD, XTC, TRR
+  - Records: MolRec (`.mrec`) stores and live frame streams
+- 2D sketching
+  - Canvas editor for structural formulae with fragment templates
+  - SMILES input
+  - SVG export
+- Scripting
+  - Python package: drawing molpy frames, styles, selection events, snapshots
+  - Hosts: browser tab, Jupyter cell, headless Chromium
+  - Batch rendering of images and video
+  - JSON-RPC control for agents

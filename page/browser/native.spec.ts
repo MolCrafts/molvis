@@ -8,7 +8,7 @@ import { loadWater } from "./structure";
 async function nativeControl(
   page: Page,
   role: string,
-  name: string,
+  name: string | RegExp,
   element: Locator,
 ) {
   const cdp = await page.context().newCDPSession(page);
@@ -20,7 +20,9 @@ async function nativeControl(
           (node) =>
             !node.ignored &&
             node.role?.value === role &&
-            node.name?.value === name,
+            (typeof name === "string"
+              ? node.name?.value === name
+              : name.test(String(node.name?.value ?? ""))),
         );
       })
       .toBe(true);
@@ -29,6 +31,9 @@ async function nativeControl(
   }
   return element;
 }
+
+/** The camera view button's name: the view it shows, then what it is. */
+const CAMERA_VIEW = /^\S.*, camera view$/;
 
 /** The 2D sketch, opened beside the 3D structure from the application bar. */
 async function sketch(page: Page) {
@@ -65,8 +70,8 @@ async function keyboardControls(page: Page, composer: Locator) {
   const view = await nativeControl(
     page,
     "button",
-    "Camera view",
-    page.getByLabel("Camera view", { exact: true }),
+    CAMERA_VIEW,
+    page.getByLabel(CAMERA_VIEW),
   );
   await view.focus();
   await page.keyboard.press("Tab");
@@ -108,8 +113,8 @@ for (const theme of ["dark", "light"] as const) {
     const camera = await nativeControl(
       page,
       "button",
-      "Camera view",
-      page.getByLabel("Camera view", { exact: true }),
+      CAMERA_VIEW,
+      page.getByLabel(CAMERA_VIEW),
     );
     const box = await camera.boundingBox();
     if (!box) throw new Error("Missing projection control");
@@ -238,7 +243,7 @@ test("C2.5 native controls register once and follow the page theme across notebo
     .getByRole("button", { name: "2D sketch", exact: true })
     .press("Enter");
   const roots = [
-    notebook.getByLabel("Camera view", { exact: true }),
+    notebook.getByLabel(CAMERA_VIEW),
     notebook.getByLabel("Ring", { exact: true }),
   ];
   const colors = (root: Locator) =>

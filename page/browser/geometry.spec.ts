@@ -18,7 +18,7 @@ test("C2.1 C5.2 a menu and its portal leave the workbench exposed outside the me
   await expect(
     page.getByRole("menu", { name: "Pipeline add menu" }),
   ).toBeVisible();
-  const camera = page.getByLabel("Camera view", { exact: true });
+  const camera = page.getByLabel(/, camera view$/);
   const pointHitsCamera = () =>
     camera.evaluate((button) => {
       const rect = button.getBoundingClientRect();

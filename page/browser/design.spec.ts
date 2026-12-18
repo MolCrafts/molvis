@@ -224,12 +224,20 @@ test("C5.5 numeric coordinates share their header's right edge and the element c
       Math.abs(header.x + header.width - cell.x - cell.width),
     ).toBeLessThan(2);
     if (name !== "Element") {
-      expect(
-        await row
-          .getByRole("cell")
-          .nth(index)
-          .evaluate((el) => getComputedStyle(el).justifyContent),
-      ).toBe("flex-end");
+      // The number ends at the cell's content edge: end-aligned, however the
+      // browser spells the alignment keyword.
+      const gap = await row
+        .getByRole("cell")
+        .nth(index)
+        .evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const text = range.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          const padding = parseFloat(getComputedStyle(el).paddingRight);
+          return box.right - padding - text.right;
+        });
+      expect(Math.abs(gap)).toBeLessThan(1.5);
     }
   }
   const headers = panel.getByRole("columnheader");
@@ -315,7 +323,7 @@ test("Frames 01 and 03 · C4.2 C5.1 the empty stage has no projection or step co
   await expect(
     page.getByRole("button", { name: "Open structure", exact: true }),
   ).toBeEnabled();
-  await expect(page.getByLabel("Camera view", { exact: true })).toBeHidden();
+  await expect(page.getByLabel(/, camera view$/)).toBeHidden();
   await expect(
     page.getByRole("button", { name: "Add source or modifier" }),
   ).toHaveCount(0);

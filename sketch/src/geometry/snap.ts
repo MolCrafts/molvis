@@ -1,10 +1,15 @@
+import { DEPICTION_BOND_LENGTH } from "@molcrafts/molvis-core";
 import type { MoleculeGraph } from "../molecule_graph";
 import type { Point } from "./plane";
 
-/** Default bond length in document units. */
-export const DEFAULT_BOND_LENGTH = 1.0;
+/**
+ * Default bond length in document units (Å), the core's
+ * {@link DEPICTION_BOND_LENGTH}: a drawing is a flat structure (x, y in Å,
+ * z = 0) the 3D stage can use as it is.
+ */
+export const DEFAULT_BOND_LENGTH = DEPICTION_BOND_LENGTH;
 
-/** Vertex / merge snap (document units). */
+/** Vertex / merge snap (Å). */
 export const SNAP_RADIUS = 0.42 * DEFAULT_BOND_LENGTH;
 
 /**

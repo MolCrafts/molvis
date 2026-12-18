@@ -12,6 +12,7 @@ import {
   type SketchRenderTheme,
 } from "../board/sketch_renderer";
 import { bondRingCentroid } from "../geometry/bond_ring";
+import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
 import type { MoleculeGraph } from "../molecule_graph";
 import {
   AtomLabel,
@@ -37,12 +38,13 @@ const DEFAULT_EXPORT_PADDING = 48;
 const DEFAULT_PIXEL_RATIO = 2;
 const MAX_EXPORT_DIMENSION = 8192;
 const MAX_PIXEL_RATIO = 4;
-const MAX_EXPORT_SCALE = 72;
+/** Fitted export never draws a default bond longer than 72 CSS px. */
+const MAX_EXPORT_SCALE = 72 / DEFAULT_BOND_LENGTH;
 
 export interface SketchExportView {
   centerX: number;
   centerY: number;
-  /** Output CSS pixels per document unit. */
+  /** Output CSS pixels per Å. */
   scale: number;
 }
 
@@ -288,9 +290,15 @@ function resolveLayout(
   options: SketchExportOptions,
 ): ExportLayout {
   const bounds = moleculeBounds(data, annotations);
-  // Leave room for atom labels and stroke ends.
-  const spanX = Math.max(bounds.maxX - bounds.minX + 1, 1);
-  const spanY = Math.max(bounds.maxY - bounds.minY + 1, 1);
+  // Leave a bond of room for atom labels and stroke ends.
+  const spanX = Math.max(
+    bounds.maxX - bounds.minX + DEFAULT_BOND_LENGTH,
+    DEFAULT_BOND_LENGTH,
+  );
+  const spanY = Math.max(
+    bounds.maxY - bounds.minY + DEFAULT_BOND_LENGTH,
+    DEFAULT_BOND_LENGTH,
+  );
   const width = integerOption(
     "width",
     options.width,
@@ -342,7 +350,7 @@ function resolveLayout(
 
   // Same ratios as the canvas. A pixel ceiling here is what made labels and
   // double-bond gaps stay small while the fitted bond grew.
-  const ink = depictionInk(scale);
+  const ink = depictionInk(scale * DEFAULT_BOND_LENGTH);
 
   return {
     width,
@@ -379,7 +387,8 @@ function moleculeBounds(
   maxY: number;
 } {
   if (data.atoms.length === 0 && annotations.length === 0) {
-    return { minX: -0.5, minY: -0.5, maxX: 0.5, maxY: 0.5 };
+    const half = 0.5 * DEFAULT_BOND_LENGTH;
+    return { minX: -half, minY: -half, maxX: half, maxY: half };
   }
   let minX = Infinity;
   let minY = Infinity;
@@ -389,7 +398,10 @@ function moleculeBounds(
     // A port marker reaches about one bond past its atom; keep it on paper.
     const reach = atom.port !== undefined ? portReachDoc() : 0;
     const labelReach = atom.label
-      ? atomLabelWidth(atom.label, DEPICTION_TOKENS.fontSizeRatio) / 2
+      ? atomLabelWidth(
+          atom.label,
+          DEPICTION_TOKENS.fontSizeRatio * DEFAULT_BOND_LENGTH,
+        ) / 2
       : 0;
     minX = Math.min(minX, atom.x - Math.max(reach, labelReach));
     minY = Math.min(minY, atom.y - reach);

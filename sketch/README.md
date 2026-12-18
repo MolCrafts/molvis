@@ -44,7 +44,9 @@ npm run test:sketch
 
 `SketchBoard` is the editor without any interface of its own. It is bound to a
 canvas, driven by method calls that are each one step of the undo history, and
-read back as an image or as a molpy `Frame`:
+read back as an image or as a molpy `Frame`. Coordinates are in ångström: a
+default bond is `DEFAULT_BOND_LENGTH` (1.54 Å) long, so a drawing is a flat
+structure (z = 0) the 3D engine can use as is.
 
 ```typescript
 import { SketchBoard } from "@molcrafts/molvis-sketch";
@@ -54,7 +56,7 @@ board.mount(canvas);
 board.resize(canvas.clientWidth, canvas.clientHeight);
 
 const c = board.drawAtom({ element: "C", x: 0, y: 0 });
-const o = board.drawAtom({ element: "O", x: 1, y: 0 });
+const o = board.drawAtom({ element: "O", x: 1.54, y: 0 });
 board.drawBond({ i: c, j: o, order: 2 });
 board.undo();
 

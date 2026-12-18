@@ -124,7 +124,7 @@ export class SketchRenderer {
       data.atoms[editing.index].label = editing.text || " ";
     }
     const scale = viewport.getScale();
-    const ink = depictionInk(scale);
+    const ink = depictionInk(viewport.getBondPx());
     const fontPx = ink.fontPx;
 
     const labeled = data.atoms.map((atom) =>

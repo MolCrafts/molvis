@@ -1,13 +1,13 @@
 /**
- * 2D atom in document coordinates (Å-like units, not CSS pixels).
+ * 2D atom in document coordinates (Å, not CSS pixels).
  */
 export interface Atom2D {
   element: string;
   /** Optional single-line display text in place of the element symbol. */
   label?: string;
-  /** Document-space x (Å-like). */
+  /** Document-space x (Å). */
   x: number;
-  /** Document-space y (Å-like). */
+  /** Document-space y (Å). */
   y: number;
   /** Formal charge (dimensionless). Default 0 when omitted. */
   charge?: number;

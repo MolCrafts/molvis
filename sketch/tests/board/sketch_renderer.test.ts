@@ -121,7 +121,7 @@ describe("SketchRenderer", () => {
     // One arc for the selection ring, one for the charge ring.
     expect(calls.filter((call) => call === "arc")).toHaveLength(2);
     expect(calls).toContain("rect");
-    const ink = depictionInk(vp.getScale());
+    const ink = depictionInk(vp.getBondPx());
     expect(calls).toContain(`dash:${ink.gestureDashPx.join(",")}`);
     expect(calls).toContain(`dash:${ink.marqueeDashPx.join(",")}`);
   });
@@ -197,7 +197,7 @@ describe("SketchRenderer", () => {
       omitCarbonLabel: true,
       atomRadiusDoc: 0.35,
     });
-    const ink = depictionInk(vp.getScale());
+    const ink = depictionInk(vp.getBondPx());
     expect(calls).toContain(`dash:${ink.portDashPx.join(",")}`);
     expect(calls).toContain("fillText:>");
     expect(calls).toContain("fillText:O");

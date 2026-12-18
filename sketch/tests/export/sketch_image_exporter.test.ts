@@ -49,6 +49,23 @@ describe("SketchImageExporter.toSvg", () => {
     expect(chargeSigns(svg)).toEqual([2]);
   });
 
+  it("caps a fitted default bond at 72 px and sizes its stroke from that bond", () => {
+    const svg = svgOf({
+      atoms: [
+        { element: "C", x: 0, y: 0 },
+        { element: "C", x: 1.54, y: 0 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 1 }],
+    });
+    const line = svg.match(
+      /<line x1="([^"]+)" y1="[^"]+" x2="([^"]+)" y2="[^"]+"[^>]*stroke-width="([^"]+)"/,
+    );
+    if (!line) throw new Error("Missing bond line");
+    const [, x1, x2, width] = line.map(Number);
+    expect(x2 - x1).toBeCloseTo(72, 2);
+    expect(width).toBeCloseTo(72 * DEPICTION_TOKENS.lineWidthRatio, 2);
+  });
+
   it("marks a port atom with a dashed ring and its descriptor", () => {
     const svg = svgOf({
       atoms: [

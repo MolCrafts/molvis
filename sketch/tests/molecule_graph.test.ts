@@ -1,6 +1,8 @@
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
+import { DEFAULT_BOND_LENGTH } from "../src/geometry/snap";
 import { MoleculeGraph } from "../src/molecule_graph";
+import { topologyFrame } from "../src/topology_frame";
 import type { MoleculeData } from "../src/types";
 
 const H2O: MoleculeData = {
@@ -152,7 +154,7 @@ describe("MoleculeGraph", () => {
     }
   });
 
-  it("toFrame then fromFrame preserves topology", () => {
+  it("toFrame then fromFrame keeps the drawing: topology and coordinates", () => {
     const g = new MoleculeGraph();
     g.loadMoleculeData(H2O);
     const frame = g.toFrame();
@@ -165,11 +167,31 @@ describe("MoleculeGraph", () => {
         { i: 0, j: 1, order: 1 },
         { i: 0, j: 2, order: 1 },
       ]);
+      // The frame is flat, so its x/y are the picture, unchanged.
+      expect(data.atoms.map((a) => [a.x, a.y])).toEqual(
+        H2O.atoms.map((a) => [a.x, a.y]),
+      );
+    } finally {
+      frame.free();
+    }
+  });
+
+  it("fromFrame depicts a frame with no coordinates", () => {
+    const frame = topologyFrame(H2O);
+    try {
+      const g = new MoleculeGraph();
+      g.fromFrame(frame);
       // No 2D coords on the frame → a depiction, not a straight line:
-      // unit bonds and a 120° H–O–H angle.
-      const [o, h1, h2] = data.atoms;
-      expect(Math.hypot(h1.x - o.x, h1.y - o.y)).toBeCloseTo(1, 6);
-      expect(Math.hypot(h2.x - o.x, h2.y - o.y)).toBeCloseTo(1, 6);
+      // default-length (Å) bonds and a 120° H–O–H angle.
+      const [o, h1, h2] = g.getMoleculeData().atoms;
+      expect(Math.hypot(h1.x - o.x, h1.y - o.y)).toBeCloseTo(
+        DEFAULT_BOND_LENGTH,
+        6,
+      );
+      expect(Math.hypot(h2.x - o.x, h2.y - o.y)).toBeCloseTo(
+        DEFAULT_BOND_LENGTH,
+        6,
+      );
       const cos =
         ((h1.x - o.x) * (h2.x - o.x) + (h1.y - o.y) * (h2.y - o.y)) /
         (Math.hypot(h1.x - o.x, h1.y - o.y) *
@@ -364,5 +386,27 @@ describe("MoleculeGraph", () => {
       }),
     ).toThrow(/port/);
     expect(g.getMoleculeData()).toEqual(H2O);
+  });
+});
+
+describe("MoleculeGraph.toFrame coordinates", () => {
+  it("writes the drawing flat in Å: a default bond is 1.54 Å long at z = 0", () => {
+    const graph = new MoleculeGraph();
+    graph.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: 0 },
+        { element: "O", x: 1.54, y: 0 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 1 }],
+    });
+    const frame = graph.toFrame();
+    try {
+      const atoms = frame.get("atoms");
+      expect(Array.from(atoms.copy("x") as Float64Array)).toEqual([0, 1.54]);
+      expect(Array.from(atoms.copy("y") as Float64Array)).toEqual([0, 0]);
+      expect(Array.from(atoms.copy("z") as Float64Array)).toEqual([0, 0]);
+    } finally {
+      frame.free();
+    }
   });
 });

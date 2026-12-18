@@ -1,18 +1,24 @@
+import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
+
 /**
- * Screen (CSS px relative to canvas) ↔ document (bond-length units) coordinates.
+ * Screen (CSS px relative to canvas) ↔ document (Å) coordinates.
  *
- * Scale convention (ChemDraw / Ketcher-like on screen):
- * one bond-length unit ≈ {@link DEFAULT_BOND_SCREEN_PX} CSS pixels.
+ * Scale convention (ChemDraw / Ketcher-like on screen): at the default zoom
+ * a {@link DEFAULT_BOND_LENGTH} bond is {@link DEFAULT_BOND_SCREEN_PX} CSS
+ * pixels long. Scales are CSS pixels per Å.
  */
 
 /** Target on-screen bond length (px). Typical paper sketchers ~28–32px. */
 export const DEFAULT_BOND_SCREEN_PX = 30;
 
-/** Hard cap so a lone ring never fills the whole panel after fit. */
-export const MAX_SCALE = 36;
+/** Default zoom: CSS px per Å that draws a default bond {@link DEFAULT_BOND_SCREEN_PX} long. */
+export const DEFAULT_SCALE = DEFAULT_BOND_SCREEN_PX / DEFAULT_BOND_LENGTH;
 
-/** Floor so tiny molecules stay clickable. */
-export const MIN_SCALE = 16;
+/** Hard cap so a lone ring never fills the whole panel after fit: a 36 px bond. */
+export const MAX_SCALE = 36 / DEFAULT_BOND_LENGTH;
+
+/** Floor so tiny molecules stay clickable: a 16 px bond. */
+export const MIN_SCALE = 16 / DEFAULT_BOND_LENGTH;
 
 /**
  * Screen (CSS px relative to canvas) ↔ document coordinates.
@@ -23,8 +29,8 @@ export class ViewportCoords {
   private dpr = 1;
   private panX = 0;
   private panY = 0;
-  /** CSS pixels per document unit. */
-  private scale = DEFAULT_BOND_SCREEN_PX;
+  /** CSS pixels per Å. */
+  private scale = DEFAULT_SCALE;
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     this.cssWidth = Math.max(1, cssWidth);
@@ -60,8 +66,14 @@ export class ViewportCoords {
     this.scale = Math.max(1e-6, scale);
   }
 
+  /** CSS pixels per Å. */
   getScale(): number {
     return this.scale;
+  }
+
+  /** On-screen length (CSS px) of a {@link DEFAULT_BOND_LENGTH} bond. */
+  getBondPx(): number {
+    return this.scale * DEFAULT_BOND_LENGTH;
   }
 
   screenToDoc(sx: number, sy: number): { x: number; y: number } {

@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { defineConfig } from "@rslib/core";
+import { relativeNewUrls } from "../rslib.inline-icons";
 
 const require = createRequire(import.meta.url);
 /** Resolve published package entries (workspace/registry → dist file). */
@@ -41,7 +42,6 @@ function isolatedWorkerLib(entryName: string, entryPath: string) {
   return {
     format: "esm" as const,
     bundle: true,
-    autoExternal: false,
     autoExtension: false,
     source: {
       entry: {
@@ -50,6 +50,7 @@ function isolatedWorkerLib(entryName: string, entryPath: string) {
       define: sharedDefine,
     },
     output: {
+      autoExternal: false,
       target: "web" as const,
       distPath: { root: "out" },
       filename: { js: "[name].js" },
@@ -59,6 +60,7 @@ function isolatedWorkerLib(entryName: string, entryPath: string) {
       minify: true,
     },
     tools: {
+      bundlerChain: relativeNewUrls,
       rspack(config: {
         node?: object;
         resolve?: { fallback?: object };

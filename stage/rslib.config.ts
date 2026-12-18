@@ -1,5 +1,5 @@
 import { defineConfig } from "@rslib/core";
-import { inlineIconRequest, inlineIconUrls } from "../rslib.inline-icons";
+import { inlineIconRequest, relativeNewUrls } from "../rslib.inline-icons";
 
 /**
  * Library build for `@molcrafts/molvis-stage` (3D engine).
@@ -37,7 +37,7 @@ const BABYLON_BANNED = [
 const watching = process.argv.includes("--watch");
 
 export default defineConfig({
-  tools: { bundlerChain: inlineIconUrls },
+  tools: { bundlerChain: relativeNewUrls },
   lib: [
     {
       format: "esm",

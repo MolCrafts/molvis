@@ -45,7 +45,6 @@ export default defineConfig({
       format: "esm",
       bundle: true,
       plugins: [nativeIconAssets],
-      autoExternal: false,
       dts: false,
       source: {
         entry: { main: "./src/element_entry.ts" },
@@ -54,6 +53,7 @@ export default defineConfig({
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
       },
       output: {
+        autoExternal: false,
         target: "web",
         cleanDistPath: false,
         // A direct module-script consumer supplies the optional Stage peer in its import map.
@@ -88,7 +88,6 @@ export default defineConfig({
       format: "esm",
       bundle: true,
       plugins: [nativeIconAssets],
-      autoExternal: false,
       dts: false,
       source: {
         entry: { "sketch-page": "./src/python/page_entry.ts" },
@@ -96,6 +95,7 @@ export default defineConfig({
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
       },
       output: {
+        autoExternal: false,
         target: "web",
         cleanDistPath: !watching,
         minify: true,

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { defineConfig } from "@rslib/core";
-import { inlineIconRequest, inlineIconUrls } from "../rslib.inline-icons";
+import { inlineIconRequest, relativeNewUrls } from "../rslib.inline-icons";
 
 /**
  * Unbundled library build for `@molcrafts/molvis-core`.
@@ -15,7 +15,7 @@ const logo = readFileSync(
 );
 
 export default defineConfig({
-  tools: { bundlerChain: inlineIconUrls },
+  tools: { bundlerChain: relativeNewUrls },
   source: {
     define: {
       MOLVIS_PRODUCT_MARK_URL: JSON.stringify(

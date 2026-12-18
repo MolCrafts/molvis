@@ -1,5 +1,5 @@
 import { defineConfig } from "@rslib/core";
-import { inlineIconRequest, inlineIconUrls } from "../rslib.inline-icons";
+import { inlineIconRequest, relativeNewUrls } from "../rslib.inline-icons";
 
 /**
  * Library build for `@molcrafts/molvis-sketch`.
@@ -10,7 +10,7 @@ import { inlineIconRequest, inlineIconUrls } from "../rslib.inline-icons";
 const watching = process.argv.includes("--watch");
 
 export default defineConfig({
-  tools: { bundlerChain: inlineIconUrls },
+  tools: { bundlerChain: relativeNewUrls },
   lib: [
     {
       format: "esm",

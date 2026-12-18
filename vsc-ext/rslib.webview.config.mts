@@ -1,5 +1,6 @@
 import path from "node:path";
 import { defineConfig } from "@rslib/core";
+import { relativeNewUrls } from "../rslib.inline-icons";
 import { nativeIconAssets } from "../rslib.native-icons";
 
 /**
@@ -62,7 +63,6 @@ export default defineConfig({
     {
       format: "esm",
       bundle: true,
-      autoExternal: false,
       autoExtension: false,
       source: {
         entry: {
@@ -72,6 +72,7 @@ export default defineConfig({
         define: sharedDefine,
       },
       output: {
+        autoExternal: false,
         target: "web",
         distPath: { root: "out" },
         copy: [{ from: "../page/public/document.css", to: "document.css" }],
@@ -92,6 +93,7 @@ export default defineConfig({
   plugins: [nativeIconAssets],
 
   tools: {
+    bundlerChain: relativeNewUrls,
     rspack(config) {
       config.node = {
         ...(config.node || {}),

@@ -48,7 +48,9 @@ export function bootstrapEmptyPipeline(
   // the empty handle (`resetToEmpty`), so boot and reset do not each allocate
   // their own molrs Frame.
   system.resetToEmpty();
-  pipeline.clear();
+  // The controller connection is not scene content: emptying the scene (its
+  // last source removed, a reset, a project loaded) keeps it connected.
+  pipeline.clear({ keepSession: true });
 }
 
 /**

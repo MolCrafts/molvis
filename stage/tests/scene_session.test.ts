@@ -358,6 +358,7 @@ describe("SceneSession.commitScene", () => {
  */
 async function connectedSceneWithStructure(): Promise<{
   app: MolvisApp;
+  scene: SceneSession;
   system: System;
   pipeline: ModifierPipeline;
   disconnects: () => number;
@@ -384,7 +385,7 @@ async function connectedSceneWithStructure(): Promise<{
     applyPipeline: async () => null,
     world: { fit() {} },
   } as unknown as MolvisApp;
-  return { app, system, pipeline, disconnects: () => disconnected };
+  return { app, scene, system, pipeline, disconnects: () => disconnected };
 }
 
 function controllerState(withFrames: boolean): BackendStateSync {
@@ -460,5 +461,21 @@ describe("applyBackendState over a loaded scene", () => {
     await applyBackendState(app, controllerState(true));
 
     expect(system.frame.get("atoms").nRows).toBe(1);
+  });
+});
+
+describe("emptying a connected scene", () => {
+  it("keeps the controller connected when its last source is removed", async () => {
+    // Removing the last source empties the scene; the Session row is the
+    // controller's socket, and removing it would disconnect the controller.
+    const { scene, pipeline, disconnects } =
+      await connectedSceneWithStructure();
+    const [source] = pipeline.sources();
+
+    await scene.removeDataSource(source.id);
+
+    expect(pipeline.sources()).toHaveLength(0);
+    expect(pipeline.session()?.address).toBe("ws://controller");
+    expect(disconnects()).toBe(0);
   });
 });

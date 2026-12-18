@@ -70,6 +70,7 @@ export type {
 export {
   type OptimizeOptions,
   type OptimizeOutcome,
+  optimizeFrame,
   runOptimize,
   UnsavedSceneError,
 } from "./structure";

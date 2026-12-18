@@ -1,3 +1,4 @@
+import { AddHydrogensModifier } from "../modifiers/AddHydrogensModifier";
 import { AffineTransformationModifier } from "../modifiers/AffineTransformationModifier";
 import { AssignColorModifier } from "../modifiers/AssignColorModifier";
 import { AtomColorModifier } from "../modifiers/AtomColorModifier";
@@ -16,10 +17,12 @@ import { EditTypesModifier } from "../modifiers/EditTypesModifier";
 import { ExpandSelectionModifier } from "../modifiers/ExpandSelectionModifier";
 import { ExpressionSelectionModifier } from "../modifiers/ExpressionSelectionModifier";
 import { FreezePropertyModifier } from "../modifiers/FreezePropertyModifier";
+import { GenerateConformerModifier } from "../modifiers/GenerateConformerModifier";
 import { HideHydrogensModifier } from "../modifiers/HideHydrogensModifier";
 import { HideSelectionModifier } from "../modifiers/HideSelectionModifier";
 import { InvertSelectionModifier } from "../modifiers/InvertSelectionModifier";
 import { MolecularSurfaceModifier } from "../modifiers/MolecularSurfaceModifier";
+import { OptimizeGeometryModifier } from "../modifiers/OptimizeGeometryModifier";
 import { RadiusOfGyrationModifier } from "../modifiers/RadiusOfGyrationModifier";
 import { ReplicateModifier } from "../modifiers/ReplicateModifier";
 import { SelectMaskModifier } from "../modifiers/SelectMaskModifier";
@@ -334,6 +337,29 @@ export class ModifierRegistry {
       name: "Hide Hydrogens",
       category: "Modification",
       factory: () => new HideHydrogensModifier(),
+    });
+    // The structure a drawing or a SMILES string enters the pipeline as is
+    // flat and has no explicit hydrogens; these steps make it a 3D molecule,
+    // in the order the user lists them.
+    ModifierRegistry.register({
+      type: AddHydrogensModifier.TYPE,
+      name: AddHydrogensModifier.NAME,
+      category: "Modification",
+      factory: () => new AddHydrogensModifier(nextModifierId("add-hydrogens")),
+    });
+    ModifierRegistry.register({
+      type: GenerateConformerModifier.TYPE,
+      name: GenerateConformerModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new GenerateConformerModifier(nextModifierId("generate-conformer")),
+    });
+    ModifierRegistry.register({
+      type: OptimizeGeometryModifier.TYPE,
+      name: OptimizeGeometryModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new OptimizeGeometryModifier(nextModifierId("optimize-geometry")),
     });
 
     // ── Coloring ────────────────────────────────────────────────────

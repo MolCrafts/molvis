@@ -76,11 +76,18 @@ step you add.
 | Group | Examples | Effect |
 |---|---|---|
 | Selection | Expression select, Clear / Invert / Select type / Expand / Select overlapping, Hide selection | Create or act on a selection set |
-| Modification | Slice, Wrap PBC, Affine, Replicate, Unwrap, Smooth trajectory, Compute/Freeze property, Edit types, Delete selected, Hide hydrogens | Edit topology or coordinates |
+| Modification | Slice, Wrap PBC, Affine, Replicate, Unwrap, Smooth trajectory, Compute/Freeze property, Edit types, Delete selected, Hide hydrogens, Add hydrogens, Generate 3D conformer, Optimize geometry | Edit topology or coordinates |
 | Color | Color by property, Color by type, Assign color | Per-atom color |
 | Structure | Steinhardt order, Solid–liquid | Local structure → atom columns (molrs) |
 | Visualization | Create bonds, Bonds, Simulation cell, Isosurface, Volume cloud, Vector field, Molecular surface, Coordination polyhedra, Generate trajectory lines | Scene visuals |
 | Analysis | Displacement vectors | Pipeline property compute that feeds viz |
+
+A drawn molecule or a SMILES string enters the pipeline flat (x and y in Å,
+z = 0) with only the hydrogens it states. **Add hydrogens** caps open
+valences, **Generate 3D conformer** embeds the molecule in 3D from its bonds
+(each separate molecule stays where it was drawn), and **Optimize geometry**
+relaxes it under UFF or MMFF94 on the compute worker. Listed in that order,
+they turn every drawing into a 3D molecule.
 
 Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu

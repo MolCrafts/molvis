@@ -28,33 +28,24 @@ instead of loading the CDN bundle.
 The editor saves completed edits in the current browser tab. Reloading the
 tab restores the drawing, including shapes and text. Use **Save Sketch document** in the command bar to keep a copy for another tab or browser session.
 
-The editor shipped with Python (`molvis sketch MOLECULE`) has an optional
-linked 3D pane. It starts closed. Click **Show 3D structure** in the top
-toolbar to open Stage on the right. The toolbar toggle and the pane's close
-button both hide it.
-Drag the divider, or focus it and use the arrow keys, to resize the views.
-Narrow windows stack them vertically.
+## 2D beside 3D
 
-Stage starts in Edit mode: drag empty space to rotate the view, drag from an
-atom to grow a bond and a new atom, or drag onto another atom to connect it.
-An empty-space click places one atom; a drag never creates a separate fragment.
+The MolVis workbench shows a drawing beside the 3D scene: the toolbar's
+**2D sketch** button opens a Sketch tab to the left of the 3D structure, and
+the two stay in step through the sketch–stage link
+(`@molcrafts/molvis-sketch-viewer/link`).
 
-Both views edit the same connectivity. Atom and bond changes propagate in
-either direction; moving the 2D drawing or navigating 3D does not rebuild
-the other view. A 2D connectivity change generates a new 3D conformation;
-a 3D connectivity change lays out a coherent new 2D depiction with the
-current drawing colors. Closing the pane releases Stage and retains a
-snapshot of its conformation for reopening
-as long as the 2D connectivity is unchanged. Failed generation leaves the
-drawing intact and offers **Retry**.
+A drawing enters the 3D scene as its structure: flat (x and y in Å, z = 0)
+with only the hydrogens that were drawn. The scene's pipeline makes it 3D —
+add **Add Hydrogens**, **Generate 3D Conformer** and **Optimize Geometry**
+to the pipeline, in that order, and every drawing is turned into a 3D
+molecule the same way. Removing them shows the flat drawing again. Opened
+beside a scene that already holds a molecule, the sketch first takes on that
+molecule; a 3D change reaches the drawing once it is saved to the scene. A
+scene of more than 500 atoms or of several frames is not drawn.
 
-Wedge-bond stereochemistry does not yet have a chiral-reference export from
-Sketch. Linked 3D reports that limitation and keeps the 2D drawing instead
-of silently generating an unspecified stereoisomer.
-
-This composition belongs to the standalone editor host. The custom-element
-CDN bundle, read-only previews and canvas-only PNG exports stay 2D; Stage's
-code loads only after the editor's 3D control is activated.
+**Generate 3D Conformer** does not read wedge bonds: a drawn stereocenter
+may embed as either isomer.
 
 ## Build
 
@@ -64,18 +55,3 @@ npm run build -w @molcrafts/molvis-sketch-viewer
 
 Page / plugin / vsc-ext builds do not run this.
 
-In edit mode the cube command opens a linked 3D pane. Bundled applications
-resolve its peer `@molcrafts/molvis-stage` from their dependency graph. When
-deploying `dist/main.js` directly as a module script, map
-`@molcrafts/molvis-stage` to the browser ESM bundle of the matching Stage
-release in the page’s import map. The 2D board loads independently, and
-opening the pane loads Stage.
-
-For example, an application that serves its Stage ESM build at
-`./assets/stage.js` can put this map before the viewer’s module script.
-
-```html
-<script type="importmap">
-  { "imports": { "@molcrafts/molvis-stage": "./assets/stage.js" } }
-</script>
-```

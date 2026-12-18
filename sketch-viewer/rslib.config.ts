@@ -17,7 +17,7 @@ const watching = process.argv.includes("--watch");
 export default defineConfig({
   lib: [
     {
-      // The unbundled modules (`./element`, `./editor`): what the workbench
+      // The unbundled modules (`./element`, `./link`): what the workbench
       // imports, and all `npm run dev` watches (`--lib modules`).
       id: "modules",
       format: "esm",
@@ -25,22 +25,14 @@ export default defineConfig({
       dts: !watching,
       source: {
         entry: {
-          index:
-            "./src/{element,preview,python/{sketch_editor,sketch_stage_link,stage_companion}}.ts",
+          index: "./src/{element,preview,link/*}.ts",
         },
         tsconfigPath: "./tsconfig.json",
       },
       output: {
         target: "web",
         cleanDistPath: !watching,
-        copy: [
-          {
-            from: "./src/python/sketch_editor.css",
-            to: "python/sketch_editor.css",
-          },
-        ],
         externals: [
-          "./sketch_editor.css?raw",
           "@molcrafts/molvis-sketch",
           "@molcrafts/molvis-stage",
           "@molcrafts/molvis-core",

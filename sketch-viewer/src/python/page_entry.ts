@@ -20,7 +20,6 @@ import {
   type BridgeStatus,
   SketchPageBridge,
 } from "./page_bridge";
-import { SketchEditor } from "./sketch_editor";
 
 /**
  * Entry of the sketch page the Python package ships as `molvis/sketch_dist`.
@@ -54,17 +53,13 @@ const composer = new SketchComposer({
   gui: surface !== "canvas",
   mode: surface === "preview" ? "readonly" : "edit",
 });
-const editor =
-  surface !== "canvas" && surface !== "preview"
-    ? new SketchEditor(composer)
-    : null;
-if (editor) editor.mount(root);
-else composer.mount(root);
-if (editor) {
+// The full board: the theme menu and a drawing kept across reloads.
+const editing = surface !== "canvas" && surface !== "preview";
+composer.mount(root);
+if (editing) {
   const bar = composer.commonBar;
   if (bar) {
     const { menu, list, hint } = createSketchCommandMenu("Theme", "theme");
-    menu.className = "msk-editor__theme";
     for (const mode of ["system", "light", "dark"] as const) {
       const item = document.createElement("fluent-menu-item") as MenuItem;
       item.role = "menuitemradio";
@@ -107,7 +102,7 @@ if (editor) {
 window.addEventListener("beforeunload", () => {
   releaseDocumentTheme();
   releasePreference();
-  void editor?.destroy();
+  composer.unmount();
 });
 
 let connected = false;

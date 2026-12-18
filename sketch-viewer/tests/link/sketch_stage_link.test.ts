@@ -4,7 +4,7 @@ import {
   type LinkState,
   type MoleculeEndpoint,
   SketchStageLink,
-} from "../../src/python/sketch_stage_link";
+} from "../../src/link/sketch_stage_link";
 
 const carbon = (): MoleculeData => ({
   atoms: [{ element: "C", x: 0, y: 0 }],
@@ -66,7 +66,7 @@ describe("SketchStageLink", () => {
     const stage = new Endpoint();
     stage.data = { atoms: [{ element: "C", x: 31, y: 23 }], bonds: [] };
     const link = new SketchStageLink(sketch, stage, () => {});
-    await link.start(sketch.data);
+    await link.start({ alreadySynced: sketch.data });
     expect(stage.writes).toHaveLength(0);
     expect(stage.data.atoms[0].x).toBe(31);
     await link.stop();
@@ -184,5 +184,23 @@ describe("SketchStageLink", () => {
     expect(states.some((state) => state.kind === "ready")).toBe(false);
     sketch.change({ atoms: [], bonds: [] });
     expect(stage.writes).toHaveLength(1);
+  });
+
+  it("opens a sketch on the stage's structure when it starts from the stage", async () => {
+    const sketch = new Endpoint();
+    sketch.data = { atoms: [], bonds: [] };
+    const stage = new Endpoint();
+    stage.data = {
+      atoms: [
+        { element: "C", x: 0, y: 0 },
+        { element: "O", x: 1.54, y: 0 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 1 }],
+    };
+    const link = new SketchStageLink(sketch, stage, () => {});
+    await link.start({ from: "stage" });
+    // The scene is not overwritten by the empty drawing; the drawing takes the scene.
+    expect(stage.writes).toEqual([]);
+    expect(sketch.data.atoms.map((atom) => atom.element)).toEqual(["C", "O"]);
   });
 });

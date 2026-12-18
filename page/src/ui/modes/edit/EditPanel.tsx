@@ -3,19 +3,15 @@ import {
   AccordionHeader,
   AccordionItem,
   AccordionPanel,
-  Button,
   makeStyles,
-  mergeClasses,
-  shorthands,
   Text,
   tokens,
 } from "@fluentui/react-components";
-import { SpinnerIosRegular, WandRegular } from "@fluentui/react-icons";
 
 import { EditMode, type Molvis } from "@molcrafts/molvis-stage";
 
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 import { useReportOperationStatus } from "@/hooks/useReportOperationStatus";
@@ -24,7 +20,6 @@ import { useViewerOperation } from "@/hooks/useViewerOperation";
 import { usePluginModePanels } from "@/plugins";
 
 import { DownloadStructureSection } from "./DownloadStructureSection";
-import { MolvisSketch, type MolvisSketchRef } from "./MolvisSketch";
 import { SmilesInput } from "./SmilesInput";
 import { ToolsTab } from "./ToolsTab";
 
@@ -51,30 +46,6 @@ const useStyles = makeStyles({
     flexDirection: "column",
     overflowY: "auto",
   },
-  accordion: {
-    borderBottomStyle: "solid",
-    borderBottomWidth: "1px",
-    ...shorthands.borderColor(tokens.colorNeutralStroke2),
-  },
-  accordion2: {
-    display: "flex",
-    minHeight: "0px",
-    flex: "1",
-    flexDirection: "column",
-  },
-  accordionPanel: {
-    display: "flex",
-    minHeight: "0px",
-    flex: "1",
-    flexDirection: "column",
-    "& > :not(:last-child)": { marginBottom: 0 },
-  },
-  loader2: {
-    animationName: { to: { transform: "rotate(360deg)" } },
-    animationDuration: "0.8s",
-    animationTimingFunction: "linear",
-    animationIterationCount: "infinite",
-  },
 });
 
 interface EditPanelProps {
@@ -84,10 +55,11 @@ interface EditPanelProps {
 type EditSection = string;
 
 const GENERATE_COPY = {
-  running: "Generating a 3D structure…",
-  success: "3D structure ready",
-  successDetail: "Click the 3D canvas to place copies (Esc to cancel).",
-  error: "Could not generate the 3D structure",
+  running: "Laying out the molecule…",
+  success: "Molecule ready",
+  successDetail:
+    "Click the 3D canvas to place copies (Esc to cancel). It is flat and has no added hydrogens: add Add Hydrogens and Generate 3D Conformer to the pipeline to make it 3D.",
+  error: "Could not read the SMILES string",
 };
 
 /**
@@ -98,7 +70,6 @@ const GENERATE_COPY = {
 export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
   const styles = useStyles();
 
-  const sketchRef = useRef<MolvisSketchRef>(null);
   const pluginPanels = usePluginModePanels("edit");
   const [isEdit, setIsEdit] = useState(false);
   /** Exclusive accordion: at most one open; null = all collapsed. */
@@ -145,21 +116,6 @@ export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
     [app, runGeneration],
   );
 
-  const handleDrawing = useCallback(() => {
-    if (!app) return;
-    void runGeneration(() => {
-      const mode = app.mode;
-      if (!(mode instanceof EditMode)) {
-        throw new Error("Switch to Edit mode first");
-      }
-      const frame2d = sketchRef.current?.toFrame();
-      if (!frame2d) {
-        throw new Error("Draw a molecule first");
-      }
-      mode.placeConformer(frame2d);
-    }, GENERATE_COPY);
-  }, [app, runGeneration]);
-
   const handleDownloadBusyChange = useCallback(
     (next: boolean) => {
       setDownloadBusy(next);
@@ -179,7 +135,6 @@ export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
   }
 
   const busy = generating || downloadBusy;
-  const sketchOpen = openSection === "sketch";
 
   return (
     <fieldset
@@ -237,53 +192,6 @@ export const EditPanel: React.FC<EditPanelProps> = ({ app }) => {
             app.mode.pendingMolecule = frame;
           }}
         />
-
-        <Accordion
-          className={mergeClasses(
-            styles.accordion,
-            sketchOpen && styles.accordion2,
-          )}
-          collapsible
-          openItems={openSection === "sketch" ? ["sketch"] : []}
-          onToggle={(_, data) =>
-            setOpenSection(data.openItems.length ? "sketch" : null)
-          }
-        >
-          <AccordionItem
-            value="sketch"
-            className={sketchOpen ? styles.accordion2 : undefined}
-          >
-            <AccordionHeader size="small">Sketch</AccordionHeader>
-            <AccordionPanel
-              hidden={openSection !== "sketch"}
-              collapseMotion={null}
-              className={sketchOpen ? styles.accordionPanel : undefined}
-            >
-              <MolvisSketch
-                ref={sketchRef}
-                disabled={busy}
-                minHeight={sketchOpen ? 260 : 0}
-                extraActions={
-                  <Button
-                    aria-label="Generate 3D from sketch & place"
-                    icon={
-                      busy ? (
-                        <SpinnerIosRegular className={styles.loader2} />
-                      ) : (
-                        <WandRegular />
-                      )
-                    }
-                    disabled={busy}
-                    onClick={handleDrawing}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    appearance="subtle"
-                    size="small"
-                  />
-                }
-              />
-            </AccordionPanel>
-          </AccordionItem>
-        </Accordion>
 
         {pluginPanels.map((panel) => {
           const Panel = panel.render;

@@ -14,10 +14,10 @@
       "default": "./dist/element.js"
     },
     "./package.json": "./package.json",
-    "./editor": {
-      "types": "./dist/python/sketch_editor.d.ts",
-      "import": "./dist/python/sketch_editor.js",
-      "default": "./dist/python/sketch_editor.js"
+    "./link": {
+      "types": "./dist/link/index.d.ts",
+      "import": "./dist/link/index.js",
+      "default": "./dist/link/index.js"
     }
   },
   "files": [

@@ -27,8 +27,17 @@ export class SketchStageLink {
     private readonly onState: (state: LinkState) => void,
   ) {}
 
-  start(alreadySynced?: MoleculeData): Promise<void> {
+  /**
+   * Begin syncing, first from `from` — the side whose structure the other
+   * takes on: a fresh drawing opens on the 3D scene it describes, and a
+   * sketch opened beside a scene shows the scene. `alreadySynced` is a
+   * structure both sides already hold, so the first sync writes nothing.
+   */
+  start(
+    options: { from?: LinkSide; alreadySynced?: MoleculeData } = {},
+  ): Promise<void> {
     if (this.active) return this.task ?? Promise.resolve();
+    const { from = "sketch", alreadySynced } = options;
     if (alreadySynced)
       this.topology = SketchStageLink.topologyOf(alreadySynced);
     this.unsubscribe = [
@@ -37,7 +46,7 @@ export class SketchStageLink {
     ];
     this.active = true;
     if (alreadySynced) this.onState({ kind: "ready" });
-    return this.syncFrom("sketch");
+    return this.syncFrom(from);
   }
 
   /** Also serves as an explicit retry after a failed update. */

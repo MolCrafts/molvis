@@ -20,6 +20,7 @@
     "@molcrafts/molvis-sketch-viewer": "0.4.0",
     "@molcrafts/molvis-stage": "0.4.0",
     "@molcrafts/ui": "file:../vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
+    "dockview-react": "8.11.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-resizable-panels": "^4.11.2",

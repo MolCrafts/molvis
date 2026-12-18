@@ -3,12 +3,12 @@
 Canvas interaction resolves what is actually drawn. A selected ID missing from
 SceneIndex is an error; do not substitute a similarly numbered HEAD row.
 
-| Layer | Truth | Uses |
-|---|---|---|
-| Canvas | SceneIndex meta/mesh registries | Pick, hover, fence, drag, measure, highlight |
-| Live selection | SceneIndex logical IDs in SelectionManager | Click, fence, live expressions, selected meta |
-| Pipeline | Composed Frame and `outputs.selections` masks | Select/Hide/Color/Delete modifiers, analysis |
-| Reverse lookup/export | Scene ID → Frame row, or materialized scene | Residue columns, selected export, saving edits |
+| Layer                 | Truth                                         | Uses                                           |
+| --------------------- | --------------------------------------------- | ---------------------------------------------- |
+| Canvas                | SceneIndex meta/mesh registries               | Pick, hover, fence, drag, measure, highlight   |
+| Live selection        | SceneIndex logical IDs in SelectionManager    | Click, fence, live expressions, selected meta  |
+| Pipeline              | Composed Frame and `outputs.selections` masks | Select/Hide/Color/Delete modifiers, analysis   |
+| Reverse lookup/export | Scene ID → Frame row, or materialized scene   | Residue columns, selected export, saving edits |
 
 ## Objects, picking and selection
 

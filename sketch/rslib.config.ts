@@ -1,4 +1,5 @@
 import { defineConfig } from "@rslib/core";
+import { inlineIconRequest, inlineIconUrls } from "../rslib.inline-icons";
 
 /**
  * Library build for `@molcrafts/molvis-sketch`.
@@ -9,6 +10,7 @@ import { defineConfig } from "@rslib/core";
 const watching = process.argv.includes("--watch");
 
 export default defineConfig({
+  tools: { bundlerChain: inlineIconUrls },
   lib: [
     {
       format: "esm",
@@ -29,6 +31,7 @@ export default defineConfig({
           "@molcrafts/molvis-core/element-picker",
           "@molcrafts/molvis-core/platform",
           "@molcrafts/molvis-core/save-file",
+          inlineIconRequest,
         ],
       },
     },

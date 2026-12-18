@@ -44,9 +44,7 @@ export type FormatPayload = "text" | "binary";
  *   eager path makes no sense.
  */
 export type StreamingCapability =
-  | "eager-only"
-  | "streaming-preferred"
-  | "streaming-only";
+  "eager-only" | "streaming-preferred" | "streaming-only";
 
 /**
  * Product ingest kind. Independent of {@link StreamingCapability}:

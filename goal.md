@@ -10,14 +10,14 @@ RDF、CNA、氢键、构建器、量化格式等都属于**内容**，应当通�
 接入。本文关注的是**架构能力**：决定内容能否接入、能否组合、能否扩展到大体系、
 能否保存与脚本化的那些结构。
 
-| 层 | 问题 | 标杆的做法 |
-|---|---|---|
-| 场景模型 | 场景里"有什么"、如何标识 | PyMOL 对象 + 命名选区；OVITO 每个 pipeline 一个场景节点 |
-| 求值引擎 | 数据如何流经变换 | OVITO 惰性求值、逐 modifier 缓存、异步、DataCollection |
-| 命令面 | 一个动作能从哪里触发 | PyMOL：每个 GUI 动作都是 `cmd.*`，可撤销、可脚本化 |
-| 扩展机制 | 第三方能加什么 | OVITO：Python modifier/reader/overlay，pip 分发；Avogadro：脚本插件 |
-| 渲染引擎 | 多大、多好看 | OVITO 10⁷ 原子交互 + Tachyon/OSPRay；PyMOL ray |
-| 核心库 | 算法与数据语义放在哪 | 三者都有统一内核；MolVis 应以 molpy/molrs 为唯一内核 |
+| 层       | 问题                     | 标杆的做法                                                          |
+| -------- | ------------------------ | ------------------------------------------------------------------- |
+| 场景模型 | 场景里"有什么"、如何标识 | PyMOL 对象 + 命名选区；OVITO 每个 pipeline 一个场景节点             |
+| 求值引擎 | 数据如何流经变换         | OVITO 惰性求值、逐 modifier 缓存、异步、DataCollection              |
+| 命令面   | 一个动作能从哪里触发     | PyMOL：每个 GUI 动作都是 `cmd.*`，可撤销、可脚本化                  |
+| 扩展机制 | 第三方能加什么           | OVITO：Python modifier/reader/overlay，pip 分发；Avogadro：脚本插件 |
+| 渲染引擎 | 多大、多好看             | OVITO 10⁷ 原子交互 + Tachyon/OSPRay；PyMOL ray                      |
+| 核心库   | 算法与数据语义放在哪     | 三者都有统一内核；MolVis 应以 molpy/molrs 为唯一内核                |
 
 MolVis 的差异化依旧是：零安装、多宿主一致（Web / VS Code / Jupyter）、agent 与人
 通过 RPC 共享同一可审阅场景、2D↔3D 联动编辑。架构目标是让这些差异化建立在一个
@@ -25,28 +25,28 @@ MolVis 的差异化依旧是：零安装、多宿主一致（Web / VS Code / Jup
 
 ## 1. 架构能力对照总表
 
-| 能力 | PyMOL | OVITO | Avogadro | MolVis 现状 | 级别 |
-|---|---|---|---|---|---|
-| 多个独立分子对象（各自表示/颜色/变换/可见性） | ✅ | ✅ | ✅ | ❌ 一对 atom/bond mesh、一个全局样式 | **P0** |
-| 链/残基/分子层级 | ✅ | 部分 | ✅ | ❌ 扁平表 + 列 | **P0** |
-| 稳定原子身份（编辑/隐藏/删除后不变） | ✅ | ✅（Particle Identifier） | ✅ | ❌ 行号即身份，commit/hide/delete 重编号 | **P0** |
-| 选择语言（层级、距离、命名选区、可报错） | ✅ | ✅ | 部分 | ❌ `new Function` JS 表达式，静默吞错 | **P0** |
-| 按选区叠加多种表示 | ✅ | ✅（多个 vis element） | 部分 | ❌ 全局唯一表示 | **P0** |
-| 管线缓存与增量求值 | — | ✅ | — | ❌ 每次变化全量重跑，`getCacheKey` 是死代码 | **P0** |
-| 重计算不阻塞 UI、可取消 | — | ✅ | — | ❌ modifier 全部主线程同步 | P1 |
-| 类型化数据容器（属性/全局属性/表/网格） | — | ✅ | — | ❌ Frame + 无类型 side channel | P1 |
-| 时间维度（任意帧的管线输出、时序、时间平均） | 部分 | ✅ | — | ❌ 跨帧 modifier 直读原始轨迹，绕过上游 | P1 |
-| 声明式参数 schema（UI/保存/RPC/动画共用） | 部分 | ✅ | — | ❌ 手写 setter + 约 40 个手写面板；仅 10/43 可保存 | **P0** |
-| 完整会话持久化 | ✅ .pse | ✅ .ovito | ✅ .cjson | ⚠️ 漏选区/测量/标签/帧号/wrap/大部分 modifier 参数；按显示名还原 | **P0** |
-| 统一可撤销命令（含管线、拖拽） | ✅ | ✅ | ✅ | ⚠️ 管线/数据源/拖拽不可撤销；commit 后旧历史指向错误原子；栈无上限 | **P0** |
-| 每个 GUI 动作可脚本化 | ✅ | ✅ | 部分 | ⚠️ 53 个 RPC；两套命令系统；Python 手抄目录 | **P0** |
-| 面向 agent 的自描述（schema/内省） | — | — | — | ❌ `list_methods` 仅返回名字 | P1 |
-| 开放的格式/导出/表示/调色板注册 | ✅ | ✅ | ✅ | ❌ 全部是闭合 union / switch | P1 |
-| 插件版本约束、隔离、全宿主可用 | 部分 | ✅ | 部分 | ❌ semver 不校验；VS Code 不加载插件 | P1 |
-| 以 Python 扩展查看器（自定义 modifier） | ✅ | ✅ | ✅ | ❌ Python 只能远程控制 | P1 |
-| 10⁶–10⁷ 原子交互 | 10⁵ 级 | ✅ | 10⁴ 级 | ⚠️ ~10⁶ 上限；20-bit 拾取 ID 超限静默冲突；无 LOD/剔除 | **P0**（基准+正确性）/ P1（规模） |
-| 离线高质量渲染 | ✅ ray | ✅ | 部分 | ❌ 只有 WebGL 光栅截图；headless 强制 SwiftShader | P1 |
-| 统一内核 | ✅ | ✅ | ✅（libavogadro） | ⚠️ 大量算法在 TS 重写，molrs 已有的未绑定 | **P0** |
+| 能力                                          | PyMOL   | OVITO                     | Avogadro          | MolVis 现状                                                        | 级别                              |
+| --------------------------------------------- | ------- | ------------------------- | ----------------- | ------------------------------------------------------------------ | --------------------------------- |
+| 多个独立分子对象（各自表示/颜色/变换/可见性） | ✅      | ✅                        | ✅                | ❌ 一对 atom/bond mesh、一个全局样式                               | **P0**                            |
+| 链/残基/分子层级                              | ✅      | 部分                      | ✅                | ❌ 扁平表 + 列                                                     | **P0**                            |
+| 稳定原子身份（编辑/隐藏/删除后不变）          | ✅      | ✅（Particle Identifier） | ✅                | ❌ 行号即身份，commit/hide/delete 重编号                           | **P0**                            |
+| 选择语言（层级、距离、命名选区、可报错）      | ✅      | ✅                        | 部分              | ❌ `new Function` JS 表达式，静默吞错                              | **P0**                            |
+| 按选区叠加多种表示                            | ✅      | ✅（多个 vis element）    | 部分              | ❌ 全局唯一表示                                                    | **P0**                            |
+| 管线缓存与增量求值                            | —       | ✅                        | —                 | ❌ 每次变化全量重跑，`getCacheKey` 是死代码                        | **P0**                            |
+| 重计算不阻塞 UI、可取消                       | —       | ✅                        | —                 | ❌ modifier 全部主线程同步                                         | P1                                |
+| 类型化数据容器（属性/全局属性/表/网格）       | —       | ✅                        | —                 | ❌ Frame + 无类型 side channel                                     | P1                                |
+| 时间维度（任意帧的管线输出、时序、时间平均）  | 部分    | ✅                        | —                 | ❌ 跨帧 modifier 直读原始轨迹，绕过上游                            | P1                                |
+| 声明式参数 schema（UI/保存/RPC/动画共用）     | 部分    | ✅                        | —                 | ❌ 手写 setter + 约 40 个手写面板；仅 10/43 可保存                 | **P0**                            |
+| 完整会话持久化                                | ✅ .pse | ✅ .ovito                 | ✅ .cjson         | ⚠️ 漏选区/测量/标签/帧号/wrap/大部分 modifier 参数；按显示名还原   | **P0**                            |
+| 统一可撤销命令（含管线、拖拽）                | ✅      | ✅                        | ✅                | ⚠️ 管线/数据源/拖拽不可撤销；commit 后旧历史指向错误原子；栈无上限 | **P0**                            |
+| 每个 GUI 动作可脚本化                         | ✅      | ✅                        | 部分              | ⚠️ 53 个 RPC；两套命令系统；Python 手抄目录                        | **P0**                            |
+| 面向 agent 的自描述（schema/内省）            | —       | —                         | —                 | ❌ `list_methods` 仅返回名字                                       | P1                                |
+| 开放的格式/导出/表示/调色板注册               | ✅      | ✅                        | ✅                | ❌ 全部是闭合 union / switch                                       | P1                                |
+| 插件版本约束、隔离、全宿主可用                | 部分    | ✅                        | 部分              | ❌ semver 不校验；VS Code 不加载插件                               | P1                                |
+| 以 Python 扩展查看器（自定义 modifier）       | ✅      | ✅                        | ✅                | ❌ Python 只能远程控制                                             | P1                                |
+| 10⁶–10⁷ 原子交互                              | 10⁵ 级  | ✅                        | 10⁴ 级            | ⚠️ ~10⁶ 上限；20-bit 拾取 ID 超限静默冲突；无 LOD/剔除             | **P0**（基准+正确性）/ P1（规模） |
+| 离线高质量渲染                                | ✅ ray  | ✅                        | 部分              | ❌ 只有 WebGL 光栅截图；headless 强制 SwiftShader                  | P1                                |
+| 统一内核                                      | ✅      | ✅                        | ✅（libavogadro） | ⚠️ 大量算法在 TS 重写，molrs 已有的未绑定                          | **P0**                            |
 
 ## 2. 分支柱诊断
 
@@ -164,11 +164,11 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 **已在 Rust、未绑定（最便宜的收益）**
 
-| molrs | 替换的 TS |
-|---|---|
-| `op/superpose.rs`（加权 Kabsch） | `stage/src/system/superposition.ts`、`svd3.ts` |
-| `depict::Depictor`（2D 布局） | `sketch/src/geometry/molecule_layout.ts`、`layout_refiner.ts` |
-| `core/symmetry`（SymOp、SpaceGroup） | 无（解锁晶体对称/组装体） |
+| molrs                                | 替换的 TS                                                     |
+| ------------------------------------ | ------------------------------------------------------------- |
+| `op/superpose.rs`（加权 Kabsch）     | `stage/src/system/superposition.ts`、`svd3.ts`                |
+| `depict::Depictor`（2D 布局）        | `sketch/src/geometry/molecule_layout.ts`、`layout_refiner.ts` |
+| `core/symmetry`（SymOp、SpaceGroup） | 无（解锁晶体对称/组装体）                                     |
 
 **需要在 molrs 新增的核心概念**（按依赖顺序）
 
@@ -619,16 +619,16 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
       不变、编辑后改内嵌、非法引用）、`page/tests/lib/open-structure.test.ts`。限制：VS Code 与 Python 宿主尚未
       提供 `readSource`，故不设路径引用（否则存出的项目无处可开）；引用回读走整读，不进流式 worker。
 - 验收：任意会话保存→重开→截图像素级一致（容差内）；重命名 modifier 显示名不影响旧文件。
-      ——已验收。像素：用已发布页面的真实 UI（Playwright 驱动构建后的 page，SwiftShader）打开 `?url=` 结构、
-      旋转缩放相机、在 Measure 模式量一段 C–C 距离后回到 View，经“Export project”下载，刷新后经“Open
-      structure”打开该项目：数据源按 URL 引用重新取回（项目内 0 帧），隐藏页面 UI 后两张画布截图逐像素
-      完全一致（878×767，最大通道差 0）。状态层面 `stage/tests/project/project_roundtrip.test.ts`：含两个对象、
-      三帧轨迹播放头、wrap、Slice、命名选区、表示层、变换与可见性、arrow overlay、原子标记、距离与角度测量、
-      网格设置与插件状态的会话，保存→打开→再保存得到同一文档。该测试暴露并修复了三处：重开后 modifier
-      id 被重新分配（Python 按 id 访问 modifier，重开后会指向别的条目）——新增 `Pipeline.restoreEntry`
-      按保存的顺序与 id 恢复；按能力重新定位导致用户调整过的顺序丢失；内嵌数据源的 `sourceType`
-      "empty" 被改写为 "backend"。显示名：`project_types.test.ts` 的“restores by type when the display name has
-      changed”与 v2 冻结名称表。
+  ——已验收。像素：用已发布页面的真实 UI（Playwright 驱动构建后的 page，SwiftShader）打开 `?url=` 结构、
+  旋转缩放相机、在 Measure 模式量一段 C–C 距离后回到 View，经“Export project”下载，刷新后经“Open
+  structure”打开该项目：数据源按 URL 引用重新取回（项目内 0 帧），隐藏页面 UI 后两张画布截图逐像素
+  完全一致（878×767，最大通道差 0）。状态层面 `stage/tests/project/project_roundtrip.test.ts`：含两个对象、
+  三帧轨迹播放头、wrap、Slice、命名选区、表示层、变换与可见性、arrow overlay、原子标记、距离与角度测量、
+  网格设置与插件状态的会话，保存→打开→再保存得到同一文档。该测试暴露并修复了三处：重开后 modifier
+  id 被重新分配（Python 按 id 访问 modifier，重开后会指向别的条目）——新增 `Pipeline.restoreEntry`
+  按保存的顺序与 id 恢复；按能力重新定位导致用户调整过的顺序丢失；内嵌数据源的 `sourceType`
+  "empty" 被改写为 "backend"。显示名：`project_types.test.ts` 的“restores by type when the display name has
+  changed”与 v2 冻结名称表。
 
 ## 4. 贯穿原则
 
@@ -643,14 +643,14 @@ molvis 通过 `core/package.json` 依赖 `@molcrafts/molwasm`（`file:../../molp
 
 ## 5. 验收任务集（端到端）
 
-| # | 任务 | 依赖 |
-|---|---|---|
-| T1 | 下载 PDB 条目，蛋白 cartoon（按链着色）+ 配体 sticks + 口袋 5 Å 内残基表面，保存会话、重开一致 | M1 M2 M7 |
-| T2 | 选择 `byres (within 5 of (res_name LIG) and not res_name LIG HOH)`，命名为 pocket，在 Python 中取回同一选区 | M1 M2 M4 |
-| T3 | 10⁶ 原子 LAMMPS 轨迹：改末级着色参数不重算上游；播放流畅；拾取任意原子正确 | M3 M6 |
-| T4 | 用 Python 函数写一个 modifier，结果作为逐原子属性驱动着色，随帧更新 | M3 M5 |
-| T5 | 第三方插件新增一种格式与一种表示，在 Web、VS Code、Jupyter 中都可用 | M5 |
-| T6 | Agent 通过 `rpc.describe` 发现命令、执行 T1 的前半，人用命名选区反馈，agent 完成剩余并可整体撤销 | M4 |
+| #   | 任务                                                                                                        | 依赖     |
+| --- | ----------------------------------------------------------------------------------------------------------- | -------- |
+| T1  | 下载 PDB 条目，蛋白 cartoon（按链着色）+ 配体 sticks + 口袋 5 Å 内残基表面，保存会话、重开一致              | M1 M2 M7 |
+| T2  | 选择 `byres (within 5 of (res_name LIG) and not res_name LIG HOH)`，命名为 pocket，在 Python 中取回同一选区 | M1 M2 M4 |
+| T3  | 10⁶ 原子 LAMMPS 轨迹：改末级着色参数不重算上游；播放流畅；拾取任意原子正确                                  | M3 M6    |
+| T4  | 用 Python 函数写一个 modifier，结果作为逐原子属性驱动着色，随帧更新                                         | M3 M5    |
+| T5  | 第三方插件新增一种格式与一种表示，在 Web、VS Code、Jupyter 中都可用                                         | M5       |
+| T6  | Agent 通过 `rpc.describe` 发现命令、执行 T1 的前半，人用命名选区反馈，agent 完成剩余并可整体撤销            | M4       |
 
 ## 6. 非目标
 

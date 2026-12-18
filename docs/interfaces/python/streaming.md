@@ -104,10 +104,10 @@ starts is the normal case, not an error.
 
 Two separate controls, for two separate problems:
 
-| Setting | Problem it solves |
-|---|---|
-| `max_rate_hz=10` | The producer emits more detail than you want to watch. Deliberate downsampling. |
-| `queue_size=4` | The viewer momentarily stalls. The oldest pending payload is dropped, so a slow renderer costs frames rather than memory. |
+| Setting          | Problem it solves                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `max_rate_hz=10` | The producer emits more detail than you want to watch. Deliberate downsampling.                                           |
+| `queue_size=4`   | The viewer momentarily stalls. The oldest pending payload is dropped, so a slow renderer costs frames rather than memory. |
 
 ```python
 mv.FrameStream(scene, url, max_rate_hz=10, queue_size=8)

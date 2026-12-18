@@ -10,12 +10,12 @@ must retain it under an explicit frontend owner: `System.trajectory`, a
 SceneIndex source, an async frame cache, an undo snapshot, or another named
 owner keyed by logical identity.
 
-| Object | Ownership rule |
-|---|---|
-| Current trajectory frame | System and SceneIndex sources retain its Frame |
-| Frame columns | Retain the Frame and rederive Blocks on read |
-| Stream frame by index | Reuse its trajectory-cache entry |
-| One-shot compute result | Retain an owner, or copy all output into JS buffers before freeing |
+| Object                   | Ownership rule                                                     |
+| ------------------------ | ------------------------------------------------------------------ |
+| Current trajectory frame | System and SceneIndex sources retain its Frame                     |
+| Frame columns            | Retain the Frame and rederive Blocks on read                       |
+| Stream frame by index    | Reuse its trajectory-cache entry                                   |
+| One-shot compute result  | Retain an owner, or copy all output into JS buffers before freeing |
 
 Do not create a second MolRS object describing the same logical entity merely
 for another reader. Reuse an existing handle when identity is unchanged. Update

@@ -77,4 +77,3 @@ An extension that fails to load, names something that is not callable, or
 raises stops the stage's construction with `molvis.extensions.ExtensionError`
 naming the extension. `mv.Stage(extensions=False)` starts a stage without
 any; `molvis.extensions.discover()` lists what is installed.
-

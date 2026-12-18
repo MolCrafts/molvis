@@ -78,7 +78,7 @@ describe("MoleculeGraph", () => {
     try {
       const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
       expect(atoms).toBeDefined();
-      expect([...(atoms?.copy("element") as string[])]).toEqual([
+      expect([...((atoms?.copy("element") ?? []) as string[])]).toEqual([
         "O",
         "H",
         "H",

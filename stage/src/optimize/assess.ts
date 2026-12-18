@@ -96,12 +96,7 @@ const MEM_WARN_FRACTION = 0.4;
 const MEM_BLOCK_FRACTION = 0.95;
 
 export type OptimizePhase =
-  | "snapshot"
-  | "hydrogens"
-  | "prepare"
-  | "pipeline"
-  | "minimize"
-  | "finalize";
+  "snapshot" | "hydrogens" | "prepare" | "pipeline" | "minimize" | "finalize";
 
 export interface OptimizeStatus {
   phase: OptimizePhase;
@@ -670,9 +665,7 @@ export function packCoords(
 }
 
 export type OptimizeFailureClass =
-  | "neighborlist_overflow"
-  | "bad_chemical_topology"
-  | "unknown";
+  "neighborlist_overflow" | "bad_chemical_topology" | "unknown";
 
 export function classifyOptimizeFailure(raw: string): OptimizeFailureClass {
   const m = raw.trim();

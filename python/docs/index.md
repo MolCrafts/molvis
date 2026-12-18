@@ -7,13 +7,13 @@ WebSocket regardless of host.
 
 ## Installation
 
-``` bash
+```bash
 pip install molcrafts-molvis
 ```
 
 ## Hello, molecule
 
-``` python
+```python
 import molvis as mv
 import molpy as mp
 import numpy as np
@@ -62,7 +62,7 @@ isolated — no iframe).
 
 Canvas interactions flow back to Python. Selection is a shared state.
 
-``` python
+```python
 viewer.on("selection_changed",
           lambda ev: print("atoms:", ev["atom_ids"]))
 

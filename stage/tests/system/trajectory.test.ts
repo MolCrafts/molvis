@@ -207,31 +207,31 @@ describe("Trajectory", () => {
       expect(traj.get(1)).toBeUndefined();
     });
 
-    it.each([
-      false,
-      true,
-    ])("keeps replacements authoritative with a warm cache: %s", async (warm) => {
-      const original = new Frame();
-      const replacement = new Frame();
-      let reads = 0;
-      const traj = Trajectory.fromAsyncProvider({
-        length: 1,
-        get: async () => {
-          reads++;
-          return original;
-        },
-        sectionUpdates: () => new Map([["atoms", 0]]),
-      });
-      if (warm) await traj.frame(0);
-      expect(traj.replaceFrame(0, replacement)).toBe(true);
-      expect(await traj.frame(0)).toBe(replacement);
-      expect(traj.get(0)).toBe(replacement);
-      expect(traj.currentFrame).toBe(replacement);
-      expect(traj.hasCachedFrame(0)).toBe(true);
-      expect(traj.sectionUpdates(0)).toBeUndefined();
-      expect(reads).toBe(warm ? 1 : 0);
-      expect(() => original.keys()).not.toThrow();
-    });
+    it.each([false, true])(
+      "keeps replacements authoritative with a warm cache: %s",
+      async (warm) => {
+        const original = new Frame();
+        const replacement = new Frame();
+        let reads = 0;
+        const traj = Trajectory.fromAsyncProvider({
+          length: 1,
+          get: async () => {
+            reads++;
+            return original;
+          },
+          sectionUpdates: () => new Map([["atoms", 0]]),
+        });
+        if (warm) await traj.frame(0);
+        expect(traj.replaceFrame(0, replacement)).toBe(true);
+        expect(await traj.frame(0)).toBe(replacement);
+        expect(traj.get(0)).toBe(replacement);
+        expect(traj.currentFrame).toBe(replacement);
+        expect(traj.hasCachedFrame(0)).toBe(true);
+        expect(traj.sectionUpdates(0)).toBeUndefined();
+        expect(reads).toBe(warm ? 1 : 0);
+        expect(() => original.keys()).not.toThrow();
+      },
+    );
 
     it("retains edits after ordinary frames are evicted and skips their prefetch", async () => {
       const frames = makeFrames(18);
@@ -258,27 +258,30 @@ describe("Trajectory", () => {
       expect(() => frames[1].keys()).not.toThrow();
     });
 
-    it.each([
-      "resolve",
-      "reject",
-    ])("keeps the latest edit when an earlier read later settles: %s", async (settlement) => {
-      let resolve!: (frame: Frame) => void;
-      let reject!: (error: Error) => void;
-      const read = new Promise<Frame>((yes, no) => {
-        resolve = yes;
-        reject = no;
-      });
-      const traj = Trajectory.fromAsyncProvider({ length: 1, get: () => read });
-      const pending = traj.frame(0);
-      traj.replaceFrame(0, new Frame());
-      const replacement = new Frame();
-      traj.replaceFrame(0, replacement);
-      if (settlement === "resolve") resolve(new Frame());
-      else reject(new Error("superseded provider read"));
-      expect(await pending).toBe(replacement);
-      expect(await traj.frame(0)).toBe(replacement);
-      expect(traj.currentFrame).toBe(replacement);
-    });
+    it.each(["resolve", "reject"])(
+      "keeps the latest edit when an earlier read later settles: %s",
+      async (settlement) => {
+        let resolve!: (frame: Frame) => void;
+        let reject!: (error: Error) => void;
+        const read = new Promise<Frame>((yes, no) => {
+          resolve = yes;
+          reject = no;
+        });
+        const traj = Trajectory.fromAsyncProvider({
+          length: 1,
+          get: () => read,
+        });
+        const pending = traj.frame(0);
+        traj.replaceFrame(0, new Frame());
+        const replacement = new Frame();
+        traj.replaceFrame(0, replacement);
+        if (settlement === "resolve") resolve(new Frame());
+        else reject(new Error("superseded provider read"));
+        expect(await pending).toBe(replacement);
+        expect(await traj.frame(0)).toBe(replacement);
+        expect(traj.currentFrame).toBe(replacement);
+      },
+    );
 
     it("propagates provider failures when there is no replacement", async () => {
       const failure = new Error("read failed");

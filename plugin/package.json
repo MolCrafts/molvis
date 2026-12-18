@@ -46,7 +46,7 @@
   },
   "peerDependencies": {
     "@fluentui/react-components": "9.75.3",
-    "@fluentui/react-icons": "2.0.347",
+    "@fluentui/react-icons": "2.0.348",
     "@molcrafts/molvis-core": "^0.4.0",
     "@molcrafts/molvis-stage": "^0.4.0",
     "react": "^19.2.8",
@@ -55,13 +55,13 @@
   "devDependencies": {
     "@molcrafts/molvis-core": "0.4.0",
     "@molcrafts/molvis-stage": "0.4.0",
-    "@rslib/core": "^0.23.2",
-    "@rstest/core": "^0.11.6",
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.4",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "typescript": "~7.0.2"
+    "@rslib/core": "^1.1.3",
+    "@rstest/core": "^0.12.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~7.1.2"
   },
   "wireit": {
     "dev": {

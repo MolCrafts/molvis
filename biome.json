@@ -68,5 +68,10 @@
         }
       }
     }
-  ]
+  ],
+  "markdown": {
+    "parser": {
+      "frontmatter": true
+    }
+  }
 }

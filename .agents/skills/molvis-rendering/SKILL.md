@@ -7,14 +7,14 @@ description: Implement MolVis 3D rendering, visual presets, atom and bond materi
 
 ## Keep visual responsibilities separate
 
-| Concern | Canonical owner |
-|---|---|
-| Molecular geometry and radii | `stage/src/artist/representation.ts` |
-| Atom/bond surface response | `stage/src/artist/material.ts` |
-| Element palette and data colors | Theme/color state in `StyleManager` and color modifiers |
-| Lighting, effects, device quality | Separate settings in `stage/src/settings.ts` |
-| Complete coordinated look | `stage/src/artist/visual_preset.ts` |
-| Render implementation and snapshots | Artist/shaders and `MolvisRenderer` |
+| Concern                             | Canonical owner                                         |
+| ----------------------------------- | ------------------------------------------------------- |
+| Molecular geometry and radii        | `stage/src/artist/representation.ts`                    |
+| Atom/bond surface response          | `stage/src/artist/material.ts`                          |
+| Element palette and data colors     | Theme/color state in `StyleManager` and color modifiers |
+| Lighting, effects, device quality   | Separate settings in `stage/src/settings.ts`            |
+| Complete coordinated look           | `stage/src/artist/visual_preset.ts`                     |
+| Render implementation and snapshots | Artist/shaders and `MolvisRenderer`                     |
 
 - Materials (`matte`, `glossy`, `illustrative`, `unlit`) describe shading and
   specular response, independent of geometry, data colors, lighting, and backend.

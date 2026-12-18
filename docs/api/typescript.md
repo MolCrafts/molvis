@@ -48,27 +48,27 @@ directly — `mountMolvis()` does that for you.
 
 ### Lifecycle
 
-| Method | Purpose |
-|---|---|
-| `start(): Promise<void>` | Boot the render loop and WASM kernels. |
-| `resize(): void` | Notify the engine the container changed size. Call from a `ResizeObserver`. |
-| `destroy(): void` | Tear down the engine, free WASM resources, detach listeners. |
+| Method                   | Purpose                                                                     |
+| ------------------------ | --------------------------------------------------------------------------- |
+| `start(): Promise<void>` | Boot the render loop and WASM kernels.                                      |
+| `resize(): void`         | Notify the engine the container changed size. Call from a `ResizeObserver`. |
+| `destroy(): void`        | Tear down the engine, free WASM resources, detach listeners.                |
 
 ### Loading structures
 
 Prefer the I/O package for files. App methods act on an already-resolved
 `Frame` or `Trajectory`.
 
-| API | Purpose |
-|---|---|
-| `loadFileContent(app, content, filename, format?, mode?, pickBondMapping?)` from `@molcrafts/molvis-stage/io` | Data-file ingress (replace / augment / extend). Binary formats take `Uint8Array`. |
-| `loadMrecSource(app, source, filename, mode?)` from `/io` | Open a `*.mrec` directory or `*.mrec.zip`. Auto-overlays a `frame` section beside a `trajectory`. |
-| `loadFileStream(app, blob, filename, format, …)` from `/io` | Stream large text trajectories without materializing the whole file |
-| `loadMeshOverlay(app, bytes, filename)` from `/io` | Add an STL triangle mesh as scene geometry — no data source, no frames |
-| `sceneDropLoadMode(pipeline)` / `dropLoadMode(sources, meshes?)` | Drop occupancy: empty → replace; sources or meshes → augment |
-| `renderFrame(frame: Frame): void` | Draw one frame through the pipeline (style is global app state) |
-| `setTrajectory(traj: Trajectory): Promise<void>` | Attach a multi-frame trajectory; timeline appears automatically |
-| `seekFrame(index: number): void` | Jump to a trajectory index |
+| API                                                                                                           | Purpose                                                                                           |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `loadFileContent(app, content, filename, format?, mode?, pickBondMapping?)` from `@molcrafts/molvis-stage/io` | Data-file ingress (replace / augment / extend). Binary formats take `Uint8Array`.                 |
+| `loadMrecSource(app, source, filename, mode?)` from `/io`                                                     | Open a `*.mrec` directory or `*.mrec.zip`. Auto-overlays a `frame` section beside a `trajectory`. |
+| `loadFileStream(app, blob, filename, format, …)` from `/io`                                                   | Stream large text trajectories without materializing the whole file                               |
+| `loadMeshOverlay(app, bytes, filename)` from `/io`                                                            | Add an STL triangle mesh as scene geometry — no data source, no frames                            |
+| `sceneDropLoadMode(pipeline)` / `dropLoadMode(sources, meshes?)`                                              | Drop occupancy: empty → replace; sources or meshes → augment                                      |
+| `renderFrame(frame: Frame): void`                                                                             | Draw one frame through the pipeline (style is global app state)                                   |
+| `setTrajectory(traj: Trajectory): Promise<void>`                                                              | Attach a multi-frame trajectory; timeline appears automatically                                   |
+| `seekFrame(index: number): void`                                                                              | Jump to a trajectory index                                                                        |
 
 ```typescript
 import { mountMolvis } from "@molcrafts/molvis-stage";
@@ -155,7 +155,7 @@ See [Molecular representations](../tutorial/representations.md).
 
 ```typescript
 modifier.setStyle({
-  renderMode: "both",       // "surface" | "cloud" | "both"
+  renderMode: "both", // "surface" | "cloud" | "both"
   surfaceStyle: "contour", // "solid" | "mesh" | "contour" | "dot"
   contourSpacing: 0.45,
   cloudThreshold: 0.12,
@@ -169,12 +169,12 @@ second atom/bond representation.
 
 ### Interaction
 
-| Method | Purpose |
-|---|---|
-| `setMode(mode: "view" \| "select" \| "edit" \| "manipulate" \| "measure"): void` | Switch the active mode. |
-| `fit(): void` | Fit the camera to the current scene (empty → home pose). |
-| `setConfig(config: Partial<MolvisConfig>): void` | Apply a config delta. |
-| `save(): Promise<void>` | Trigger export. In the browser this downloads; in VSCode it writes through the extension host. |
+| Method                                                                           | Purpose                                                                                        |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `setMode(mode: "view" \| "select" \| "edit" \| "manipulate" \| "measure"): void` | Switch the active mode.                                                                        |
+| `fit(): void`                                                                    | Fit the camera to the current scene (empty → home pose).                                       |
+| `setConfig(config: Partial<MolvisConfig>): void`                                 | Apply a config delta.                                                                          |
+| `save(): Promise<void>`                                                          | Trigger export. In the browser this downloads; in VSCode it writes through the extension host. |
 
 `app.measurements` holds the distances, angles and dihedrals between atoms of
 the primary object. Measure mode adds them by clicking atoms; they stay on the
@@ -186,29 +186,33 @@ change.
 
 ### Pipeline
 
-| Accessor | Purpose |
-|---|---|
+| Accessor                         | Purpose                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------- |
 | `app.pipeline: ModifierPipeline` | The modifier chain driving rendering. Append, re-order, or remove modifiers here. |
-| `app.applyPipeline(): void` | Recompute the pipeline synchronously (usually unnecessary; changes auto-apply). |
+| `app.applyPipeline(): void`      | Recompute the pipeline synchronously (usually unnecessary; changes auto-apply).   |
 
 ### Events
 
 ```typescript
-app.events.on("frame-change", ({ index }) => { /* … */ });
-app.events.on("selection-change", ({ atoms, bonds }) => { /* … */ });
+app.events.on("frame-change", ({ index }) => {
+  /* … */
+});
+app.events.on("selection-change", ({ atoms, bonds }) => {
+  /* … */
+});
 ```
 
 Event keys:
 
-| Key | Payload |
-|---|---|
-| `frame-change` | `{ index: number }` |
-| `frame-rendered` | `{ index: number }` |
-| `trajectory-change` | `{ length: number }` |
-| `mode-change` | `{ from: string; to: string }` |
-| `selection-change` | `{ atoms: number[]; bonds: number[] }` |
-| `dirty-change` | `boolean` |
-| `history-change` | `{ canUndo: boolean; canRedo: boolean }` |
+| Key                 | Payload                                  |
+| ------------------- | ---------------------------------------- |
+| `frame-change`      | `{ index: number }`                      |
+| `frame-rendered`    | `{ index: number }`                      |
+| `trajectory-change` | `{ length: number }`                     |
+| `mode-change`       | `{ from: string; to: string }`           |
+| `selection-change`  | `{ atoms: number[]; bonds: number[] }`   |
+| `dirty-change`      | `boolean`                                |
+| `history-change`    | `{ canUndo: boolean; canRedo: boolean }` |
 
 ## Configuration types
 
@@ -294,15 +298,15 @@ import { readFrames } from "@molcrafts/molvis-stage/io";
 
 const frames = readFrames(pdbText, "structure.pdb");
 const frame = frames[0]!;
-const atoms = frame.get("atoms");  // throws if absent — test frame.has("atoms")
+const atoms = frame.get("atoms"); // throws if absent — test frame.has("atoms")
 
-atoms.nRows;                // number of atoms
-atoms.view("x");            // Float64Array — view into WASM memory
-atoms.copy("x");            // Float64Array — owned copy
+atoms.nRows; // number of atoms
+atoms.view("x"); // Float64Array — view into WASM memory
+atoms.copy("x"); // Float64Array — owned copy
 atoms.set("element", ["C", "O", "H"]);
 
-frame.box;                  // Box | undefined
-frame.has("grid");          // volumetric fields live in the "grid" block
+frame.box; // Box | undefined
+frame.has("grid"); // volumetric fields live in the "grid" block
 frame.get("grid").structuralShape; // [nx, ny, nz]
 
 frame.free();
@@ -316,19 +320,19 @@ of parsing frames by hand.
 Column-oriented storage. `set(name, data)` takes the column's array, and the
 array type is the column's dtype (`block.dtype(name)`):
 
-| Array | dtype | Columns |
-|---|---|---|
-| `Float64Array` | `f64` | all floating columns |
-| `Int32Array` | `i32` | signed ints |
-| `BigUint64Array` | `u64` | identifiers and endpoints (`id`, `type_id`, `atomi`) |
-| `string[]` | `string` | string columns (`element`, `res_name`) |
+| Array            | dtype    | Columns                                              |
+| ---------------- | -------- | ---------------------------------------------------- |
+| `Float64Array`   | `f64`    | all floating columns                                 |
+| `Int32Array`     | `i32`    | signed ints                                          |
+| `BigUint64Array` | `u64`    | identifiers and endpoints (`id`, `type_id`, `atomi`) |
+| `string[]`       | `string` | string columns (`element`, `res_name`)               |
 
 Getters come in two flavors:
 
-| Getter | Returns |
-|---|---|
+| Getter       | Returns                                            |
+| ------------ | -------------------------------------------------- |
 | `view(name)` | Zero-copy view — invalidated on the next WASM call |
-| `copy(name)` | Owned copy — safe to keep |
+| `copy(name)` | Owned copy — safe to keep                          |
 
 Use views in hot paths (renderer, pipeline) and copies when storing
 across frames.
@@ -339,8 +343,16 @@ across frames.
 import { Box, Cell } from "@molcrafts/molvis-stage";
 
 const origin = new Float64Array([0, 0, 0]);
-const cubic = new Box(Cell.lengths(new Float64Array([10, 10, 10])), origin, [true, true, true]);
-const ortho = new Box(Cell.lengths(new Float64Array([10, 20, 30])), origin, [true, true, true]);
+const cubic = new Box(Cell.lengths(new Float64Array([10, 10, 10])), origin, [
+  true,
+  true,
+  true,
+]);
+const ortho = new Box(Cell.lengths(new Float64Array([10, 20, 30])), origin, [
+  true,
+  true,
+  true,
+]);
 const triclinic = new Box(Cell.matrix(hMatrix), origin, [true, true, true]);
 
 cubic.free();
@@ -441,23 +453,23 @@ app.pipeline.setEnabled(id, false);
 
 ### Built-in modifiers
 
-| Class | Category | What it does |
-|---|---|---|
-| `DataSourceModifier` | Data | Selects which trajectory slice feeds the pipeline. |
-| `ExpressionSelectionModifier` | Selection | molrs selection expression (`within 5 of (res_name LIG)`). |
-| `ClearSelectionModifier` | Selection | Empty selection (OVITO clear; not select-all). |
-| `InvertSelectionModifier` | Selection | Complement of current selection. |
-| `SelectTypeModifier` | Selection | Multi-select by `element` / `type` columns. |
-| `ExpandSelectionModifier` | Selection | Grow selection by bonds and/or cutoff neighbors. |
-| `SelectOverlappingModifier` | Selection | Atoms with a neighbor within cutoff. |
-| `SliceModifier` | Modification | Keeps atoms inside a half-space. |
-| `AffineTransformationModifier` | Modification | x′ = M·x + t; optional cell transform. |
-| `ReplicateModifier` | Modification | Tile images along cell vectors. |
-| `UnwrapTrajectoriesModifier` | Modification | Remove PBC jumps across frames. |
-| `SmoothTrajectoryModifier` | Modification | Sliding-window coordinate average. |
-| `ComputePropertyModifier` | Modification | molrs formula (`sqrt(x^2 + y^2)`) → per-atom float column. |
-| `FreezePropertyModifier` | Modification | Freeze a column across frames. |
-| `EditTypesModifier` | Modification | Set element/type on selection. |
+| Class                          | Category     | What it does                                               |
+| ------------------------------ | ------------ | ---------------------------------------------------------- |
+| `DataSourceModifier`           | Data         | Selects which trajectory slice feeds the pipeline.         |
+| `ExpressionSelectionModifier`  | Selection    | molrs selection expression (`within 5 of (res_name LIG)`). |
+| `ClearSelectionModifier`       | Selection    | Empty selection (OVITO clear; not select-all).             |
+| `InvertSelectionModifier`      | Selection    | Complement of current selection.                           |
+| `SelectTypeModifier`           | Selection    | Multi-select by `element` / `type` columns.                |
+| `ExpandSelectionModifier`      | Selection    | Grow selection by bonds and/or cutoff neighbors.           |
+| `SelectOverlappingModifier`    | Selection    | Atoms with a neighbor within cutoff.                       |
+| `SliceModifier`                | Modification | Keeps atoms inside a half-space.                           |
+| `AffineTransformationModifier` | Modification | x′ = M·x + t; optional cell transform.                     |
+| `ReplicateModifier`            | Modification | Tile images along cell vectors.                            |
+| `UnwrapTrajectoriesModifier`   | Modification | Remove PBC jumps across frames.                            |
+| `SmoothTrajectoryModifier`     | Modification | Sliding-window coordinate average.                         |
+| `ComputePropertyModifier`      | Modification | molrs formula (`sqrt(x^2 + y^2)`) → per-atom float column. |
+| `FreezePropertyModifier`       | Modification | Freeze a column across frames.                             |
+| `EditTypesModifier`            | Modification | Set element/type on selection.                             |
 
 | `HideSelectionModifier` | Modification | Drops selected atoms from the render. |
 | `DeleteSelectedModifier` | Modification | Removes selected atoms from the frame. |
@@ -584,11 +596,14 @@ const disposeReader = registerFormatReader(
     label: "Toy coords",
     description: "One `element x y z` line per atom (.toy)",
     extensions: ["toy"], // lowercase, undotted, not claimed by another format
-    payload: "text",     // "binary" readers receive a Uint8Array
+    payload: "text", // "binary" readers receive a Uint8Array
     streaming: "eager-only",
     ingest: "structure",
   },
-  { payload: "text", open: (content) => new SingleFrameReader(parseToy(content)) },
+  {
+    payload: "text",
+    open: (content) => new SingleFrameReader(parseToy(content)),
+  },
 );
 const disposeWriter = registerFormatWriter("toy", {
   write: (frame) => serializeToy(frame), // string for text, Uint8Array for binary
@@ -654,7 +669,7 @@ position-only redraw whenever no topology block changed.
 
 ### STL meshes
 
-An `*.stl` triangle mesh is scene *geometry*, not scene data: it carries no
+An `*.stl` triangle mesh is scene _geometry_, not scene data: it carries no
 atoms, no cell and no frames, so — like `mrec`, and for the opposite reason —
 it is deliberately not a `FileFormat`. Hosts recognise it with `isStlPath`
 (`@molcrafts/molvis-stage/io/formats`) and hand the bytes to `loadMeshOverlay`;
@@ -666,7 +681,7 @@ molpack's `StlRegion` uses, so the container a packing run was confined to and
 the container molvis draws are read by one implementation. The wasm `Mesh`
 never escapes the gateway: its arrays are copied out and it is freed before
 `readStlMesh` returns, so a mesh costs one decode and no live handle. That is
-affordable because it happens once per file — a *computed* surface (marching
+affordable because it happens once per file — a _computed_ surface (marching
 cubes, molecular surface) is re-derived every pipeline pass and stays in JS.
 
 The load is additive and has no `LoadMode`: the mesh becomes a `Mesh`
@@ -696,20 +711,20 @@ the file it came from and paints nothing until that file is opened again.
 
 Blocks use molpy / molrs names. Format readers normalize aliases on the way in.
 
-| Block | Columns |
-|---|---|
-| `atoms` | `element`, `type`, `id`, `x`/`y`/`z`, `vx`/`vy`/`vz`, `charge`, `mass`, `mol_id`, `res_id`, `res_name` |
-| `bonds` | `atomi`, `atomj`, `type`, `order` |
-| `angles` | `atomi`, `atomj`, `atomk`, `type` |
-| `dihedrals` | `atomi`, `atomj`, `atomk`, `atoml`, `type` |
+| Block       | Columns                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| `atoms`     | `element`, `type`, `id`, `x`/`y`/`z`, `vx`/`vy`/`vz`, `charge`, `mass`, `mol_id`, `res_id`, `res_name` |
+| `bonds`     | `atomi`, `atomj`, `type`, `order`                                                                      |
+| `angles`    | `atomi`, `atomj`, `atomk`, `type`                                                                      |
+| `dihedrals` | `atomi`, `atomj`, `atomk`, `atoml`, `type`                                                             |
 
 ## Constants
 
-| Name | Value | Meaning |
-|---|---|---|
-| `MOLVIS_VERSION` | Current package version | Version exported by the installed package. |
-| `DEFAULT_CONFIG` / `defaultMolvisConfig` | `MolvisConfig` | Default config object. |
-| `DEFAULT_SETTING` / `defaultMolvisSettings` | `MolvisSetting` | Default settings object. |
+| Name                                        | Value                   | Meaning                                    |
+| ------------------------------------------- | ----------------------- | ------------------------------------------ |
+| `MOLVIS_VERSION`                            | Current package version | Version exported by the installed package. |
+| `DEFAULT_CONFIG` / `defaultMolvisConfig`    | `MolvisConfig`          | Default config object.                     |
+| `DEFAULT_SETTING` / `defaultMolvisSettings` | `MolvisSetting`         | Default settings object.                   |
 
 ## Runtime notes
 

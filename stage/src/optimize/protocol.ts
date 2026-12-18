@@ -165,9 +165,7 @@ export interface OptimizeCoordsProgress {
 
 /** Everything the worker streams while an optimize job runs. */
 export type OptimizeProgress =
-  | OptimizeStatusProgress
-  | OptimizeStepProgress
-  | OptimizeCoordsProgress;
+  OptimizeStatusProgress | OptimizeStepProgress | OptimizeCoordsProgress;
 
 /** Status beat as delivered to host callbacks (no `kind` discriminant). */
 export type OptimizeStatusWire = {

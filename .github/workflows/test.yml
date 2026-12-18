@@ -5,14 +5,14 @@ name: test
 # molpy commit (the wheel and the MolWASM package are cached by that commit).
 # Fork pushes check workflow policy only; upstream PRs and pushes run the
 # suites. A manual dispatch also runs them in a fork.
-'on':
+"on":
   push:
     branches:
-    - '**'
+      - "**"
   pull_request:
     branches:
-    - dev
-    - master
+      - dev
+      - master
   workflow_dispatch: null
 
 permissions:

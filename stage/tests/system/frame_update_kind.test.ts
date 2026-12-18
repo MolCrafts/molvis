@@ -108,27 +108,25 @@ function cube(
 }
 
 describe("frameUpdateKind", () => {
-  it.each([
-    "h",
-    "origin",
-    "pbc",
-    "presence",
-  ] as const)("rebuilds when box %s changes even with unchanged store sections", (field) => {
-    const previous = buildFrame([{ x: 0, y: 0, z: 0, element: "C" }]);
-    const next = buildFrame([{ x: 1, y: 0, z: 0, element: "C" }]);
-    previous.box = cube(10);
-    next.box = cube(10);
-    const sections = new Map([["atoms", 0]]);
-    const updates = { previous: sections, next: sections };
-    expect(frameUpdateKind(previous, next, updates).kind).toBe("position");
-    next.box = {
-      presence: undefined,
-      pbc: cube(10, [0, 0, 0], [true, false, true]),
-      h: cube(12),
-      origin: cube(10, [1, 0, 0]),
-    }[field];
-    expect(frameUpdateKind(previous, next, updates).kind).toBe("full");
-  });
+  it.each(["h", "origin", "pbc", "presence"] as const)(
+    "rebuilds when box %s changes even with unchanged store sections",
+    (field) => {
+      const previous = buildFrame([{ x: 0, y: 0, z: 0, element: "C" }]);
+      const next = buildFrame([{ x: 1, y: 0, z: 0, element: "C" }]);
+      previous.box = cube(10);
+      next.box = cube(10);
+      const sections = new Map([["atoms", 0]]);
+      const updates = { previous: sections, next: sections };
+      expect(frameUpdateKind(previous, next, updates).kind).toBe("position");
+      next.box = {
+        presence: undefined,
+        pbc: cube(10, [0, 0, 0], [true, false, true]),
+        h: cube(12),
+        origin: cube(10, [1, 0, 0]),
+      }[field];
+      expect(frameUpdateKind(previous, next, updates).kind).toBe("full");
+    },
+  );
 
   it("rebuilds when canonical species changes beside stale raw symbols", () => {
     const previous = buildFrame([

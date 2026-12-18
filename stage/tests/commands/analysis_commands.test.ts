@@ -71,9 +71,9 @@ describe("analysis.list", () => {
       resultKind: "lineSeries",
       available: true,
     });
-    expect((rdf?.params as Array<{ key: string }>).map((p) => p.key)).toEqual(
-      expect.arrayContaining(["n_bins", "r_max"]),
-    );
+    expect(
+      (rdf?.params as Array<{ key: string }> | undefined)?.map((p) => p.key),
+    ).toEqual(expect.arrayContaining(["n_bins", "r_max"]));
     // No velocity columns: the VACF names what it misses.
     const vacf = analyses.find((a) => a.id === "transport.vacf");
     expect(vacf?.available).toBe(false);

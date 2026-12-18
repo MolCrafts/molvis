@@ -464,10 +464,9 @@ describe("encodeFrame", () => {
     expect(
       Array.from((restoredAtoms?.copy("delta") as Int32Array) ?? []),
     ).toEqual([-3, 4]);
-    expect((restoredAtoms?.copy("element") as string[]).map(String)).toEqual([
-      "N",
-      "H",
-    ]);
+    expect(
+      ((restoredAtoms?.copy("element") ?? []) as string[]).map(String),
+    ).toEqual(["N", "H"]);
     // Same cell in, same cell out — wire and Box.h() share row-major layout.
     expect(Array.from(restored.box?.lengths().toCopy() ?? [])[1]).toBeCloseTo(
       20.024984394500787,

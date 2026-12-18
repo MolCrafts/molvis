@@ -6,12 +6,12 @@ documentation or content pages.
 
 ## Choose the integration level
 
-| Need | Use |
-|---|---|
-| Complete MolVis UI in an application | `mountMolvis()` / `MolvisApp` |
-| Canvas-only scripted rendering | `MolvisRenderer` |
-| One declarative structure in HTML/Markdown | `molvis-viewer` |
-| Read-only representation comparison | `molvis-style-gallery` formatter |
+| Need                                       | Use                              |
+| ------------------------------------------ | -------------------------------- |
+| Complete MolVis UI in an application       | `mountMolvis()` / `MolvisApp`    |
+| Canvas-only scripted rendering             | `MolvisRenderer`                 |
+| One declarative structure in HTML/Markdown | `molvis-viewer`                  |
+| Read-only representation comparison        | `molvis-style-gallery` formatter |
 
 All four routes use the same loaders, frame model, representation catalog, and
 BabylonJS renderer. They differ in lifecycle and how much UI they create.

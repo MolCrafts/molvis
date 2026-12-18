@@ -173,9 +173,7 @@ export {
  * for text, `instanceof Uint8Array` for binary, otherwise an mrec store.
  */
 export type FileContent =
-  | string
-  | Uint8Array
-  | Record<string, Uint8Array | string>;
+  string | Uint8Array | Record<string, Uint8Array | string>;
 
 /**
  * Drop occupancy for a live pipeline: DataSources plus Mesh overlays.

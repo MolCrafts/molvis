@@ -9,12 +9,12 @@ projection, and clipping range used to make that image.
 MolVis uses an orbit camera for ordinary viewing. It points at a target near the
 structure and moves on a sphere around that target.
 
-| Action | Default input | What changes |
-|---|---|---|
-| Orbit | Left-drag | Camera direction around the target |
-| Pan | Middle-drag or Shift + left-drag | Camera target |
-| Zoom | Mouse wheel or trackpad scroll | Camera distance / orthographic scale |
-| Fit | `F` | Target and distance calculated from current visible bounds |
+| Action | Default input                    | What changes                                               |
+| ------ | -------------------------------- | ---------------------------------------------------------- |
+| Orbit  | Left-drag                        | Camera direction around the target                         |
+| Pan    | Middle-drag or Shift + left-drag | Camera target                                              |
+| Zoom   | Mouse wheel or trackpad scroll   | Camera distance / orthographic scale                       |
+| Fit    | `F`                              | Target and distance calculated from current visible bounds |
 
 None of these operations changes atomic coordinates. If you export the
 structure after orbiting, its coordinates are identical. A screenshot changes

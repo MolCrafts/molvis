@@ -220,11 +220,7 @@ export interface SettingsSectionSpec {
 }
 
 export type PluginAnalysisParamKind =
-  | "int"
-  | "float"
-  | "bool"
-  | "select"
-  | "text";
+  "int" | "float" | "bool" | "select" | "text";
 
 export interface PluginAnalysisParamSpec {
   name: string;

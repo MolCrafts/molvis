@@ -54,4 +54,3 @@ npm run build -w @molcrafts/molvis-sketch-viewer
 ```
 
 Page / plugin / vsc-ext builds do not run this.
-

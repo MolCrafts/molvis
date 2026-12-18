@@ -43,11 +43,7 @@ export interface PluginStoreV1 {
 }
 
 export type PluginRuntimeStatus =
-  | "idle"
-  | "loading"
-  | "active"
-  | "disabled"
-  | "error";
+  "idle" | "loading" | "active" | "disabled" | "error";
 
 export interface PluginRuntimeState {
   source: string;

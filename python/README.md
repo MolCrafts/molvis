@@ -194,8 +194,8 @@ npm run dev:python
 cd python && python -m pytest tests/ -v
 ```
 
-The package ships a single ``dist/`` tree (``index.html`` + ``js/`` / ``css/`` /
-``wasm/``). There is no nested ``dist/static/``.
+The package ships a single `dist/` tree (`index.html` + `js/` / `css/` /
+`wasm/`). There is no nested `dist/static/`.
 
 ## Packaging
 

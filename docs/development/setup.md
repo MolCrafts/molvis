@@ -62,7 +62,7 @@ Two optional arguments customize the app:
 import type { MolvisConfig, MolvisSetting } from "@molcrafts/molvis-stage";
 
 const config: MolvisConfig = {
-  showUI: false,             // hide every overlay UI element
+  showUI: false, // hide every overlay UI element
   canvas: { antialias: true, alpha: false },
 };
 
@@ -83,7 +83,7 @@ documented in full in the
 ## Reacting to events
 
 ```typescript
-app.events.on("frame-change",    ({ index }) => updateStatusBar(index));
+app.events.on("frame-change", ({ index }) => updateStatusBar(index));
 app.events.on("selection-change", ({ atoms }) => updateInspector(atoms));
 ```
 
@@ -120,7 +120,7 @@ import { useEffect, useRef, useState } from "react";
 import { mountMolvis, type Molvis } from "@molcrafts/molvis-stage";
 
 export function MolVisView({ pdb }: { pdb: string }) {
-  const ref        = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const [app, setApp] = useState<Molvis | null>(null);
 
   useEffect(() => {

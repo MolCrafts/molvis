@@ -61,13 +61,13 @@ structure becomes the scene on screen.
 
 ## Installing MolVis
 
-| Interface | Package | Install |
-| --- | --- | --- |
-| Web, 3D and 2D | npm `@molcrafts/molvis` | `npm install @molcrafts/molvis` |
-| Web, 3D only | npm `@molcrafts/molvis-stage` | `npm install @molcrafts/molvis-stage` |
-| Web, 2D only | npm `@molcrafts/molvis-sketch` | `npm install @molcrafts/molvis-sketch` |
-| Python ≥ 3.12 and Jupyter | PyPI `molcrafts-molvis` | `pip install molcrafts-molvis` |
-| VS Code ≥ 1.120 | extension `molcrafts.molvis` | [Marketplace](https://marketplace.visualstudio.com/items?itemName=molcrafts.molvis) or [Open VSX](https://open-vsx.org/extension/molcrafts/molvis) |
+| Interface                 | Package                        | Install                                                                                                                                            |
+| ------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web, 3D and 2D            | npm `@molcrafts/molvis`        | `npm install @molcrafts/molvis`                                                                                                                    |
+| Web, 3D only              | npm `@molcrafts/molvis-stage`  | `npm install @molcrafts/molvis-stage`                                                                                                              |
+| Web, 2D only              | npm `@molcrafts/molvis-sketch` | `npm install @molcrafts/molvis-sketch`                                                                                                             |
+| Python ≥ 3.12 and Jupyter | PyPI `molcrafts-molvis`        | `pip install molcrafts-molvis`                                                                                                                     |
+| VS Code ≥ 1.120           | extension `molcrafts.molvis`   | [Marketplace](https://marketplace.visualstudio.com/items?itemName=molcrafts.molvis) or [Open VSX](https://open-vsx.org/extension/molcrafts/molvis) |
 
 The npm packages are ES modules targeting ES2022 and need a browser with
 WebAssembly and WebGL2. Headless rendering from Python additionally needs

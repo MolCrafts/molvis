@@ -632,6 +632,14 @@ export class SceneIndex {
   // ============ Query APIs ============
 
   /**
+   * Atoms on the canvas: the rendered frame's plus the edit working tree's
+   * (`scene.draw_frame` stamps, Edit-mode drawing). Zero when nothing is drawn.
+   */
+  get atomCount(): number {
+    return this.meshRegistry.getAtomState()?.getTotalCount() ?? 0;
+  }
+
+  /**
    * Write into `out` the axis a multiple bond's strokes are offset along,
    * resolved from the live topology graph.
    *

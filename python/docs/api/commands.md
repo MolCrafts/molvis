@@ -5,9 +5,11 @@ regardless of host (script, notebook, or CDN-hosted page).
 
 ## Scene
 
-### `draw_frame(frame, include_metadata=False)`
+### `draw_frame(frame, *, wait=False)`
 
-Draw a molecular frame, replacing the current scene content.
+Place a molecular frame in the edit working tree, beside what is already
+drawn. It is not a pipeline source until `commit()`; use
+`set_trajectory([frame])` to replace the scene instead.
 
 ``` python
 scene.draw_frame(frame)
@@ -15,8 +17,8 @@ scene.draw_frame(frame)
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `frame` | `mp.Frame` | required | Frame to render |
-| `include_metadata` | `bool` | `False` | Include frame metadata in the payload |
+| `frame` | `mp.Frame` | required | Frame to place; its box becomes the scene cell |
+| `wait` | `bool` | `False` | Block until the page has placed it |
 
 ### `draw_box(box)`
 

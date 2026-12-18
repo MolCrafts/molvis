@@ -18,8 +18,13 @@ integer overflow and precision loss are rejected.
 scene.draw_frame(frame)
 ```
 
-`draw_frame` replaces the active single-frame trajectory and refreshes the
-pipeline. It does not reset representation or theme.
+`draw_frame` places the frame's atoms and bonds in the edit working tree at
+their own coordinates, as an Edit-mode stamp does, and one undo removes them.
+It adds to what is already drawn: a second call places a second structure
+beside the first. The working tree is not a pipeline source, so modifiers act
+on it only after `commit()` writes it into the scene. To show a structure
+through the pipeline, or to replace what is shown, send it with
+`set_trajectory([frame])`. Neither call resets representation or theme.
 
 Objects with a `to_frame()` method can use:
 

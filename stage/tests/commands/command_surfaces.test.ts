@@ -8,6 +8,7 @@ import {
   matchesShortcut,
   paletteCommands,
 } from "../../src/commands/shortcut";
+import { SceneIndex } from "../../src/scene_index";
 
 /** A key event off macOS, where `Mod` is Ctrl. */
 function key(k: string, mods: { ctrl?: boolean; shift?: boolean } = {}) {
@@ -61,6 +62,7 @@ describe("the palette comes from the registry", () => {
     const app = {
       commandManager: { canUndo: () => canUndo, canRedo: () => false },
       system: { frame: null },
+      world: { sceneIndex: new SceneIndex() },
     } as unknown as MolvisApp;
     const listed = paletteCommands(commands, app);
     const undo = listed.find((c) => c.name === "history.undo");
@@ -77,6 +79,25 @@ describe("the palette comes from the registry", () => {
       paletteCommands(commands, app).find((c) => c.name === "history.undo")
         ?.available,
     ).toBe(true);
+  });
+
+  it("offers Save for a working-tree stamp while the pipeline frame is empty", () => {
+    // scene.draw_frame places atoms in the edit working tree only; that tree
+    // is exactly what Save writes, so Save must not wait for a pipeline frame.
+    const sceneIndex = new SceneIndex();
+    sceneIndex.meshRegistry.registerAtomLayer({ uniqueId: 1 } as never);
+    sceneIndex.meshRegistry.getAtomState()!.append(0, new Map());
+    const app = {
+      commandManager: { canUndo: () => true, canRedo: () => false },
+      system: { frame: null },
+      world: { sceneIndex },
+    } as unknown as MolvisApp;
+
+    const save = paletteCommands(commands, app).find(
+      (c) => c.name === "scene.commit",
+    );
+
+    expect(save?.available).toBe(true);
   });
 
   it("undo and redo are commands", async () => {

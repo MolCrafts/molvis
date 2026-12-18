@@ -10,6 +10,10 @@ export default defineConfig({
   // of the time and passes the same).
   workers: 3,
   timeout: 90000,
+  // A scene's first load starts MolWASM and software WebGL; with three tests
+  // at once on a CI runner that can take longer than the 5 s default. An
+  // assertion still fails when what it waits for never comes.
+  expect: { timeout: 15000 },
   use: {
     actionTimeout: 12000,
     baseURL,

@@ -123,7 +123,7 @@ jobs:
       # otherwise build its editable path source again.
       - name: Install
         run: |
-          uv sync --project python --locked --extra dev ${{ matrix.os == 'ubuntu-latest' && '--extra docs' || '' }} --no-install-package molcrafts-molpy
+          uv sync --project python --extra dev ${{ matrix.os == 'ubuntu-latest' && '--extra docs' || '' }} --no-install-package molcrafts-molpy
           uv pip install --python python/.venv --no-index --find-links "$RUNNER_TEMP/molpy-wheel" molcrafts-molpy
       - name: Unit tests
         run: uv run --project python --no-sync python -m pytest python/tests

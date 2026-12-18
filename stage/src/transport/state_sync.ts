@@ -33,23 +33,9 @@ import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { SESSION_CATEGORY } from "../pipeline/session";
 import { Trajectory } from "../system/trajectory";
 
-/**
- * Identify a serialized pipeline entry as a DataSource.
- * Prefer `category === DATA_SOURCE_CATEGORY` or a known acquisition `kind`.
- */
+/** A serialized pipeline entry is a DataSource by its category. */
 function isDataSourceEntry(e: BackendStateSyncPipelineEntry): boolean {
-  if (e.category === DATA_SOURCE_CATEGORY) return true;
-  if (
-    e.kind === "file" ||
-    e.kind === "memory" ||
-    e.kind === "ssh" ||
-    e.kind === "http" ||
-    e.kind === "trajectory" ||
-    e.kind === "frame"
-  ) {
-    return true;
-  }
-  return false;
+  return e.category === DATA_SOURCE_CATEGORY;
 }
 
 /**

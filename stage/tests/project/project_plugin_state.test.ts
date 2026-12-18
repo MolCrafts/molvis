@@ -6,7 +6,7 @@ import {
   registerProjectState,
 } from "../../src/project/plugin_state";
 import { serializeProject } from "../../src/project/serialize";
-import { addArgon, emptyProject, fakeApp, v3Project } from "./project_fixture";
+import { addArgon, fakeApp, v3Project } from "./project_fixture";
 
 const disposers: (() => void)[] = [];
 afterEach(() => {
@@ -49,7 +49,7 @@ describe("project plugin state", () => {
   it("restores a provider the project has nothing for with undefined", async () => {
     const a = counter("plugin.acme.notes", "stale");
     const { app } = fakeApp();
-    await hydrateProject(app, emptyProject());
+    await hydrateProject(app, v3Project());
     expect(a.restored).toEqual([undefined]);
   });
 

@@ -149,7 +149,7 @@ function stateEntry(
   return {
     id,
     name,
-    category: (entry.category as string | null) ?? undefined,
+    category: entry.category as string,
     capabilities: entry.capabilities as string[],
     enabled: entry.enabled as boolean,
     selection_scope_id: entry.selection_scope_id as string | null,
@@ -184,7 +184,12 @@ const STATE_ENTRY: ParamSpec = {
   fields: {
     id: { kind: "string", label: "Id", default: "", required: true },
     name: { kind: "string", label: "Name", default: "", required: true },
-    category: nullableString("Category"),
+    category: {
+      kind: "string",
+      label: "Category",
+      default: "",
+      required: true,
+    },
     capabilities: stringList("Capabilities", "Modifier capability names"),
     enabled: { kind: "boolean", label: "Enabled", default: true },
     selection_scope_id: nullableString("Selection scope"),

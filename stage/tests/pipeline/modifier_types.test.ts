@@ -5,35 +5,24 @@ import { RemoteModifier } from "../../src/modifiers/RemoteModifier";
 import { SelectModifier } from "../../src/modifiers/SelectModifier";
 import { SliceModifier } from "../../src/modifiers/SliceModifier";
 import { BondColumnRemapModifier } from "../../src/pipeline/bond_column_remap";
-import { BaseModifier } from "../../src/pipeline/modifier";
 import { ModifierRegistry } from "../../src/pipeline/modifier_registry";
-import {
-  type ModifierSchema,
-  migrateParams,
-  schemaVersion,
-} from "../../src/pipeline/param_schema";
 
 ModifierRegistry.initialize();
 
 describe("modifier type ids", () => {
   it("gives every registered entry a type its modifiers report", () => {
-    for (const entry of ModifierRegistry.getAvailableModifiers()) {
+    for (const entry of ModifierRegistry.types()) {
       expect(entry.type).toMatch(/^[a-z][a-z0-9-]*$/);
       expect(entry.factory().typeId).toBe(entry.type);
     }
   });
 
-  it("keeps one canonical entry per type; legacy names resolve to it", () => {
-    const canonical = ModifierRegistry.getAvailableModifiers().filter(
-      (e) => !e.legacy,
-    );
-    expect(new Set(canonical.map((e) => e.type)).size).toBe(canonical.length);
+  it("keeps one entry per type", () => {
+    const types = ModifierRegistry.types();
+    expect(new Set(types.map((e) => e.type)).size).toBe(types.length);
     expect(ModifierRegistry.byType("molecular-surface")?.name).toBe(
       MolecularSurfaceModifier.NAME,
     );
-    const legacy = ModifierRegistry.byName("Construct surface mesh");
-    expect(legacy?.type).toBe("molecular-surface");
-    expect(legacy?.legacy).toBe(true);
   });
 
   it("registers the steps a scene can hold but the menu does not offer", () => {
@@ -77,61 +66,5 @@ describe("modifier type ids", () => {
     } finally {
       ModifierRegistry.register(entry);
     }
-  });
-});
-
-describe("schema versions and migrations", () => {
-  const schema: ModifierSchema = {
-    params: {},
-    io: { reads: [], writes: [], produces: [] },
-    migrations: [
-      // v1 → v2: `width` became `thickness`.
-      ({ width, ...rest }) => ({ ...rest, thickness: width }),
-      // v2 → v3: `thickness` doubled into a full slab.
-      (saved) => ({ ...saved, thickness: Number(saved.thickness) * 2 }),
-    ],
-  };
-
-  it("is one more than the migrations it declares", () => {
-    expect(schemaVersion(schema)).toBe(3);
-    expect(schemaVersion({ ...schema, migrations: undefined })).toBe(1);
-  });
-
-  it("runs the migrations from the saved version up", () => {
-    expect(migrateParams(schema, { width: 2 }, 1)).toEqual({
-      params: { thickness: 4 },
-      problems: [],
-    });
-    expect(migrateParams(schema, { thickness: 2 }, 2).params).toEqual({
-      thickness: 4,
-    });
-    expect(migrateParams(schema, { thickness: 2 }, 3).params).toEqual({
-      thickness: 2,
-    });
-  });
-
-  it("reports a record from a newer schema instead of guessing", () => {
-    const { params, problems } = migrateParams(schema, { thickness: 1 }, 4);
-    expect(params).toEqual({ thickness: 1 });
-    expect(problems.join()).toMatch(/version 4.*newer than 3/);
-  });
-
-  it("refuses a version that is no version", () => {
-    for (const version of [0, 1.5, Number.NaN]) {
-      expect(() => migrateParams(schema, {}, version)).toThrow(/version/);
-    }
-  });
-
-  it("is what BaseModifier reports", () => {
-    class Versioned extends BaseModifier {
-      static readonly TYPE = "versioned";
-      readonly schema = schema;
-      constructor() {
-        super("v", "Versioned", new Set());
-      }
-      apply = (frame: never) => frame;
-    }
-    expect(schemaVersion(new Versioned().schema)).toBe(3);
-    expect(new Versioned().typeId).toBe("versioned");
   });
 });

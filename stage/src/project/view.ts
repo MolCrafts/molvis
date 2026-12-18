@@ -10,7 +10,7 @@ import { Settings } from "../settings";
 import { logger } from "../utils/logger";
 import type { ProjectViewState } from "./types";
 
-/** Portable view validation and the fixed v1 migration. No live app is mutated. */
+/** Portable view validation. No live app is mutated. */
 export class ProjectView implements ProjectViewState {
   declare readonly camera: ProjectViewState["camera"];
   declare readonly projection?: ProjectViewState["projection"];
@@ -22,59 +22,10 @@ export class ProjectView implements ProjectViewState {
   declare readonly effects: ProjectViewState["effects"];
   declare background: string;
 
-  constructor(input: unknown, legacy = false) {
+  constructor(input: unknown) {
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new Error("Invalid project view");
-    let value = input as ProjectViewState;
-    if (legacy) {
-      const old = value.representation as unknown as Record<string, unknown>;
-      if (!old || typeof old !== "object")
-        throw new Error("Missing v1 representation");
-      const {
-        atomShading,
-        bondShading,
-        atomOutline,
-        bondOutline,
-        outlineEnabled,
-        outlineConfigurable: _ui,
-        bondColorMode,
-        ...geometry
-      } = old;
-      value = {
-        camera: value.camera,
-        showBox: value.showBox,
-        representation: new Representation({
-          ...geometry,
-          id: geometry.id === "flat" ? "ball-and-stick" : geometry.id,
-          name: geometry.id === "flat" ? "Ball and Stick" : geometry.name,
-        }),
-        coloring: {
-          categoricalTheme: "tab10",
-          bondColorMode: bondColorMode as "split" | "theme",
-        },
-        materials: {
-          atom: new Material({
-            shading: atomShading,
-            specular: 0,
-            specularPower: 4,
-          }),
-          bond: new Material({
-            shading: bondShading,
-            specular: 0,
-            specularPower: 4,
-          }),
-        },
-        lighting: { lightDir: [0.5, 0.5, -1], ambient: 0.4, diffuse: 0.4 },
-        effects: {
-          outlineEnabled,
-          atomOutline,
-          bondOutline,
-          ssao: false,
-          dof: false,
-        } as ProjectViewState["effects"],
-        background: "#33334D",
-      };
-    }
+    const value = input as ProjectViewState;
     const camera = value.camera;
     if (
       !camera ||

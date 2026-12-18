@@ -490,9 +490,6 @@ class MyModifier extends BaseModifier {
   readonly schema = {
     params: { width: { kind: "number", label: "Width", default: 1 } },
     io: { reads: ["atoms.*"], writes: [], produces: [] },
-    // Entry i upgrades a record saved at version i + 1. The schema's
-    // version is 1 + migrations.length; never edit or remove one.
-    migrations: [({ size, ...rest }) => ({ ...rest, width: size })],
   };
   // …
 }

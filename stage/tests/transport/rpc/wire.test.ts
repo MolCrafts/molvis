@@ -36,9 +36,9 @@ describe("decodeFrame — dtype is declared, never inferred", () => {
       blocks: {
         atoms: {
           columns: {
-            x: { dtype: "f64", data: new Float64Array([0, 1, 2]) },
-            y: { dtype: "f64", data: new Float64Array([0, 0, 0]) },
-            z: { dtype: "f64", data: new Float64Array([0, 0, 0]) },
+            x: { dtype: "f64", data: new Float64Array([0, 1, 2]), shape: [3] },
+            y: { dtype: "f64", data: new Float64Array([0, 0, 0]), shape: [3] },
+            z: { dtype: "f64", data: new Float64Array([0, 0, 0]), shape: [3] },
           },
         },
       },
@@ -56,7 +56,11 @@ describe("decodeFrame — dtype is declared, never inferred", () => {
       blocks: {
         atoms: {
           columns: {
-            charge_sign: { dtype: "i32", data: new Int32Array([-1, 0, 1]) },
+            charge_sign: {
+              dtype: "i32",
+              data: new Int32Array([-1, 0, 1]),
+              shape: [3],
+            },
           },
         },
       },
@@ -72,7 +76,9 @@ describe("decodeFrame — dtype is declared, never inferred", () => {
   it("keeps an empty string column a string column", () => {
     const frame = decodeFrame({
       blocks: {
-        atoms: { columns: { element: { dtype: "string", data: [] } } },
+        atoms: {
+          columns: { element: { dtype: "string", data: [], shape: [0] } },
+        },
       },
     });
     expect(frame.get("atoms").dtype("element")).toBe("string");
@@ -83,7 +89,9 @@ describe("decodeFrame — dtype is declared, never inferred", () => {
     expect(() =>
       decodeFrame({
         blocks: {
-          atoms: { columns: { x: { dtype: "f64", data: [0, 1, 2] } } },
+          atoms: {
+            columns: { x: { dtype: "f64", data: [0, 1, 2], shape: [3] } },
+          },
         },
       }),
     ).toThrow(/atoms\.x.*Float64Array.*plain Array/s);
@@ -94,7 +102,9 @@ describe("decodeFrame — dtype is declared, never inferred", () => {
       decodeFrame({
         blocks: {
           atoms: {
-            columns: { x: { dtype: "float64", data: new Float64Array(1) } },
+            columns: {
+              x: { dtype: "float64", data: new Float64Array(1), shape: [1] },
+            },
           },
         },
       }),
@@ -109,11 +119,15 @@ describe("decodeFrame — names are molrs's, not this layer's", () => {
         // No "atoms" block at all, and a grid — both used to be rejected or
         // silently dropped by the old block-name whitelist.
         grid: {
-          columns: { density: { dtype: "f64", data: new Float64Array(8) } },
+          columns: {
+            density: { dtype: "f64", data: new Float64Array(8), shape: [8] },
+          },
           shape: [2, 2, 2],
         },
         residues: {
-          columns: { res_name: { dtype: "string", data: ["ALA", "GLY"] } },
+          columns: {
+            res_name: { dtype: "string", data: ["ALA", "GLY"], shape: [2] },
+          },
         },
       },
     });
@@ -129,8 +143,8 @@ describe("decodeFrame — names are molrs's, not this layer's", () => {
       blocks: {
         atoms: {
           columns: {
-            symbol: { dtype: "string", data: ["Fe1", "Fe2"] },
-            element: { dtype: "string", data: ["Fe", "Fe"] },
+            symbol: { dtype: "string", data: ["Fe1", "Fe2"], shape: [2] },
+            element: { dtype: "string", data: ["Fe", "Fe"], shape: [2] },
           },
         },
       },
@@ -150,8 +164,8 @@ describe("decodeFrame — names are molrs's, not this layer's", () => {
         blocks: {
           bonds: {
             columns: {
-              i: { dtype: "u32", data: new Uint32Array([0]) },
-              j: { dtype: "u32", data: new Uint32Array([1]) },
+              i: { dtype: "u32", data: new Uint32Array([0]), shape: [1] },
+              j: { dtype: "u32", data: new Uint32Array([1]), shape: [1] },
             },
           },
         },
@@ -166,8 +180,8 @@ describe("decodeFrame — names are molrs's, not this layer's", () => {
       blocks: {
         contacts: {
           columns: {
-            i: { dtype: "u32", data: new Uint32Array([0]) },
-            j: { dtype: "u32", data: new Uint32Array([1]) },
+            i: { dtype: "u32", data: new Uint32Array([0]), shape: [1] },
+            j: { dtype: "u32", data: new Uint32Array([1]), shape: [1] },
           },
         },
       },
@@ -185,8 +199,8 @@ describe("decodeFrame — the checks that do remain", () => {
         blocks: {
           atoms: {
             columns: {
-              x: { dtype: "f64", data: new Float64Array([0, 1]) },
-              element: { dtype: "string", data: ["C"] },
+              x: { dtype: "f64", data: new Float64Array([0, 1]), shape: [2] },
+              element: { dtype: "string", data: ["C"], shape: [1] },
             },
           },
         },
@@ -198,7 +212,11 @@ describe("decodeFrame — the checks that do remain", () => {
     expect(() =>
       decodeFrame(
         {
-          blocks: { atoms: { columns: { x: { dtype: "f64", data: ref(3) } } } },
+          blocks: {
+            atoms: {
+              columns: { x: { dtype: "f64", data: ref(3), shape: [1] } },
+            },
+          },
         },
         asBuffers(new Float64Array([1])),
       ),
@@ -209,7 +227,11 @@ describe("decodeFrame — the checks that do remain", () => {
     expect(() =>
       decodeFrame(
         {
-          blocks: { atoms: { columns: { x: { dtype: "f64", data: ref(0) } } } },
+          blocks: {
+            atoms: {
+              columns: { x: { dtype: "f64", data: ref(0), shape: [1] } },
+            },
+          },
         },
         asBuffers(new Uint8Array([1, 2, 3])),
       ),
@@ -224,8 +246,8 @@ describe("decodeFrame — binary buffers", () => {
         blocks: {
           atoms: {
             columns: {
-              x: { dtype: "f64", data: ref(0) },
-              id: { dtype: "u64", data: ref(1) },
+              x: { dtype: "f64", data: ref(0), shape: [2] },
+              id: { dtype: "u64", data: ref(1), shape: [2] },
             },
           },
         },
@@ -248,7 +270,11 @@ describe("decodeFrame — binary buffers", () => {
     new Float64Array(bytes.buffer, 8, 1)[0] = 42; // aligned write we can find later
     const view = new DataView(bytes.buffer, 4, 16);
     const frame = decodeFrame(
-      { blocks: { atoms: { columns: { x: { dtype: "f64", data: ref(0) } } } } },
+      {
+        blocks: {
+          atoms: { columns: { x: { dtype: "f64", data: ref(0), shape: [2] } } },
+        },
+      },
       [view],
     );
     expect((frame.get("atoms").copy("x") as Float64Array).length).toBe(2);
@@ -545,7 +571,7 @@ it("rejects a u32 identity column instead of silently promoting it", () => {
       blocks: {
         atoms: {
           columns: {
-            id: { dtype: "u32", data: new Uint32Array([3, 7]) },
+            id: { dtype: "u32", data: new Uint32Array([3, 7]), shape: [2] },
           },
         },
       },

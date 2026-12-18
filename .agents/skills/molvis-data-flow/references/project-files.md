@@ -39,7 +39,8 @@ replayed on top, and view state restores the camera and appearance.
 
 ## Loading
 
-`hydrateProject` upgrades and checks the whole document, then builds every
+`hydrateProject` checks the whole document (`checkProject`,
+`stage/src/project/check.ts`), then builds every
 object (`prepareObject` in `stage/src/project/object_state.ts`: sources from
 frames, modifiers from types, dry runs of selections and layers) before it
 replaces anything; a bad file leaves the scene as it was. Each object's
@@ -61,14 +62,10 @@ named `*.molvis.json` (`isProjectPath`) opened through the page's
   the class's own `static TYPE`, the `ModifierRegistry` key) — never its
   display name. Hydrate builds it with `ModifierRegistry.byType`; renaming a
   modifier must not change its `TYPE`.
-- `version` is the parameter schema's version, `schemaVersion(schema)` =
-  1 + `schema.migrations.length`. Hydrate runs `migrateParams` from the
-  saved version, then `restoreParams` (lenient: a field that no longer fits
-  keeps its default, with a warning). A record from a newer schema is
-  restored leniently with a warning; it is never downgraded.
-- To change a parameter's name, unit or shape, append a migration to the
-  schema. Never edit or remove one: old files replay every step after their
-  version.
+- Hydrate restores a row's `params` with `restoreParams` (lenient: a field
+  that no longer fits keeps its default, with a warning). Parameters carry
+  no version and are never migrated: renaming or re-scaling one changes what
+  files mean, and older files load with the defaults for what no longer fits.
 - Every modifier a scene can hold has a registry entry, menu or not
   (`userAddable: false`): a canvas selection, the loader's bond remap.
   A type that is not registered (a plugin not loaded, a remote step) is
@@ -76,11 +73,8 @@ named `*.molvis.json` (`isProjectPath`) opened through the page's
 - Plugin modifiers report the namespaced kind (`plugin.<id>.<kind>`) as
   their type; the host stamps it on each instance.
 
-## Older formats
+## Other formats
 
-`upgradeProject` (`stage/src/project/migrate.ts`) upgrades v1/v2 documents
-and validates the whole document before hydrate replaces anything. v2 rows
-named modifiers by display name; a frozen table of v2 names maps them to
-types, so a later rename does not break them. Add a new format version with
-an upgrade step from the previous one; never change what an old version
-means.
+`checkProject` reads `molvis.project/v3` version 3 and nothing else: a file
+another format wrote is refused with an error naming both formats. A format
+change is a new version that refuses the old one; there is no upgrade path.

@@ -74,8 +74,8 @@ parallel ingress or decoder.
 ## Project files
 
 Saving and reopening a scene goes through `stage/src/project/`: rows by
-stable modifier type with versioned parameters, older formats upgraded
-whole before anything is replaced. Read
+stable modifier type with their parameters, the document checked whole
+before anything is replaced; another format is refused, never upgraded. Read
 [project files](references/project-files.md) before changing what a scene
 saves or how a modifier's parameters change.
 

@@ -1024,9 +1024,8 @@
                   "title": "Name"
                 },
                 "category": {
-                  "type": ["string", "null"],
-                  "title": "Category",
-                  "default": null
+                  "type": "string",
+                  "title": "Category"
                 },
                 "capabilities": {
                   "type": "array",
@@ -1079,7 +1078,7 @@
                   "default": []
                 }
               },
-              "required": ["id", "name"],
+              "required": ["id", "name", "category"],
               "additionalProperties": false
             },
             "title": "Pipeline",

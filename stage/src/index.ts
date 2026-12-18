@@ -98,7 +98,6 @@ export {
   bondPairs,
   CLUSTER_ANALYSIS_ID,
   CLUSTER_COLUMN_PREFIX,
-  CLUSTER_MASK_COLUMN,
   type ClusterMaskPropertiesParams,
   type ClusterMaskPropertiesResult,
   type ClusterParams,
@@ -638,10 +637,8 @@ export { DrawRibbonModifier } from "./pipeline/draw_ribbon";
 export { DrawSurfaceModifier } from "./pipeline/draw_surface";
 export {
   bootstrapEmptyPipeline,
-  createEmptyPrimaryDataSource,
   EMPTY_SCENE_FILENAME,
   ensurePrimaryDataSource,
-  installEmptyPrimaryScene,
   primaryDataSource,
 } from "./pipeline/empty_scene";
 export type { PipelineEntry } from "./pipeline/entry";
@@ -719,6 +716,7 @@ export {
   pluginIdLeaf,
 } from "./plugin_id";
 export {
+  checkProject,
   DATA_SOURCE_TYPE,
   downloadProjectJson,
   type HydrateOptions,
@@ -737,7 +735,6 @@ export {
   type SourceReader,
   serializeProject,
   serializeProjectJson,
-  upgradeProject,
 } from "./project";
 export {
   type AnimationOptions,

@@ -1,5 +1,5 @@
+export { checkProject } from "./check";
 export { type HydrateOptions, hydrateProject } from "./hydrate";
-export { upgradeProject } from "./migrate";
 export {
   listProjectStates,
   type ProjectStateProvider,

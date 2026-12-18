@@ -1,6 +1,5 @@
-import { Frame } from "@molcrafts/molvis-core/molrs";
 import type { System } from "../system";
-import { DataSource, MemoryDataSource } from "./data_source";
+import { DataSource } from "./data_source";
 import type { ModifierPipeline } from "./pipeline";
 
 /**
@@ -24,17 +23,6 @@ export const EMPTY_SCENE_FILENAME = "Empty Scene";
  */
 
 /**
- * Build an empty memory source (legacy helpers / optimize fallback).
- * Prefer not to put this on the pipeline at boot.
- */
-export function createEmptyPrimaryDataSource(): MemoryDataSource {
-  return new MemoryDataSource(new Frame(), {
-    sourceType: "empty",
-    filename: EMPTY_SCENE_FILENAME,
-  });
-}
-
-/**
  * Clear the pipeline and give System a standalone empty length-1 trajectory.
  *
  * Does **not** add a DataSource row — the pipeline list starts empty so the
@@ -51,18 +39,6 @@ export function bootstrapEmptyPipeline(
   // The controller connection is not scene content: emptying the scene (its
   // last source removed, a reset, a project loaded) keeps it connected.
   pipeline.clear({ keepSession: true });
-}
-
-/**
- * @deprecated Use {@link bootstrapEmptyPipeline}. Kept for call sites that
- * still say "empty primary"; behaviour is empty pipeline (no Empty Scene DS).
- */
-export function installEmptyPrimaryScene(
-  system: System,
-  pipeline: ModifierPipeline,
-): MemoryDataSource | undefined {
-  bootstrapEmptyPipeline(system, pipeline);
-  return undefined;
 }
 
 /**

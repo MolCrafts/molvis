@@ -44,6 +44,12 @@ export const composerStyles = `
   background: var(--colorNeutralBackground1);
   border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
 }
+/* A control keeps its width: a narrow board scrolls the row instead of
+   squeezing buttons until their labels overlap. */
+.molvis-sketch-composer__common > *,
+.molvis-sketch-composer__assoc > * {
+  flex-shrink: 0;
+}
 .molvis-sketch-composer__common {
   grid-row: 1;
 }

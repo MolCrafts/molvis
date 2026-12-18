@@ -41,7 +41,7 @@ test("C5.1 C8.2 C9.2 Sketch opens, edits, saves and reloads a drawing with figur
   const drawing = await canvas.boundingBox();
   if (!input || !drawing) throw Error("Missing drawing or text field");
   expect(input.y).toBeGreaterThan(drawing.y + 130);
-  await editor.press("Control+Enter");
+  await editor.press("ControlOrMeta+Enter");
   await page.reload();
   await composer.getByLabel("Export image…", { exact: true }).press("Enter");
   const dialog = composer.getByLabel("Export image", { exact: true });

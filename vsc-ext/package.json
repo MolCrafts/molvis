@@ -656,7 +656,7 @@
     "ovsx": "^1.0.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "typescript": "^7.0.2",
+    "typescript": "~7.0.2",
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-icons": "2.0.347"
   },

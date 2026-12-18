@@ -52,7 +52,7 @@
     "@babylonjs/materials": "^9.10.1",
     "@molcrafts/molvis-stage": "0.4.0",
     "@rslib/core": "^0.23.2",
-    "typescript": "^7.0.2"
+    "typescript": "~7.0.2"
   },
   "author": "Roy Kid",
   "license": "BSD-3-Clause",

@@ -351,7 +351,6 @@ def test_ensure_started_uses_the_sketch_bundle(
     board = Sketch(name="page", gui=False)
     assert board.connection_url == "ws://sketch/page"
     assert seen[0]["dist"] == bundle.resolve()
-    assert seen[0]["open_browser"] is False
     assert seen[0]["event_bus"] is None
     assert seen[0]["surface"] == "canvas"
     assert seen[0]["session"] == "page"
@@ -359,12 +358,15 @@ def test_ensure_started_uses_the_sketch_bundle(
 
 
 @pytest.mark.parametrize(
-    ("headless_env", "requested", "expected"),
+    ("headless_env", "requested", "expected", "opens_tab"),
     [
-        ("1", None, True),  # headless surface: render in headless Chromium
-        ("", None, None),  # display present: fall back only if no page attaches
-        ("", True, True),
-        ("1", False, False),
+        ("1", None, True, False),  # headless surface: render in headless Chromium
+        # Display present: open the board in a tab (as a Stage does), fall
+        # back only if no page attaches. Not opening one left a desktop
+        # script waiting for a page nobody opened.
+        ("", None, None, True),
+        ("", True, True, True),
+        ("1", False, False, False),
     ],
 )
 def test_headless_policy_reaches_the_transport(
@@ -373,6 +375,7 @@ def test_headless_policy_reaches_the_transport(
     headless_env: str,
     requested: bool | None,
     expected: bool | None,
+    opens_tab: bool,
 ) -> None:
     from molvis import runtime
 
@@ -402,6 +405,7 @@ def test_headless_policy_reaches_the_transport(
     finally:
         runtime.display_surface.cache_clear()
     assert seen[0]["headless"] is expected
+    assert seen[0]["open_browser"] is opens_tab
 
 
 def test_headless_true_with_a_custom_transport_is_refused() -> None:

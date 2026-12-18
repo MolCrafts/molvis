@@ -9,7 +9,7 @@ from pathlib import Path
 import molpy as mp
 import pytest
 from molvis.errors import MolvisRPCError
-from molvis.scene import Molvis
+from molvis.scene import Stage
 from molvis.sketch import Sketch, SketchUnavailable
 
 
@@ -38,12 +38,12 @@ class _Transport:
 
 @pytest.fixture(autouse=True)
 def _registries() -> object:
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     Sketch._registry.clear()
     yield
-    Molvis.close_all()
+    Stage.close_all()
     Sketch.close_all()
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     Sketch._registry.clear()
 
 
@@ -79,15 +79,15 @@ def test_a_later_transport_is_a_conflict() -> None:
 
 
 def test_same_name_on_stage_and_sketch_is_legal() -> None:
-    stage = Molvis(name="default", transport=_Transport(), gui=True)
+    stage = Stage(name="default", transport=_Transport(), gui=True)
     board = Sketch(name="default", transport=_Transport())
-    assert stage is Molvis.get_scene("default")
+    assert stage is Stage.get_scene("default")
     assert board is Sketch.get("default")
     assert stage is not board
 
 
 def test_get_lists_sketch_names_only() -> None:
-    Molvis(name="stage-only", transport=_Transport(), gui=True)
+    Stage(name="stage-only", transport=_Transport(), gui=True)
     Sketch(name="only-sketch", transport=_Transport())
     with pytest.raises(KeyError) as caught:
         Sketch.get("missing")
@@ -295,7 +295,7 @@ def test_session_info_has_no_token_or_counts() -> None:
     assert "token" not in info
     rows = Sketch.session_summary()
     assert rows == [info]
-    assert Molvis.session_summary() == []
+    assert Stage.session_summary() == []
 
 
 def test_replace_closes_and_recreates() -> None:
@@ -464,7 +464,7 @@ def test_a_stage_also_has_a_page_url_and_waits_for_its_page() -> None:
             self.waited.append(timeout)
 
     transport = _Transport()
-    scene = Molvis(name="stage-page", transport=transport)
+    scene = Stage(name="stage-page", transport=transport)
     try:
         assert scene.page_url == "http://127.0.0.1:9/?session=stage"
         assert scene.wait_for_page() is scene

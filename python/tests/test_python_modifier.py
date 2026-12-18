@@ -15,7 +15,7 @@ from typing import Any
 import molpy as mp
 import numpy as np
 import pytest
-from molvis import Molvis
+from molvis import Stage
 from molvis.transport import WebSocketTransport
 from molvis.transport._codec import decode_binary_frame, encode_binary_frame
 from molvis.wire import decode_frame, encode_frame
@@ -56,15 +56,15 @@ def _reply(message: Any) -> tuple[dict[str, Any], list[Any]]:
 
 @pytest.fixture
 def frontend_session():
-    """A Molvis on a real socket and a scripted frontend driven by the test."""
+    """A Stage on a real socket and a scripted frontend driven by the test."""
     from websockets.sync.client import connect
 
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     transport = WebSocketTransport(
         open_browser=False, serve_page=False, handshake_retries=50
     )
     transport.start()
-    scene = Molvis(name="python-modifier", transport=transport, serve_page=False)
+    scene = Stage(name="python-modifier", transport=transport, serve_page=False)
     ws = connect(transport.connection_url(), max_size=None)
     ws.send(json.dumps({"type": "hello", "token": transport.token, "session": "s"}))
     assert json.loads(ws.recv())["type"] == "ready"
@@ -75,7 +75,7 @@ def frontend_session():
     finally:
         ws.close()
         transport.stop()
-        Molvis._scene_registry.clear()
+        Stage._scene_registry.clear()
 
 
 def _answer_add(ws: Any, added: dict[str, Any]) -> None:

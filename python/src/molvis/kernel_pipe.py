@@ -1,7 +1,7 @@
 """Carry one notebook cell into the process that owns the viewer.
 
 A notebook kernel is an IPython ``user_ns`` plus the viewer registries
-already on :class:`~molvis.scene.Molvis` and :class:`~molvis.sketch.Sketch`.
+already on :class:`~molvis.scene.Stage` and :class:`~molvis.sketch.Sketch`.
 ``molvis serve`` keeps that shell alive. ``molvis exec`` delivers source to
 ``InteractiveShell.run_cell`` — the same call a notebook cell uses. Nothing
 here is a second session table, event journal, or executor. ``sessions``

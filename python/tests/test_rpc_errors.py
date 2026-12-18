@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from molvis import Molvis, MolvisRPCError
+from molvis import MolvisRPCError, Stage
 from molvis.events import EventBus
 
 
@@ -31,13 +31,13 @@ class _ErrorTransport:
 
 @pytest.fixture(autouse=True)
 def _reset_registry() -> None:
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
 def test_send_cmd_raises_on_frontend_error() -> None:
-    scene = Molvis(
+    scene = Stage(
         name="error-test",
         transport=_ErrorTransport(
             {

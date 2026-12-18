@@ -24,7 +24,7 @@ web and VS Code interfaces.
 ```python
 import molvis as mv
 
-scene = mv.Molvis(name="review")
+scene = mv.Stage(name="review")
 scene.draw_frame(candidate)
 scene.set_style(style="ball-and-stick")
 scene.camera.fit()

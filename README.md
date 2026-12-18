@@ -36,7 +36,7 @@ Select `height` in the colour modifier to inspect the result.
 import numpy as np
 import molvis as mv
 
-stage = mv.Molvis()
+stage = mv.Stage()
 stage.set_trajectory(frames)
 
 @stage.python_modifier(name="Height above the slab")

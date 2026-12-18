@@ -8,7 +8,7 @@ sends the frame to the function and continues with the frame it returns.
 import numpy as np
 import molvis as mv
 
-stage = mv.Molvis()
+stage = mv.Stage()
 stage.set_trajectory(frames)   # a list of molpy Frames
 
 @stage.python_modifier(name="Height above the slab")
@@ -68,13 +68,13 @@ def setup(stage):
         return frame
 ```
 
-After `pip install molvis-height`, every `mv.Molvis()` calls `setup(stage)`
+After `pip install molvis-height`, every `mv.Stage()` calls `setup(stage)`
 once, at the end of its construction, in entry-point name order;
 `stage.extensions` lists those that ran. `setup` may do anything a script
 does with the stage: add Python modifiers, subscribe to events, send commands.
 
 An extension that fails to load, names something that is not callable, or
 raises stops the stage's construction with `molvis.extensions.ExtensionError`
-naming the extension. `mv.Molvis(extensions=False)` starts a stage without
+naming the extension. `mv.Stage(extensions=False)` starts a stage without
 any; `molvis.extensions.discover()` lists what is installed.
 

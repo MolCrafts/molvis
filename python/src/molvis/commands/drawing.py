@@ -16,7 +16,7 @@ _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 _HEX_BACKGROUND = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
 
 if TYPE_CHECKING:
-    from ..scene import Molvis
+    from ..scene import Stage
 
 logger = logging.getLogger("molvis")
 
@@ -72,7 +72,7 @@ __all__ = [
 
 
 class DrawingCommandsMixin:
-    """Drawing commands for :class:`~molvis.scene.Molvis`.
+    """Drawing commands for :class:`~molvis.scene.Stage`.
 
     **Edit working tree.** ``draw_atom`` / ``draw_bond`` / ``draw_frame`` go
     through the same command path as Edit mode (``DrawAtomCommand`` /
@@ -111,12 +111,12 @@ class DrawingCommandsMixin:
     MATERIAL: tuple[str, ...] = MATERIAL
 
     def new_frame(
-        self: Molvis,
+        self: Stage,
         name: str | None = None,
         clear: bool = True,
         *,
         wait: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """Create a new frame and set it as current.
 
         When ``clear=True`` (default) this is an explicit wipe of scene
@@ -137,7 +137,7 @@ class DrawingCommandsMixin:
         return self
 
     @frame_arg
-    def draw_frame(self: Molvis, frame: Any, *, wait: bool = False) -> Molvis:
+    def draw_frame(self: Stage, frame: Any, *, wait: bool = False) -> Stage:
         """Place a molecular frame into the edit working tree.
 
         Same path as Edit-mode molecule stamp (``PlaceMoleculeCommand``).
@@ -174,12 +174,12 @@ class DrawingCommandsMixin:
 
     @frame_arg
     def draw_atomistic(
-        self: Molvis,
+        self: Stage,
         atomistic: Any,
         *,
         atom_fields: list[str] | None = None,
         wait: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """Place an Atomistic / molgraph via :meth:`draw_frame`.
 
         Prefer the explicit :meth:`draw_frame` + :meth:`commit` pair for
@@ -187,7 +187,7 @@ class DrawingCommandsMixin:
         """
         return self.draw_frame(atomistic, wait=wait)
 
-    def draw_box(self: Molvis, box: mp.Box) -> Molvis:
+    def draw_box(self: Stage, box: mp.Box) -> Stage:
         """Make *box* the scene's simulation cell on its own.
 
         The cell is kept by :meth:`commit`. Prefer setting ``frame.box`` and
@@ -204,11 +204,11 @@ class DrawingCommandsMixin:
         return self
 
     def draw_atoms(
-        self: Molvis,
+        self: Stage,
         atoms: mp.Frame | Any,
         *,
         wait: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """Place *atoms* into the edit working tree (same as :meth:`draw_frame`).
 
         Takes a Frame (or anything :func:`coerce_to_frame` accepts). Does not
@@ -218,11 +218,11 @@ class DrawingCommandsMixin:
         return self.draw_frame(atoms, wait=wait)
 
     def draw_atom(
-        self: Molvis,
+        self: Stage,
         atom: Any | None = None,
         /,
         **fields: Any,
-    ) -> Molvis:
+    ) -> Stage:
         """Place one atom in the edit working tree (``DrawAtomCommand``).
 
         Accepts either keyword fields or a single mapping (e.g. a molrs
@@ -282,7 +282,7 @@ class DrawingCommandsMixin:
             self._atom_ids.append(atom_id)
         return self
 
-    def draw_bond(self: Molvis, atomi: int, atomj: int, /, **fields: Any) -> Molvis:
+    def draw_bond(self: Stage, atomi: int, atomj: int, /, **fields: Any) -> Stage:
         """Place one bond in the edit working tree (``DrawBondCommand``).
 
         Indices refer to the order of prior :meth:`draw_atom` /
@@ -310,7 +310,7 @@ class DrawingCommandsMixin:
         )
         return self
 
-    def commit(self: Molvis) -> Molvis:
+    def commit(self: Stage) -> Stage:
         """Commit the edit working tree into molrs HEAD (same as Ctrl+S)."""
         self.send_cmd(
             "scene.commit",
@@ -320,7 +320,7 @@ class DrawingCommandsMixin:
         self.list_modifiers()
         return self
 
-    def clear(self: Molvis, *, wait: bool = False) -> Molvis:
+    def clear(self: Stage, *, wait: bool = False) -> Stage:
         """Clear all content from the canvas (the only full wipe).
 
         Fire-and-forget by default. Pass ``wait=True`` to block on the
@@ -332,12 +332,12 @@ class DrawingCommandsMixin:
         return self
 
     def color_atoms(
-        self: Molvis,
+        self: Stage,
         indices: Sequence[int],
         color: str | None,
         *,
         reset: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """Give atoms an explicit color, by row index of the drawn frame.
 
         The atoms themselves change color: no halo, no overlay. Atoms not
@@ -374,13 +374,13 @@ class DrawingCommandsMixin:
         return self
 
     def set_style(
-        self: Molvis,
+        self: Stage,
         style: RepresentationStyle | None = None,
         *,
         atom_radius: float | None = None,
         bond_radius: float | None = None,
         outline: bool | None = None,
-    ) -> Molvis:
+    ) -> Stage:
         """Apply a legacy visual preset, including geometry, shading and outlines.
 
         Color themes are :meth:`set_theme` — keep the two concerns separate.
@@ -425,7 +425,7 @@ class DrawingCommandsMixin:
         )
         return self
 
-    def set_representation(self: Molvis, representation: str) -> Molvis:
+    def set_representation(self: Stage, representation: str) -> Stage:
         """Change geometry while preserving material, colors and scene effects.
 
         The built-in IDs are listed on :attr:`REPRESENTATION`; a plugin may
@@ -440,14 +440,14 @@ class DrawingCommandsMixin:
         return self
 
     def set_material(
-        self: Molvis,
+        self: Stage,
         target: Literal["atom", "bond"],
         preset: str | None = None,
         *,
         shading: Literal["lit", "illustrative", "flat"] | None = None,
         specular: float | None = None,
         specular_power: float | None = None,
-    ) -> Molvis:
+    ) -> Stage:
         """Set one surface without changing geometry, data colors or lighting.
 
         Choose matte, glossy, illustrative or unlit, optionally overriding
@@ -475,7 +475,7 @@ class DrawingCommandsMixin:
         )
         return self
 
-    def set_theme(self: Molvis, theme: ColorTheme | str) -> Molvis:
+    def set_theme(self: Stage, theme: ColorTheme | str) -> Stage:
         """Set the global **color palette** (atom/bond colours only).
 
         The built-in values are listed on :attr:`THEME` (``tab10`` /
@@ -499,7 +499,7 @@ class DrawingCommandsMixin:
         )
         return self
 
-    def set_element_palette(self: Molvis, palette: str) -> Molvis:
+    def set_element_palette(self: Stage, palette: str) -> Stage:
         """Set the **element** colour table atoms are drawn in.
 
         The built-in values are listed on :attr:`ELEMENT_PALETTE`: ``ovito``
@@ -524,11 +524,11 @@ class DrawingCommandsMixin:
         return self
 
     def set_element_colors(
-        self: Molvis,
+        self: Stage,
         colors: Mapping[str, str | None],
         *,
         replace: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """Override single **element** colours on top of the element palette.
 
         VESTA's per-element colour edit: ``colors`` maps element symbols to
@@ -571,7 +571,7 @@ class DrawingCommandsMixin:
         )
         return self
 
-    def set_background(self: Molvis, color: str) -> Molvis:
+    def set_background(self: Stage, color: str) -> Stage:
         """Set the canvas colour, ``#rrggbb`` or ``#rrggbbaa``.
 
         VESTA draws crystals on white: ``stage.set_background("#ffffff")``.
@@ -585,7 +585,7 @@ class DrawingCommandsMixin:
         )
         return self
 
-    def set_view_mode(self: Molvis, mode: str) -> Molvis:
+    def set_view_mode(self: Stage, mode: str) -> Stage:
         """Set camera view mode."""
         self.send_cmd("view.set_mode", {"mode": mode})
         return self

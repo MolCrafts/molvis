@@ -1,7 +1,7 @@
 # MolVis
 
 MolVis is a Python package for interactive 3D molecular visualization.
-One class — `mv.Molvis()` — works from both plain Python scripts and
+One class — `mv.Stage()` — works from both plain Python scripts and
 Jupyter notebooks. The same page bundle is driven over a local
 WebSocket regardless of host.
 
@@ -31,7 +31,7 @@ frame = mp.Frame(blocks={
     },
 })
 
-viewer = mv.Molvis()
+viewer = mv.Stage()
 viewer.draw_frame(frame)
 ```
 
@@ -45,7 +45,7 @@ isolated — no iframe).
 === "Script / CLI"
 
     ``` python
-    viewer = mv.Molvis()
+    viewer = mv.Stage()
     viewer.draw_frame(frame)
     viewer.snapshot()                     # PNG bytes
     ```
@@ -53,7 +53,7 @@ isolated — no iframe).
 === "Jupyter notebook"
 
     ``` python
-    scene = mv.Molvis(name="demo")
+    scene = mv.Stage(name="demo")
     scene.draw_frame(frame)
     scene                                  # renders inline
     ```

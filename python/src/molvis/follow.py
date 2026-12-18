@@ -4,7 +4,7 @@
 
 :class:`TrajectoryFollower` hands out each frame of a growing LAMMPS dump
 once, as soon as it is whole; ``molvis stage --follow`` appends them to the
-viewer with :meth:`~molvis.scene.Molvis.append_frame` — whatever the file
+viewer with :meth:`~molvis.scene.Stage.append_frame` — whatever the file
 holds is drawn, and the view advances as the run writes more.
 
 When is a frame whole

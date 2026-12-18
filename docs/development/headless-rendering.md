@@ -123,9 +123,9 @@ mean the renderer guessing when the scene had settled.
 ## From Python
 
 ```python
-from molvis import Molvis
+from molvis import Stage
 
-mv = Molvis()
+mv = Stage()
 mv.draw_frame(frame)
 
 png: bytes = mv.snapshot()          # blocks until the page answers

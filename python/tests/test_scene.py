@@ -1,13 +1,12 @@
-"""Unit tests for the Molvis scene handle: registry, send_cmd routing,
+"""Unit tests for the Stage scene handle: registry, send_cmd routing,
 display bundle."""
 
 from __future__ import annotations
 
 import inspect
 
-import molvis as mv
 import pytest
-from molvis import DisplaySurface, Molvis, Stage
+from molvis import DisplaySurface, Stage
 from molvis.events import EventBus
 from molvis.transport import PageEndpoints
 
@@ -60,91 +59,91 @@ class FakeTransport:
 
 @pytest.fixture(autouse=True)
 def _reset_registry() -> None:
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
 def test_named_scene_registry_round_trip() -> None:
-    scene = Molvis(name="registry-test", transport=FakeTransport())
-    assert Molvis.get_scene("registry-test") is scene
-    assert "registry-test" in Molvis.list_scenes()
+    scene = Stage(name="registry-test", transport=FakeTransport())
+    assert Stage.get_scene("registry-test") is scene
+    assert "registry-test" in Stage.list_scenes()
     scene.close()
-    assert "registry-test" not in Molvis.list_scenes()
+    assert "registry-test" not in Stage.list_scenes()
 
 
 def test_duplicate_name_returns_same_instance() -> None:
     transport = FakeTransport()
-    first = Molvis(name="dup", transport=transport)
+    first = Stage(name="dup", transport=transport)
     # No-arg recall returns the cached scene unchanged.
-    second = Molvis(name="dup")
+    second = Stage(name="dup")
     # Passing the same transport instance is also fine.
-    third = Molvis(name="dup", transport=transport)
+    third = Stage(name="dup", transport=transport)
     assert first is second
     assert first is third
 
 
 def test_param_mismatch_on_cached_name_raises() -> None:
-    Molvis(name="default", transport=FakeTransport(), gui=True)
+    Stage(name="default", transport=FakeTransport(), gui=True)
     with pytest.raises(ValueError, match="already exists with a different"):
-        Molvis(name="default", gui=False)
+        Stage(name="default", gui=False)
 
 
 def test_anonymous_call_then_conflicting_kwarg_raises() -> None:
-    # Reproduces the user-reported bug: Molvis() then Molvis(gui=False)
+    # Reproduces the user-reported bug: Stage() then Stage(gui=False)
     # both default to name="default" — the second call must NOT silently
     # alias to the first.
-    Molvis(transport=FakeTransport())
+    Stage(transport=FakeTransport())
     with pytest.raises(ValueError) as exc:
-        Molvis(gui=False)
+        Stage(gui=False)
     msg = str(exc.value)
     assert "default" in msg
     assert "gui" in msg
-    assert "Molvis.replace" in msg
+    assert "Stage.replace" in msg
 
 
 def test_conflicting_size_also_raises() -> None:
-    Molvis(name="ws", transport=FakeTransport(), width=1200)
+    Stage(name="ws", transport=FakeTransport(), width=1200)
     with pytest.raises(ValueError, match="width"):
-        Molvis(name="ws", width=800)
+        Stage(name="ws", width=800)
 
 
 def test_replace_closes_old_and_creates_new() -> None:
     old_transport = FakeTransport()
-    old = Molvis(name="default", transport=old_transport, gui=True)
+    old = Stage(name="default", transport=old_transport, gui=True)
     new_transport = FakeTransport()
-    new = Molvis.replace("default", transport=new_transport, gui=False)
+    new = Stage.replace("default", transport=new_transport, gui=False)
 
     assert new is not old
     assert old_transport.stopped is True
     assert new.gui is False
-    assert Molvis.get_scene("default") is new
+    assert Stage.get_scene("default") is new
 
 
 def test_replace_without_existing_just_creates() -> None:
-    new = Molvis.replace("fresh", transport=FakeTransport(), gui=False)
-    assert Molvis.get_scene("fresh") is new
+    new = Stage.replace("fresh", transport=FakeTransport(), gui=False)
+    assert Stage.get_scene("fresh") is new
     assert new.gui is False
 
 
 def test_close_all_empties_registry() -> None:
-    Molvis(name="a", transport=FakeTransport())
-    Molvis(name="b", transport=FakeTransport())
-    Molvis(name="c", transport=FakeTransport())
-    assert len(Molvis.list_scenes()) == 3
-    Molvis.close_all()
-    assert Molvis.list_scenes() == []
+    Stage(name="a", transport=FakeTransport())
+    Stage(name="b", transport=FakeTransport())
+    Stage(name="c", transport=FakeTransport())
+    assert len(Stage.list_scenes()) == 3
+    Stage.close_all()
+    assert Stage.list_scenes() == []
 
 
 def test_has_scene() -> None:
-    assert Molvis.has_scene("absent") is False
-    Molvis(name="present", transport=FakeTransport())
-    assert Molvis.has_scene("present") is True
+    assert Stage.has_scene("absent") is False
+    Stage(name="present", transport=FakeTransport())
+    assert Stage.has_scene("present") is True
 
 
 def test_session_info_and_summary() -> None:
     transport = FakeTransport(port=4242, connected=True)
-    scene = Molvis(name="probe", transport=transport, gui=False, width=900, height=600)
+    scene = Stage(name="probe", transport=transport, gui=False, width=900, height=600)
     info = scene.session_info
     assert info["name"] == "probe"
     assert info["gui"] is False
@@ -154,24 +153,24 @@ def test_session_info_and_summary() -> None:
     assert info["port"] == 4242
     assert isinstance(info["created_at"], float)
 
-    summary = Molvis.session_summary()
+    summary = Stage.session_summary()
     assert any(entry["name"] == "probe" for entry in summary)
 
 
 def test_repr_shows_status_and_gui() -> None:
-    scene = Molvis(name="r", transport=FakeTransport(connected=True), gui=False)
+    scene = Stage(name="r", transport=FakeTransport(connected=True), gui=False)
     rendered = repr(scene)
     assert "name='r'" in rendered
     assert "gui=False" in rendered
     assert "connected" in rendered
 
-    scene2 = Molvis(name="r2", transport=FakeTransport(), gui=True)
+    scene2 = Stage(name="r2", transport=FakeTransport(), gui=True)
     assert "idle" in repr(scene2)
 
 
 def test_send_cmd_routes_through_transport() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="route-test", transport=fake)
+    scene = Stage(name="route-test", transport=fake)
 
     result = scene.send_cmd("scene.clear", {}, wait_for_response=True, timeout=3.5)
 
@@ -185,7 +184,7 @@ def test_send_cmd_routes_through_transport() -> None:
 
 
 def test_fire_and_forget_returns_self_for_chaining() -> None:
-    scene = Molvis(name="fnf", transport=FakeTransport())
+    scene = Stage(name="fnf", transport=FakeTransport())
     returned = scene.send_cmd("view.set_mode", {"mode": "view"})
     assert returned is scene
 
@@ -206,7 +205,7 @@ def _one_atom_frame():
 
 def test_draw_frame_is_fire_and_forget_by_default() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="draw-fnf", transport=fake)
+    scene = Stage(name="draw-fnf", transport=fake)
     scene.draw_frame(_one_atom_frame())
     assert len(fake.sent) == 1
     method, _params, meta = fake.sent[0]
@@ -216,7 +215,7 @@ def test_draw_frame_is_fire_and_forget_by_default() -> None:
 
 def test_draw_frame_wait_true_acks_and_lists_modifiers() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="draw-wait", transport=fake)
+    scene = Stage(name="draw-wait", transport=fake)
     scene.draw_frame(_one_atom_frame(), wait=True)
     methods = [row[0] for row in fake.sent]
     assert methods[0] == "scene.draw_frame"
@@ -226,7 +225,7 @@ def test_draw_frame_wait_true_acks_and_lists_modifiers() -> None:
 
 def test_clear_is_fire_and_forget_by_default() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="clear-fnf", transport=fake)
+    scene = Stage(name="clear-fnf", transport=fake)
     scene.clear()
     method, _params, meta = fake.sent[0]
     assert method == "scene.clear"
@@ -235,7 +234,7 @@ def test_clear_is_fire_and_forget_by_default() -> None:
 
 def test_visual_style_is_global_not_a_draw_argument() -> None:
     for method_name in ("draw_frame", "draw_atomistic", "draw_atoms"):
-        parameters = inspect.signature(getattr(Molvis, method_name)).parameters
+        parameters = inspect.signature(getattr(Stage, method_name)).parameters
         for visual_parameter in (
             "style",
             "atom_radius",
@@ -243,7 +242,7 @@ def test_visual_style_is_global_not_a_draw_argument() -> None:
             "color_by",
         ):
             assert visual_parameter not in parameters
-    style_parameters = inspect.signature(Molvis.set_style).parameters
+    style_parameters = inspect.signature(Stage.set_style).parameters
     assert "style" in style_parameters
     assert "theme" not in style_parameters
     assert "atom_radius" in style_parameters
@@ -253,7 +252,7 @@ def test_visual_style_is_global_not_a_draw_argument() -> None:
 
 def test_global_style_serializes_optional_outline() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="outlined", transport=fake)
+    scene = Stage(name="outlined", transport=fake)
     scene.set_style(style="graph", outline=False)
 
     method, params, _meta = fake.sent[0]
@@ -263,20 +262,20 @@ def test_global_style_serializes_optional_outline() -> None:
 
 
 def test_style_and_theme_catalogs_are_iterable() -> None:
-    assert "ball-and-stick" in Molvis.STYLE
-    assert "spacefill" in Molvis.STYLE
-    assert "tab10" in Molvis.THEME
-    assert "ovito" in Molvis.THEME
-    assert "classic" not in Molvis.THEME
+    assert "ball-and-stick" in Stage.STYLE
+    assert "spacefill" in Stage.STYLE
+    assert "tab10" in Stage.THEME
+    assert "ovito" in Stage.THEME
+    assert "classic" not in Stage.THEME
     # Instance inherits the same catalogs for stage.STYLE loops.
-    scene = Molvis(name="catalogs", transport=FakeTransport())
-    assert list(scene.STYLE) == list(Molvis.STYLE)
-    assert list(scene.THEME) == list(Molvis.THEME)
+    scene = Stage(name="catalogs", transport=FakeTransport())
+    assert list(scene.STYLE) == list(Stage.STYLE)
+    assert list(scene.THEME) == list(Stage.THEME)
 
 
 def test_set_style_and_set_theme_are_separate_rpcs() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="style-theme", transport=fake)
+    scene = Stage(name="style-theme", transport=fake)
     scene.set_style("spacefill")
     scene.set_theme("tab10")
 
@@ -288,7 +287,7 @@ def test_set_style_and_set_theme_are_separate_rpcs() -> None:
 
 def test_set_style_theme_loop_matches_catalogs() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="style-theme-loop", transport=fake)
+    scene = Stage(name="style-theme-loop", transport=fake)
     for style in scene.STYLE:
         for theme in scene.THEME:
             scene.set_style(style)
@@ -304,7 +303,7 @@ def test_set_style_theme_loop_matches_catalogs() -> None:
 def test_set_theme_sends_a_plugin_theme() -> None:
     # A plugin may register more themes; the frontend checks the id.
     fake = FakeTransport()
-    scene = Molvis(name="plugin-theme", transport=fake)
+    scene = Stage(name="plugin-theme", transport=fake)
     scene.set_theme("plugin.acme.neon")
     assert fake.sent[0][:2] == ("view.set_theme", {"theme": "plugin.acme.neon"})
 
@@ -312,7 +311,7 @@ def test_set_theme_sends_a_plugin_theme() -> None:
 def test_set_style_rejects_unknown() -> None:
     import pytest
 
-    scene = Molvis(name="bad-style", transport=FakeTransport())
+    scene = Stage(name="bad-style", transport=FakeTransport())
     with pytest.raises(ValueError, match="unknown style"):
         scene.set_style("neon-tube")  # type: ignore[arg-type]
 
@@ -323,7 +322,7 @@ def test_interrupt_check_stops_send_cmd() -> None:
 
     mi.clear()
     mi.request()
-    scene = Molvis(name="interrupted", transport=FakeTransport())
+    scene = Stage(name="interrupted", transport=FakeTransport())
     with pytest.raises(mi.InterruptRequested):
         scene.set_style("spacefill")
     mi.clear()
@@ -364,14 +363,14 @@ def test_interrupt_host_latch_is_polled(monkeypatch: object) -> None:
 
 
 def test_repr_mimebundle_emits_inline_mount() -> None:
-    scene = Molvis(
+    scene = Stage(
         name="cell",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
     )
     bundle = scene._repr_mimebundle_()
 
-    assert bundle["text/plain"].startswith("Molvis(name='cell',")
+    assert bundle["text/plain"].startswith("Stage(name='cell',")
 
     html_body = bundle["text/html"]
     assert "<iframe" not in html_body
@@ -387,7 +386,7 @@ def test_repr_mimebundle_emits_inline_mount() -> None:
 
 
 def test_repr_mimebundle_respects_include_exclude() -> None:
-    scene = Molvis(
+    scene = Stage(
         name="filtered",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
@@ -403,7 +402,7 @@ def test_repr_mimebundle_respects_include_exclude() -> None:
 def test_repr_mimebundle_browser_surface_omits_html() -> None:
     """Script/terminal hosts have no notebook cell to render into —
     the mimebundle should carry only ``text/plain``."""
-    scene = Molvis(
+    scene = Stage(
         name="tab",
         transport=FakeTransport(),
         display_surface=DisplaySurface.BROWSER,
@@ -413,7 +412,7 @@ def test_repr_mimebundle_browser_surface_omits_html() -> None:
 
 
 def test_repr_mimebundle_headless_omits_html() -> None:
-    scene = Molvis(
+    scene = Stage(
         name="ci",
         transport=FakeTransport(),
         display_surface=DisplaySurface.HEADLESS,
@@ -430,7 +429,7 @@ def test_inline_repr_mounts_once_then_renders_status() -> None:
     cell) emit a compact status span instead of a second mount, because
     the real update has already flowed over the WebSocket.
     """
-    scene = Molvis(
+    scene = Stage(
         name="inline",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
@@ -445,7 +444,7 @@ def test_inline_repr_mounts_once_then_renders_status() -> None:
 
 
 def test_show_forces_a_fresh_mount() -> None:
-    scene = Molvis(
+    scene = Stage(
         name="reshow",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
@@ -460,7 +459,7 @@ def test_show_forces_a_fresh_mount() -> None:
 
 
 def test_show_is_noop_on_browser_surface() -> None:
-    scene = Molvis(
+    scene = Stage(
         name="script-show",
         transport=FakeTransport(),
         display_surface=DisplaySurface.BROWSER,
@@ -471,7 +470,7 @@ def test_show_is_noop_on_browser_surface() -> None:
 
 
 def test_runtime_properties_are_exposed() -> None:
-    scene = Molvis(
+    scene = Stage(
         name="runtime",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
@@ -487,21 +486,21 @@ def test_runtime_properties_are_exposed() -> None:
 
 
 def test_display_surface_mismatch_on_cached_name_raises() -> None:
-    Molvis(
+    Stage(
         name="srf",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
     )
     with pytest.raises(ValueError, match="display_surface"):
-        Molvis(name="srf", display_surface=DisplaySurface.BROWSER)
+        Stage(name="srf", display_surface=DisplaySurface.BROWSER)
 
 
 def test_close_stops_transport_and_drops_registry() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="close-test", transport=fake)
+    scene = Stage(name="close-test", transport=fake)
     scene.close()
     assert fake.stopped is True
-    assert "close-test" not in Molvis.list_scenes()
+    assert "close-test" not in Stage.list_scenes()
 
 
 def test_send_cmd_mounts_the_inline_viewer_before_the_first_rpc(monkeypatch):
@@ -516,7 +515,7 @@ def test_send_cmd_mounts_the_inline_viewer_before_the_first_rpc(monkeypatch):
         "IPython.display.publish_display_data",
         lambda data, *a, **k: published.append(data),
     )
-    scene = Molvis(
+    scene = Stage(
         name="inline-mount",
         transport=FakeTransport(port=1234),
         display_surface=DisplaySurface.INLINE,
@@ -535,7 +534,7 @@ def test_send_cmd_mounts_at_most_once(monkeypatch):
         "IPython.display.publish_display_data",
         lambda data, *a, **k: published.append(data),
     )
-    scene = Molvis(
+    scene = Stage(
         name="inline-mount-once",
         transport=FakeTransport(port=1234),
         display_surface=DisplaySurface.INLINE,
@@ -555,7 +554,7 @@ def test_send_cmd_does_not_mount_outside_inline_hosts(monkeypatch):
         "IPython.display.publish_display_data",
         lambda data, *a, **k: published.append(data),
     )
-    scene = Molvis(
+    scene = Stage(
         name="browser-no-mount",
         transport=FakeTransport(port=1234),
         display_surface=DisplaySurface.BROWSER,
@@ -569,13 +568,13 @@ def test_send_cmd_does_not_mount_outside_inline_hosts(monkeypatch):
 
 def test_gui_defaults_to_canvas_inline_and_page_in_a_browser_tab():
     """A notebook cell is a stage, not an application."""
-    inline = Molvis(
+    inline = Stage(
         name="gui-inline",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
         serve_page=False,
     )
-    tab = Molvis(
+    tab = Stage(
         name="gui-tab",
         transport=FakeTransport(),
         display_surface=DisplaySurface.BROWSER,
@@ -587,7 +586,7 @@ def test_gui_defaults_to_canvas_inline_and_page_in_a_browser_tab():
 
 
 def test_explicit_gui_wins_over_the_surface_default():
-    scene = Molvis(
+    scene = Stage(
         name="gui-explicit",
         transport=FakeTransport(),
         display_surface=DisplaySurface.INLINE,
@@ -604,7 +603,7 @@ def test_inline_mount_asks_for_the_canvas_surface(monkeypatch):
         "IPython.display.publish_display_data",
         lambda data, *a, **k: published.append(data),
     )
-    scene = Molvis(
+    scene = Stage(
         name="gui-surface",
         transport=FakeTransport(port=1234),
         display_surface=DisplaySurface.INLINE,
@@ -624,7 +623,7 @@ def test_inline_mount_carries_appearance_and_background(monkeypatch):
         "IPython.display.publish_display_data",
         lambda data, *a, **k: published.append(data),
     )
-    scene = Molvis(
+    scene = Stage(
         name="opts-inline",
         transport=FakeTransport(port=1234),
         display_surface=DisplaySurface.INLINE,
@@ -647,7 +646,7 @@ def test_inline_mount_omits_appearance_when_unset(monkeypatch):
         "IPython.display.publish_display_data",
         lambda data, *a, **k: published.append(data),
     )
-    scene = Molvis(
+    scene = Stage(
         name="opts-unset",
         transport=FakeTransport(port=1234),
         display_surface=DisplaySurface.INLINE,
@@ -659,14 +658,9 @@ def test_inline_mount_omits_appearance_when_unset(monkeypatch):
     assert '"theme"' not in published[0]["text/html"]
 
 
-def test_stage_is_molvis_alias() -> None:
-    assert Stage is mv.Molvis
-    assert mv.Stage is Stage
-
-
 def test_background_must_be_a_hex_color():
     with pytest.raises(ValueError, match="RRGGBB"):
-        Molvis(
+        Stage(
             name="bad-bg",
             transport=FakeTransport(),
             display_surface=DisplaySurface.BROWSER,
@@ -676,7 +670,7 @@ def test_background_must_be_a_hex_color():
 
 
 def _default_stage(name: str, **kwargs):
-    return Molvis(name=name, **{"display_surface": DisplaySurface.BROWSER, **kwargs})
+    return Stage(name=name, **{"display_surface": DisplaySurface.BROWSER, **kwargs})
 
 
 def test_headless_follows_the_display_surface():
@@ -701,13 +695,13 @@ def test_explicit_headless_wins_and_sizes_the_page():
 
 def test_headless_true_needs_the_default_transport():
     with pytest.raises(ValueError, match="headless=True"):
-        Molvis(name="h-custom", transport=FakeTransport(), headless=True)
+        Stage(name="h-custom", transport=FakeTransport(), headless=True)
     with pytest.raises(ValueError, match="headless=True"):
         _default_stage("h-ws-only", serve_page=False, headless=True)
 
 
 def test_custom_transport_never_gets_a_headless_policy():
-    stage = Molvis(name="h-fake", transport=FakeTransport())
+    stage = Stage(name="h-fake", transport=FakeTransport())
     assert stage.headless is False
 
 
@@ -719,7 +713,7 @@ def test_headless_mismatch_on_reuse_is_a_conflict():
 
 def test_material_and_geometry_use_independent_acknowledged_rpcs() -> None:
     fake = FakeTransport(connected=True)
-    scene = Molvis(transport=fake)
+    scene = Stage(transport=fake)
     assert scene.set_material("atom", "glossy", specular=0.2) is scene
     assert scene.set_representation("spacefill") is scene
     material, geometry = fake.sent[-2:]
@@ -734,7 +728,7 @@ def test_material_and_geometry_use_independent_acknowledged_rpcs() -> None:
 
 def test_complete_material_preserves_shading_and_power_parameter_names() -> None:
     fake = FakeTransport(connected=True)
-    scene = Molvis(transport=fake)
+    scene = Stage(transport=fake)
     scene.set_material("bond", shading="lit", specular=0.7, specular_power=42)
     assert fake.sent[-1][1] == {
         "target": "bond",
@@ -745,9 +739,9 @@ def test_complete_material_preserves_shading_and_power_parameter_names() -> None
 
 
 def test_set_element_palette_sends_the_name() -> None:
-    assert Molvis.ELEMENT_PALETTE == ("ovito", "cpk", "vivid", "vesta")
+    assert Stage.ELEMENT_PALETTE == ("ovito", "cpk", "vivid", "vesta")
     fake = FakeTransport()
-    scene = Molvis(name="vesta-colors", transport=fake)
+    scene = Stage(name="vesta-colors", transport=fake)
     scene.set_element_palette("vesta")
 
     method, params, _meta = fake.sent[0]
@@ -757,7 +751,7 @@ def test_set_element_palette_sends_the_name() -> None:
 
 def test_set_element_palette_and_representation_send_plugin_ids() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="plugin-palette", transport=fake)
+    scene = Stage(name="plugin-palette", transport=fake)
     scene.set_element_palette("plugin.acme.jmol")
     scene.set_representation("plugin.acme.cartoon")
     assert [call[:2] for call in fake.sent] == [
@@ -768,7 +762,7 @@ def test_set_element_palette_and_representation_send_plugin_ids() -> None:
 
 def test_set_element_colors_sends_normalised_patch() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="garnet-colors", transport=fake)
+    scene = Stage(name="garnet-colors", transport=fake)
     assert scene.set_element_colors({"Zr": "#3B8FC4", "La": " #e0b04a", "Li": None}) is scene
     scene.set_element_colors({"O": "#d03c3c"}, replace=True)
 
@@ -794,7 +788,7 @@ def test_set_element_colors_sends_normalised_patch() -> None:
 )
 def test_set_element_colors_rejects_bad_input(colors, error, match) -> None:
     fake = FakeTransport()
-    scene = Molvis(name="bad-colors", transport=fake)
+    scene = Stage(name="bad-colors", transport=fake)
     with pytest.raises(error, match=match):
         scene.set_element_colors(colors)
     assert fake.sent == []
@@ -808,7 +802,7 @@ def test_set_element_colors_is_in_the_catalog() -> None:
 
 def test_set_background_validates_and_sends_the_colour() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="white-bg", transport=fake)
+    scene = Stage(name="white-bg", transport=fake)
     assert scene.set_background("#FFFFFF") is scene
     scene.set_background("#ffffff80")
     assert fake.sent[0][:2] == ("view.set_background", {"color": "#FFFFFF"})
@@ -822,7 +816,7 @@ def test_set_background_validates_and_sends_the_colour() -> None:
 
 def test_camera_set_projection_sends_a_known_projection() -> None:
     fake = FakeTransport()
-    scene = Molvis(name="parallel", transport=fake)
+    scene = Stage(name="parallel", transport=fake)
     assert scene.camera.set_projection("Orthographic") is scene.camera
     assert fake.sent[-1][:2] == (
         "camera.set_projection",

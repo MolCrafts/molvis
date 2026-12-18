@@ -27,8 +27,6 @@ To reach a stage you did not keep a reference to, look it up by name::
     mv.Stage.get_scene("A")     # fetch later
     mv.Stage.list_scenes()
 
-``mv.Molvis`` remains an alias of ``mv.Stage`` for older code.
-
 Session management
 ------------------
 
@@ -86,15 +84,13 @@ from .runtime import (
     detect_runtime,
     display_surface,
 )
-from .scene import Molvis
+from .scene import Stage
 from .sketch import Sketch, SketchUnavailable
 from .stream import FrameStream, StreamError
 from .structure import coerce_to_frame, frame_arg, frame_payload, frames_arg
 from .transport import InProcessTransport, Transport, WebSocketTransport
 from .utils import NumpyEncoder
 
-# Public name: Stage. Molvis kept as a synonym.
-Stage = Molvis
 # Cell magic / step runner: ``%%mv.demo`` or ``await mv.demo(source, ns)``.
 demo = run_demo
 
@@ -107,7 +103,6 @@ __all__ = [
     "FrameStream",
     "HeadlessBrowserUnavailable",
     "InProcessTransport",
-    "Molvis",
     "MolvisRPCError",
     "NumpyEncoder",
     "PaletteDefinition",

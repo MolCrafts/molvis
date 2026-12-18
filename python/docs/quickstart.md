@@ -2,7 +2,7 @@
 
 ## One class, two hosts
 
-`mv.Molvis()` starts a local WebSocket server and drives the shared
+`mv.Stage()` starts a local WebSocket server and drives the shared
 frontend. In plain scripts it opens the default browser. In Jupyter it
 mounts the same page bundle inline in the cell output (Shadow DOM
 keeps the page's CSS isolated — no iframe).
@@ -25,7 +25,7 @@ frame = mp.Frame(blocks={
     },
 })
 
-viewer = mv.Molvis()
+viewer = mv.Stage()
 viewer.set_style(style="ball-and-stick")
 viewer.draw_frame(frame)
 ```
@@ -33,7 +33,7 @@ viewer.draw_frame(frame)
 In Jupyter, end the cell with `viewer` (or `scene`) to embed the viewer:
 
 ``` python
-scene = mv.Molvis(name="protein_view", width=800, height=600)
+scene = mv.Stage(name="protein_view", width=800, height=600)
 scene.draw_frame(frame)
 scene
 ```
@@ -44,7 +44,7 @@ Pass `gui=False` to hide the TopBar, sidebars, and timeline — the page
 bundle renders just the 3D canvas:
 
 ``` python
-canvas = mv.Molvis(name="bare", gui=False, width=640, height=480)
+canvas = mv.Stage(name="bare", gui=False, width=640, height=480)
 canvas.draw_frame(frame)
 canvas
 ```
@@ -93,7 +93,7 @@ Point the browser at an externally-hosted bundle instead of the one
 shipped with the Python package:
 
 ``` python
-viewer = mv.Molvis(transport=mv.WebSocketTransport(
+viewer = mv.Stage(transport=mv.WebSocketTransport(
     page_base_url="https://molvis.dev/app",
     port=8765,
 ))

@@ -10,15 +10,15 @@ from __future__ import annotations
 import molpy as mp
 import numpy as np
 import pytest
-from molvis import Molvis
+from molvis import Stage
 from molvis.commands import ModifierInfo
 
 
 @pytest.fixture(autouse=True)
 def _reset_registry() -> None:
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
 def _water_frame() -> mp.Frame:
@@ -32,7 +32,7 @@ def _water_frame() -> mp.Frame:
 
 
 def test_empty_payload_when_nothing_pushed() -> None:
-    scene = Molvis(name="sync-empty")
+    scene = Stage(name="sync-empty")
 
     method, params, buffers = scene._state_sync_request()
 
@@ -45,7 +45,7 @@ def test_empty_payload_when_nothing_pushed() -> None:
 
 
 def test_payload_carries_pipeline_and_frames() -> None:
-    scene = Molvis(name="sync-populated")
+    scene = Stage(name="sync-populated")
     scene._mirror_pipeline = [
         ModifierInfo(
             id="data-source-1",
@@ -85,7 +85,7 @@ def test_payload_carries_pipeline_and_frames() -> None:
 
 
 def test_scene_registers_its_snapshot_as_the_connect_request() -> None:
-    scene = Molvis(name="sync-connect")
+    scene = Stage(name="sync-connect")
     frame = _water_frame()
     scene._record_trajectory([frame])
 

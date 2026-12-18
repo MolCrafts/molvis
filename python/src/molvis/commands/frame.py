@@ -14,7 +14,7 @@ from ..structure import frame_arg, frame_payload, frames_arg
 from ..wire import decode_frame, encode_frame
 
 if TYPE_CHECKING:
-    from ..scene import Molvis
+    from ..scene import Stage
 
 logger = logging.getLogger("molvis")
 
@@ -30,11 +30,11 @@ class FrameCommandsMixin:
 
     @frames_arg
     def set_trajectory(
-        self: Molvis,
+        self: Stage,
         frames: list[Any],
         *,
         wait: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """Replace the viewer's trajectory.
 
         Each frame carries its own box (``frame.box``). The old parallel
@@ -67,12 +67,12 @@ class FrameCommandsMixin:
 
     @frame_arg
     def add_data_source(
-        self: Molvis,
+        self: Stage,
         frame: Any,
         *,
         filename: str | None = None,
         wait: bool = True,
-    ) -> Molvis:
+    ) -> Stage:
         """Stack a length-1 source onto the scene (topology overlay).
 
         The same composition as dropping a LAMMPS data file onto a
@@ -89,11 +89,11 @@ class FrameCommandsMixin:
         return self
 
     def add_mesh(
-        self: Molvis,
+        self: Stage,
         path: str | Path,
         *,
         wait: bool = True,
-    ) -> Molvis:
+    ) -> Stage:
         """Load an STL packing container as view geometry, not a data source."""
         file_path = Path(path)
         data = file_path.read_bytes()
@@ -107,12 +107,12 @@ class FrameCommandsMixin:
 
     @frame_arg
     def append_frame(
-        self: Molvis,
+        self: Stage,
         frame: Any,
         *,
         follow: bool = True,
         wait_for_response: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """Append one frame to the end of the viewer's trajectory.
 
         The streaming ingress. :meth:`set_trajectory` replaces the whole
@@ -155,9 +155,9 @@ class FrameCommandsMixin:
         return self
 
     def set_frame_labels(
-        self: Molvis,
+        self: Stage,
         labels: Mapping[str, Any] | None,
-    ) -> Molvis:
+    ) -> Stage:
         """Attach per-frame numeric descriptors, one value per frame.
 
         Values stay float64 end to end — the frontend stores them with molrs
@@ -191,7 +191,7 @@ class FrameCommandsMixin:
         )
         return self
 
-    def export_frame(self: Molvis, timeout: float = 5.0) -> mp.Frame:
+    def export_frame(self: Stage, timeout: float = 5.0) -> mp.Frame:
         """Export the current staged scene as a :class:`molpy.Frame`.
 
         Every block and column the scene holds comes back, not a fixed

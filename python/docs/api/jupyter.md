@@ -1,6 +1,6 @@
 # Molvis in Jupyter
 
-The same `mv.Molvis()` class used in scripts also renders inline in
+The same `mv.Stage()` class used in scripts also renders inline in
 Jupyter. Under the hood, a local WebSocket server is started and the
 cell mounts the shared page bundle directly into the cell output (a
 Shadow DOM root keeps the page's CSS from leaking into the notebook —
@@ -9,7 +9,7 @@ no iframe involved).
 ## Constructor
 
 ``` python
-scene = mv.Molvis(
+scene = mv.Stage(
     name: str = "default",
     *,
     transport: Transport | None = None,
@@ -30,7 +30,7 @@ scene = mv.Molvis(
 Return the scene object at the end of a cell to render it:
 
 ``` python
-scene = mv.Molvis(name="demo")
+scene = mv.Stage(name="demo")
 scene.draw_frame(frame)
 scene
 ```
@@ -48,7 +48,7 @@ renders the React app and dials back to the Python-hosted WebSocket.
 Retrieve a previously created scene by name.
 
 ``` python
-scene = mv.Molvis.get_scene("protein_view")
+scene = mv.Stage.get_scene("protein_view")
 ```
 
 ### `Molvis.list_scenes()`
@@ -56,7 +56,7 @@ scene = mv.Molvis.get_scene("protein_view")
 List all named scenes in the current Python process.
 
 ``` python
-names = mv.Molvis.list_scenes()  # ["default", "protein", "ligand"]
+names = mv.Stage.list_scenes()  # ["default", "protein", "ligand"]
 ```
 
 ### `scene.close()`

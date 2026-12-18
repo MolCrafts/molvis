@@ -3,7 +3,7 @@
 Why this exists
 ---------------
 
-:class:`Molvis` is used from four distinct host contexts that each
+:class:`Stage` is used from four distinct host contexts that each
 expect different behaviour:
 
 ``SCRIPT``
@@ -19,7 +19,7 @@ expect different behaviour:
     shell is :class:`IPython.terminal.interactiveshell.TerminalInteractiveShell`,
     which does not render ``text/html`` mimebundles. The viewer still
     opens in a browser tab, but command chains feel nicer because the
-    REPL echoes the returned ``Molvis`` ``__repr__``.
+    REPL echoes the returned ``Stage`` ``__repr__``.
 
 ``JUPYTER`` / ``COLAB`` / ``VSCODE_NOTEBOOK``
     A ZMQ kernel attached to a web-based notebook host. The host

@@ -1,7 +1,7 @@
 # Python and Jupyter
 
 The Python binding controls the same browser frontend over a local,
-token-authenticated WebSocket. One `molvis.Molvis` class adapts its display to
+token-authenticated WebSocket. One `molvis.Stage` class adapts its display to
 the host:
 
 - a normal Python process opens a browser tab;

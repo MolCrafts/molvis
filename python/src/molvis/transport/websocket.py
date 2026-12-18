@@ -185,7 +185,7 @@ class WebSocketTransport:
         ``page_base_url`` is given.
     event_bus
         :class:`~molvis.events.EventBus` to dispatch frontend-pushed
-        JSON-RPC notifications into. Usually set by :class:`Molvis`.
+        JSON-RPC notifications into. Usually set by :class:`Stage`.
     surface
         Page chrome preset: ``"full"`` (default), ``"preview"`` (header and
         its buttons, no side rails or status toast), or ``"canvas"`` (no

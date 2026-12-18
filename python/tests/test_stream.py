@@ -16,7 +16,7 @@ from molvis import FrameStream, StreamError
 
 
 class RecordingViewer:
-    """Stands in for :class:`~molvis.scene.Molvis`; counts appended frames."""
+    """Stands in for :class:`~molvis.scene.Stage`; counts appended frames."""
 
     name = "stub"
 

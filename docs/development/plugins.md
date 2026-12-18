@@ -1,7 +1,7 @@
 # Page plugins
 
 MolVis loads third-party ESM plugins at runtime (Settings UI, VS Code
-`molvis.plugins`, or Python `Molvis(plugins=[…])`).
+`molvis.plugins`, or Python `Stage(plugins=[…])`).
 
 ## Domain-oriented contributions
 
@@ -89,7 +89,7 @@ Users only ever type a **GitHub repo** — never a release download URL.
 1. **Settings → Plugins** — `owner/repo` (→ **latest Release**) or
    `owner/repo@v1.2.3`. Local debug only: `http://127.0.0.1:4173/`.
 2. **VS Code** — `"molvis.plugins": ["owner/repo@v1.2.3"]` then reload view.
-3. **Python** — `Molvis(plugins=["owner/repo@v1.2.3"])` or URL `?plugins=…`.
+3. **Python** — `Stage(plugins=["owner/repo@v1.2.3"])` or URL `?plugins=…`.
 
 **What the host does:** short key → GitHub Release base
 (`…/releases/download/{tag}/`) → fetch `molvis.plugin.json` → resolve relative

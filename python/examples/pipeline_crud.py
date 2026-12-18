@@ -32,7 +32,7 @@ def demo_water() -> mp.Frame:
 
 
 def main() -> None:
-    scene = mv.Molvis()
+    scene = mv.Stage()
     scene.draw_frame(demo_water())
 
     # The first draw_frame also inserts a DataSourceModifier at the head

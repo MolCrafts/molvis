@@ -67,7 +67,7 @@ Available styles are `ball-and-stick`, `flat`, `ball-and-tube`, `tube`,
 `metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal`, and `graph`.
 Outline is configurable only for `flat`, `skeletal`, and `graph`.
 
-Element colours come from a palette (`mv.Molvis.ELEMENT_PALETTE`: `ovito`,
+Element colours come from a palette (`mv.Stage.ELEMENT_PALETTE`: `ovito`,
 the default, `cpk`, `vivid`, `vesta`), with per-element overrides on top of
 it; coordination polyhedra take their centre atom's colour. The camera
 projection is `perspective` or `orthographic`:

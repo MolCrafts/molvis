@@ -7,7 +7,7 @@ An installed package extends every stage by declaring a setup function::
 
 ``setup(stage)`` runs once per new stage, at the end of its construction,
 in entry-point name order. It may add Python modifiers
-(:meth:`~molvis.Molvis.add_python_modifier`), subscribe to events or send
+(:meth:`~molvis.Stage.add_python_modifier`), subscribe to events or send
 commands. An extension that fails to load or raises stops the stage's
 construction with an :class:`ExtensionError` naming it; pass
 ``extensions=False`` to the stage to start without any.
@@ -20,7 +20,7 @@ from importlib.metadata import EntryPoint, entry_points
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .scene import Molvis
+    from .scene import Stage
 
 __all__ = ["ENTRY_POINT_GROUP", "ExtensionError", "discover", "set_up_stage"]
 
@@ -36,7 +36,7 @@ def discover() -> list[EntryPoint]:
     return sorted(entry_points(group=ENTRY_POINT_GROUP), key=lambda point: point.name)
 
 
-def set_up_stage(stage: Molvis) -> list[str]:
+def set_up_stage(stage: Stage) -> list[str]:
     """Run every installed extension's ``setup(stage)``; returns their names."""
     names: list[str] = []
     for point in discover():
@@ -52,7 +52,7 @@ def set_up_stage(stage: Molvis) -> list[str]:
     return names
 
 
-def _load(point: EntryPoint) -> Callable[[Molvis], object]:
+def _load(point: EntryPoint) -> Callable[[Stage], object]:
     try:
         setup = point.load()
     except Exception as exc:

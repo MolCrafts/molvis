@@ -1,6 +1,6 @@
 """A 2D formula board with its own name registry.
 
-:class:`Sketch` is not a :class:`~molvis.scene.Molvis`. It does not draw
+:class:`Sketch` is not a :class:`~molvis.scene.Stage`. It does not draw
 through the stage pipeline, and it does not detect a notebook display
 surface. The same ``name`` may exist on a Stage and on a Sketch at once.
 """

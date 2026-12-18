@@ -22,7 +22,7 @@ subscribes to core `EventEmitter` signals and pushes them here.
 ## Subscribing
 
 ``` python
-viewer = mv.Molvis()
+viewer = mv.Stage()
 
 # Returns an EventHandle; callback fires on the WS thread.
 handle = viewer.on("selection_changed",

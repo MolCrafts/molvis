@@ -86,8 +86,7 @@ export class GenerateConformerModifier extends BaseModifier {
  * Move each connected fragment of `embedded` so its centroid is the same
  * fragment's in `input`: the embedding changes a molecule's shape, not where
  * it was drawn, and separate molecules keep the arrangement of the drawing
- * (the embedding itself places unbonded fragments hundreds of ångströms
- * apart).
+ * (the embedding sets them side by side instead).
  */
 function keepCentroid(input: Frame, embedded: Frame): void {
   const fragment = fragmentOf(input);

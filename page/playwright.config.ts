@@ -6,7 +6,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535)
 const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "./browser",
-  workers: 1,
+  // Each test has its own page; three run at once (the suite takes a third
+  // of the time and passes the same).
+  workers: 3,
   timeout: 90000,
   use: {
     actionTimeout: 12000,

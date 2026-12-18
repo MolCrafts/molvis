@@ -259,3 +259,33 @@ def test_dropped_connection_fails_the_pending_request_at_once() -> None:
         t.stop()
         frontend.join(timeout=5.0)
         assert not frontend.is_alive(), "scripted frontend did not stop"
+
+
+def test_connect_request_reaches_the_page_before_a_waiting_command() -> None:
+    """The state snapshot must not be overtaken by a command that was queued
+    for a browser: a page that sees the command first takes the snapshot for
+    a conflicting scene. Building the snapshot slowly gives the command every
+    chance to overtake if the connection counted as established first."""
+    from websockets.sync.client import connect
+
+    t = _started()
+
+    def build() -> tuple[str, dict[str, Any], list[Any]]:
+        time.sleep(0.3)
+        return "scene.apply_state", {"pipeline": [], "frames": None}, []
+
+    t.set_connect_request(build)
+    command = threading.Thread(
+        target=t.send_request, args=("scene.set_trajectory", {"frames": []}), daemon=True
+    )
+    command.start()
+    received: list[str] = []
+    try:
+        with connect(t.connection_url(), max_size=None) as ws:
+            ws.send(json.dumps({"type": "hello", "token": t.token, "session": "s"}))
+            assert json.loads(ws.recv())["type"] == "ready"
+            received = [json.loads(ws.recv())["method"] for _ in range(2)]
+        command.join(timeout=5.0)
+    finally:
+        t.stop()
+    assert received == ["scene.apply_state", "scene.set_trajectory"]

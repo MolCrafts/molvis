@@ -16,7 +16,8 @@ Handshake
                      ws.close(1008, "auth")         ✗ token mismatch
 
 After ``ready``, both ends speak JSON-RPC 2.0 with the binary-frame codec
-from :mod:`._codec`. Requests carry ``id``; notifications (frontend events)
+from :mod:`._codec`. The first request after ``ready`` is the connect
+request (:meth:`WebSocketTransport.set_connect_request`), when one is set. Requests carry ``id``; notifications (frontend events)
 omit ``id`` and are routed to the attached :class:`~molvis.events.EventBus`.
 """
 
@@ -54,6 +55,9 @@ logger = logging.getLogger("molvis")
 
 #: Answers one frontend request: ``(params, buffers) -> (result, buffers)``.
 RequestHandler = Callable[[dict[str, Any], list[Any]], tuple[Any, list[Any]]]
+
+#: Builds the request sent after every handshake: ``() -> (method, params, buffers)``.
+ConnectRequest = Callable[[], tuple[str, dict[str, Any], list[Any]]]
 
 #: Default seconds to wait **per attempt** for a browser to attach (or for
 #: the hello frame after TCP accept). Closing a tab is normal; RPC must not
@@ -302,6 +306,7 @@ class WebSocketTransport:
         # the replies and events queued behind it.
         self._handlers: dict[str, RequestHandler] = {}
         self._request_pool: ThreadPoolExecutor | None = None
+        self._connect_request: ConnectRequest | None = None
 
         self._ready_event = threading.Event()
         self._connected_event = threading.Event()
@@ -346,6 +351,15 @@ class WebSocketTransport:
     def set_session_name(self, session: str) -> None:
         """Align open/page URLs with the Stage name (e.g. molmcp session id)."""
         self._session_label = session or "default"
+
+    def set_connect_request(self, build: ConnectRequest | None) -> None:
+        """Send ``build()`` to every page right after its handshake.
+
+        The request leaves before the connection counts as established, so
+        it reaches the page ahead of any command that was waiting for a
+        browser. Fire-and-forget: no reply is awaited.
+        """
+        self._connect_request = build
 
     def attach_event_bus(self, event_bus: EventBus) -> None:
         """Wire a late-constructed event bus. No-op if already set."""
@@ -670,33 +684,14 @@ class WebSocketTransport:
                 f"{self._browser_wait_hint()}"
             )
 
-        # Params arrive already wire-encoded: dense columns are buffer
-        # references into `buffers`. Re-encoding here is what used to give the
-        # same Frame two different dtypes depending on which path built it.
-        encoded_params = params
-
-        with self._response_lock:
-            self._request_counter += 1
-            request_id = self._request_counter
-            response_queue: Queue[dict[str, Any] | _Closed] | None = None
-            if wait_for_response:
-                response_queue = Queue(maxsize=1)
+        request_id, message = self._encode_request(method, params, buffers)
+        response_queue: Queue[dict[str, Any] | _Closed] | None = None
+        if wait_for_response:
+            response_queue = Queue(maxsize=1)
+            with self._response_lock:
                 self._responses[request_id] = response_queue
 
-        request = JsonRPCRequest(
-            jsonrpc="2.0",
-            method=method,
-            params=encoded_params,
-            id=request_id,
-        )
-
-        payload_buffers: list[Any] = list(buffers or [])
-        if payload_buffers:
-            frame = encode_binary_frame(asdict(request), payload_buffers)
-            future = asyncio.run_coroutine_threadsafe(self._ws.send(frame), self._loop)
-        else:
-            text = json.dumps(asdict(request))
-            future = asyncio.run_coroutine_threadsafe(self._ws.send(text), self._loop)
+        future = asyncio.run_coroutine_threadsafe(self._ws.send(message), self._loop)
 
         try:
             future.result(timeout=timeout)
@@ -722,6 +717,24 @@ class WebSocketTransport:
                 f"Frontend connection closed while waiting for '{method}': {response.reason}"
             )
         return response
+
+    def _encode_request(
+        self, method: str, params: dict[str, Any], buffers: list[Any] | None
+    ) -> tuple[int, str | bytes]:
+        """Number a JSON-RPC request and encode it as one WebSocket message.
+
+        Params arrive already wire-encoded: dense columns are buffer
+        references into ``buffers``. Re-encoding here is what used to give the
+        same Frame two different dtypes depending on which path built it.
+        """
+        with self._response_lock:
+            self._request_counter += 1
+            request_id = self._request_counter
+        request = asdict(JsonRPCRequest(jsonrpc="2.0", method=method, params=params, id=request_id))
+        payload_buffers = list(buffers or [])
+        if payload_buffers:
+            return request_id, encode_binary_frame(request, payload_buffers)
+        return request_id, json.dumps(request)
 
     def _fail_pending(self, reason: str) -> None:
         """Wake every request still waiting for a reply: none will come."""
@@ -919,6 +932,9 @@ class WebSocketTransport:
             self._ws = ws
             try:
                 await self._handshake(ws)
+                if self._connect_request is not None:
+                    method, params, buffers = self._connect_request()
+                    await ws.send(self._encode_request(method, params, buffers)[1])
                 self._connected_event.set()
                 async for message in ws:
                     self._dispatch_inbound(message)

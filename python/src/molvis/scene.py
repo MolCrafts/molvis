@@ -292,14 +292,15 @@ class Molvis(
         self._events = EventBus(self._state)
         self._python_modifiers = {}
 
+        # Lazy import: the module itself needs no ``websockets`` (Pyodide has
+        # none); only starting its server does.
+        from .transport.websocket import WebSocketTransport
+
         if transport is None:
             # Browser pop-up is only appropriate when we (a) are serving
             # the page and (b) are not already embedding inline. Inline
             # hosts mount the bundle straight into the cell output; a
             # second standalone tab would duplicate the display.
-            # Lazy import: WebSocket stack needs ``websockets`` (not on Pyodide).
-            from .transport.websocket import WebSocketTransport
-
             want_browser = (
                 self.serve_page and self._display_surface is DisplaySurface.BROWSER
             )
@@ -326,11 +327,11 @@ class Molvis(
 
         self._transport: Transport = transport
 
-        # Mirror of what this scene has pushed to the frontend. On a new
-        # WS handshake the frontend sends `event.request_state_sync` and
-        # we reply with a `scene.apply_state` RPC carrying this snapshot
-        # so the reloaded page can rebuild the same pipeline/scene the
-        # old page had. Updated only from the pipeline + drawing mixins.
+        # Mirror of what this scene has pushed to the frontend. Every new
+        # page gets it as a `scene.apply_state` request right after the
+        # handshake, ahead of any queued command, so a reloaded page rebuilds
+        # the scene the old page had. Updated only from the pipeline +
+        # drawing mixins.
         self._mirror_pipeline: list[ModifierInfo] = []
         self._mirror_trajectory: list[Any] | None = None
         self._mirror_lock = threading.Lock()
@@ -338,7 +339,10 @@ class Molvis(
         # working tree). draw_bond maps progressive 0-based indices through this.
         self._atom_ids: list[int] = []
 
-        self._events.on("request_state_sync", self._handle_state_sync_request)
+        # Only a WebSocket page has a handshake to sync after; an in-process
+        # page shares this process and needs no snapshot.
+        if isinstance(transport, WebSocketTransport):
+            transport.set_connect_request(self._state_sync_request)
 
         Molvis._scene_registry[self.name] = self
         Molvis._instances.add(self)
@@ -887,7 +891,7 @@ class Molvis(
         """Cache what we just handed to :meth:`draw_frame` / :meth:`set_trajectory`.
 
         Keeps the frames as live objects; ``_build_state_payload`` re-serializes
-        on demand when the frontend asks for sync. Each frame carries its own
+        them for each newly connected page. Each frame carries its own
         box, so there is no parallel box list to keep in step.
         """
         with self._mirror_lock:
@@ -927,11 +931,13 @@ class Molvis(
                 }
                 for m in self._mirror_pipeline
             ]
-            mirrored = list(self._mirror_trajectory or ())
+            mirrored = None if self._mirror_trajectory is None else list(self._mirror_trajectory)
 
+        # Read once under the lock: this runs on the transport thread while
+        # commands may replace the mirror from the caller's thread.
         frames: list[dict[str, Any]] | None = None
         buffers: list[Any] = []
-        if self._mirror_trajectory is not None:
+        if mirrored is not None:
             frames = []
             for frame in mirrored:
                 payload, frame_buffers = frame_payload(frame)
@@ -940,31 +946,10 @@ class Molvis(
 
         return {"pipeline": pipeline, "frames": frames}, buffers
 
-    def _handle_state_sync_request(self, params: dict[str, Any]) -> None:
-        """Fire-and-forget reply to ``event.request_state_sync``.
-
-        The EventBus dispatches on the transport's asyncio thread, so we
-        offload the actual send to a daemon thread — ``send_request``
-        uses ``future.result()`` which would deadlock if called from the
-        loop thread.
-        """
-        threading.Thread(
-            target=self._send_state_sync_snapshot,
-            name=f"molvis-state-sync-{self.name}",
-            daemon=True,
-        ).start()
-
-    def _send_state_sync_snapshot(self) -> None:
-        try:
-            payload, buffers = self._build_state_payload()
-            self._transport.send_request(
-                "scene.apply_state",
-                payload,
-                buffers=buffers,
-                wait_for_response=False,
-            )
-        except Exception:
-            logger.exception("Failed to send state sync to frontend")
+    def _state_sync_request(self) -> tuple[str, dict[str, Any], list[Any]]:
+        """The ``scene.apply_state`` request a freshly connected page receives."""
+        payload, buffers = self._build_state_payload()
+        return "scene.apply_state", payload, buffers
 
     # ------------------------------------------------------------------
     # Jupyter rich display — inline mount via the page bundle's ESM

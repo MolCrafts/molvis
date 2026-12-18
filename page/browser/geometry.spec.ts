@@ -112,9 +112,7 @@ async function shareOfDialogHeight(content: Locator) {
   });
 }
 
-test("C3.7 C4.3 popped-out charts and sketch boards use the dialog height", async ({
-  page,
-}) => {
+test("C3.7 C4.3 popped-out charts use the dialog height", async ({ page }) => {
   // MolPlot paints on a canvas; record the font each canvas is asked to draw with.
   await page.addInitScript(() => {
     const painted = new WeakMap<HTMLCanvasElement, Set<string>>();
@@ -166,14 +164,6 @@ test("C3.7 C4.3 popped-out charts and sketch boards use the dialog height", asyn
     })
     .toBe(true);
   expect(await shareOfDialogHeight(plot)).toBeGreaterThan(0.7);
-  await chart.getByRole("button", { name: "Close chart" }).click();
-  await page.getByRole("tab", { name: "Edit (3)", exact: true }).click();
-  await page.getByRole("button", { name: "Sketch", exact: true }).click();
-  await page.getByRole("button", { name: "Pop out sketch" }).click();
-  const sketch = page.getByRole("dialog", { name: "2D molecule sketch" });
-  const board = sketch.locator("canvas").first();
-  await expect(board).toBeVisible();
-  expect(await shareOfDialogHeight(board)).toBeGreaterThan(0.65);
 });
 
 test("C4.3 stage command menus stay at the pointer in Edit and Measure", async ({

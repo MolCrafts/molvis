@@ -260,14 +260,8 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
           </>
         )}
         {onToggleSketch && (
-          <Tooltip
-            relationship="label"
-            content={
-              sketchOpen
-                ? "Close the 2D sketch"
-                : "Sketch in 2D beside the 3D structure"
-            }
-          >
+          // A toggle keeps one name; `aria-pressed` says whether it is open.
+          <Tooltip relationship="label" content="2D sketch">
             <ToolbarButton
               aria-label="2D sketch"
               aria-pressed={sketchOpen}

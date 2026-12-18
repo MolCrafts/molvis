@@ -30,10 +30,10 @@ async function nativeControl(
   return element;
 }
 
+/** The 2D sketch, opened beside the 3D structure from the application bar. */
 async function sketch(page: Page) {
-  await page.getByRole("tab", { name: "Edit (3)", exact: true }).click();
   await page
-    .getByRole("button", { name: "Sketch", exact: true })
+    .getByRole("button", { name: "2D sketch", exact: true })
     .press("Enter");
   return page.getByRole("region", { name: "Molecule sketch composer" });
 }
@@ -173,7 +173,7 @@ for (const theme of ["dark", "light"] as const) {
   });
 }
 
-test("C5.2 C5.3 sketch commands and their overflow menu stay accessible in the panel and pop-out", async ({
+test("C5.2 C5.3 sketch commands and their overflow menu stay accessible beside the 3D structure", async ({
   page,
   baseURL,
 }) => {
@@ -190,19 +190,11 @@ test("C5.2 C5.3 sketch commands and their overflow menu stay accessible in the p
     tools.getByRole("menu", { name: "More sketch commands" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  const linked = composer.getByRole("region", { name: "3D structure editor" });
-  await tools.getByLabel("Show 3D structure", { exact: true }).click();
-  await expect(linked.getByRole("heading", { name: "3D" })).toBeVisible();
-  const scene = linked.getByRole("img", { name: "3D molecular structure" });
+  await expect(tools.getByLabel(/^Undo \(.*Z\)$/)).toBeVisible();
+  // The 3D structure stays in view beside the sketch.
+  const scene = page.getByRole("img", { name: "3D molecular structure" });
   await expect(scene).toBeInViewport();
   expect((await scene.boundingBox())?.height).toBeGreaterThan(24);
-  await linked.getByLabel("Close 3D structure", { exact: true }).click();
-  await expect(linked).toBeHidden();
-  await composer.getByRole("button", { name: "Pop out sketch" }).click();
-  await expect(tools.getByLabel(/^Undo \(.*Z\)$/)).toBeVisible();
-  await expect(
-    tools.getByLabel("Export image…", { exact: true }),
-  ).toBeVisible();
 });
 
 test("C2.6 native sketch and stage controls remain operable in forced colors", async ({
@@ -242,9 +234,8 @@ test("C2.5 native controls register once and follow the page theme across notebo
     ).MolvisApp.mount(cell);
   });
   const notebook = page.getByRole("region", { name: "Notebook cell" });
-  await notebook.getByRole("tab", { name: "Edit (3)", exact: true }).click();
   await notebook
-    .getByRole("button", { name: "Sketch", exact: true })
+    .getByRole("button", { name: "2D sketch", exact: true })
     .press("Enter");
   const roots = [
     notebook.getByLabel("Camera view", { exact: true }),

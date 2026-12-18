@@ -474,28 +474,6 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
-test("C5.8 C6.1 the standalone Sketch editor paints both 3D pane icons", async ({
-  page,
-}) => {
-  await openSketchPage(page);
-  const toggle = page.getByLabel("Show 3D structure", { exact: true });
-  const close = page.getByLabel("Close 3D structure", { exact: true });
-  for (const control of [toggle, close]) {
-    const painted = await control.evaluate(async (button) => {
-      const icon = button.querySelector("[aria-hidden='true']");
-      if (!icon) throw new Error("Missing command icon");
-      const mask = getComputedStyle(icon).maskImage;
-      const image = new Image();
-      image.src = mask.slice(4, -1).replace(/^"|"$/g, "");
-      await image.decode();
-      return image.naturalWidth;
-    });
-    expect(painted).toBeGreaterThan(0);
-    await control.click();
-  }
-  await expect(toggle).toBeFocused();
-});
-
 test("Sketch frames 01 and 02 · C4.1 C5.1 the tool options stay above the drawing and bracket edits are applied in its panel", async ({
   page,
 }) => {

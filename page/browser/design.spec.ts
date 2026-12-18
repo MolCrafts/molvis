@@ -38,6 +38,7 @@ test("C4.4 C5.2 C5.3 C8.7 commands stay ordered in one row of the application ba
     /^Screenshot$/,
     /^Reset view$/,
     /^Fullscreen/,
+    /^2D sketch$/,
     /^Open compute panel$/,
     /^Close tools panel$/,
     /^Theme$/,

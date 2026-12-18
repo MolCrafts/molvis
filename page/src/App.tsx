@@ -630,7 +630,11 @@ const App: React.FC<AppProps> = ({
                                     documents={documents}
                                     renderDocument={renderDocument}
                                     onCloseRequest={closeDocument}
+                                    // One document needs no tab strip: the
+                                    // 3D canvas stands alone until a sketch
+                                    // opens beside it.
                                     tabs={
+                                      documents.length > 1 &&
                                       !canvasOnly &&
                                       !isReadonlySurface(opts.surface) &&
                                       !uiHidden

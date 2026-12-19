@@ -119,7 +119,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/molpy-wheel
           key: ${{ steps.molpy.outputs.key }}
-      # Everything but molpy from the lockfile, then the wheel: uv would
+      # Everything but molpy as resolved, then the wheel: uv would
       # otherwise build its editable path source again.
       - name: Install
         run: |

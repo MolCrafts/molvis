@@ -65,15 +65,16 @@ def frontend_session():
     )
     transport.start()
     scene = Stage(name="python-modifier", transport=transport, serve_page=False)
-    ws = connect(transport.connection_url(), max_size=None)
-    ws.send(json.dumps({"type": "hello", "token": transport.token, "session": "s"}))
-    assert json.loads(ws.recv())["type"] == "ready"
-    # A page's first request is the scene's state sync, ahead of any command.
-    assert json.loads(ws.recv())["method"] == "scene.apply_state"
     try:
-        yield scene, ws
+        with connect(transport.connection_url(), max_size=None) as ws:
+            ws.send(
+                json.dumps({"type": "hello", "token": transport.token, "session": "s"})
+            )
+            assert json.loads(ws.recv())["type"] == "ready"
+            # A page's first request is the scene's state sync, ahead of any command.
+            assert json.loads(ws.recv())["method"] == "scene.apply_state"
+            yield scene, ws
     finally:
-        ws.close()
         transport.stop()
         Stage._scene_registry.clear()
 

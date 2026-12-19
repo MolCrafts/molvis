@@ -26,11 +26,11 @@ raises `HeadlessBrowserUnavailable` naming these commands.
 
 ## GPU or software rendering
 
-| `MOLVIS_HEADLESS_GPU` | Behaviour |
-|-----------------------|-----------|
-| `auto` (default) | the GPU when Chromium can reach one, else SwiftShader |
-| `1` | require a GPU: a software renderer raises `HeadlessBrowserUnavailable` naming it |
-| `0` | always SwiftShader (pixel-stable across machines) |
+| `MOLVIS_HEADLESS_GPU` | Behaviour                                                                        |
+| --------------------- | -------------------------------------------------------------------------------- |
+| `auto` (default)      | the GPU when Chromium can reach one, else SwiftShader                            |
+| `1`                   | require a GPU: a software renderer raises `HeadlessBrowserUnavailable` naming it |
+| `0`                   | always SwiftShader (pixel-stable across machines)                                |
 
 On the GPU path molvis launches the full Chromium build in its headless mode
 (`channel="chromium"`); Playwright's headless shell has no GPU process.
@@ -44,11 +44,11 @@ without one keep working on SwiftShader.
 
 ## When molvis goes headless
 
-| Where | `headless` default | Behaviour |
-|-------|--------------------|-----------|
-| `MOLVIS_HEADLESS=1`, or Linux with no `DISPLAY`/`WAYLAND_DISPLAY` | `True` | headless Chromium from the first command |
-| script / REPL with a display | `None` | opens a tab; falls back to headless Chromium only if no page attaches in time |
-| notebook (inline) | `False` | never starts a browser of its own |
+| Where                                                             | `headless` default | Behaviour                                                                     |
+| ----------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------- |
+| `MOLVIS_HEADLESS=1`, or Linux with no `DISPLAY`/`WAYLAND_DISPLAY` | `True`             | headless Chromium from the first command                                      |
+| script / REPL with a display                                      | `None`             | opens a tab; falls back to headless Chromium only if no page attaches in time |
+| notebook (inline)                                                 | `False`            | never starts a browser of its own                                             |
 
 `Stage(headless=True)` / `Sketch(headless=True)` force it anywhere; `False`
 restores the old "wait for a page connected by hand" behaviour. A headless
@@ -80,11 +80,11 @@ molvis stage structure.xyz --output shot.png --width 800 --height 600
 ```
 
 !!! warning "Nullable columns"
-    The wire refuses nullable columns (`validity` masks). molpy frames from
-    SMILES or PDB carry some (`is_aromatic`, `h_count`, `formal_charge`), so
-    `draw_frame` raises `WireError` on them until the caller makes every cell
-    valid (`block.set_validity(key, [True] * block.n_rows)`). The sketch is
-    not affected: it reads molpy structures itself.
+The wire refuses nullable columns (`validity` masks). molpy frames from
+SMILES or PDB carry some (`is_aromatic`, `h_count`, `formal_charge`), so
+`draw_frame` raises `WireError` on them until the caller makes every cell
+valid (`block.set_validity(key, [True] * block.n_rows)`). The sketch is
+not affected: it reads molpy structures itself.
 
 ## 2D: the sketch board
 
@@ -110,22 +110,22 @@ methods are `sketch.*` JSON-RPC requests, answered by
 
 Everything is built on a single RPC method:
 
-| Method | Returns |
-|--------|---------|
+| Method          | Returns                              |
+| --------------- | ------------------------------------ |
 | `snapshot.take` | the current canvas as a PNG data URL |
 
 It captures **whatever is currently on screen**. It takes no frame index and no
 camera pose, which is the fact that shapes every workflow below: to capture
-frame *N* from pose *P*, you must set the pose, seek to *N*, wait for both to
+frame _N_ from pose _P_, you must set the pose, seek to _N_, wait for both to
 land, and only then capture. There is no combined call, and adding one would
 mean the renderer guessing when the scene had settled.
 
 ## From Python
 
 ```python
-from molvis import Molvis
+from molvis import Stage
 
-mv = Molvis()
+mv = Stage()
 mv.draw_frame(frame)
 
 png: bytes = mv.snapshot()          # blocks until the page answers

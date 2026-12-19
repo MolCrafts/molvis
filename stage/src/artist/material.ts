@@ -19,8 +19,7 @@ export const MATERIAL_PRESETS = Object.freeze({
 } satisfies Record<string, MaterialStyle>);
 export type MaterialPresetId = keyof typeof MATERIAL_PRESETS;
 export type MaterialInput =
-  | MaterialStyle
-  | ({ preset: MaterialPresetId } & Partial<MaterialStyle>);
+  MaterialStyle | ({ preset: MaterialPresetId } & Partial<MaterialStyle>);
 
 /** Resolves preset inputs to immutable, validated material values. */
 export class Material implements MaterialStyle {

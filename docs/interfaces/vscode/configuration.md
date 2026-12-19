@@ -63,7 +63,7 @@ Settings:
 
 Each entry is `owner/repo` (the latest GitHub Release), `owner/repo@tag`, or
 an `https://` URL for a locally served build — the same sources the web page
-takes as `?plugins=` and Python as `Molvis(plugins=[…])`. A plugin whose
+takes as `?plugins=` and Python as `Stage(plugins=[…])`. A plugin whose
 manifest `molvis` range excludes this MolVis version is refused, with the
 reason in its Settings row. The list is read when a panel opens or reloads.
 

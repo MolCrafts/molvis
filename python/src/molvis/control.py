@@ -449,38 +449,9 @@ class Camera:
         return self
 
 
-def _png_bytes_from_response(response: Any) -> bytes:
-    """Extract PNG bytes from a ``capture.snapshot`` response.
-
-    The transport's ``BinaryPayloadDecoder`` resolves the ``png_ref``
-    placeholder into a uint8 ndarray. We accept both the decoded ndarray
-    and a raw bytes/bytearray fallback so the helper survives transport
-    variations.
-    """
-    if isinstance(response, dict):
-        ref = response.get("png_ref")
-        if hasattr(ref, "tobytes"):
-            return ref.tobytes()
-        if isinstance(ref, (bytes, bytearray, memoryview)):
-            return bytes(ref)
-        # Some transports (older or fallback) may stuff base64 into a
-        # 'data' field — handle gracefully.
-        data = response.get("data")
-        if isinstance(data, str):
-            import base64
-
-            payload = data.split(",", 1)[1] if "," in data else data
-            return base64.b64decode(payload)
-    if hasattr(response, "tobytes"):
-        return response.tobytes()
-    raise ValueError(
-        f"Unexpected capture.snapshot response shape: {type(response).__name__}"
-    )
-
-
 class ControlMixin:
     """Camera, frame seeking, and snapshot ergonomics for any viewer that
-    exposes :meth:`send_cmd` (Jupyter ``Molvis`` and ``StandaloneMolvis``).
+    exposes :meth:`send_cmd` (Jupyter ``Stage`` and ``StandaloneMolvis``).
     """
 
     @property

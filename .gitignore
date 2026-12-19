@@ -29,6 +29,8 @@ site/
 
 # python
 __pycache__/
+# resolved against the local ../molpy checkout, which differs per machine and from the CI pin
+python/uv.lock
 
 # Logs
 logs

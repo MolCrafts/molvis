@@ -17,6 +17,7 @@ import {
   annotationText,
   type BracketVariant,
   DEFAULT_ANNOTATION_FILL,
+  DEFAULT_ANNOTATION_RADIUS,
   DEFAULT_ANNOTATION_STROKE,
   DEFAULT_BRACKET_LABEL,
   DEFAULT_TEXT_ANNOTATION,
@@ -39,6 +40,7 @@ import {
   DEFAULT_FRAGMENT_ID,
   listFragmentCategories,
 } from "../geometry/fragment_templates";
+import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
 import { depictionInk } from "../style/depiction-tokens";
 import { canvasTheme } from "../style/tokens";
 import {
@@ -119,7 +121,13 @@ const FIGURE_TOOLS = [
   {
     kind: "rectangle",
     name: "Rectangle",
-    preset: { kind: "rectangle", x: 0, y: 0, width: 4, height: 2.5 },
+    preset: {
+      kind: "rectangle",
+      x: 0,
+      y: 0,
+      width: 4 * DEFAULT_BOND_LENGTH,
+      height: 2.5 * DEFAULT_BOND_LENGTH,
+    },
   },
   {
     kind: "ellipse",
@@ -128,8 +136,8 @@ const FIGURE_TOOLS = [
       kind: "ellipse",
       x: 0,
       y: 0,
-      width: 1.4,
-      height: 1.4,
+      width: 1.4 * DEFAULT_BOND_LENGTH,
+      height: 1.4 * DEFAULT_BOND_LENGTH,
     },
   },
   {
@@ -139,8 +147,8 @@ const FIGURE_TOOLS = [
       kind: "bracket",
       x: 0,
       y: 0,
-      width: 2.5,
-      height: 1.6,
+      width: 2.5 * DEFAULT_BOND_LENGTH,
+      height: 1.6 * DEFAULT_BOND_LENGTH,
       variant: "square",
     },
   },
@@ -260,7 +268,7 @@ export class SketchComposer {
       onPaint: () => {
         if (this.zoomLevel)
           this.zoomLevel.textContent = `${Math.round(
-            (this.board.viewport.getScale() / DEFAULT_BOND_SCREEN_PX) * 100,
+            (this.board.viewport.getBondPx() / DEFAULT_BOND_SCREEN_PX) * 100,
           )}%`;
         options.board?.onPaint?.();
       },
@@ -627,7 +635,7 @@ export class SketchComposer {
           this.zoomLevel = document.createElement("output");
           this.zoomLevel.setAttribute("aria-label", "Zoom level");
           this.zoomLevel.textContent = `${Math.round(
-            (this.board.viewport.getScale() / DEFAULT_BOND_SCREEN_PX) * 100,
+            (this.board.viewport.getBondPx() / DEFAULT_BOND_SCREEN_PX) * 100,
           )}%`;
           zoom.append(this.zoomLevel);
         }
@@ -910,7 +918,7 @@ export class SketchComposer {
     if (item?.kind === "rectangle")
       this.figurePresets.set(kind, {
         ...item,
-        radius: id === "sharp" ? 0 : 0.25,
+        radius: id === "sharp" ? 0 : DEFAULT_ANNOTATION_RADIUS,
       });
     else if (item?.kind === "bracket")
       this.figurePresets.set(kind, { ...item, variant: id as BracketVariant });
@@ -1280,7 +1288,7 @@ export class SketchComposer {
     const original = atom.label ?? atom.element;
     const viewport = this.board.viewport;
     const { x, y } = viewport.docToScreen(atom.x, atom.y);
-    const ink = depictionInk(viewport.getScale());
+    const ink = depictionInk(viewport.getBondPx());
     const lineHeight = ink.fontPx * 1.25;
     this.openInlineTextEditor({
       accessibleName: "Atom label",

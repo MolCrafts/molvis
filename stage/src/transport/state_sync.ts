@@ -33,69 +33,67 @@ import { ModifierRegistry } from "../pipeline/modifier_registry";
 import { SESSION_CATEGORY } from "../pipeline/session";
 import { Trajectory } from "../system/trajectory";
 
-/**
- * Identify a serialized pipeline entry as a DataSource.
- * Prefer `category === DATA_SOURCE_CATEGORY` or a known acquisition `kind`.
- */
+/** A serialized pipeline entry is a DataSource by its category. */
 function isDataSourceEntry(e: BackendStateSyncPipelineEntry): boolean {
-  if (e.category === DATA_SOURCE_CATEGORY) return true;
-  if (
-    e.kind === "file" ||
-    e.kind === "memory" ||
-    e.kind === "ssh" ||
-    e.kind === "http" ||
-    e.kind === "trajectory" ||
-    e.kind === "frame"
-  ) {
-    return true;
-  }
-  return false;
+  return e.category === DATA_SOURCE_CATEGORY;
 }
 
 /**
  * Replace the current pipeline with ``state``. Safe to call repeatedly —
  * the existing pipeline is cleared first so there is no merge/append
- * ambiguity.
+ * ambiguity. The Session row stays: it is the connection delivering
+ * ``state``.
  */
 export async function applyBackendState(
   app: MolvisApp,
   state: BackendStateSync,
 ): Promise<void> {
-  // Clear existing pipeline (frames + modifiers) before replay.
-  app.modifierPipeline.clear();
-
   const dsEntries = state.pipeline.filter((e) => isDataSourceEntry(e));
   // A session row is the live socket, not something a snapshot can rebuild.
   const nonDsEntries = state.pipeline.filter(
     (e) => !isDataSourceEntry(e) && e.category !== SESSION_CATEGORY,
   );
 
-  // Replay frames into the FIRST DataSource entry, if any. Subsequent
-  // DS entries are restored as empty MemoryDataSource placeholders so
-  // the pipeline order matches the snapshot — the user re-attaches
-  // their files after restore (the snapshot format intentionally does
-  // not embed N×file payloads).
+  // Replay frames into the primary source, described by the FIRST
+  // DataSource entry when the snapshot has one. A controller that never read
+  // the pipeline back (fire-and-forget set_trajectory) sends frames with no
+  // DataSource row; the frames are the scene all the same. Subsequent DS
+  // entries are restored as empty MemoryDataSource placeholders so the
+  // pipeline order matches the snapshot — the user re-attaches their files
+  // after restore (the snapshot format intentionally does not embed N×file
+  // payloads).
   const idMap = new Map<string, string>();
-  if (dsEntries.length > 0 && state.frames.length > 0) {
+  const primary = dsEntries[0];
+  if (state.frames.length > 0) {
+    // setTrajectory points System at the incoming frames before it frees the
+    // old ones (a UI read of system.frame in between must not hit a freed
+    // Frame) and keeps the Session row, the socket delivering this state.
     await app.setTrajectory(new Trajectory(state.frames, state.boxes), {
-      sourceType: dsEntries[0].source_type ?? "backend",
-      filename: dsEntries[0].filename ?? "backend-sync",
+      sourceType: primary?.source_type ?? "backend",
+      filename: primary?.filename ?? "backend-sync",
     });
 
-    // setTrajectory auto-attaches default Draws; the snapshot's non-DS list
-    // is authoritative (order, enabled flags, ownership). Strip auto-attach
-    // residue before replaying so we do not double-stack Particles/Bonds.
-    for (const m of [...app.modifierPipeline.modifiers()]) {
-      app.modifierPipeline.removeEntry(m.id);
+    // setTrajectory auto-attaches default Draws. A snapshot that lists its
+    // own modifiers is authoritative (order, enabled flags, ownership): strip
+    // the auto-attach residue so the replay does not double-stack
+    // Particles/Bonds. One that lists none keeps them, or nothing is drawn.
+    if (nonDsEntries.length > 0) {
+      for (const m of [...app.modifierPipeline.modifiers()]) {
+        app.modifierPipeline.removeEntry(m.id);
+      }
     }
 
     const head = app.modifierPipeline.sources()[0];
-    if (head) {
-      idMap.set(dsEntries[0].id, head.id);
-      if (dsEntries[0].contributed_blocks) {
-        head.contributedBlocks = [...dsEntries[0].contributed_blocks];
+    if (head && primary) {
+      idMap.set(primary.id, head.id);
+      if (primary.contributed_blocks) {
+        head.contributedBlocks = [...primary.contributed_blocks];
       }
     }
+  } else {
+    // Same order, no incoming frames: System lets go first.
+    app.system.resetToEmpty();
+    app.modifierPipeline.clear({ keepSession: true });
   }
 
   // Append placeholder MemoryDataSources for the remaining DS entries.

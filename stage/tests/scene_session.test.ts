@@ -2,13 +2,20 @@ import { CommandManager } from "@molcrafts/molvis-core/command";
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "./setup_wasm";
+import type { MolvisApp } from "../src/app";
 import { AtomSource, BondSource } from "../src/entity_source";
-import { FileDataSource } from "../src/pipeline/data_source";
+import type { BackendStateSync } from "../src/events";
+import {
+  DATA_SOURCE_CATEGORY,
+  FileDataSource,
+} from "../src/pipeline/data_source";
 import { MeshOverlayModifier } from "../src/pipeline/mesh_overlay";
 import { ModifierPipeline } from "../src/pipeline/pipeline";
+import { Session } from "../src/pipeline/session";
 import { SceneSession, type SceneSessionHost } from "../src/scene_session";
 import { System } from "../src/system";
 import { Trajectory } from "../src/system/trajectory";
+import { applyBackendState } from "../src/transport/state_sync";
 
 /** Host stub: enough for replaceScene without Babylon / artist. */
 function hostStub(): {
@@ -342,5 +349,133 @@ describe("SceneSession.commitScene", () => {
 
     expect(history.canUndo()).toBe(false);
     expect(history.canRedo()).toBe(false);
+  });
+});
+
+/**
+ * A page that already shows a structure and is connected to a controller —
+ * the state in which the controller's scene is applied over the local one.
+ */
+async function connectedSceneWithStructure(): Promise<{
+  app: MolvisApp;
+  scene: SceneSession;
+  system: System;
+  pipeline: ModifierPipeline;
+  disconnects: () => number;
+}> {
+  const { host, system, pipeline } = hostStub();
+  const scene = new SceneSession(host);
+  await scene.replaceScene(new Trajectory([oneOxygenFrame()]), {
+    sourceType: "file",
+    filename: "local.pdb",
+  });
+  let disconnected = 0;
+  pipeline.setSession(
+    new Session("session", "ws://controller", () => disconnected++),
+  );
+  const app = {
+    modifierPipeline: pipeline,
+    system,
+    setTrajectory: (
+      t: Trajectory,
+      meta: Parameters<SceneSession["replaceScene"]>[1],
+    ) => scene.replaceScene(t, meta),
+    addDataSource: (ds: Parameters<SceneSession["addDataSource"]>[0]) =>
+      scene.addDataSource(ds),
+    applyPipeline: async () => null,
+    world: { fit() {} },
+  } as unknown as MolvisApp;
+  return { app, scene, system, pipeline, disconnects: () => disconnected };
+}
+
+function controllerState(withFrames: boolean): BackendStateSync {
+  return {
+    pipeline: [
+      {
+        id: "controller-ds",
+        name: "File Loader",
+        category: DATA_SOURCE_CATEGORY,
+        capabilities: [],
+        enabled: true,
+        selection_scope_id: null,
+        source_owner_id: null,
+        kind: "file",
+      },
+    ],
+    frames: withFrames ? [oneOxygenFrame()] : [],
+    boxes: withFrames ? [undefined] : [],
+  };
+}
+
+describe("applyBackendState over a loaded scene", () => {
+  for (const withFrames of [true, false]) {
+    const label = withFrames ? "with frames" : "without frames";
+
+    it(`never leaves system.frame pointing at a freed Frame (${label})`, async () => {
+      // The page re-renders while the apply is in flight and reads
+      // system.frame (command availability in the header). Freeing the
+      // pipeline's frames before System lets go of them crashed the whole
+      // workbench with "null pointer passed to rust".
+      const { app, system } = await connectedSceneWithStructure();
+
+      const applying = applyBackendState(app, controllerState(withFrames));
+      const readDuringApply = () => system.frame.has("atoms");
+      expect(readDuringApply).not.toThrow();
+      await applying;
+      expect(readDuringApply).not.toThrow();
+    });
+
+    it(`keeps the controller connection (${label})`, async () => {
+      // The Session row is the socket that delivered the state; removing it
+      // disconnects the controller mid-apply.
+      const { app, pipeline, disconnects } =
+        await connectedSceneWithStructure();
+
+      await applyBackendState(app, controllerState(withFrames));
+
+      expect(pipeline.session()?.address).toBe("ws://controller");
+      expect(disconnects()).toBe(0);
+    });
+  }
+
+  it("installs frames sent without a DataSource row, with their draws", async () => {
+    // A controller that pushed with fire-and-forget set_trajectory never read
+    // the pipeline back: its snapshot is frames and an empty pipeline. The
+    // frames are still the scene; dropping them left an empty pipeline.
+    const { app, system, pipeline } = await connectedSceneWithStructure();
+
+    await applyBackendState(app, {
+      pipeline: [],
+      frames: [oneOxygenFrame()],
+      boxes: [undefined],
+    });
+
+    expect(pipeline.sources()).toHaveLength(1);
+    expect(pipeline.getEntries().map((m) => m.name)).toContain("Particles");
+    expect(system.frame.get("atoms").nRows).toBe(1);
+  });
+
+  it("shows the controller's structure afterwards", async () => {
+    const { app, system } = await connectedSceneWithStructure();
+
+    await applyBackendState(app, controllerState(true));
+
+    expect(system.frame.get("atoms").nRows).toBe(1);
+  });
+});
+
+describe("emptying a connected scene", () => {
+  it("keeps the controller connected when its last source is removed", async () => {
+    // Removing the last source empties the scene; the Session row is the
+    // controller's socket, and removing it would disconnect the controller.
+    const { scene, pipeline, disconnects } =
+      await connectedSceneWithStructure();
+    const [source] = pipeline.sources();
+
+    await scene.removeDataSource(source.id);
+
+    expect(pipeline.sources()).toHaveLength(0);
+    expect(pipeline.session()?.address).toBe("ws://controller");
+    expect(disconnects()).toBe(0);
   });
 });

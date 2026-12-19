@@ -12,7 +12,7 @@ from ..events import _selection_from_payload
 from ..wire import decode_frame
 
 if TYPE_CHECKING:
-    from ..scene import Molvis
+    from ..scene import Stage
 
 logger = logging.getLogger("molvis")
 
@@ -20,9 +20,9 @@ __all__ = ["SelectionCommandsMixin"]
 
 
 class SelectionCommandsMixin:
-    """Selection queries for :class:`~molvis.scene.Molvis`."""
+    """Selection queries for :class:`~molvis.scene.Stage`."""
 
-    def get_selected(self: Molvis, timeout: float = 5.0) -> mp.Frame:
+    def get_selected(self: Stage, timeout: float = 5.0) -> mp.Frame:
         """Return the current selection as a :class:`molpy.Frame`.
 
         A real subset of the displayed frame: every column the atoms and bonds
@@ -55,11 +55,11 @@ class SelectionCommandsMixin:
             raise ValueError(f"Unexpected response from selection.get: {data!r}")
         return decode_frame(data["frame"])
 
-    def select_atom_by_id(self: Molvis, atom_ids: int | list[int]) -> Molvis:
+    def select_atom_by_id(self: Stage, atom_ids: int | list[int]) -> Stage:
         """Select atoms by 0-based row index into the atoms block.
 
         Blocks until the frontend has applied the selection and written it
-        into the active manual region. :attr:`~molvis.scene.Molvis.selection`
+        into the active manual region. :attr:`~molvis.scene.Stage.selection`
         matches that set when this returns.
 
         Raises:

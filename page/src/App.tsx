@@ -12,6 +12,7 @@ import {
   PanelLeftRegular,
 } from "@fluentui/react-icons";
 import type { Molvis } from "@molcrafts/molvis-stage";
+import { Workspace, type WorkspaceDocument } from "@molcrafts/ui/workspace";
 import type React from "react";
 import type { ReactNode } from "react";
 import {
@@ -38,6 +39,7 @@ import {
   PreviewNotice,
 } from "@/components/viewer/PreviewHeader";
 import { ResetMolvisDialog } from "@/components/viewer/ResetMolvisDialog";
+import { SketchDocument } from "@/components/viewer/SketchDocument";
 import {
   ModeRail,
   StructureInspector,
@@ -231,6 +233,20 @@ export interface AppProps {
  * 3D canvas is rendered (useful for embeds that supply their own UI).
  */
 
+/** The 3D canvas: the workbench's main document, which cannot be closed. */
+const STRUCTURE_DOCUMENT: WorkspaceDocument = {
+  id: "structure",
+  title: "3D structure",
+  closable: false,
+};
+
+/** The 2D sketch, kept in step with the 3D scene, opened to its left. */
+const SKETCH_DOCUMENT: WorkspaceDocument = {
+  id: "sketch",
+  title: "2D sketch",
+  opensBeside: { reference: STRUCTURE_DOCUMENT.id, side: "left" },
+};
+
 const App: React.FC<AppProps> = ({
   onAppChange,
   onSurfaceChange,
@@ -327,6 +343,7 @@ const App: React.FC<AppProps> = ({
   // leaving only the 3D canvas. The canvas panel stays mounted so the engine
   // is never torn down; exit via the floating button or Esc.
   const [uiHidden, setUiHidden] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(false);
   const bottomVisible = bottom.open && !uiHidden && !canvasOnly;
   const { defaultLayout: bottomLayout, onLayoutChanged: saveBottomLayout } =
     useDefaultLayout({
@@ -426,6 +443,69 @@ const App: React.FC<AppProps> = ({
     }
   };
 
+  // The 3D canvas and the overlays drawn over it: the workbench's main
+  // document, which stays mounted whatever surface or tab is shown.
+  const structureView = (
+    <>
+      {canvas ?? (
+        <MolvisWrapper
+          key={viewerGeneration}
+          openFile={openFile}
+          linkOpen={linkOpen}
+          onLinkOpenChange={setLinkOpen}
+          onMount={setApp}
+          onDropUris={onDropUris}
+        />
+      )}
+      {isReadonlySurface(opts.surface) && (
+        <PreviewNotice
+          app={app}
+          openWorkbench={() => onSurfaceChange?.("full")}
+        />
+      )}
+      {uiHidden && <CameraTrajectoryOverlay app={app} />}
+      {uiHidden && (
+        <Tooltip relationship="label" content="Exit fullscreen">
+          <Button
+            className={styles.overlay}
+            aria-label="Exit fullscreen"
+            icon={<FullScreenMinimizeRegular />}
+            onClick={() => setUiHidden(false)}
+          />
+        </Tooltip>
+      )}
+      {/*
+                          Canvas surface has no chrome to click, so this is the
+                          only way back. Reporting-only: the host owns the bit
+                          and writes it back through `setOpts`. Without a
+                          handler there is nothing to ask, so nothing renders.
+                        */}
+      {canvasOnly && !uiHidden && onSurfaceChange && (
+        <Tooltip relationship="label" content="Show controls">
+          <Button
+            className={styles.overlay}
+            aria-label="Show controls"
+            icon={<PanelLeftRegular />}
+            onClick={() => onSurfaceChange("full")}
+          />
+        </Tooltip>
+      )}
+      {showStatusOverlay && (
+        <div className={styles.hud}>
+          <ViewerStatusOverlay app={app} />
+        </div>
+      )}
+    </>
+  );
+  const documents = sketchOpen
+    ? [STRUCTURE_DOCUMENT, SKETCH_DOCUMENT]
+    : [STRUCTURE_DOCUMENT];
+  const renderDocument = (id: string): ReactNode =>
+    id === SKETCH_DOCUMENT.id ? <SketchDocument app={app} /> : structureView;
+  const closeDocument = (id: string) => {
+    if (id === SKETCH_DOCUMENT.id) setSketchOpen(false);
+  };
+
   return (
     <ErrorBoundary>
       <BackendConnectionProvider
@@ -467,6 +547,8 @@ const App: React.FC<AppProps> = ({
                         onReset: () => setResetOpen(true),
                       }}
                       hasStructure={hasStructure}
+                      sketchOpen={sketchOpen}
+                      onToggleSketch={() => setSketchOpen((open) => !open)}
                       onOpenFile={() => openFile.current?.()}
                       onOpenLink={() => setLinkOpen(true)}
                       bottomOpen={bottom.open}
@@ -543,68 +625,21 @@ const App: React.FC<AppProps> = ({
                             <Panel key="canvas" id="canvas" minSize={0}>
                               <div className={styles.canvasColumn}>
                                 <div className={styles.canvas}>
-                                  {canvas ?? (
-                                    <MolvisWrapper
-                                      key={viewerGeneration}
-                                      openFile={openFile}
-                                      linkOpen={linkOpen}
-                                      onLinkOpenChange={setLinkOpen}
-                                      onMount={setApp}
-                                      onDropUris={onDropUris}
-                                    />
-                                  )}
-                                  {isReadonlySurface(opts.surface) && (
-                                    <PreviewNotice
-                                      app={app}
-                                      openWorkbench={() =>
-                                        onSurfaceChange?.("full")
-                                      }
-                                    />
-                                  )}
-                                  {uiHidden && (
-                                    <CameraTrajectoryOverlay app={app} />
-                                  )}
-                                  {uiHidden && (
-                                    <Tooltip
-                                      relationship="label"
-                                      content="Exit fullscreen"
-                                    >
-                                      <Button
-                                        className={styles.overlay}
-                                        aria-label="Exit fullscreen"
-                                        icon={<FullScreenMinimizeRegular />}
-                                        onClick={() => setUiHidden(false)}
-                                      />
-                                    </Tooltip>
-                                  )}
-                                  {/*
-                          Canvas surface has no chrome to click, so this is the
-                          only way back. Reporting-only: the host owns the bit
-                          and writes it back through `setOpts`. Without a
-                          handler there is nothing to ask, so nothing renders.
-                        */}
-                                  {canvasOnly &&
-                                    !uiHidden &&
-                                    onSurfaceChange && (
-                                      <Tooltip
-                                        relationship="label"
-                                        content="Show controls"
-                                      >
-                                        <Button
-                                          className={styles.overlay}
-                                          aria-label="Show controls"
-                                          icon={<PanelLeftRegular />}
-                                          onClick={() =>
-                                            onSurfaceChange("full")
-                                          }
-                                        />
-                                      </Tooltip>
-                                    )}
-                                  {showStatusOverlay && (
-                                    <div className={styles.hud}>
-                                      <ViewerStatusOverlay app={app} />
-                                    </div>
-                                  )}
+                                  <Workspace
+                                    aria-label="Documents"
+                                    documents={documents}
+                                    renderDocument={renderDocument}
+                                    onCloseRequest={closeDocument}
+                                    // One document needs no tab strip: the
+                                    // 3D canvas stands alone until a sketch
+                                    // opens beside it.
+                                    tabs={
+                                      documents.length > 1 &&
+                                      !canvasOnly &&
+                                      !isReadonlySurface(opts.surface) &&
+                                      !uiHidden
+                                    }
+                                  />
                                 </div>
                                 {showTimeline && !uiHidden && (
                                   <div className={styles.timeline}>

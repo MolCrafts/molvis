@@ -9,11 +9,11 @@ widget for every cell.
 ```python
 import molvis as mv
 
-scene = mv.Molvis(name="lesson", width=760, height=520)
+scene = mv.Stage(name="lesson", width=760, height=520)
 scene
 ```
 
-Keep the scene name stable. Constructing `Molvis(name="lesson")` again returns
+Keep the scene name stable. Constructing `Stage(name="lesson")` again returns
 the registered instance, which prevents accidental duplicate transports.
 
 ## Send data in a later cell
@@ -40,7 +40,7 @@ needs another live view of the same named session.
 ## Canvas-only output
 
 ```python
-preview = mv.Molvis(
+preview = mv.Stage(
     name="figure",
     gui=False,
     width=640,
@@ -56,7 +56,7 @@ pipeline, representation, and event channel remain available.
 
 ```python
 scene.close()
-mv.Molvis.close_all()
+mv.Stage.close_all()
 ```
 
 Closing stops the transport, removes the registry entry, and releases the

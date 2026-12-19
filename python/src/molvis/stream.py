@@ -12,7 +12,7 @@ from ``molrs::stream::Publisher``.
 
 :class:`FrameStream` joins the two::
 
-    producer ──► molrs Publisher ──ws://──► FrameStream ──► Molvis.append_frame ──► browser
+    producer ──► molrs Publisher ──ws://──► FrameStream ──► Stage.append_frame ──► browser
 
 The browser therefore keeps exactly one protocol and one auth story, and the
 producer keeps a socket it can bind anywhere — including a machine the browser
@@ -43,7 +43,7 @@ producer's own send buffer uses.
 the ``append_frame`` call and no longer: it belongs to the worker thread, so
 whatever still holds it when the main thread's garbage collector gets to it
 raises during collection instead of being freed.
-:meth:`~molvis.scene.Molvis.append_frame` respects this — it serializes into
+:meth:`~molvis.scene.Stage.append_frame` respects this — it serializes into
 the outbound WebSocket message and keeps nothing. Code that needs a streamed
 frame's data must copy what it wants (``np.array(frame["atoms"]["x"])``)
 inside the call. For the same reason nothing here stores an exception object:
@@ -73,7 +73,7 @@ Example
 
     import molvis
 
-    viewer = molvis.Molvis()
+    viewer = molvis.Stage()
     with molvis.FrameStream(viewer, "ws://localhost:8765") as stream:
         stream.wait_for_frames(10)          # or just leave it running
         stream.send_command(molrs.stream.ControlCommand.pause())
@@ -90,7 +90,7 @@ from typing import TYPE_CHECKING, Any, Self
 from molpy.io import read_wire_frame
 
 if TYPE_CHECKING:
-    from .scene import Molvis
+    from .scene import Stage
 
 logger = logging.getLogger("molvis")
 
@@ -117,7 +117,7 @@ class FrameStream:
     :meth:`start` (or ``with``).
 
     Args:
-        viewer: The :class:`~molvis.scene.Molvis` to append into.
+        viewer: The :class:`~molvis.scene.Stage` to append into.
         url: The producer's WebSocket URL, e.g. ``"ws://localhost:8765"``.
         format: Wire encoding the producer writes. Must match its
             ``ServerConfig.format`` — a mismatch is a decode error per frame,
@@ -139,7 +139,7 @@ class FrameStream:
 
     def __init__(
         self,
-        viewer: Molvis,
+        viewer: Stage,
         url: str,
         *,
         format: str = "msgpack",

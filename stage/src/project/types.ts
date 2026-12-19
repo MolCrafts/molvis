@@ -80,11 +80,6 @@ export interface ProjectPipelineEntry {
    * does not break a file.
    */
   type: string;
-  /**
-   * Version of the saved {@link params}' schema (`schemaVersion`); older
-   * records are upgraded by the modifier's migrations. Absent: 1.
-   */
-  version?: number;
   /** Display name when saved — for messages about a type that is missing. */
   name?: string;
   enabled: boolean;

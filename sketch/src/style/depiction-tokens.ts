@@ -19,6 +19,8 @@
  * or the exporter.
  */
 
+import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
+
 export const DEPICTION_TOKENS = {
   /** em ÷ on-screen bond length. ACS 10 pt / 14.4 pt. */
   fontSizeRatio: 10 / 14.4,
@@ -280,15 +282,15 @@ export function labelInset(
   return Number.isFinite(t) && t > 0 ? t : mask.clearPx;
 }
 
-/** Document units a port marker extends past its atom. */
+/** Document units (Å) a port marker extends past its atom. */
 export function portReachDoc(): number {
   const t = DEPICTION_TOKENS;
-  return (
+  const bondRatio =
     Math.max(t.portPlainRadiusRatio, t.portLabeledRadiusEm * t.fontSizeRatio) +
     t.portStubRatio +
     t.portTextGapRatio +
-    t.portFontEm * t.fontSizeRatio * 0.9
-  );
+    t.portFontEm * t.fontSizeRatio * 0.9;
+  return bondRatio * DEFAULT_BOND_LENGTH;
 }
 
 export interface MarkPoint {

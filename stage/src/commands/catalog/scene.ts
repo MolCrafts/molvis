@@ -1,6 +1,5 @@
 import { Vector3 } from "@babylonjs/core";
 import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
-import { frameHasStructure } from "../../analysis/requirements";
 import type { MolvisApp } from "../../app";
 import type { BackendStateSyncPipelineEntry } from "../../events";
 import { loadMeshOverlay } from "../../io";
@@ -150,7 +149,7 @@ function stateEntry(
   return {
     id,
     name,
-    category: (entry.category as string | null) ?? undefined,
+    category: entry.category as string,
     capabilities: entry.capabilities as string[],
     enabled: entry.enabled as boolean,
     selection_scope_id: entry.selection_scope_id as string | null,
@@ -185,7 +184,12 @@ const STATE_ENTRY: ParamSpec = {
   fields: {
     id: { kind: "string", label: "Id", default: "", required: true },
     name: { kind: "string", label: "Name", default: "", required: true },
-    category: nullableString("Category"),
+    category: {
+      kind: "string",
+      label: "Category",
+      default: "",
+      required: true,
+    },
     capabilities: stringList("Capabilities", "Modifier capability names"),
     enabled: { kind: "boolean", label: "Enabled", default: true },
     selection_scope_id: nullableString("Selection scope"),
@@ -340,7 +344,9 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
     params: {},
     shortcut: "Mod+S",
     palette: true,
-    available: (app) => frameHasStructure(app.system.frame),
+    // The working tree is what gets saved: a draw_frame stamp has atoms on
+    // the canvas while system.frame is still empty.
+    available: (app) => app.world.sceneIndex.atomCount > 0,
     run: async (app) => {
       await app.commitScene();
       return { success: true };

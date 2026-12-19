@@ -1,8 +1,4 @@
-import {
-  type DatasetExploration,
-  frameHasStructure,
-  type Molvis,
-} from "@molcrafts/molvis-stage";
+import type { DatasetExploration, Molvis } from "@molcrafts/molvis-stage";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useState } from "react";
 import { TrajectoryExtent } from "@/lib/trajectory-extent";
@@ -38,10 +34,15 @@ export function useMolvisUiState(app: Molvis | null): {
       return;
     }
 
-    setHasStructure(frameHasStructure(app.system.frame));
-    const offFrame = app.events.on("frame-rendered", ({ frame }) =>
-      setHasStructure(frameHasStructure(frame)),
-    );
+    // Atoms on the canvas, whichever path drew them: a pipeline render
+    // (frame-rendered) or an edit to the working tree such as a draw_frame
+    // stamp or its undo (history-change). Screenshot, Reset view and Save
+    // act on what is drawn, not on the pipeline frame alone.
+    const syncHasStructure = () =>
+      setHasStructure(app.world.sceneIndex.atomCount > 0);
+    syncHasStructure();
+    const offFrame = app.events.on("frame-rendered", syncHasStructure);
+    const offHistory = app.events.on("history-change", syncHasStructure);
     if (app.mode) {
       setCurrentMode(app.mode.name);
     }
@@ -89,6 +90,7 @@ export function useMolvisUiState(app: Molvis | null): {
 
     return () => {
       offFrame();
+      offHistory();
       offMode();
       offTraj();
       offLen();

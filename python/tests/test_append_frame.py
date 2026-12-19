@@ -1,4 +1,4 @@
-"""Unit tests for ``Molvis.append_frame`` — the streaming ingress.
+"""Unit tests for ``Stage.append_frame`` — the streaming ingress.
 
 ``send_cmd`` is stubbed; the router side is covered by the stage suite. What
 matters here is the payload shape, the defaults a producer relies on, and the
@@ -12,16 +12,16 @@ from typing import Any
 import molpy as mp
 import numpy as np
 import pytest
-from molvis import Molvis
+from molvis import Stage
 from molvis.commands.registry import COMMANDS
 from molvis.wire import BUFFER_REF_MARKER
 
 
 @pytest.fixture(autouse=True)
 def _reset_registry():
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
 def _frame(offset: float = 0.0) -> mp.Frame:
@@ -37,7 +37,7 @@ def _frame(offset: float = 0.0) -> mp.Frame:
     )
 
 
-def _wire_send_cmd(scene: Molvis) -> list[dict[str, Any]]:
+def _wire_send_cmd(scene: Stage) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
     def stub(method, params, buffers=None, wait_for_response=False, timeout=10.0):
@@ -62,7 +62,7 @@ def test_append_frame_is_in_the_catalog() -> None:
 def test_sends_one_frame_not_a_trajectory() -> None:
     # The whole point: streaming through set_trajectory resends the run so far
     # on every step.
-    scene = Molvis(name="append-one")
+    scene = Stage(name="append-one")
     calls = _wire_send_cmd(scene)
 
     scene.append_frame(_frame())
@@ -74,7 +74,7 @@ def test_sends_one_frame_not_a_trajectory() -> None:
 
 
 def test_columns_travel_as_binary_buffers() -> None:
-    scene = Molvis(name="append-buffers")
+    scene = Stage(name="append-buffers")
     calls = _wire_send_cmd(scene)
 
     scene.append_frame(_frame())
@@ -86,7 +86,7 @@ def test_columns_travel_as_binary_buffers() -> None:
 
 
 def test_follows_the_tail_by_default() -> None:
-    scene = Molvis(name="append-follow")
+    scene = Stage(name="append-follow")
     calls = _wire_send_cmd(scene)
 
     scene.append_frame(_frame())
@@ -95,7 +95,7 @@ def test_follows_the_tail_by_default() -> None:
 
 
 def test_follow_false_is_forwarded() -> None:
-    scene = Molvis(name="append-nofollow")
+    scene = Stage(name="append-nofollow")
     calls = _wire_send_cmd(scene)
 
     scene.append_frame(_frame(), follow=False)
@@ -105,7 +105,7 @@ def test_follow_false_is_forwarded() -> None:
 
 def test_does_not_wait_for_a_response_by_default() -> None:
     # A producer at 100 Hz cannot pay a browser round trip per step.
-    scene = Molvis(name="append-nowait")
+    scene = Stage(name="append-nowait")
     calls = _wire_send_cmd(scene)
 
     scene.append_frame(_frame())
@@ -114,7 +114,7 @@ def test_does_not_wait_for_a_response_by_default() -> None:
 
 
 def test_wait_for_response_is_opt_in() -> None:
-    scene = Molvis(name="append-wait")
+    scene = Stage(name="append-wait")
     calls = _wire_send_cmd(scene)
 
     scene.append_frame(_frame(), wait_for_response=True)
@@ -123,7 +123,7 @@ def test_wait_for_response_is_opt_in() -> None:
 
 
 def test_returns_self_for_chaining() -> None:
-    scene = Molvis(name="append-chain")
+    scene = Stage(name="append-chain")
     _wire_send_cmd(scene)
 
     assert scene.append_frame(_frame()) is scene
@@ -132,7 +132,7 @@ def test_returns_self_for_chaining() -> None:
 def test_accepts_the_same_structures_set_trajectory_does() -> None:
     # `frame_arg` coercion, not a Frame-only path: whatever `set_trajectory`
     # takes per element, `append_frame` takes one of.
-    scene = Molvis(name="append-coerce")
+    scene = Stage(name="append-coerce")
     calls = _wire_send_cmd(scene)
 
     graph = mp.Atomistic()
@@ -151,7 +151,7 @@ class TestReconnectMirror:
     def test_streaming_does_not_grow_the_mirror(self) -> None:
         # Mirroring a live run would hold every frame in Python memory and
         # re-serialize all of them on each page reload.
-        scene = Molvis(name="mirror-nogrow")
+        scene = Stage(name="mirror-nogrow")
         _wire_send_cmd(scene)
 
         for _ in range(1000):
@@ -162,7 +162,7 @@ class TestReconnectMirror:
     def test_streaming_does_not_disturb_a_mirrored_trajectory(self) -> None:
         # A scene loaded with set_trajectory and then streamed into still
         # re-syncs the loaded trajectory.
-        scene = Molvis(name="mirror-keep")
+        scene = Stage(name="mirror-keep")
         _wire_send_cmd(scene)
 
         scene.set_trajectory([_frame(), _frame()])
@@ -171,7 +171,7 @@ class TestReconnectMirror:
         assert len(scene._mirror_trajectory or []) == 2
 
     def test_state_sync_snapshot_still_builds_after_streaming(self) -> None:
-        scene = Molvis(name="mirror-payload")
+        scene = Stage(name="mirror-payload")
         _wire_send_cmd(scene)
         scene.set_trajectory([_frame()])
         scene.append_frame(_frame())

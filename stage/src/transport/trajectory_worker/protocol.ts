@@ -98,14 +98,10 @@ export interface MrecZipSourceHandle {
 }
 
 export type MrecSourceHandle =
-  | MrecFilesSourceHandle
-  | MrecFileTreeSourceHandle
-  | MrecZipSourceHandle;
+  MrecFilesSourceHandle | MrecFileTreeSourceHandle | MrecZipSourceHandle;
 
 export type SourceHandle =
-  | BlobSourceHandle
-  | OpfsSourceHandle
-  | MrecSourceHandle;
+  BlobSourceHandle | OpfsSourceHandle | MrecSourceHandle;
 
 /** Whether a source handle is one of the mrec store shapes. */
 export function isMrecSourceHandle(

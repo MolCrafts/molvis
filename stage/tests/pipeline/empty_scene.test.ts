@@ -4,8 +4,6 @@ import "../setup_wasm";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import {
   bootstrapEmptyPipeline,
-  createEmptyPrimaryDataSource,
-  EMPTY_SCENE_FILENAME,
   ensurePrimaryDataSource,
   primaryDataSource,
 } from "../../src/pipeline/empty_scene";
@@ -15,16 +13,6 @@ import { Trajectory } from "../../src/system/trajectory";
 import { makeFrame } from "../fixtures/dcd";
 
 describe("empty pipeline bootstrap", () => {
-  it("createEmptyPrimaryDataSource is a length-1 empty memory source", () => {
-    const ds = createEmptyPrimaryDataSource();
-    expect(ds).toBeInstanceOf(MemoryDataSource);
-    expect(ds.sourceType).toBe("empty");
-    expect(ds.filename).toBe(EMPTY_SCENE_FILENAME);
-    expect(ds.frameCount).toBe(1);
-    expect(ds.frame.has("atoms")).toBe(false);
-    ds.dispose();
-  });
-
   it("bootstrapEmptyPipeline clears sources and leaves no primary", () => {
     const system = new System();
     const pipeline = new ModifierPipeline();

@@ -17,7 +17,7 @@ const watching = process.argv.includes("--watch");
 export default defineConfig({
   lib: [
     {
-      // The unbundled modules (`./element`, `./editor`): what the workbench
+      // The unbundled modules (`./element`, `./link`): what the workbench
       // imports, and all `npm run dev` watches (`--lib modules`).
       id: "modules",
       format: "esm",
@@ -25,22 +25,14 @@ export default defineConfig({
       dts: !watching,
       source: {
         entry: {
-          index:
-            "./src/{element,preview,python/{sketch_editor,sketch_stage_link,stage_companion}}.ts",
+          index: "./src/{element,preview,link/*}.ts",
         },
         tsconfigPath: "./tsconfig.json",
       },
       output: {
         target: "web",
         cleanDistPath: !watching,
-        copy: [
-          {
-            from: "./src/python/sketch_editor.css",
-            to: "python/sketch_editor.css",
-          },
-        ],
         externals: [
-          "./sketch_editor.css?raw",
           "@molcrafts/molvis-sketch",
           "@molcrafts/molvis-stage",
           "@molcrafts/molvis-core",
@@ -53,7 +45,6 @@ export default defineConfig({
       format: "esm",
       bundle: true,
       plugins: [nativeIconAssets],
-      autoExternal: false,
       dts: false,
       source: {
         entry: { main: "./src/element_entry.ts" },
@@ -62,6 +53,7 @@ export default defineConfig({
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
       },
       output: {
+        autoExternal: false,
         target: "web",
         cleanDistPath: false,
         // A direct module-script consumer supplies the optional Stage peer in its import map.
@@ -96,7 +88,6 @@ export default defineConfig({
       format: "esm",
       bundle: true,
       plugins: [nativeIconAssets],
-      autoExternal: false,
       dts: false,
       source: {
         entry: { "sketch-page": "./src/python/page_entry.ts" },
@@ -104,6 +95,7 @@ export default defineConfig({
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
       },
       output: {
+        autoExternal: false,
         target: "web",
         cleanDistPath: !watching,
         minify: true,

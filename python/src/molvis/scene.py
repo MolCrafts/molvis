@@ -1,25 +1,25 @@
 """
-:class:`Molvis` is the one user-facing viewer class.
+:class:`Stage` is the one user-facing viewer class.
 
-A :class:`Molvis` instance owns a :class:`~molvis.transport.Transport`
+A :class:`Stage` instance owns a :class:`~molvis.transport.Transport`
 and drives the shared frontend (page bundle) over JSON-RPC 2.0 + binary
 buffers. The same class works from every Python host context, detected
 automatically via :mod:`molvis.runtime`:
 
 * **Plain script / Python REPL / IPython terminal**
-  (:attr:`~molvis.runtime.DisplaySurface.BROWSER`) — ``mv.Molvis()``
+  (:attr:`~molvis.runtime.DisplaySurface.BROWSER`) — ``mv.Stage()``
   starts a local WebSocket server, opens the page in the default
   browser, and returns. Commands block on the handshake the first time
   they fire.
 * **Jupyter notebook / JupyterLab / Colab / VSCode notebook**
   (:attr:`~molvis.runtime.DisplaySurface.INLINE`) —
-  ``scene = mv.Molvis(); scene`` displays the page inline in the cell
+  ``scene = mv.Stage(); scene`` displays the page inline in the cell
   output by loading the page bundle's hashed ``<script>`` tags into
   ``document.head`` and calling ``window.MolvisApp.mount(cell_div,
   opts)`` against a fresh Shadow DOM root. Subsequent chained calls
   like ``scene.mark_atom(0)`` update the *already-mounted* viewer over
   the WebSocket and print a lightweight status line in the cell —
-  nothing is re-mounted. Call :meth:`Molvis.show` to force a fresh
+  nothing is re-mounted. Call :meth:`Stage.show` to force a fresh
   in-cell mount when you want to display the scene in a new cell.
 * **Explicit CDN** — pass
   ``transport=mv.WebSocketTransport(page_base_url="…")`` to point the
@@ -36,7 +36,7 @@ automatically via :mod:`molvis.runtime`:
   :attr:`connection_url`.
 
 All host logic lives in the transport and :mod:`molvis.runtime`;
-``Molvis`` itself is transport-agnostic.
+``Stage`` itself is transport-agnostic.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("molvis")
 
-__all__ = ["Molvis"]
+__all__ = ["Stage"]
 
 
 class _Unset:
@@ -108,7 +108,7 @@ class _Unset:
 _UNSET: Final[_Unset] = _Unset()
 
 
-class Molvis(
+class Stage(
     ControlMixin,
     DrawingCommandsMixin,
     SelectionCommandsMixin,
@@ -160,9 +160,9 @@ class Molvis(
     Example
     -------
         >>> import molvis as mv
-        >>> viewer = mv.Molvis()             # canvas inline, full UI in a tab
-        >>> ui = mv.Molvis(name="app", gui=True)          # page chrome, always
-        >>> canvas = mv.Molvis(name="bare", gui=False)    # canvas, always
+        >>> viewer = mv.Stage()             # canvas inline, full UI in a tab
+        >>> ui = mv.Stage(name="app", gui=True)          # page chrome, always
+        >>> canvas = mv.Stage(name="bare", gui=False)    # canvas, always
         >>> viewer.draw_frame(frame)
         >>> viewer.on("selection_changed",
         ...           lambda ev: print(ev["atom_ids"]))
@@ -172,14 +172,14 @@ class Molvis(
         # The two viewers above share the same Python process but each
         # owns its own port, transport, and browser session — they are
         # *not* aliased even though one used the implicit "default" name.
-        >>> mv.Molvis(gui=False)            # raises: cached gui=True
+        >>> mv.Stage(gui=False)            # raises: cached gui=True
         Traceback (most recent call last):
-        ValueError: Molvis(name='default') already exists ...
-        >>> mv.Molvis.replace(gui=False)    # close and recreate
+        ValueError: Stage(name='default') already exists ...
+        >>> mv.Stage.replace(gui=False)    # close and recreate
     """
 
-    _scene_registry: ClassVar[dict[str, Molvis]] = {}
-    _instances: weakref.WeakSet[Molvis] = weakref.WeakSet()
+    _scene_registry: ClassVar[dict[str, Stage]] = {}
+    _instances: weakref.WeakSet[Stage] = weakref.WeakSet()
     _DEFAULT_NAME = "default"
 
     def __new__(
@@ -292,14 +292,15 @@ class Molvis(
         self._events = EventBus(self._state)
         self._python_modifiers = {}
 
+        # Lazy import: the module itself needs no ``websockets`` (Pyodide has
+        # none); only starting its server does.
+        from .transport.websocket import WebSocketTransport
+
         if transport is None:
             # Browser pop-up is only appropriate when we (a) are serving
             # the page and (b) are not already embedding inline. Inline
             # hosts mount the bundle straight into the cell output; a
             # second standalone tab would duplicate the display.
-            # Lazy import: WebSocket stack needs ``websockets`` (not on Pyodide).
-            from .transport.websocket import WebSocketTransport
-
             want_browser = (
                 self.serve_page and self._display_surface is DisplaySurface.BROWSER
             )
@@ -326,11 +327,11 @@ class Molvis(
 
         self._transport: Transport = transport
 
-        # Mirror of what this scene has pushed to the frontend. On a new
-        # WS handshake the frontend sends `event.request_state_sync` and
-        # we reply with a `scene.apply_state` RPC carrying this snapshot
-        # so the reloaded page can rebuild the same pipeline/scene the
-        # old page had. Updated only from the pipeline + drawing mixins.
+        # Mirror of what this scene has pushed to the frontend. Every new
+        # page gets it as a `scene.apply_state` request right after the
+        # handshake, ahead of any queued command, so a reloaded page rebuilds
+        # the scene the old page had. Updated only from the pipeline +
+        # drawing mixins.
         self._mirror_pipeline: list[ModifierInfo] = []
         self._mirror_trajectory: list[Any] | None = None
         self._mirror_lock = threading.Lock()
@@ -338,20 +339,23 @@ class Molvis(
         # working tree). draw_bond maps progressive 0-based indices through this.
         self._atom_ids: list[int] = []
 
-        self._events.on("request_state_sync", self._handle_state_sync_request)
+        # Only a WebSocket page has a handshake to sync after; an in-process
+        # page shares this process and needs no snapshot.
+        if isinstance(transport, WebSocketTransport):
+            transport.set_connect_request(self._state_sync_request)
 
-        Molvis._scene_registry[self.name] = self
-        Molvis._instances.add(self)
+        Stage._scene_registry[self.name] = self
+        Stage._instances.add(self)
         #: The ``molvis.extensions`` entry points that set this stage up.
         self.extensions: list[str] = []
         if extensions:
             try:
                 self.extensions = set_up_stage(self)
             except ExtensionError:
-                Molvis._scene_registry.pop(self.name, None)
+                Stage._scene_registry.pop(self.name, None)
                 raise
         logger.debug(
-            "Molvis '%s' created (gui=%s, %dx%d)",
+            "Stage '%s' created (gui=%s, %dx%d)",
             self.name,
             self.gui,
             self.width,
@@ -373,7 +377,7 @@ class Molvis(
     def __repr__(self) -> str:
         status = "connected" if self.connected else "idle"
         return (
-            f"Molvis(name={self.name!r}, {self.width}x{self.height}, "
+            f"Stage(name={self.name!r}, {self.width}x{self.height}, "
             f"gui={self.gui}, {status})"
         )
 
@@ -428,10 +432,10 @@ class Molvis(
         """
         if transport is not None and transport is not self._transport:
             raise ValueError(
-                f"Molvis(name={self.name!r}) already exists with a "
+                f"Stage(name={self.name!r}) already exists with a "
                 "different transport; refusing to attach a new one. "
-                f"Use Molvis.replace({self.name!r}, transport=...) to "
-                f"swap, or Molvis.get_scene({self.name!r}) to fetch the "
+                f"Use Stage.replace({self.name!r}, transport=...) to "
+                f"swap, or Stage.get_scene({self.name!r}) to fetch the "
                 "existing one."
             )
         mismatches: list[str] = []
@@ -469,12 +473,12 @@ class Molvis(
             return
         details = "\n  ".join(mismatches)
         raise ValueError(
-            f"Molvis(name={self.name!r}) already exists with a different "
+            f"Stage(name={self.name!r}) already exists with a different "
             f"configuration:\n  {details}\n"
             "Choose one of:\n"
             f"  - pass a different name=  to open a new viewer\n"
-            f"  - Molvis.replace({self.name!r}, ...)  to close & recreate\n"
-            f"  - Molvis.get_scene({self.name!r})     to fetch the existing one"
+            f"  - Stage.replace({self.name!r}, ...)  to close & recreate\n"
+            f"  - Stage.get_scene({self.name!r})     to fetch the existing one"
         )
 
     @classmethod
@@ -484,7 +488,7 @@ class Molvis(
         *,
         name: str | None = None,
         gui: bool = True,
-    ) -> Molvis:
+    ) -> Stage:
         """Stage wired to an in-process RPC invoker (Pyodide page plugin).
 
         An alternate constructor rather than a free helper function:
@@ -516,7 +520,7 @@ class Molvis(
     # ------------------------------------------------------------------
 
     @classmethod
-    def get_scene(cls, name: str) -> Molvis:
+    def get_scene(cls, name: str) -> Stage:
         try:
             return cls._scene_registry[name]
         except KeyError as exc:
@@ -534,7 +538,7 @@ class Molvis(
         return len(cls._instances)
 
     @classmethod
-    def list_instances(cls) -> list[Molvis]:
+    def list_instances(cls) -> list[Stage]:
         return list(cls._instances)
 
     @classmethod
@@ -543,7 +547,7 @@ class Molvis(
         return name in cls._scene_registry
 
     @classmethod
-    def replace(cls, name: str | None = None, **kwargs: Any) -> Molvis:
+    def replace(cls, name: str | None = None, **kwargs: Any) -> Stage:
         """Close any existing scene with this name and create a new one.
 
         Use this when you want to change ``gui``, ``width``, ``height``,
@@ -576,7 +580,7 @@ class Molvis(
     # Lifecycle
     # ------------------------------------------------------------------
 
-    def close(self) -> Molvis:
+    def close(self) -> Stage:
         """Stop the transport and drop this instance from the registry.
 
         Returns ``self`` for chaining (further commands will re-start only if
@@ -588,12 +592,12 @@ class Molvis(
                 stop()
             except Exception:
                 logger.exception("Transport.stop raised for '%s'", self.name)
-        Molvis._scene_registry.pop(self.name, None)
+        Stage._scene_registry.pop(self.name, None)
         self._initialised = False
-        logger.debug("Molvis '%s' closed", self.name)
+        logger.debug("Stage '%s' closed", self.name)
         return self
 
-    def wait(self, timeout: float | None = None) -> Molvis:
+    def wait(self, timeout: float | None = None) -> Stage:
         """Block the calling thread until the browser closes or Ctrl+C.
 
         Scripts that push data and then want to keep the viewer alive for
@@ -666,7 +670,7 @@ class Molvis(
             return ""
         return str(endpoints(session=self.name).standalone_url)
 
-    def wait_for_page(self, timeout: float | None = None) -> Molvis:
+    def wait_for_page(self, timeout: float | None = None) -> Stage:
         """Block until a browser page attaches to this scene.
 
         ``None`` (the default) waits without a deadline — a person may open
@@ -887,7 +891,7 @@ class Molvis(
         """Cache what we just handed to :meth:`draw_frame` / :meth:`set_trajectory`.
 
         Keeps the frames as live objects; ``_build_state_payload`` re-serializes
-        on demand when the frontend asks for sync. Each frame carries its own
+        them for each newly connected page. Each frame carries its own
         box, so there is no parallel box list to keep in step.
         """
         with self._mirror_lock:
@@ -927,11 +931,13 @@ class Molvis(
                 }
                 for m in self._mirror_pipeline
             ]
-            mirrored = list(self._mirror_trajectory or ())
+            mirrored = None if self._mirror_trajectory is None else list(self._mirror_trajectory)
 
+        # Read once under the lock: this runs on the transport thread while
+        # commands may replace the mirror from the caller's thread.
         frames: list[dict[str, Any]] | None = None
         buffers: list[Any] = []
-        if self._mirror_trajectory is not None:
+        if mirrored is not None:
             frames = []
             for frame in mirrored:
                 payload, frame_buffers = frame_payload(frame)
@@ -940,31 +946,10 @@ class Molvis(
 
         return {"pipeline": pipeline, "frames": frames}, buffers
 
-    def _handle_state_sync_request(self, params: dict[str, Any]) -> None:
-        """Fire-and-forget reply to ``event.request_state_sync``.
-
-        The EventBus dispatches on the transport's asyncio thread, so we
-        offload the actual send to a daemon thread — ``send_request``
-        uses ``future.result()`` which would deadlock if called from the
-        loop thread.
-        """
-        threading.Thread(
-            target=self._send_state_sync_snapshot,
-            name=f"molvis-state-sync-{self.name}",
-            daemon=True,
-        ).start()
-
-    def _send_state_sync_snapshot(self) -> None:
-        try:
-            payload, buffers = self._build_state_payload()
-            self._transport.send_request(
-                "scene.apply_state",
-                payload,
-                buffers=buffers,
-                wait_for_response=False,
-            )
-        except Exception:
-            logger.exception("Failed to send state sync to frontend")
+    def _state_sync_request(self) -> tuple[str, dict[str, Any], list[Any]]:
+        """The ``scene.apply_state`` request a freshly connected page receives."""
+        payload, buffers = self._build_state_payload()
+        return "scene.apply_state", payload, buffers
 
     # ------------------------------------------------------------------
     # Jupyter rich display — inline mount via the page bundle's ESM
@@ -1019,7 +1004,7 @@ class Molvis(
             bundle = {k: v for k, v in bundle.items() if k not in drop}
         return bundle
 
-    def show(self) -> Molvis:
+    def show(self) -> Stage:
         """Force a fresh in-cell mount next time the scene is displayed.
 
         Only meaningful in inline hosts (Jupyter, Colab, VSCode

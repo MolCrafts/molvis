@@ -121,12 +121,12 @@ export function addArgon(app: MolvisApp): MemoryDataSource {
   return source;
 }
 
-export function emptyProject(pipeline: unknown[] = []) {
+/** A project of one object holding `pipeline`. */
+export function v3Project(pipeline: unknown[] = [], object = {}) {
   return {
-    format: "molvis.project/v2",
-    version: 2,
+    format: "molvis.project/v3",
+    version: 3,
     createdAt: "2026-12-01T00:00:00Z",
-    pipeline,
     view: {
       camera: {
         alpha: 0,
@@ -147,16 +147,6 @@ export function emptyProject(pipeline: unknown[] = []) {
       effects: EFFECTS,
       background: "#000000",
     } as Record<string, unknown>,
-  };
-}
-
-/** A v3 document of one object holding `pipeline`, on {@link emptyProject}'s view. */
-export function v3Project(pipeline: unknown[] = [], object = {}) {
-  const { pipeline: _, ...head } = emptyProject();
-  return {
-    ...head,
-    format: "molvis.project/v3",
-    version: 3,
     settings: { grid: {} },
     overlays: [],
     measurements: {

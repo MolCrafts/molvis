@@ -46,9 +46,7 @@ export type LoadMode = "replace" | "augment" | "extend";
  *   base64 `string` values are still accepted during the transition.
  */
 export type MolecularFilePayload =
-  | string
-  | Uint8Array
-  | Record<string, Uint8Array | string>;
+  string | Uint8Array | Record<string, Uint8Array | string>;
 
 /**
  * Hierarchy node for the native Structure Outline tree.

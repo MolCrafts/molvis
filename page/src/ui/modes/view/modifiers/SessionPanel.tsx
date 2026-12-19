@@ -17,9 +17,9 @@ import { useEffect, useState } from "react";
 
 import {
   type BackendStatus,
-  type BackendTarget,
   useBackendConnection,
 } from "@/hooks/useBackendConnection";
+import { connectionUrl, parseConnectionUrl } from "@/lib/connection-url";
 
 const useStyles = makeStyles({
   text: { color: tokens.colorNeutralForeground2 },
@@ -101,32 +101,6 @@ function StatusBadge({ status }: { status: Exclude<BackendStatus, "error"> }) {
   );
 }
 
-/**
- * Parse a pasted URL of the form ``ws://host:port/ws?token=…&session=…``
- * into a {@link BackendTarget}. Token and session are pulled out of the query
- * string so the browser's hello frame sends them in the right shape; the
- * socket URL keeps the query (harmless) so copy/paste stays idempotent.
- */
-function parseConnectionUrl(raw: string): BackendTarget | { error: string } {
-  const trimmed = raw.trim();
-  if (!trimmed)
-    return { error: "Paste the ws:// URL from your Python script." };
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return { error: "Not a valid URL." };
-  }
-  if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
-    return { error: "URL must use ws:// or wss://" };
-  }
-  return {
-    wsUrl: trimmed,
-    token: parsed.searchParams.get("token") ?? undefined,
-    session: parsed.searchParams.get("session") ?? undefined,
-  };
-}
-
 interface SessionPanelProps {
   /** The row this panel belongs to. Absent while nothing is connected. */
   modifier?: Session;
@@ -148,12 +122,18 @@ export const SessionPanel: React.FC<SessionPanelProps> = () => {
   const styles = useStyles();
 
   const conn = useBackendConnection();
-  const [urlText, setUrlText] = useState<string>(() => conn.wsUrl ?? "");
+  const [urlText, setUrlText] = useState<string>(() => connectionUrl(conn));
   const [parseError, setParseError] = useState<string | null>(null);
 
   useEffect(() => {
-    setUrlText(conn.wsUrl ?? "");
-  }, [conn.wsUrl]);
+    setUrlText(
+      connectionUrl({
+        wsUrl: conn.wsUrl,
+        token: conn.token,
+        session: conn.session,
+      }),
+    );
+  }, [conn.wsUrl, conn.token, conn.session]);
 
   const onConnect = () => {
     const parsed = parseConnectionUrl(urlText);

@@ -59,8 +59,7 @@ export const DEFAULT_SCOPE: ScopeState = {
 };
 
 export type ParseScopeResult =
-  | { ok: true; range: FrameRange }
-  | { ok: false; reason: "needs-explicit-end" };
+  { ok: true; range: FrameRange } | { ok: false; reason: "needs-explicit-end" };
 
 export function parseScopeRange(
   scope: ScopeState,

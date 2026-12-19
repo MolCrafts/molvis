@@ -44,7 +44,6 @@ function workerLib(entryName: string, specifier: string): LibConfig {
   return {
     format: "esm",
     bundle: true,
-    autoExternal: false,
     autoExtension: false,
     dts: false,
     source: {
@@ -52,6 +51,7 @@ function workerLib(entryName: string, specifier: string): LibConfig {
       define: { "process.env.NODE_ENV": '"production"' },
     },
     output: {
+      autoExternal: false,
       target: "web",
       filename: { js: "[name].js" },
       cleanDistPath: false,
@@ -95,13 +95,13 @@ export default defineConfig({
       format: "esm",
       bundle: true,
       plugins: [nativeIconAssets],
-      autoExternal: false,
       dts: false,
       source: {
         entry: { main: "./src/element_entry.ts" },
         tsconfigPath: "./tsconfig.json",
       },
       output: {
+        autoExternal: false,
         target: "web",
         cleanDistPath: false,
       },

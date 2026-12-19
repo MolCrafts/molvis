@@ -8,7 +8,7 @@ import { chain } from "../scene/scene_fixture";
 
 function builtIns() {
   ModifierRegistry.initialize();
-  return ModifierRegistry.getAvailableModifiers().map((entry) => ({
+  return ModifierRegistry.types().map((entry) => ({
     name: entry.name,
     modifier: entry.factory(),
   }));

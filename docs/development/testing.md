@@ -83,7 +83,7 @@ covered by `python/tests/test_wire_parity.py`.
 `package.json` owns the local gates:
 
 - `npm run check:commit`: workflow policy, Biome, Python lint, MolRS gateway,
-  synchronized versions, `uv lock --check`, and UI conformance. It reads sources without a build.
+  synchronized versions, and UI conformance. It reads sources without a build.
 - `npm run check:push`: one full build, all typechecks, package budgets, and the
   page public-path guard. It does not run unit tests or build documentation.
 
@@ -107,8 +107,8 @@ MOLVIS_SKIP_UI_BUILD=1 uv run --project python --extra docs zensical build --str
 
 Python and MolWASM use the same unified MolPy checkout: `../molpy/molpy` for
 Python and `../molpy/molwasm/pkg` for TypeScript. `.github/partners.env` pins
-the CI revision. Validate against the intended revision and keep
-`python/uv.lock` consistent with dependency metadata.
+the CI revision. Validate against the intended revision. `python/uv.lock` is
+not tracked: it would record the local sibling checkout's metadata, not the pin.
 
 After changing sibling Rust source, install its pinned Rust toolchain,
 `wasm32-unknown-unknown` target, wasm-pack, and Binaryen, then rebuild:

@@ -539,8 +539,9 @@ def _decode_column(path: str, column: Any, buffers: Sequence[Any]) -> np.ndarray
             raise WireError(f"{path}: invalid {dtype} buffer: {exc}") from exc
     if isinstance(data, np.ndarray) and data.dtype != np.dtype(numpy_dtype):
         raise WireError(f"{path}: carrier dtype {data.dtype} disagrees with {dtype}")
-    # Legacy JSON scalar columns may contain ordinary lists; checked conversion
-    # preserves their values instead of letting numpy truncate or wrap them.
+    # An inline column (a bool one, or a hand-written payload) is an ordinary
+    # list; checked conversion keeps its values instead of letting numpy
+    # truncate or wrap them.
     return np.asarray(_cast(np.asarray(data), cast(WireDType, dtype), path))
 
 
@@ -595,22 +596,21 @@ def decode_frame(payload: Any, buffers: Sequence[Any] = ()) -> mp.Frame:
             path = f"{block_name}.{key}"
             array = _decode_column(path, raw_column, buffers)
             shape = raw_column.get("shape")
-            if shape is not None:
-                if (
-                    not isinstance(shape, list)
-                    or not shape
-                    or any(
-                        isinstance(n, bool) or not isinstance(n, int) or n < 0
-                        for n in shape
-                    )
-                ):
-                    raise WireError(
-                        f"{path}: shape must be a non-empty array of non-negative integers"
-                    )
-                try:
-                    array = array.reshape(shape)
-                except ValueError as exc:
-                    raise WireError(f"{path}: invalid column shape: {exc}") from exc
+            if (
+                not isinstance(shape, list)
+                or not shape
+                or any(
+                    isinstance(n, bool) or not isinstance(n, int) or n < 0
+                    for n in shape
+                )
+            ):
+                raise WireError(
+                    f"{path}: shape must be a non-empty array of non-negative integers"
+                )
+            try:
+                array = array.reshape(shape)
+            except ValueError as exc:
+                raise WireError(f"{path}: invalid column shape: {exc}") from exc
             columns[key] = array
         block = Block()
         for key, array in columns.items():

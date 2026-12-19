@@ -3,13 +3,13 @@
 The render benchmark loads a synthetic lattice of 10⁵, 10⁶ and 10⁷ atoms
 into the standalone viewer bundle and measures, per size:
 
-| Measure | What it times |
-| --- | --- |
-| Load | `scene.set_trajectory` from the call until the scene is built |
-| First frame | the same call until the first frame painted after it |
-| Rotation | frames per second while the camera orbits for a few seconds |
-| Playback | trajectory frames shown per second while stepping through the frames |
-| Memory | the page's whole memory after loading: JS heap, WASM heap and workers |
+| Measure     | What it times                                                         |
+| ----------- | --------------------------------------------------------------------- |
+| Load        | `scene.set_trajectory` from the call until the scene is built         |
+| First frame | the same call until the first frame painted after it                  |
+| Rotation    | frames per second while the camera orbits for a few seconds           |
+| Playback    | trajectory frames shown per second while stepping through the frames  |
+| Memory      | the page's whole memory after loading: JS heap, WASM heap and workers |
 
 The structure goes through the public command API, the path the Python
 controller uses, so the numbers include decoding, the pipeline and the
@@ -45,11 +45,11 @@ The targets are 10⁶ atoms rotating at 30 fps or more and playing back at
 Apple M4 (24 GB) in Chromium with ANGLE on Metal, `MOLVIS_BENCH_GPU=1`,
 1280 × 720 canvas, ball-and-stick:
 
-| Atoms | Load (ms) | First frame (ms) | Rotation (fps) | Playback (fps) | Memory (MB) |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 000 | 107 | 108 | 60.0 | 60.0 | 112 |
-| 1 000 000 | 463 | 464 | 60.0 | 21.9 | 241 |
-| 10 000 000 | 5 512 | 5 517 | 27.7 | 1.0 | 1 214 |
+|      Atoms | Load (ms) | First frame (ms) | Rotation (fps) | Playback (fps) | Memory (MB) |
+| ---------: | --------: | ---------------: | -------------: | -------------: | ----------: |
+|    100 000 |       107 |              108 |           60.0 |           60.0 |         112 |
+|  1 000 000 |       463 |              464 |           60.0 |           21.9 |         241 |
+| 10 000 000 |     5 512 |            5 517 |           27.7 |            1.0 |       1 214 |
 
 Rotation stops at the display's 60 Hz. The benchmark frames the whole
 lattice, where every spatial chunk is in view; zoomed in on a corner of the

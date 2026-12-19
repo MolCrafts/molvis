@@ -7,17 +7,32 @@ runs:
       with:
         install: "false"
     - uses: MolCrafts/molcrafts-ci/actions/setup-partners@f545bed45f7b6314d81b926fdb7e819f040eeafd
-    - uses: MolCrafts/molcrafts-ci/actions/setup-rust@f545bed45f7b6314d81b926fdb7e819f040eeafd
+    # The MolWASM package is a function of the molpy commit and the build
+    # command in package.json: built once per pair, then restored. Compiling it
+    # (and the toolchain for it) is most of this job's time when it is not.
+    - id: molwasm
+      name: Key MolWASM by the molpy commit
+      shell: bash
+      run: echo "key=molwasm-pkg-${{ runner.os }}-$(git -C "$MOLPY_DIR" rev-parse HEAD)-${{ hashFiles('package.json') }}" >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ env.MOLPY_DIR }}/molwasm/pkg
+        key: ${{ steps.molwasm.outputs.key }}
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: MolCrafts/molcrafts-ci/actions/setup-rust@f545bed45f7b6314d81b926fdb7e819f040eeafd
       with:
         toolchain-dir: ../molpy
         cache: molwasm
         workspaces: ../molpy/molwasm -> ../target
     # setup-wasm auto-enables npm caching and requires a committed lockfile.
     # setup-node supports this workspace's lockfile-free npm install.
-    - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39
       with:
         tool: wasm-pack@0.15.0
-    - name: Install Binaryen
+    - if: steps.restore.outputs.cache-hit != 'true'
+      name: Install Binaryen
       shell: bash
       run: |
         set -euo pipefail
@@ -26,8 +41,15 @@ runs:
         curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${binaryen_version}/binaryen-${binaryen_version}-x86_64-linux.tar.gz" \
           | sudo tar -xz -C /usr/local --strip-components=1
         wasm-opt --version
-    - name: Build MolWASM, then install the workspace
+    - if: steps.restore.outputs.cache-hit != 'true'
+      name: Build MolWASM
       shell: bash
-      run: |
-        npm run build:molwasm
-        if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      run: npm run build:molwasm
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ env.MOLPY_DIR }}/molwasm/pkg
+        key: ${{ steps.molwasm.outputs.key }}
+    - name: Install the workspace
+      shell: bash
+      run: if [ -f package-lock.json ]; then npm ci; else npm install; fi

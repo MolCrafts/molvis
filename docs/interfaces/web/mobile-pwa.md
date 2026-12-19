@@ -20,20 +20,20 @@ Manifest: `page/public/manifest.webmanifest`. Service worker:
 
 ## Open from URL
 
-| Query | Effect |
-| --- | --- |
-| `https://<host>/?pdb=1CRN` | Fetch RCSB `1CRN.pdb` |
+| Query                                   | Effect                         |
+| --------------------------------------- | ------------------------------ |
+| `https://<host>/?pdb=1CRN`              | Fetch RCSB `1CRN.pdb`          |
 | `https://<host>/?url=https://…/mol.pdb` | Fetch that URL (CORS required) |
 
 ## Open a structure by platform
 
-| Platform | Best path |
-| --- | --- |
-| **Any browser** | Open file, or paste a PDB id / URL |
-| **Desktop Chrome / Edge (installed)** | Right-click → **Open with → MolVis** (`file_handlers` + `launchQueue`) |
-| **Android (installed)** | System **Share → MolVis** (`share_target`) — more reliable than Open with |
-| **iOS** | Open file from Files. **No** Open with, **no** Share to PWA |
-| **WeChat** | Attachments stay in WeChat. ··· → open in Safari/browser → Open file |
+| Platform                              | Best path                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| **Any browser**                       | Open file, or paste a PDB id / URL                                        |
+| **Desktop Chrome / Edge (installed)** | Right-click → **Open with → MolVis** (`file_handlers` + `launchQueue`)    |
+| **Android (installed)**               | System **Share → MolVis** (`share_target`) — more reliable than Open with |
+| **iOS**                               | Open file from Files. **No** Open with, **no** Share to PWA               |
+| **WeChat**                            | Attachments stay in WeChat. ··· → open in Safari/browser → Open file      |
 
 ## WeChat (微信)
 

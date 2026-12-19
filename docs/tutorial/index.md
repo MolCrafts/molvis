@@ -30,12 +30,12 @@ has its own document and does not use the scene or the pipeline.
 You do not need to memorize the MolVis API, but these nouns will appear
 throughout the manual:
 
-| Noun | Meaning |
-|---|---|
-| **Frame** | Atom/bond data for one point in time, plus an optional periodic box. |
-| **Scene** | The rendered objects, camera, lights, overlays, and current visual state. |
-| **Representation** | The rules used to turn atoms and bonds into visible geometry. |
-| **Pipeline** | The ordered transformations between loaded source data and the rendered frame. |
+| Noun               | Meaning                                                                        |
+| ------------------ | ------------------------------------------------------------------------------ |
+| **Frame**          | Atom/bond data for one point in time, plus an optional periodic box.           |
+| **Scene**          | The rendered objects, camera, lights, overlays, and current visual state.      |
+| **Representation** | The rules used to turn atoms and bonds into visible geometry.                  |
+| **Pipeline**       | The ordered transformations between loaded source data and the rendered frame. |
 
 The important boundary is this: a **frame is molecular data**; a **scene is how
 that data is currently being viewed**. Changing the camera or representation

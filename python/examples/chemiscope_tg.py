@@ -463,7 +463,7 @@ def main(n_rows: int | None = None) -> None:
     # WS-only transport: the page is already open in the browser tab,
     # so we don't serve dist/ ourselves and we don't open a browser.
     transport = mv.WebSocketTransport(open_browser=False, serve_page=False)
-    scene = mv.Molvis(name=SESSION_NAME, transport=transport)
+    scene = mv.Stage(name=SESSION_NAME, transport=transport)
     transport.start()
 
     connect_url = transport.connection_url(session=scene.name)

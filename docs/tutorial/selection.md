@@ -10,13 +10,13 @@ The same left-click cannot safely mean “orbit”, “select an atom”, “pla
 atom”, and “add a measurement anchor” at the same time. MolVis therefore makes
 one mode active:
 
-| Key | Mode | Pointer intent |
-|---|---|---|
-| `1` | View | Move the camera |
-| `2` | Select | Update atom/bond selection |
-| `3` | Edit | Stage topology edits |
-| `4` | Manipulate | Transform a selected group |
-| `5` | Measure | Place distance/angle/dihedral anchors |
+| Key | Mode       | Pointer intent                        |
+| --- | ---------- | ------------------------------------- |
+| `1` | View       | Move the camera                       |
+| `2` | Select     | Update atom/bond selection            |
+| `3` | Edit       | Stage topology edits                  |
+| `4` | Manipulate | Transform a selected group            |
+| `5` | Measure    | Place distance/angle/dihedral anchors |
 
 The View mode is the safe fallback. Small embeds can enable only View and
 Select, preventing edit or manipulation commands from being entered at all.

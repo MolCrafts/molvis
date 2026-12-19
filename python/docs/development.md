@@ -2,7 +2,7 @@
 
 ## Setup
 
-``` bash
+```bash
 git clone https://github.com/molcrafts/molvis
 cd molvis
 npm install
@@ -13,7 +13,7 @@ npm install
 The product frontend lives in `page/` and is built once. The Python package
 ships that bundle as static assets under `python/src/molvis/dist/`.
 
-``` bash
+```bash
 npm run build:page          # page bundle → python/src/molvis/dist/
 npm run build:all           # core + page + vsc-ext
 ```
@@ -39,7 +39,7 @@ static assets, pointing to the dev server's output for live reload.
 
 ## Testing
 
-``` bash
+```bash
 npm test                         # all workspaces (core, page, vsc-ext, python)
 npm run test:python              # pytest only
 npm run test:core                # core rstest
@@ -47,7 +47,7 @@ npm run test:core                # core rstest
 
 ## Packaging
 
-``` bash
+```bash
 npm run build:page               # ships page bundle into python/src/molvis/dist/
 cd python
 python3 -m build --wheel
@@ -55,7 +55,7 @@ python3 -m build --wheel
 
 ## Project structure
 
-``` text
+```text
 python/
   src/molvis/
     __init__.py            # Public API: Molvis, WebSocketTransport, Selection, …

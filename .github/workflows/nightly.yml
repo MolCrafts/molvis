@@ -14,9 +14,9 @@ name: nightly
 # GitHub only schedules the copy of this file on the default branch
 # (master). Shared context resolves `dev` once; every job checks out that
 # same immutable commit.
-'on':
+"on":
   schedule:
-  - cron: 41 2 * * *
+    - cron: 41 2 * * *
   workflow_dispatch: null
 
 permissions:
@@ -45,25 +45,25 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       changed: ${{ steps.v.outputs.changed }}
     steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.context.outputs.source-ref }}
-    - id: v
-      run: |
-        set -euo pipefail
-        BASE=$(sed -n 's/^version = "\(.*\)"/\1/p' python/pyproject.toml | head -n1)
-        echo "version=${BASE}.dev$(date -u +%Y%m%d%H%M)" | tee -a "$GITHUB_OUTPUT"
-        if [ "${{ github.event_name }}" = workflow_dispatch ] || [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
-          echo "changed=true" | tee -a "$GITHUB_OUTPUT"
-        fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.context.outputs.source-ref }}
+      - id: v
+        run: |
+          set -euo pipefail
+          BASE=$(sed -n 's/^version = "\(.*\)"/\1/p' python/pyproject.toml | head -n1)
+          echo "version=${BASE}.dev$(date -u +%Y%m%d%H%M)" | tee -a "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
+            echo "changed=true" | tee -a "$GITHUB_OUTPUT"
+          fi
   page:
     concurrency:
       group: nightly-page-publication
       cancel-in-progress: false
     name: nightly / page
     needs:
-    - context
-    - prepare
+      - context
+      - prepare
     if: needs.context.outputs.nightly == 'true' && (needs.prepare.outputs.changed == 'true')
     runs-on: ubuntu-latest
     # The Cloudflare token and account live in this environment, nowhere else.
@@ -74,21 +74,21 @@ jobs:
     env:
       MOLVIS_ASSET_BASE: /nightly/molvis/
     steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.context.outputs.source-ref }}
-    - uses: ./.github/actions/setup-source
-    - run: npm run build:page
-    - run: grep -F 'window.__MOLVIS_ASSET_BASE__="/nightly/molvis/"' page/dist/index.html
-    - uses: actions/upload-artifact@v7
-      with:
-        name: molvis-nightly-page
-        path: page/dist
-    - uses: cloudflare/wrangler-action@v4
-      with:
-        apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        command: pages deploy page/dist --project-name=molvis --branch=nightly
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.context.outputs.source-ref }}
+      - uses: ./.github/actions/setup-source
+      - run: npm run build:page
+      - run: grep -F 'window.__MOLVIS_ASSET_BASE__="/nightly/molvis/"' page/dist/index.html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: molvis-nightly-page
+          path: page/dist
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy page/dist --project-name=molvis --branch=nightly
 
   # Render benchmark on CPU (SwiftShader: hosted runners have no GPU). The
   # trend is the history the previous run cached; each run appends to it and
@@ -101,26 +101,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.context.outputs.source-ref }}
-    - uses: ./.github/actions/setup-source
-    - run: npm run build:stage-viewer
-    - run: npx playwright install --with-deps chromium
-    - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
-      with:
-        path: stage-viewer/bench/results/history.json
-        key: molvis-bench-${{ github.run_id }}
-        restore-keys: molvis-bench-
-    - run: npm run bench
-    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
-      with:
-        path: stage-viewer/bench/results/history.json
-        key: molvis-bench-${{ github.run_id }}
-    - uses: actions/upload-artifact@v7
-      with:
-        name: molvis-bench
-        path: stage-viewer/bench/results
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.context.outputs.source-ref }}
+      - uses: ./.github/actions/setup-source
+      - run: npm run build:stage-viewer
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: stage-viewer/bench/results/history.json
+          key: molvis-bench-${{ github.run_id }}
+          restore-keys: molvis-bench-
+      - run: npm run bench
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: stage-viewer/bench/results/history.json
+          key: molvis-bench-${{ github.run_id }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: molvis-bench
+          path: stage-viewer/bench/results
 
   python:
     name: nightly / python
@@ -136,29 +136,29 @@ jobs:
     env:
       MOLVIS_ASSET_BASE: /nightly/molvis/
     steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.context.outputs.source-ref }}
-    - uses: ./.github/actions/setup-source
-    - uses: MolCrafts/molcrafts-ci/actions/setup-python@f545bed45f7b6314d81b926fdb7e819f040eeafd
-    - run: npm run build:page
-    - name: Stamp the nightly distribution
-      env:
-        DEV: ${{ needs.prepare.outputs.version }}
-      run: |
-        python - "$DEV" <<'PY'
-        import pathlib, re, sys
-        dev = sys.argv[1]
-        p = pathlib.Path("python/pyproject.toml")
-        t = p.read_text(encoding="utf-8")
-        t = re.sub(r'^name\s*=\s*"molcrafts-molvis"', 'name = "molcrafts-molvis-nightly"', t, count=1, flags=re.M)
-        t = re.sub(r'^version\s*=\s*".*?"', f'version = "{dev}"', t, count=1, flags=re.M)
-        p.write_text(t, encoding="utf-8")
-        PY
-    - run: uv build --project python --out-dir python/dist
-      env:
-        MOLVIS_SKIP_UI_BUILD: '1'
-    - uses: pypa/gh-action-pypi-publish@release/v1
-      with:
-        packages-dir: python/dist/
-        skip-existing: true
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.context.outputs.source-ref }}
+      - uses: ./.github/actions/setup-source
+      - uses: MolCrafts/molcrafts-ci/actions/setup-python@f545bed45f7b6314d81b926fdb7e819f040eeafd
+      - run: npm run build:page
+      - name: Stamp the nightly distribution
+        env:
+          DEV: ${{ needs.prepare.outputs.version }}
+        run: |
+          python - "$DEV" <<'PY'
+          import pathlib, re, sys
+          dev = sys.argv[1]
+          p = pathlib.Path("python/pyproject.toml")
+          t = p.read_text(encoding="utf-8")
+          t = re.sub(r'^name\s*=\s*"molcrafts-molvis"', 'name = "molcrafts-molvis-nightly"', t, count=1, flags=re.M)
+          t = re.sub(r'^version\s*=\s*".*?"', f'version = "{dev}"', t, count=1, flags=re.M)
+          p.write_text(t, encoding="utf-8")
+          PY
+      - run: uv build --project python --out-dir python/dist
+        env:
+          MOLVIS_SKIP_UI_BUILD: "1"
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: python/dist/
+          skip-existing: true

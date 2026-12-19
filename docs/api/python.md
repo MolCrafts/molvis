@@ -1,7 +1,7 @@
 # Python API Reference
 
 The `molvis` Python package drives the same page bundle that powers the
-standalone web app. A single `mv.Molvis()` class works from both plain
+standalone web app. A single `mv.Stage()` class works from both plain
 scripts and Jupyter notebooks — in the former it opens a browser tab,
 in the latter it mounts the same page bundle inline in the cell output
 (via a Shadow DOM root for style isolation, no iframe). In both cases
@@ -25,7 +25,7 @@ separate frontend installation is needed.
 ### Constructor
 
 ```python
-mv.Molvis(
+mv.Stage(
     name: str = "default",
     *,
     transport: Transport | None = None,
@@ -135,8 +135,8 @@ steps](../interfaces/python/modifiers.md).
 ### Registry
 
 ```python
-mv.Molvis.list_scenes()          # -> ['default', 'protein', ...]
-mv.Molvis.get_scene("protein")   # -> existing Molvis
+mv.Stage.list_scenes()          # -> ['default', 'protein', ...]
+mv.Stage.get_scene("protein")   # -> existing Molvis
 scene.close()                     # stop transport + drop from registry
 ```
 
@@ -197,7 +197,7 @@ frame = mp.Frame(
     positions=[(0, 0, 0), (0.9572, 0, 0), (-0.2399, 0.9266, 0)],
 )
 
-scene = mv.Molvis(name="water", width=600, height=400)
+scene = mv.Stage(name="water", width=600, height=400)
 scene.draw_frame(frame)
 scene.set_view_mode("select")
 scene

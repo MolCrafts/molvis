@@ -188,18 +188,18 @@ const WATER = {
   blocks: {
     atoms: {
       columns: {
-        x: { dtype: "f64", data: [0, 0, 0] },
-        y: { dtype: "f64", data: [0, 1, -1] },
-        z: { dtype: "f64", data: [0, 0, 0] },
-        element: { dtype: "string", data: ["O", "H", "H"] },
-        charge: { dtype: "f64", data: [-0.8, 0.4, 0.4] },
+        x: { dtype: "f64", data: [0, 0, 0], shape: [3] },
+        y: { dtype: "f64", data: [0, 1, -1], shape: [3] },
+        z: { dtype: "f64", data: [0, 0, 0], shape: [3] },
+        element: { dtype: "string", data: ["O", "H", "H"], shape: [3] },
+        charge: { dtype: "f64", data: [-0.8, 0.4, 0.4], shape: [3] },
       },
     },
     bonds: {
       columns: {
-        atomi: { dtype: "u64", data: [0, 0] },
-        atomj: { dtype: "u64", data: [1, 2] },
-        order: { dtype: "f64", data: [1, 1] },
+        atomi: { dtype: "u64", data: [0, 0], shape: [2] },
+        atomj: { dtype: "u64", data: [1, 2], shape: [2] },
+        order: { dtype: "f64", data: [1, 1], shape: [2] },
       },
     },
   },
@@ -208,7 +208,12 @@ const WATER = {
 function withBuffers(frame: {
   blocks: Record<
     string,
-    { columns: Record<string, { dtype: string; data: unknown }> }
+    {
+      columns: Record<
+        string,
+        { dtype: string; data: unknown; shape: number[] }
+      >;
+    }
   >;
 }) {
   const buffers: DataView[] = [];
@@ -231,6 +236,7 @@ function withBuffers(frame: {
       columns[name] = {
         dtype: column.dtype,
         data: { __molvis_buffer__: true, index: buffers.length - 1 },
+        shape: column.shape,
       };
     }
     blocks[blockName] = { columns };
@@ -263,7 +269,9 @@ describe("scene.draw_frame (edit working tree)", () => {
       request("scene.draw_frame", {
         frame: {
           blocks: {
-            atoms: { columns: { x: { dtype: "f64", data: [0, 1, 2] } } },
+            atoms: {
+              columns: { x: { dtype: "f64", data: [0, 1, 2], shape: [3] } },
+            },
           },
         },
       }),
@@ -379,10 +387,10 @@ describe("scene.set_trajectory", () => {
       blocks: {
         atoms: {
           columns: {
-            x: { dtype: "f64", data: [0, 0, 0] },
-            y: { dtype: "f64", data: [0, 1, -1] },
-            z: { dtype: "f64", data: [0, 0, 0] },
-            mass: { dtype: "f64", data: [16.0, 1.008, 1.008] },
+            x: { dtype: "f64", data: [0, 0, 0], shape: [3] },
+            y: { dtype: "f64", data: [0, 1, -1], shape: [3] },
+            z: { dtype: "f64", data: [0, 0, 0], shape: [3] },
+            mass: { dtype: "f64", data: [16.0, 1.008, 1.008], shape: [3] },
           },
         },
       },
@@ -429,7 +437,11 @@ describe("scene.set_trajectory", () => {
         frames: [
           { blocks: {} },
           {
-            blocks: { atoms: { columns: { x: { dtype: "nope", data: [] } } } },
+            blocks: {
+              atoms: {
+                columns: { x: { dtype: "nope", data: [], shape: [0] } },
+              },
+            },
           },
         ],
       }),
@@ -538,7 +550,9 @@ describe("scene.append_frame", () => {
     const response = await router.execute(
       request("scene.append_frame", {
         frame: {
-          blocks: { atoms: { columns: { x: { dtype: "nope", data: [] } } } },
+          blocks: {
+            atoms: { columns: { x: { dtype: "nope", data: [], shape: [0] } } },
+          },
         },
       }),
     );

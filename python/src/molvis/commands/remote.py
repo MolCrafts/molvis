@@ -19,7 +19,7 @@ import molpy as mp
 from ..wire import decode_frame, encode_frame
 
 if TYPE_CHECKING:
-    from ..scene import Molvis
+    from ..scene import Stage
 
 __all__ = ["PythonModifier", "RemoteModifierMixin"]
 
@@ -34,7 +34,7 @@ class RemoteModifierMixin:
     _python_modifiers: dict[str, PythonModifier]
 
     def add_python_modifier(
-        self: Molvis,
+        self: Stage,
         fn: PythonModifier,
         *,
         name: str | None = None,
@@ -73,7 +73,7 @@ class RemoteModifierMixin:
         return str(reply["id"]) if isinstance(reply, dict) else ""
 
     def python_modifier(
-        self: Molvis, *, name: str | None = None, timeout: float = 10.0
+        self: Stage, *, name: str | None = None, timeout: float = 10.0
     ) -> Callable[[PythonModifier], PythonModifier]:
         """Decorator form of :meth:`add_python_modifier`.
 

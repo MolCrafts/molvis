@@ -1,4 +1,4 @@
-"""Pipeline commands for :class:`Molvis`.
+"""Pipeline commands for :class:`Stage`.
 
 Mirrors the React pipeline sidebar so a Python controller can inspect and
 mutate the modifier pipeline (add / remove / reorder / toggle) without
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..scene import Molvis
+    from ..scene import Stage
 
 logger = logging.getLogger("molvis")
 
@@ -69,7 +69,7 @@ def _to_modifier_info(raw: Any) -> ModifierInfo:
 class Modifier:
     """A handle on one modifier in a scene's pipeline.
 
-    Get one with :meth:`Molvis.get_modifier`. The handle names the modifier
+    Get one with :meth:`Stage.get_modifier`. The handle names the modifier
     by id; its :attr:`info` is the snapshot taken when the handle was made.
 
     Example::
@@ -78,7 +78,7 @@ class Modifier:
         surface.set_params(algorithm="ses", solvent={"domain": "cell"})
     """
 
-    def __init__(self, scene: Molvis, info: ModifierInfo) -> None:
+    def __init__(self, scene: Stage, info: ModifierInfo) -> None:
         self._scene = scene
         self.info = info
         #: What the modifier reported on its last :meth:`set_params` run, or
@@ -130,16 +130,16 @@ class Modifier:
 
 
 class PipelineCommandsMixin:
-    """Mixin class providing modifier pipeline CRUD for :class:`Molvis`.
+    """Mixin class providing modifier pipeline CRUD for :class:`Stage`.
 
     Every mutation waits for the frontend's response and then refreshes
     the local pipeline mirror by calling :meth:`list_modifiers`. This
     keeps Python's ``_mirror_pipeline`` byte-for-byte aligned with what
     the frontend renders — the mirror is what gets replayed on a WS
-    reconnect via :meth:`Molvis._send_state_sync_snapshot`.
+    reconnect via :meth:`Stage._send_state_sync_snapshot`.
     """
 
-    def list_modifiers(self: Molvis, timeout: float = 5.0) -> list[ModifierInfo]:
+    def list_modifiers(self: Stage, timeout: float = 5.0) -> list[ModifierInfo]:
         """Return the ordered list of modifiers currently in the pipeline.
 
         Also refreshes the Python-side mirror used for state sync on
@@ -156,7 +156,7 @@ class PipelineCommandsMixin:
         self._record_pipeline(entries)
         return entries
 
-    def get_modifier(self: Molvis, key: str, *, timeout: float = 5.0) -> Modifier:
+    def get_modifier(self: Stage, key: str, *, timeout: float = 5.0) -> Modifier:
         """The pipeline modifier whose id, or else whose name, is *key*.
 
         Raises:
@@ -180,7 +180,7 @@ class PipelineCommandsMixin:
         return Modifier(self, found[0])
 
     def available_modifiers(
-        self: Molvis, timeout: float = 5.0
+        self: Stage, timeout: float = 5.0
     ) -> list[AvailableModifier]:
         """Return every modifier type registered in the frontend registry."""
         data = self.send_cmd(
@@ -198,14 +198,14 @@ class PipelineCommandsMixin:
         ]
 
     def add_modifier(
-        self: Molvis,
+        self: Stage,
         name: str,
         *,
         selection_scope_id: str | None = None,
         source_owner_id: str | None = None,
         enabled: bool | None = None,
         timeout: float = 5.0,
-    ) -> Molvis:
+    ) -> Stage:
         """Append a modifier to the pipeline.
 
         The new modifier's info is stored on ``self.last_modifier``
@@ -243,8 +243,8 @@ class PipelineCommandsMixin:
         return self
 
     def remove_modifier(
-        self: Molvis, modifier_id: str, *, timeout: float = 5.0
-    ) -> Molvis:
+        self: Stage, modifier_id: str, *, timeout: float = 5.0
+    ) -> Stage:
         """Remove a modifier and its descendants.
 
         Removed ids are stored on ``self.last_removed_ids``. Returns ``self``.
@@ -261,12 +261,12 @@ class PipelineCommandsMixin:
         return self
 
     def reorder_modifier(
-        self: Molvis,
+        self: Stage,
         modifier_id: str,
         new_index: int,
         *,
         timeout: float = 5.0,
-    ) -> Molvis:
+    ) -> Stage:
         """Move a modifier to a new position in the pipeline array."""
         self.send_cmd(
             "pipeline.reorder_modifier",
@@ -278,12 +278,12 @@ class PipelineCommandsMixin:
         return self
 
     def set_modifier_enabled(
-        self: Molvis,
+        self: Stage,
         modifier_id: str,
         enabled: bool,
         *,
         timeout: float = 5.0,
-    ) -> Molvis:
+    ) -> Stage:
         """Toggle a single modifier on/off without reordering."""
         self.send_cmd(
             "pipeline.set_enabled",
@@ -295,12 +295,12 @@ class PipelineCommandsMixin:
         return self
 
     def set_modifier_selection_scope(
-        self: Molvis,
+        self: Stage,
         modifier_id: str,
         selection_scope_id: str | None,
         *,
         timeout: float = 5.0,
-    ) -> Molvis:
+    ) -> Stage:
         """Set the selection scope consumed by a modifier, or detach it."""
         self.send_cmd(
             "pipeline.set_selection_scope",
@@ -312,12 +312,12 @@ class PipelineCommandsMixin:
         return self
 
     def set_modifier_source_owner(
-        self: Molvis,
+        self: Stage,
         modifier_id: str,
         source_owner_id: str | None,
         *,
         timeout: float = 5.0,
-    ) -> Molvis:
+    ) -> Stage:
         """Set source tree ownership for a modifier, or detach it."""
         self.send_cmd(
             "pipeline.set_source_owner",
@@ -328,7 +328,7 @@ class PipelineCommandsMixin:
         self.list_modifiers(timeout=timeout)
         return self
 
-    def clear_pipeline(self: Molvis, *, timeout: float = 5.0) -> Molvis:
+    def clear_pipeline(self: Stage, *, timeout: float = 5.0) -> Stage:
         """Remove every modifier from the pipeline."""
         self.send_cmd(
             "pipeline.clear",

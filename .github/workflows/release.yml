@@ -11,10 +11,10 @@ name: release
 # upload jobs gate on ci-context's `publish` (a `v*` tag pushed to MolCrafts),
 # wait for every build, and enter the environment named after their registry:
 # npm, pypi, vscode-marketplace (VSCE_PAT, OVSX_PAT).
-'on':
+"on":
   push:
     tags:
-    - v*
+      - v*
   workflow_dispatch: null
 
 permissions:

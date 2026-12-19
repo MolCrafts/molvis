@@ -150,37 +150,37 @@ describe("ReplicateModifier", () => {
     expect(separation(out, 0, 3)).toBeCloseTo(2, 5);
   });
 
-  test.each([
-    true,
-    false,
-  ])("respects a translated cell with x periodicity %s", (periodic) => {
-    const frame = placedFrame(
-      [
-        [101, 21, 31],
-        [109, 21, 31],
-      ],
-      [10, 10, 10],
-    );
-    frame.box = new Box(
-      Cell.lengths(new Float64Array([10, 10, 10])),
-      new Float64Array([100, 20, 30]),
-      [periodic, true, true],
-    );
-    const out = replicate(frame, 3, 1, 1);
-    expect(bondPairs(out)).toEqual(
-      periodic
-        ? [
-            [0, 5],
-            [2, 1],
-            [4, 3],
-          ]
-        : [
-            [0, 1],
-            [2, 3],
-            [4, 5],
-          ],
-    );
-  });
+  test.each([true, false])(
+    "respects a translated cell with x periodicity %s",
+    (periodic) => {
+      const frame = placedFrame(
+        [
+          [101, 21, 31],
+          [109, 21, 31],
+        ],
+        [10, 10, 10],
+      );
+      frame.box = new Box(
+        Cell.lengths(new Float64Array([10, 10, 10])),
+        new Float64Array([100, 20, 30]),
+        [periodic, true, true],
+      );
+      const out = replicate(frame, 3, 1, 1);
+      expect(bondPairs(out)).toEqual(
+        periodic
+          ? [
+              [0, 5],
+              [2, 1],
+              [4, 3],
+            ]
+          : [
+              [0, 1],
+              [2, 3],
+              [4, 5],
+            ],
+      );
+    },
+  );
 
   test("a tilted cell uses the lattice vector, not the cartesian axis", () => {
     // Columns of H: a=(10,0,0), b=(5,10,0), c=(0,0,10).

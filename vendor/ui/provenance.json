@@ -1,19 +1,18 @@
 {
   "repository": "https://github.com/MolCrafts/molcrafts-ui",
-  "baseCommit": "b631552",
-  "state": "uncommitted-working-tree",
+  "commit": "1c85f22c6210bafed2663a6ad916f2e123f062e9",
   "packages": [
     {
       "name": "@molcrafts/ui",
       "file": "molcrafts-ui-0.2.0-alpha.0.tgz",
       "version": "0.2.0-alpha.0",
-      "sha256": "0e206762308441c9d2cd0ffb9a5f81de7519f791ab5545ca8d19a552dd13f816"
+      "sha256": "1961db222ae75e820f72e788b80e045a517db92522d2c4e2841dcfc4f30d622b"
     },
     {
       "name": "@molcrafts/ui-conformance",
       "file": "molcrafts-ui-conformance-0.2.0-alpha.0.tgz",
       "version": "0.2.0-alpha.0",
-      "sha256": "2565b65925041ad321a829ba3630d861f43fd41a86f5f7d4c7d47d7a7b1f8def"
+      "sha256": "489976d486986b730e5026c47ef6407d9ce0a39716cb364ac2e0658f979855fa"
     }
   ]
 }

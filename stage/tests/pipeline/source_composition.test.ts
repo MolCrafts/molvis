@@ -214,7 +214,9 @@ describe("composeSources augment", () => {
     expect(Array.from((atomsBlock?.copy("x") as Float64Array) ?? [])).toEqual([
       9,
     ]);
-    expect([...(atomsBlock?.copy("element") as string[])]).toEqual(["O"]);
+    expect([...((atomsBlock?.copy("element") ?? []) as string[])]).toEqual([
+      "O",
+    ]);
     expect(
       Array.from((atomsBlock?.copy("charge") as Float64Array) ?? []),
     ).toEqual([-0.2]);
@@ -362,40 +364,40 @@ describe("composeSources augment", () => {
     ]);
   });
 
-  it.each([
-    "topology",
-    "trajectory",
-  ])("realigns when %s IDs change only in the middle", async (changedSource) => {
-    for (const reordered of [false, true]) {
-      const topo = atoms(["C", "N", "O", "H"]);
-      const coords = atoms(["X", "X", "X", "X"]);
-      setAtomU32(
-        topo,
-        "id",
-        reordered && changedSource === "topology"
-          ? [101, 103, 102, 104]
-          : [101, 102, 103, 104],
-      );
-      setAtomU32(
-        coords,
-        "id",
-        reordered && changedSource === "trajectory"
-          ? [101, 103, 102, 104]
-          : [101, 102, 103, 104],
-      );
-      setAtomF(coords, "x", [10, 20, 30, 40]);
-      const out = await composeSources(
-        [
-          { id: "topo", trajectory: new Trajectory([topo]) },
-          { id: "traj", trajectory: new Trajectory([coords, coords]) },
-        ],
-        0,
-      );
-      expect(Array.from(out.get("atoms").copy("x") as Float64Array)).toEqual(
-        reordered ? [10, 30, 20, 40] : [10, 20, 30, 40],
-      );
-    }
-  });
+  it.each(["topology", "trajectory"])(
+    "realigns when %s IDs change only in the middle",
+    async (changedSource) => {
+      for (const reordered of [false, true]) {
+        const topo = atoms(["C", "N", "O", "H"]);
+        const coords = atoms(["X", "X", "X", "X"]);
+        setAtomU32(
+          topo,
+          "id",
+          reordered && changedSource === "topology"
+            ? [101, 103, 102, 104]
+            : [101, 102, 103, 104],
+        );
+        setAtomU32(
+          coords,
+          "id",
+          reordered && changedSource === "trajectory"
+            ? [101, 103, 102, 104]
+            : [101, 102, 103, 104],
+        );
+        setAtomF(coords, "x", [10, 20, 30, 40]);
+        const out = await composeSources(
+          [
+            { id: "topo", trajectory: new Trajectory([topo]) },
+            { id: "traj", trajectory: new Trajectory([coords, coords]) },
+          ],
+          0,
+        );
+        expect(Array.from(out.get("atoms").copy("x") as Float64Array)).toEqual(
+          reordered ? [10, 30, 20, 40] : [10, 20, 30, 40],
+        );
+      }
+    },
+  );
 
   it("realigns when explicit trajectory IDs replace inferred ID order", async () => {
     const topo = atoms(["C", "N", "O", "H"]);
@@ -434,23 +436,22 @@ describe("composeSources augment", () => {
       ids: [301, 302, 999, 304],
       error: /missing from the reference/,
     },
-  ])("validates changed $source IDs on every composition", async ({
-    source,
-    ids,
-    error,
-  }) => {
-    const topo = atoms(["C", "N", "O", "H"]);
-    const coords = atoms(["X", "X", "X", "X"]);
-    setAtomU32(topo, "id", [301, 302, 303, 304]);
-    setAtomU32(coords, "id", [301, 302, 303, 304]);
-    const sources = [
-      { id: "topo", trajectory: new Trajectory([topo]) },
-      { id: "traj", trajectory: new Trajectory([coords, coords]) },
-    ];
-    await composeSources(sources, 0);
-    setAtomU32(source === "topology" ? topo : coords, "id", ids);
-    await expect(composeSources(sources, 0)).rejects.toThrow(error);
-  });
+  ])(
+    "validates changed $source IDs on every composition",
+    async ({ source, ids, error }) => {
+      const topo = atoms(["C", "N", "O", "H"]);
+      const coords = atoms(["X", "X", "X", "X"]);
+      setAtomU32(topo, "id", [301, 302, 303, 304]);
+      setAtomU32(coords, "id", [301, 302, 303, 304]);
+      const sources = [
+        { id: "topo", trajectory: new Trajectory([topo]) },
+        { id: "traj", trajectory: new Trajectory([coords, coords]) },
+      ];
+      await composeSources(sources, 0);
+      setAtomU32(source === "topology" ? topo : coords, "id", ids);
+      await expect(composeSources(sources, 0)).rejects.toThrow(error);
+    },
+  );
 
   it("rejects unequal multi-frame source lengths", async () => {
     await expect(
@@ -538,7 +539,7 @@ describe("loader-time extend", () => {
     expect(
       Array.from((bondsBlock?.copy("atomj") as BigUint64Array) ?? [], Number),
     ).toEqual([1, 2]);
-    expect([...(atomsBlock?.copy("resname") as string[])]).toEqual([
+    expect([...((atomsBlock?.copy("resname") ?? []) as string[])]).toEqual([
       "",
       "",
       "LIG",

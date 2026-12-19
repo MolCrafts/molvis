@@ -6,8 +6,14 @@ if (!Number.isInteger(port) || port < 1 || port > 65535)
 const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "./browser",
-  workers: 1,
+  // Each test has its own page; three run at once (the suite takes a third
+  // of the time and passes the same).
+  workers: 3,
   timeout: 90000,
+  // A scene's first load starts MolWASM and software WebGL; with three tests
+  // at once on a CI runner that can take longer than the 5 s default. An
+  // assertion still fails when what it waits for never comes.
+  expect: { timeout: 15000 },
   use: {
     actionTimeout: 12000,
     baseURL,

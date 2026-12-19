@@ -1,17 +1,17 @@
 # Package boundaries
 
-| Package | Owns | Depends inward on |
-|---|---|---|
-| `core` | MolRS gateway, element data, shared framework-free primitives | MolRS/MolWASM |
-| `stage` | 3D engine, pipeline, scene, analysis routing, RPC | core, Babylon |
-| `sketch` | 2D graph, board, geometry, reversible editing | core |
-| `stage-viewer` | Stage custom elements and standalone host | Stage/core |
-| `sketch-viewer` | Sketch custom element and standalone companion surface | Sketch; Stage in the companion host |
-| `plugin` | Public plugin authoring contracts and UI | Public engine APIs |
-| Root `src` | Thin umbrella exports | Published engine/SDK packages |
-| `page` | React application, chrome, plugin loading, charts | Public packages |
-| `vsc-ext` | Extension activation, files, webview transport | Public packages |
-| `python` | Controller, WebSocket transport, bundled page | Public wire protocol |
+| Package         | Owns                                                                                | Depends inward on             |
+| --------------- | ----------------------------------------------------------------------------------- | ----------------------------- |
+| `core`          | MolRS gateway, element data, shared framework-free primitives                       | MolRS/MolWASM                 |
+| `stage`         | 3D engine, pipeline, scene, analysis routing, RPC                                   | core, Babylon                 |
+| `sketch`        | 2D graph, board, geometry, reversible editing                                       | core                          |
+| `stage-viewer`  | Stage custom elements and standalone host                                           | Stage/core                    |
+| `sketch-viewer` | Sketch custom element, the Python Sketch page, and the sketch–stage link (`./link`) | Sketch; Stage in the link     |
+| `plugin`        | Public plugin authoring contracts and UI                                            | Public engine APIs            |
+| Root `src`      | Thin umbrella exports                                                               | Published engine/SDK packages |
+| `page`          | React application, chrome, plugin loading, charts                                   | Public packages               |
+| `vsc-ext`       | Extension activation, files, webview transport                                      | Public packages               |
+| `python`        | Controller, WebSocket transport, bundled page                                       | Public wire protocol          |
 
 ## Import and export contracts
 

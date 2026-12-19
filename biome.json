@@ -1,29 +1,19 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "files": {
     "includes": [
       "**",
-      "!**/dist",
       "!**/sketch_dist",
       "!**/python-dist",
       "!**/examples-dist",
-      "!**/docs/assets/molvis-core",
-      "!**/docs/assets/molvis-stage",
-      "!**/docs/assets/molvis-stage-viewer",
-      "!**/docs/assets/molvis-sketch",
-      "!**/docs/assets/molvis-sketch-viewer",
-      "!**/docs/assets/molplot",
-      "!**/node_modules",
-      "!**/.venv",
-      "!**/.cache",
       "!**/.rslib",
-      "!**/out",
-      "!**/out-test",
-      "!**/.vscode-test",
       "!**/.pw-debug",
       "!**/test-results",
-      "!**/site",
-      "!**/artifacts",
       "!**/*.css"
     ]
   },

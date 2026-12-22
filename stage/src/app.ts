@@ -880,14 +880,6 @@ export class MolvisApp implements App {
     }
   }
 
-  /**
-   * @deprecated Prefer {@link writeLiveSelectionToActive}. Kept so older
-   * hosts that “push live → pipeline” still write the active region.
-   */
-  public async confirmPendingSelection(): Promise<void> {
-    await this.writeLiveSelectionToActive();
-  }
-
   /** Clear active region content (mask empty); keep the list row. */
   public clearPendingSelection(): void {
     void this.clearActiveSelectionContent();

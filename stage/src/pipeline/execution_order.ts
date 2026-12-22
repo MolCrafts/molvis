@@ -6,8 +6,7 @@ import { type Modifier, ModifierCapability } from "./modifier";
  *
  * Two forces drive ordering:
  *
- * 1. **Capability bands** (for unrelated modifiers, preserves the legacy
- *    semantics): box providers → pure transforms → selection producers →
+ * 1. **Capability bands** (for unrelated modifiers): box providers → pure transforms → selection producers →
  *    selection-consuming transforms → draws / dual-capability.
  * 2. **Selection-scope dependencies**: a modifier whose
  *    `selectionScopeId` references a producer must run after that producer.

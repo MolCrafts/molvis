@@ -155,7 +155,7 @@ describe("resolveDropTarget", () => {
     ).rejects.toThrow(/only \*\.mrec store folders/);
   });
 
-  it("falls back to the legacy entry API, then to the plain file", async () => {
+  it("falls back to the entry API, then to the plain file", async () => {
     const viaEntry = await resolveDropTarget(
       {
         kind: "file",

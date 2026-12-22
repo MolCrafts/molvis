@@ -80,7 +80,7 @@ function radiusLayer(label: string): ParamSpec {
 }
 
 /**
- * The legacy preset look (geometry, shading, bond colours, outline) and the
+ * The visual preset look (geometry, shading, bond colours, outline) and the
  * radius tweaks layered over it, applied as one visual-style command — one
  * full rebuild, never a second redraw.
  */
@@ -140,7 +140,7 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
     name: "view.set_style",
     title: "Set style",
     description:
-      "Apply a legacy visual preset with optional radius and outline tweaks in one rebuild",
+      "Apply a visual preset with optional radius and outline tweaks in one rebuild",
     params: {
       style: {
         kind: "string",

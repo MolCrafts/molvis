@@ -3,12 +3,6 @@ import { DataSource } from "./data_source";
 import type { ModifierPipeline } from "./pipeline";
 
 /**
- * Legacy label kept for project hydrate / old snapshots that still embed
- * an empty memory primary. New boots no longer auto-install this DS.
- */
-export const EMPTY_SCENE_FILENAME = "Empty Scene";
-
-/**
  * # Pipeline + system path
  *
  * 1. `System.trajectory` is always defined (length ≥ 1). A single structure is

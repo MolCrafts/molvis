@@ -210,7 +210,6 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
     title: "New frame",
     description: "Replace the scene with one empty frame unless clear is false",
     params: {
-      name: nullableString("Name", "Frame name; not kept"),
       clear: {
         kind: "boolean",
         label: "Clear",

@@ -24,8 +24,6 @@
 
 import { readStl } from "@molcrafts/molwasm";
 
-/** Compatibility spelling for the upstream store-host contract. */
-export type { MrecStorageHost as MrecStoreHost } from "@molcrafts/molwasm";
 export * from "@molcrafts/molwasm";
 
 /**

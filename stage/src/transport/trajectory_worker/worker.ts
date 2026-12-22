@@ -40,7 +40,10 @@ import {
   installWorkloadHandler,
   type WorkloadWorkerContext,
 } from "@molcrafts/molvis-core/workload";
-import { decideMolidxUse } from "../../io/cache/molidx_codec";
+import {
+  decideMolidxUse,
+  STAGE_INDEXER_VERSION,
+} from "../../io/cache/molidx_codec";
 import { OpfsIndexCache } from "../../io/cache/opfs_index_cache";
 import { sectionUpdatesAt } from "../../io/mrec_store";
 import { OPFSSyncRangeSource } from "../../io/sources/opfs_sync_range_source";
@@ -356,13 +359,11 @@ function persistIndex(
   complete: boolean,
 ): void {
   if (!fingerprint) return;
-  const last = state.index[state.index.length - 1];
   void OpfsIndexCache.set(fingerprint, {
     format,
     fileSize,
-    totalBytes: fileSize,
+    indexerVersion: STAGE_INDEXER_VERSION,
     complete,
-    scannedBytes: last ? last.byteOffset + last.byteLen : 0,
     entries: state.index,
   });
 }

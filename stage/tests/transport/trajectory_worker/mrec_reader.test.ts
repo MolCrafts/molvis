@@ -4,17 +4,10 @@ import { openMrecReader } from "../../../src/transport/trajectory_worker/mrec_re
 import { buildStoredZip } from "../../io/fixtures/stored_zip";
 import { TINY_ZARR_FILES } from "../../io/fixtures/tiny_zarr_files";
 
-function decodeBase64(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
 function tinyFiles(): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
   for (const [path, content] of Object.entries(TINY_ZARR_FILES)) {
-    files.set(path, decodeBase64(content));
+    files.set(path, content);
   }
   return files;
 }

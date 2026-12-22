@@ -523,8 +523,7 @@ ModifierRegistry.unregister("my-modifier");
 
 A modifier reports its type as `typeId`, read from its own class's
 `static TYPE` (a subclass without one throws rather than saving as its
-parent). An entry with `legacy: true` keeps a former display name
-resolvable by `byName` for RPC and state-sync without a second type. A
+parent). A
 display name belongs to one type: registering another type under it throws.
 
 `category` is required and must be one of `MODIFIER_CATEGORIES`: `"Selection"`,
@@ -661,11 +660,6 @@ await loadMrecSource(app, source, "dataset.mrec");
 Frames of an mrec trajectory expose the store's per-block update ids through
 `Trajectory.sectionUpdates(index)`; the playback classifier uses them to keep a
 position-only redraw whenever no topology block changed.
-
-> The former encoding-named exports (`loadZarrStore`, `loadZarrFiles`,
-> `loadZarrSource`, `loadZarrDirectory`, `collectZarrDirectory`,
-> `ZarrDirectorySource`, `ZarrDirent`, `ZarrLoadResult`) remain as
-> `@deprecated` aliases for one release; prefer the `mrec*` / `Mrec*` names.
 
 ### STL meshes
 

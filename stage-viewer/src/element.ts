@@ -21,7 +21,7 @@ export const MOLVIS_VIEWER_MODES = [
   "measure",
 ] as const;
 
-/** Author-facing representation tokens. Complete visual presets, including the legacy flat look. */
+/** Author-facing representation tokens. Complete visual presets, including the flat look. */
 export const MOLVIS_VIEWER_REPRESENTATIONS = [
   "ball-and-stick",
   "flat",

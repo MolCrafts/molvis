@@ -45,7 +45,7 @@ export class PlaceMoleculeCommand extends Command<void> {
     private target: Vector3,
     /**
      * Camera-facing basis for template axes. When omitted, template axes map
-     * to world axes (legacy / tests). Edit mode always supplies
+     * to world axes. Edit mode always supplies
      * {@link cameraFacingBasis}.
      */
     basis?: PlacementBasis,

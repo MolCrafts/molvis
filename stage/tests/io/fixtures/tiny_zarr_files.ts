@@ -1,4 +1,4 @@
-export const TINY_ZARR_FILES: Record<string, string> = {
+const ENCODED: Record<string, string> = {
   "meta/zarr.json":
     "ewogICJ6YXJyX2Zvcm1hdCI6IDMsCiAgIm5vZGVfdHlwZSI6ICJncm91cCIsCiAgImF0dHJpYnV0ZXMiOiB7CiAgICAicmVjb3JkX3NjaGVtYV92ZXJzaW9uIjogMSwKICAgICJmb3JtYXRfbmFtZSI6ICJtb2xyZWMiCiAgfQp9",
   "trajectory/atoms/element/c/0":
@@ -46,3 +46,11 @@ export const TINY_ZARR_FILES: Record<string, string> = {
   "zarr.json":
     "ewogICJ6YXJyX2Zvcm1hdCI6IDMsCiAgIm5vZGVfdHlwZSI6ICJncm91cCIKfQ==",
 };
+
+/** A two-frame mrec store: store path → bytes. */
+export const TINY_ZARR_FILES: Record<string, Uint8Array> = Object.fromEntries(
+  Object.entries(ENCODED).map(([path, text]) => [
+    path,
+    Uint8Array.from(atob(text), (char) => char.charCodeAt(0)),
+  ]),
+);

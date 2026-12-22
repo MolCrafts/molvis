@@ -5,11 +5,7 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
-import {
-  applyWrapIfEnabled,
-  wrapAtoms,
-  wrapEnabledFromLegacy,
-} from "../../src/coords";
+import { applyWrapIfEnabled, wrapAtoms } from "../../src/coords";
 import { DrawBoxModifier } from "../../src/pipeline/draw_box";
 import { createDefaultContext } from "../../src/pipeline/types";
 
@@ -150,14 +146,6 @@ describe("applyWrapIfEnabled", () => {
     );
     expect(out.x[0]).toBeCloseTo(2, 6);
     expect(out.x[1]).toBeCloseTo(9, 6);
-  });
-
-  it("maps legacy policy strings onto wrapEnabled", () => {
-    expect(wrapEnabledFromLegacy("as-deposited")).toBe(false);
-    expect(wrapEnabledFromLegacy("unwrap-trajectory")).toBe(false);
-    expect(wrapEnabledFromLegacy("wrap-atoms")).toBe(true);
-    expect(wrapEnabledFromLegacy("wrap-molecules")).toBe(true);
-    expect(wrapEnabledFromLegacy("wrap")).toBe(true);
   });
 });
 

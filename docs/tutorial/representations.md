@@ -55,7 +55,7 @@ figures.
 ## Configure one layer at a time
 
 ```python
-stage.set_style("ball-and-stick")       # legacy complete-look entry
+stage.set_style("ball-and-stick")       # complete look
 stage.set_material("atom", "glossy")
 stage.set_material("bond", "matte")
 stage.set_representation("spacefill")   # geometry changes; materials stay

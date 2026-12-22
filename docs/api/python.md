@@ -50,7 +50,7 @@ mv.Stage(
 ```python
 scene.draw_frame(frame)                 # render a single frame
 scene.draw_box(box)                     # add a simulation box
-scene.set_style(style="spacefill")      # legacy complete-look selection
+scene.set_style(style="spacefill")      # complete look
 scene.set_style(style="skeletal", outline=True)
 scene.set_material("atom", "glossy", specular=0.2)
 scene.set_material("bond", "matte")
@@ -60,8 +60,8 @@ scene.snapshot()                         # → PNG bytes
 
 `style` accepts `ball-and-stick`, `flat`, `ball-and-tube`, `tube`,
 `metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal`, or `graph`.
-`set_style` retains its legacy geometry, shading, outline and bond-color
-selection behavior while preserving current highlight coefficients. Use
+`set_style` picks geometry, shading, outline and bond color together and keeps
+the current highlight coefficients. Use
 `set_representation` for geometry alone and `set_material` for one surface.
 `scene.REPRESENTATION` lists geometry IDs (without `flat`), and `scene.MATERIAL`
 lists `matte`, `glossy`, `illustrative`, `unlit`. A complete custom material uses

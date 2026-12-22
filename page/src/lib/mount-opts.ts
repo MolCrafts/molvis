@@ -33,7 +33,6 @@ export interface MolvisChromeFlags {
   rightSidebar?: boolean;
   /**
    * Status toast overlay on the canvas (warnings/errors/progress).
-   * Formerly the bottom status strip — no longer a layout region.
    */
   statusBar?: boolean;
   /** Timeline control (only shown when trajectory length > 1). */

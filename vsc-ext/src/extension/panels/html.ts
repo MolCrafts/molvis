@@ -6,7 +6,7 @@ import { type PageMountInject, renderMountInject } from "./mountInject";
 
 /** Bump when webview JS changes under the same extension version so
  *  Chromium does not reuse a cached `shared.js` after `--force` install. */
-const WEBVIEW_ASSET_REV = "quicklook-page-20";
+const WEBVIEW_ASSET_REV = "quicklook-page-21";
 
 function scriptUri(
   webview: vscode.Webview,
@@ -54,18 +54,13 @@ const LOADING_CSS = `
         position: absolute; inset: 0; z-index: 10;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
         gap: var(--spacingVerticalM); background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground2);
-        transition: opacity .35s ease;
+        transition: opacity var(--durationSlow) var(--curveEasyEase);
       }
       #molvis-loading.molvis-loading--hidden { opacity: 0; pointer-events: none; }
       /* A load onto a scene that already has data must not black it out. */
-      #molvis-loading.molvis-loading--busy { background: rgba(0, 0, 0, .58); }
-      #molvis-loading .molvis-spinner {
-        width: 30px; height: 30px; border-radius: 50%;
-        border: 3px solid rgba(255, 255, 255, .14); border-top-color: #4aa3ff;
-        animation: molvis-spin .8s linear infinite;
+      #molvis-loading.molvis-loading--busy {
+        background: var(--colorNeutralBackgroundAlpha2); color: var(--colorNeutralForeground1);
       }
-      #molvis-loading .molvis-loading__label { letter-spacing: .02em; }
-      @keyframes molvis-spin { to { transform: rotate(360deg); } }
 `;
 
 export function getPreviewHtml(
@@ -92,8 +87,8 @@ export function getPreviewHtml(
   <body>
     <div id="molvis-container"></div>
     <div id="molvis-loading">
-      <div class="molvis-spinner"></div>
-      <div class="molvis-loading__label">Loading MolVis…</div>
+      <fluent-spinner aria-hidden="true"></fluent-spinner>
+      <div class="molvis-loading__label" role="status">Loading MolVis…</div>
     </div>
     <script nonce="${nonce}" type="module" src="${src}"></script>
   </body>
@@ -161,8 +156,8 @@ export function getPageHtml(
     ${inject}
     <div id="root" data-molvis-document></div>
     <div id="molvis-loading">
-      <div class="molvis-spinner"></div>
-      <div class="molvis-loading__label">Loading MolVis…</div>
+      <fluent-spinner aria-hidden="true"></fluent-spinner>
+      <div class="molvis-loading__label" role="status">Loading MolVis…</div>
     </div>
     <script nonce="${nonce}" type="module" src="${src}"></script>
   </body>

@@ -1,5 +1,8 @@
 {
   "host": "native",
   "brand": "../core/src/theme.ts",
-  "roots": ["src/ui"]
+  "roots": ["src/ui"],
+  "scientificColor": {
+    "src/ui/export-paper.ts": "Paper of the exported image and the checkerboard behind its transparent areas."
+  }
 }

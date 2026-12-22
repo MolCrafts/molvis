@@ -101,8 +101,11 @@ molvis-context-menu {
   left: 50%;
   transform: translateX(-50%);
   max-width: min(32rem, 70%);
-  pointer-events: none;
   transition: opacity 0.18s ease;
+}
+/* Only a failure has controls; other messages let the scene take the pointer. */
+.molvis-status-panel:not([data-type="error"]) {
+  pointer-events: none;
 }
 .molvis-status-panel__label {
   overflow-wrap: anywhere;

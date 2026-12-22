@@ -1,4 +1,7 @@
+import { exportPaperStyles } from "./export-paper";
+
 export const composerStyles = `
+${exportPaperStyles}
 .molvis-sketch-composer {
   container-type: size;
   flex: 1 1 auto;
@@ -287,15 +290,7 @@ export const composerStyles = `
   place-items: center;
   background: var(--colorNeutralBackground3);
 }
-.molvis-export-preview[data-opaque="false"] {
-  background-image: repeating-conic-gradient(
-    color-mix(in srgb, white 92%, black) 0% 25%,
-    transparent 0% 50%
-  );
-  background-size: 16px 16px;
-}
 .molvis-export-preview {
-  background-color: white;
   position: relative;
   display: grid;
   place-items: center;

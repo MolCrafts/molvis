@@ -40,7 +40,7 @@
     "url": "https://github.com/MolCrafts/molvis/issues"
   },
   "dependencies": {
-    "@molcrafts/ui": "0.2.0-alpha.0",
+    "@molcrafts/ui": "0.2.0-alpha.1",
     "@molcrafts/molvis-core": "0.4.0"
   },
   "peerDependencies": {

@@ -27,7 +27,7 @@
     "test:watch": "rstest watch"
   },
   "dependencies": {
-    "@molcrafts/ui": "0.2.0-alpha.0",
+    "@molcrafts/ui": "0.2.0-alpha.1",
     "@molcrafts/molvis-core": "0.4.0",
     "@fluentui/web-components": "3.2.8",
     "@fluentui/svg-icons": "1.1.348"

@@ -21,9 +21,10 @@ and test boundaries. `package.json` and workflow files own executable checks.
 4. Reuse `@molcrafts/molvis-plugin/testing`'s `fakePluginAPI` for plugin tests
    and the existing WASM setup for core/Stage tests. Keep tiny local test helpers
    local; do not introduce a general test-utils framework for them.
-5. Use `npm run check:commit` for source-only policy, lint, and dependency
-   guards. Use `npm run check:push` when build, types, published exports,
-   packaging, or host integration need verification.
+5. Use `npm run lint` and `npm run check:molrs-gateway` for source-only
+   guards. Use `molci check js` for packages, types and unit suites, and
+   `npm run build && npm run check:pack` when published exports, packaging, or
+   host integration need verification.
 6. For documentation, run the existing strict Zensical build. For visual/GPU
    behavior, inspect the affected view manually; plain Node tests do not prove
    appearance. Report that verification accurately without adding a browser

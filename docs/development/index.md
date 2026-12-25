@@ -73,7 +73,8 @@ layer cheatsheet.
 
 Python uses the folded package in the sibling molrs checkout
 (`../molpy/molpy`), configured in `python/pyproject.toml`. CI checks out
-the unified layout at `MOLPY_REF` in `.github/partners.env`. The pinned
+the unified layout at the commit in `.github/ci.toml` and
+`.github/partners.env`. The pinned
 commit must be available on MolCrafts/molpy; see the current
 [source availability constraint](testing.md#partners).
 TypeScript uses the sibling checkout’s `@molcrafts/molwasm` build, declared

@@ -75,17 +75,11 @@ jobs:
           retention-days: 7
 
   python:
-    name: test / python (${{ matrix.os }})
+    name: test / python (ubuntu-latest)
     needs: [context, workflows]
     if: needs.context.outputs.skip-pr != 'true' && (needs.context.outputs.upstream == 'true' || github.event_name == 'workflow_dispatch')
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # A pull request into dev runs Linux; a push to dev or master, and a
-        # release pull request into master, run every OS.
-        os: ${{ fromJSON(needs.context.outputs.tier == 'full' && (github.event_name != 'pull_request' || github.base_ref == 'master') && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
-    steps:
+    runs-on: ubuntu-latest
+    steps: &python-steps
       - uses: actions/checkout@v7
       - uses: MolCrafts/molcrafts-ci/actions/setup-python@f545bed45f7b6314d81b926fdb7e819f040eeafd
       - uses: MolCrafts/molcrafts-ci/actions/setup-partners@f545bed45f7b6314d81b926fdb7e819f040eeafd
@@ -123,21 +117,34 @@ jobs:
       # otherwise build its editable path source again.
       - name: Install
         run: |
-          uv sync --project python --extra dev ${{ matrix.os == 'ubuntu-latest' && '--extra docs' || '' }} --no-install-package molcrafts-molpy
+          uv sync --project python --extra dev ${{ runner.os == 'Linux' && '--extra docs' || '' }} --no-install-package molcrafts-molpy
           uv pip install --python python/.venv --no-index --find-links "$RUNNER_TEMP/molpy-wheel" molcrafts-molpy
       - name: Unit tests
         run: uv run --project python --no-sync python -m pytest python/tests
       # The site as Cloudflare Pages builds it, zensical --strict: any warning
       # fails. Cloudflare Pages deploys it, so no job here deploys.
       - name: Docs
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         run: uv run --project python --no-sync zensical build --strict
+
+  # macOS and Windows start once every Linux job passed.
+  # A push to dev or master, and a release pull request into master, run them.
+  python-ports:
+    name: test / python (${{ matrix.os }})
+    needs: [context, workflows, javascript, python]
+    if: needs.context.outputs.skip-pr != 'true' && (needs.context.outputs.upstream == 'true' || github.event_name == 'workflow_dispatch') && needs.context.outputs.tier == 'full' && (github.event_name != 'pull_request' || github.base_ref == 'master')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps: *python-steps
 
   # The one check branch rules require (molci rulesets): it runs whatever
   # happened before it and fails unless every job succeeded or was skipped.
   result:
     name: test / result
-    needs: [context, workflows, javascript, python]
+    needs: [context, workflows, javascript, python, python-ports]
     if: always()
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,2 @@
+# bash on Windows cannot read CRLF
+*.sh text eol=lf

@@ -1,13 +1,41 @@
-# One cached tool environment; each stage calls its package.json command.
+# On commit: the staged files. On push: the pushed files, then the checks of
+# .github/ci.toml that the push affects. master tests everything.
+
 default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit, pre-push]
 
 repos:
-  - repo: https://github.com/MolCrafts/molcrafts-ci
-    rev: f545bed45f7b6314d81b926fdb7e819f040eeafd
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
     hooks:
-      - id: molci-commit
-        name: MolVis commit checks
-        entry: npm run check:commit
-      - id: molci-push
-        name: MolVis build checks
-        entry: npm run check:push
+      - id: check-yaml
+        args: ["--unsafe"]
+      - id: check-merge-conflict
+      - id: check-toml
+
+  # `npm run check:python-lint`
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.0
+    hooks:
+      - id: ruff-check
+        args: [--isolated]
+        files: ^python/(src|tests)/
+
+  - repo: local
+    hooks:
+      # `npm run lint`, with the version of package.json.
+      - id: biome
+        name: biome check
+        entry: biome check --files-ignore-unknown=true --no-errors-on-unmatched
+        language: node
+        additional_dependencies: ["@biomejs/biome@2.6.11"]
+        types: [text]
+
+      - id: molci
+        name: molci push
+        entry: molci push
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        stages: [pre-push]

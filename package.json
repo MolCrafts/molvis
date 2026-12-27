@@ -109,8 +109,6 @@
     "lint:fix": "biome check --write",
     "build:packages": "wireit",
     "build:molwasm": "CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat wasm-pack build ../molpy/molwasm --release --target bundler --scope molcrafts -- --locked",
-    "check:commit": "molci run workflows && npm run lint && npm run check:python-lint && npm run check:molrs-gateway && npm run check:versions && npm run check:ui",
-    "check:push": "npm run build && npm run typecheck && npm run check:pack && npm run check:page-public-path",
     "check:ui": "molcrafts-ui-conformance page/ui-conformance.json plugin/ui-conformance.json sketch-viewer/ui-conformance.json vsc-ext/ui-conformance.json sketch/ui-conformance.json stage/ui-conformance.json",
     "test:browser": "playwright test --config page/playwright.config.ts",
     "bench": "npm run bench -w @molcrafts/molvis-stage-viewer"

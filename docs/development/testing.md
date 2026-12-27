@@ -80,22 +80,29 @@ covered by `python/tests/test_wire_parity.py`.
 
 ## CI
 
-`package.json` owns the local gates:
+The checks are listed in `.github/ci.toml`. Install `molci` once per machine and
+the hooks once per clone (`npm install` runs `pre-commit install` too):
 
-- `npm run check:commit`: workflow policy, Biome, Python lint, MolRS gateway,
-  synchronized versions, and UI conformance. It reads sources without a build.
-- `npm run check:push`: one full build, all typechecks, package budgets, and the
-  page public-path guard. It does not run unit tests or build documentation.
+```bash
+uv tool install "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@v1"
+uvx pre-commit install
+```
+
+- A commit runs Biome and Ruff on its own files.
+- A push runs what it affects. `js`: MolRS gateway, synchronized versions, UI
+  conformance, `build:packages`, all typechecks and the unit suites. `python`:
+  the Python suite.
+- `master` runs everything: also `page` (the full build, package budgets, the
+  page public-path guard, the extension's tests and the browser tests), `docs`,
+  and `python` on macOS and Windows.
+- A pull request from a fork gets the push checks on Linux.
+
+`molci check js` runs one check by hand. The scheme is described in
+[molcrafts-ci](https://github.com/MolCrafts/molcrafts-ci/blob/dev/docs/ci.md).
 
 `build:packages` owns the Wireit graph for core, Stage, Sketch, plugins, and
 both viewers. `build` reuses that graph and builds the page, Python bundles,
 and extension. Keep dependency ordering in this graph.
-
-GitHub runs complete unit suites and strict documentation after workflow
-policy passes. Fork pushes run policy only; upstream pushes, pull requests,
-and eligible manual dispatches run the configured suites. The workflow context
-selects operating systems and publication eligibility. Read `.github/workflows/`
-and the pinned `CI_REF` for the current job definitions.
 
 For documentation changes, run:
 
@@ -106,8 +113,9 @@ MOLVIS_SKIP_UI_BUILD=1 uv run --project python --extra docs zensical build --str
 ## Partners
 
 Python and MolWASM use the same unified MolPy checkout: `../molpy/molpy` for
-Python and `../molpy/molwasm/pkg` for TypeScript. `.github/partners.env` pins
-the CI revision. Validate against the intended revision. `python/uv.lock` is
+Python and `../molpy/molwasm/pkg` for TypeScript. `[partners]` in
+`.github/ci.toml` pins the revision the tests use, `.github/partners.env` the
+same one for releases. Validate against the intended revision. `python/uv.lock` is
 not tracked: it would record the local sibling checkout's metadata, not the pin.
 
 After changing sibling Rust source, install its pinned Rust toolchain,

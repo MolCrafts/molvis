@@ -1,0 +1,62 @@
+# The checks of this repository: MolCrafts/molcrafts-ci/docs/ci.md.
+[env]
+# uv builds molpy's native core through maturin's PEP 517 hook; this makes that
+# cargo build --locked as well.
+MATURIN_PEP517_ARGS = "--locked"
+# The Python tests import the package, not the page bundle; setup.py would
+# otherwise run `npm run build:page`.
+MOLVIS_SKIP_UI_BUILD = "1"
+
+[tools]
+python = "3.12"
+node = ".nvmrc"
+
+# The commit of .github/partners.env, which release.yml and nightly.yml read:
+# move both files together.
+[partners]
+molpy = "MolCrafts/molpy@5381bd51a4aa84369169a8f40a1009435fadb6ba"
+
+# Needs @molcrafts/molwasm built in ../molpy: docs/development/testing.md.
+[check.js]
+paths = ["core/*", "stage/*", "stage-viewer/*", "sketch/*", "sketch-viewer/*", "plugin/*", "page/*", "vsc-ext/*", "vendor/*", "python/src/molvis/commands/*", "python/pyproject.toml", "package.json"]
+setup = ".github/scripts/setup-molpy.sh wasm"
+cache = [".ci-cache"]
+run = [
+  "npm run check:molrs-gateway",
+  "npm run check:versions",
+  "npm run check:ui",
+  "npm run build:packages",
+  "npm run typecheck",
+  "npm run test:js",
+]
+
+[check.python]
+paths = ["python/*", "core/src/keys.ts", "stage/src/transport/rpc/wire.ts"]
+os = ["linux", "macos", "windows"]
+setup = ".github/scripts/setup-molpy.sh wheel"
+cache = [".ci-cache"]
+run = "uv run --project python --extra dev python -m pytest python/tests"
+
+# Every artifact as it ships, the extension's tests, then the page in a browser.
+[check.page]
+stage = "master"
+setup = ".github/scripts/setup-molpy.sh wasm && npx playwright install --with-deps --only-shell chromium"
+cache = [".ci-cache"]
+run = [
+  "npm run build",
+  "npm run check:pack",
+  "npm run check:page-public-path",
+  "npm run test:vsc-ext",
+  "npm run test:browser",
+]
+
+# The site as Cloudflare Pages builds and deploys it.
+[check.docs]
+stage = "master"
+setup = ".github/scripts/setup-molpy.sh wheel"
+cache = [".ci-cache"]
+run = "uv run --project python --extra docs zensical build --strict"
+
+[check.lint]
+stage = "master"
+run = "uvx pre-commit run --all-files --show-diff-on-failure"

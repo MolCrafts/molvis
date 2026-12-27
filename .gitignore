@@ -207,3 +207,6 @@ umbrella/src/**/*.js
 /page/test-results/
 /stage-viewer/bench/results/
 /stage-viewer/test-results/
+
+# what .github/scripts/setup-molpy.sh keeps between CI runs
+/.ci-cache/

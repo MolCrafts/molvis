@@ -10,6 +10,7 @@ import { productMark } from "@molcrafts/molvis-core/native-chrome";
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import { getModifierName, isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import { saveBlob } from "@molcrafts/molvis-core/save-file";
+import { themes } from "@molcrafts/molvis-core/theme";
 import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import {
   type AnnotationCorner,
@@ -405,7 +406,7 @@ export class SketchComposer {
     let first = !mounted;
     this.releaseTheme = observeNativeTheme(this.root, (theme) => {
       this.board.setTheme({ ...canvasTheme(theme), ...this.explicitTheme });
-      if (first) this.board.setCustomColor(theme.colorBrandForeground1);
+      if (first) this.board.setCustomColor(themes[theme].colorBrandForeground1);
       first = false;
     });
   }

@@ -128,8 +128,8 @@ runs the static checks.
 - [`vsc-ext`](vsc-ext): The VS Code extension
 - [`src`](src): Entry points of the umbrella package `@molcrafts/molvis`, which
   re-exports the stage, the sketch and the plugin SDK
-- [`vendor`](vendor): Pinned archives of the MolCrafts user-interface
-  packages
+- [`vendor`](vendor): Pinned archive of the MolCrafts user-interface
+  conformance checker, which is not on npm
 - [`docs`](docs): Sources of the manual
 
 All packages are released together under one version number.

@@ -1291,12 +1291,6 @@
       "params": {
         "type": "object",
         "properties": {
-          "name": {
-            "type": ["string", "null"],
-            "title": "Name",
-            "description": "Frame name; not kept",
-            "default": null
-          },
           "clear": {
             "type": "boolean",
             "title": "Clear",
@@ -1700,7 +1694,7 @@
     {
       "name": "view.set_style",
       "title": "Set style",
-      "description": "Apply a legacy visual preset with optional radius and outline tweaks in one rebuild",
+      "description": "Apply a visual preset with optional radius and outline tweaks in one rebuild",
       "params": {
         "type": "object",
         "properties": {

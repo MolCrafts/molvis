@@ -19,7 +19,7 @@
     "@molcrafts/molvis-sketch": "0.4.0",
     "@molcrafts/molvis-sketch-viewer": "0.4.0",
     "@molcrafts/molvis-stage": "0.4.0",
-    "@molcrafts/ui": "file:../vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
+    "@molcrafts/ui": "0.2.0-alpha.1",
     "dockview-react": "8.11.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

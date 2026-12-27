@@ -54,7 +54,6 @@ import {
   loadMrecInput,
   type MrecDirectorySource,
   type MrecStoreInput,
-  mrecFilesFromRecord,
 } from "./zarr";
 
 export { CancellationError } from "../transport/trajectory_worker";
@@ -67,7 +66,6 @@ export {
 } from "./box_presence";
 export {
   type CachedIndex,
-  type CachedIndexInput,
   decideMolidxUse,
   decodeMolidx,
   encodeMolidx,
@@ -136,26 +134,17 @@ export {
 } from "./writer";
 export {
   collectMrecDirectory,
-  // Deprecated encoding-named aliases (one window); prefer the mrec* names.
-  collectZarrDirectory,
   isMrecDirectorySource,
   loadMrecDirectory,
   loadMrecFiles,
   loadMrecInput,
   loadMrecStore,
   loadMrecZip,
-  loadZarrDirectory,
-  loadZarrFiles,
-  loadZarrStore,
   type MrecDirectorySource,
   type MrecDirent,
   type MrecLoadResult,
   type MrecStoreInput,
-  mrecFilesFromRecord,
   readMrecFileTree,
-  type ZarrDirectorySource,
-  type ZarrDirent,
-  type ZarrLoadResult,
 } from "./zarr";
 
 /**
@@ -166,14 +155,13 @@ export {
  * - `Uint8Array` — raw bytes for a binary-format file. DCD, TRR, and XTC
  *   declare `payload: "binary"`; `loadFileContent` dispatches them to
  *   `loadBinaryTrajectory`.
- * - `Record<string, Uint8Array | string>` — an mrec store as
- *   `filePath → bytes` pairs (base64 `string` values still accepted).
+ * - `Record<string, Uint8Array>` — an mrec store as
+ *   `filePath → bytes` pairs.
  *
  * The discriminator at runtime is structural: `typeof === "string"`
  * for text, `instanceof Uint8Array` for binary, otherwise an mrec store.
  */
-export type FileContent =
-  string | Uint8Array | Record<string, Uint8Array | string>;
+export type FileContent = string | Uint8Array | Record<string, Uint8Array>;
 
 /**
  * Drop occupancy for a live pipeline: DataSources plus Mesh overlays.
@@ -734,7 +722,7 @@ export async function loadFileContent(
   // worker decodes it when Workers exist, the sync provider otherwise.
   await loadMrecSource(
     app,
-    { kind: "files", files: mrecFilesFromRecord(content) },
+    { kind: "files", files: new Map(Object.entries(content)) },
     filename,
     mode,
     pickBondMapping,
@@ -933,12 +921,6 @@ async function addMrecFrameOverlay(
     }),
   );
 }
-
-/**
- * @deprecated Renamed to {@link loadMrecSource} — mrec is the product, zarr the
- * encoding. Kept for one deprecation window.
- */
-export const loadZarrSource = loadMrecSource;
 
 /**
  * Mesh ingress — an STL opened as scene geometry.

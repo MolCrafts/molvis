@@ -1,7 +1,7 @@
 import type { Atom2D } from "../types";
 import { DEPICTION_TOKENS } from "./depiction-tokens";
 
-import { colorForElement } from "./element_colors";
+import type { ElementColors } from "./element_colors";
 
 interface Point {
   x: number;
@@ -58,8 +58,8 @@ export function atomLabelWidth(text: string, size: number): number {
  * Text layout of one atom's label, shared by the canvas renderer and the SVG
  * exporter so both draw the same thing: the element symbol centred on the
  * atom, implicit hydrogens (`OH`, `H₂N`) on the side away from the bonds,
- * and the formal charge as a ringed sign set as a superscript after the
- * last run.
+ * and the formal charge as a ringed sign beside the label: a superscript
+ * after the last run, unless a bond is there.
  *
  * Coordinates are screen pixels, y down. `neighbors` are the screen positions
  * of the bonded atoms; they decide which side the hydrogens and a port
@@ -69,19 +69,20 @@ export class AtomLabel {
   /** Unit vector pointing away from the bonds (straight up when isolated). */
   readonly freeDirection: Point;
   private readonly hydrogensLeft: boolean;
+  /** Unit vectors along the bonds. */
+  private readonly bonds: readonly Point[];
 
   constructor(
     private readonly atom: Atom2D,
     origin: Point,
     neighbors: readonly Point[],
   ) {
-    let sx = 0;
-    let sy = 0;
-    for (const p of neighbors) {
+    this.bonds = neighbors.map((p) => {
       const length = Math.hypot(p.x - origin.x, p.y - origin.y) || 1;
-      sx += (p.x - origin.x) / length;
-      sy += (p.y - origin.y) / length;
-    }
+      return { x: (p.x - origin.x) / length, y: (p.y - origin.y) / length };
+    });
+    const sx = this.bonds.reduce((sum, bond) => sum + bond.x, 0);
+    const sy = this.bonds.reduce((sum, bond) => sum + bond.y, 0);
     const length = Math.hypot(sx, sy);
     this.freeDirection =
       length < 1e-6 ? { x: 0, y: -1 } : { x: -sx / length, y: -sy / length };
@@ -94,27 +95,31 @@ export class AtomLabel {
     return (this.atom.hydrogens ?? 0) > 0;
   }
 
-  colorForRun(role: LabelRun["role"], textColor: string): string {
+  colorForRun(
+    role: LabelRun["role"],
+    theme: { labelFill: string; elementColors: ElementColors },
+  ): string {
     if (this.atom.color) return this.atom.color;
-    return role === "element" || role === "hydrogen"
-      ? colorForElement(this.atom.element)
-      : textColor;
+    const encoded = role === "element" || role === "hydrogen";
+    return (
+      (encoded && theme.elementColors[this.atom.element]) || theme.labelFill
+    );
   }
 
   /** Text runs for a label at `fontPx`. The charge sign is {@link chargeMark}. */
   runs(fontPx: number): LabelRun[] {
-    const { runs, right } = this.symbolRuns(fontPx);
+    const runs = this.symbolRuns(fontPx);
     const magnitude = Math.abs(this.atom.charge ?? 0);
     if (magnitude <= 1) return runs;
-    const t = DEPICTION_TOKENS;
+    const { left, cy } = this.chargePlace(fontPx);
     return [
       ...runs,
       {
         text: String(magnitude),
-        dx: right + fontPx * t.chargeGapEm,
-        dy: -fontPx * t.chargeRiseEm,
-        size: fontPx * t.chargeMagnitudeEm,
-        weight: t.chargeMagnitudeWeight,
+        dx: left,
+        dy: cy,
+        size: fontPx * DEPICTION_TOKENS.chargeMagnitudeEm,
+        weight: DEPICTION_TOKENS.chargeMagnitudeWeight,
         anchor: "start",
         role: "charge",
       },
@@ -125,22 +130,13 @@ export class AtomLabel {
   chargeMark(fontPx: number): ChargeMark | null {
     const charge = this.atom.charge ?? 0;
     if (!charge) return null;
-    const t = DEPICTION_TOKENS;
-    const gap = fontPx * t.chargeGapEm;
-    const magnitude = Math.abs(charge);
-    const digits =
-      magnitude > 1
-        ? atomLabelWidth(String(magnitude), fontPx * t.chargeMagnitudeEm) + gap
-        : 0;
-    const radius = fontPx * t.chargeRingEm;
-    const cx = this.symbolRuns(fontPx).right + gap + digits + radius;
-    const cy = -fontPx * t.chargeRiseEm;
-    const arm = fontPx * t.chargeSignArmEm;
+    const { cx, cy } = this.chargePlace(fontPx);
+    const arm = fontPx * DEPICTION_TOKENS.chargeSignArmEm;
     const bar = { from: { x: cx - arm, y: cy }, to: { x: cx + arm, y: cy } };
     return {
       cx,
       cy,
-      radius,
+      radius: fontPx * DEPICTION_TOKENS.chargeRingEm,
       strokes:
         charge > 0
           ? [bar, { from: { x: cx, y: cy - arm }, to: { x: cx, y: cy + arm } }]
@@ -148,8 +144,59 @@ export class AtomLabel {
     };
   }
 
-  /** Element and hydrogen runs, and where they end on the right. */
-  private symbolRuns(fontPx: number): { runs: LabelRun[]; right: number } {
+  /**
+   * Where the charge goes: the ring's centre and the left end of its
+   * magnitude. The first place no bond runs through: the label's upper
+   * corners — a magnitude at a lower one reads as a subscript — then its
+   * lower corners, then above and below it. The place farthest from the
+   * bonds when all are taken.
+   */
+  private chargePlace(fontPx: number): {
+    left: number;
+    cx: number;
+    cy: number;
+  } {
+    const t = DEPICTION_TOKENS;
+    const gap = fontPx * t.chargeGapEm;
+    const rise = fontPx * t.chargeRiseEm;
+    const radius = fontPx * t.chargeRingEm;
+    const magnitude = Math.abs(this.atom.charge ?? 0);
+    const digits =
+      magnitude > 1
+        ? atomLabelWidth(String(magnitude), fontPx * t.chargeMagnitudeEm)
+        : 0;
+    const width = (digits && digits + gap) + 2 * radius;
+    const symbol = runsExtent(this.symbolRuns(fontPx));
+    const after = symbol.right + gap;
+    const before = symbol.left - gap - width;
+    const clear = fontPx * t.labelCapEm + gap + radius;
+    const places = [
+      [after, -rise],
+      [before, -rise],
+      [after, rise],
+      [before, rise],
+      [-width / 2, -clear],
+      [-width / 2, clear],
+    ].map(([left, cy]) => {
+      const cx = left + width - radius;
+      const parts = [{ x: cx, y: cy, reach: radius }];
+      if (digits)
+        parts.push({ x: left + digits / 2, y: cy, reach: digits / 2 });
+      const room = Math.min(
+        ...parts.flatMap((part) =>
+          this.bonds.map((bond) => distanceToRay(part, bond) - part.reach),
+        ),
+      );
+      return { left, cx, cy, room };
+    });
+    return (
+      places.find(({ room }) => room >= gap) ??
+      places.reduce((best, place) => (place.room > best.room ? place : best))
+    );
+  }
+
+  /** Element and hydrogen runs. */
+  private symbolRuns(fontPx: number): LabelRun[] {
     const text = this.atom.label ?? this.atom.element;
     const elementHalf = atomLabelWidth(text, fontPx) / 2;
     const out: LabelRun[] = [
@@ -163,7 +210,6 @@ export class AtomLabel {
         role: this.atom.label ? "custom" : "element",
       },
     ];
-    let right = elementHalf;
     const count = this.atom.hydrogens ?? 0;
     if (count > 0) {
       const hWidth = atomLabelWidth("H", fontPx);
@@ -202,35 +248,49 @@ export class AtomLabel {
           anchor: "middle",
           role: "hydrogen",
         });
-        right = elementHalf + hWidth;
         if (count > 1) {
           out.push({
             text: String(count),
-            dx: right,
+            dx: elementHalf + hWidth,
             dy: fontPx * 0.3,
             size: subSize,
             weight: DEPICTION_TOKENS.labelWeight,
             anchor: "start",
             role: "hydrogen",
           });
-          right += subWidth;
         }
       }
     }
-    return { runs: out, right };
+    return out;
   }
 
   /** Horizontal extent of the element + hydrogen runs, for the knockout behind them. */
   extent(fontPx: number): { left: number; right: number } {
-    let left = Infinity;
-    let right = -Infinity;
-    for (const run of this.runs(fontPx)) {
-      if (run.role === "charge") continue;
-      const width = atomLabelWidth(run.text, run.size);
-      const start = run.anchor === "middle" ? run.dx - width / 2 : run.dx;
-      left = Math.min(left, start);
-      right = Math.max(right, start + width);
-    }
-    return { left, right };
+    return runsExtent(this.symbolRuns(fontPx));
   }
+}
+
+/** Horizontal extent of `runs`. */
+function runsExtent(runs: readonly LabelRun[]): {
+  left: number;
+  right: number;
+} {
+  const spans = runs.map((run) => {
+    const width = atomLabelWidth(run.text, run.size);
+    const start = run.anchor === "middle" ? run.dx - width / 2 : run.dx;
+    return [start, start + width];
+  });
+  return {
+    left: Math.min(...spans.map(([start]) => start)),
+    right: Math.max(...spans.map(([, end]) => end)),
+  };
+}
+
+/** Distance of `point` from the ray leaving the origin along `direction`. */
+function distanceToRay(point: Point, direction: Point): number {
+  const along = Math.max(0, point.x * direction.x + point.y * direction.y);
+  return Math.hypot(
+    point.x - along * direction.x,
+    point.y - along * direction.y,
+  );
 }

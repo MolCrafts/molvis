@@ -8,11 +8,7 @@
 /** True when running as an installed PWA (standalone display mode). */
 export function isStandaloneDisplay(): boolean {
   if (typeof window === "undefined") return false;
-  const mq = window.matchMedia?.("(display-mode: standalone)");
-  if (mq?.matches) return true;
-  // iOS Safari legacy signal
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return nav.standalone === true;
+  return window.matchMedia("(display-mode: standalone)").matches;
 }
 
 /**

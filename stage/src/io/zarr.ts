@@ -101,15 +101,6 @@ export interface MrecDirectorySource {
   read(path: string): Promise<Uint8Array>;
 }
 
-function decodeBase64ToBytes(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
 function joinStorePath(parent: string, name: string): string {
   if (
     name.length === 0 ||
@@ -306,35 +297,15 @@ export async function loadMrecInput(
 }
 
 /**
- * Load an mrec store supplied as a file-path → bytes map into a lazy
- * Trajectory backed by molrs's MrecReader. Values are raw `Uint8Array`
- * bytes; base64 `string` values are still decoded for hosts that have not
- * moved off the text transport. The returned `dispose` frees the reader and
- * its frame cache; the io ingress calls it after swapping in the next
- * trajectory.
+ * Load an mrec store supplied as a store path → bytes record into a lazy
+ * Trajectory backed by molrs's MrecReader. The returned `dispose` frees the
+ * reader and its frame cache; the io ingress calls it after swapping in the
+ * next trajectory.
  */
 export function loadMrecFiles(
-  files: Record<string, Uint8Array | string>,
+  files: Record<string, Uint8Array>,
 ): MrecLoadResult {
-  return loadMrecStore(mrecFilesFromRecord(files));
-}
-
-/**
- * Normalize a host `path → bytes | base64` record into the store map every
- * mrec door takes. Base64 `string` values are decoded for hosts still on the
- * text transport.
- */
-export function mrecFilesFromRecord(
-  files: Record<string, Uint8Array | string>,
-): Map<string, Uint8Array> {
-  const fileMap = new Map<string, Uint8Array>();
-  for (const [filePath, content] of Object.entries(files)) {
-    fileMap.set(
-      filePath,
-      typeof content === "string" ? decodeBase64ToBytes(content) : content,
-    );
-  }
-  return fileMap;
+  return loadMrecStore(new Map(Object.entries(files)));
 }
 
 /**
@@ -378,42 +349,3 @@ export async function loadMrecDirectory(
 ): Promise<MrecLoadResult> {
   return loadMrecStore(await collectMrecDirectory(source, root));
 }
-
-/**
- * @deprecated Renamed to {@link MrecLoadResult} — mrec is the product, zarr
- * the encoding. Kept for one deprecation window; will be removed.
- */
-export type ZarrLoadResult = MrecLoadResult;
-
-/**
- * @deprecated Renamed to {@link MrecDirent}. Kept for one deprecation window.
- */
-export type ZarrDirent = MrecDirent;
-
-/**
- * @deprecated Renamed to {@link MrecDirectorySource}. Kept for one deprecation
- * window.
- */
-export type ZarrDirectorySource = MrecDirectorySource;
-
-/**
- * @deprecated Renamed to {@link loadMrecStore}. Kept for one deprecation window.
- */
-export const loadZarrStore = loadMrecStore;
-
-/**
- * @deprecated Renamed to {@link loadMrecFiles}. Kept for one deprecation window.
- */
-export const loadZarrFiles = loadMrecFiles;
-
-/**
- * @deprecated Renamed to {@link collectMrecDirectory}. Kept for one deprecation
- * window.
- */
-export const collectZarrDirectory = collectMrecDirectory;
-
-/**
- * @deprecated Renamed to {@link loadMrecDirectory}. Kept for one deprecation
- * window.
- */
-export const loadZarrDirectory = loadMrecDirectory;

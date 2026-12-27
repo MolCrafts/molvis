@@ -83,6 +83,8 @@ const useStyles = makeStyles({
     fontWeight: tokens.fontWeightRegular,
     ":hover": { backgroundColor: "transparent" },
   },
+  // The host layer lets the canvas take the pointer; a failure has controls.
+  failure: { pointerEvents: "auto", maxWidth: "100%" },
   row: {
     pointerEvents: "none",
     display: "flex",
@@ -137,17 +139,18 @@ export function ViewerStatusOverlay({ app }: { app: Molvis | null }) {
 
   if (activity.type === "error")
     return (
-      <ErrorBar
-        key={activity.pulse}
-        sentence={
-          activity.detail
-            ? activity.text.replace(/([^.?!])$/, "$1.")
-            : "The viewer operation failed."
-        }
-        explanation={activity.explanation}
-        detail={activity.detail ?? activity.text}
-        dismiss={dismissActivity}
-      />
+      <div key={activity.pulse} className={styles.failure}>
+        <ErrorBar
+          sentence={
+            activity.detail
+              ? activity.text.replace(/([^.?!])$/, "$1.")
+              : "The viewer operation failed."
+          }
+          explanation={activity.explanation}
+          detail={activity.detail ?? activity.text}
+          dismiss={dismissActivity}
+        />
+      </div>
     );
   const isAlert = activity.type === "warning";
   const pct =

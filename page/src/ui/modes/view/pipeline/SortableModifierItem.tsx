@@ -148,11 +148,10 @@ interface DisplayInfo {
 function getDisplayInfo(modifier: PipelineEntry): DisplayInfo {
   // List primary line = type name; filename is subtitle when present.
   if (modifier instanceof FileDataSource) {
-    const subtitle =
-      modifier.frameCount > 1
-        ? `${modifier.filename || "file"} · ${modifier.frameCount} frames`
-        : modifier.filename || undefined;
-    return { title: modifier.name, subtitle };
+    const frames =
+      modifier.frameCount > 1 ? `${modifier.frameCount} frames` : "";
+    const subtitle = [modifier.filename, frames].filter(Boolean).join(" · ");
+    return { title: modifier.name, subtitle: subtitle || undefined };
   }
   if (modifier instanceof StreamDataSource) {
     return {

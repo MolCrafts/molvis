@@ -112,7 +112,6 @@ class DrawingCommandsMixin:
 
     def new_frame(
         self: Stage,
-        name: str | None = None,
         clear: bool = True,
         *,
         wait: bool = False,
@@ -126,7 +125,7 @@ class DrawingCommandsMixin:
         """
         self.send_cmd(
             "scene.new_frame",
-            {"name": name, "clear": clear},
+            {"clear": clear},
             wait_for_response=wait,
         )
         if clear:
@@ -381,7 +380,7 @@ class DrawingCommandsMixin:
         bond_radius: float | None = None,
         outline: bool | None = None,
     ) -> Stage:
-        """Apply a legacy visual preset, including geometry, shading and outlines.
+        """Apply a visual preset, including geometry, shading and outlines.
 
         Color themes are :meth:`set_theme` — keep the two concerns separate.
 

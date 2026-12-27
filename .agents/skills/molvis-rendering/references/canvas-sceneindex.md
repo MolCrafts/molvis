@@ -72,7 +72,7 @@ SceneIndex is an error; do not substitute a similarly numbered HEAD row.
   arbitrarily. A full rebuild projects the active producer using
   `syncHighlightFromActive`. Returning to Select restores its highlight.
 - Pushing live selection into the pipeline saves a dirty scene first
-  (`confirmPendingSelection` → `commitScene`), remaps IDs through dense
+  (`writeLiveSelectionToActive` → `commitScene`), remaps IDs through dense
   reindexing, then creates the selection modifier.
 - Dirty or out-of-HEAD selected exports materialize from SceneIndex with ID
   remaps. A clean dense HEAD can use its Frame to retain extra columns.

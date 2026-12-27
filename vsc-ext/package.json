@@ -658,10 +658,11 @@
     "react-dom": "^19.3.1",
     "typescript": "~7.1.2",
     "@fluentui/react-components": "9.75.3",
-    "@fluentui/react-icons": "2.0.348"
+    "@fluentui/react-icons": "2.0.348",
+    "@fluentui/web-components": "3.2.8"
   },
   "dependencies": {
-    "@molcrafts/ui": "0.2.0-alpha.0",
+    "@molcrafts/ui": "0.2.0-alpha.1",
     "@molcrafts/molvis-core": "0.4.0",
     "@molcrafts/molvis-sketch": "0.4.0",
     "@molcrafts/molvis-stage": "0.4.0"

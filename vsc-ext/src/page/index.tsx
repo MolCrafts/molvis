@@ -1,5 +1,6 @@
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import { createNativeErrorBar } from "@molcrafts/ui/native-error";
+import "@fluentui/web-components/spinner/define.js";
 
 /**
  * Full product shell for VS Code (`MolVis: Open Page`).
@@ -13,6 +14,13 @@ import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 const container = document.getElementById("root");
 const loading = document.getElementById("molvis-loading");
 const label = loading?.querySelector<HTMLElement>(".molvis-loading__label");
+
+// The overlay stands outside React's provider, so it carries the theme itself.
+if (loading) {
+  window.addEventListener("beforeunload", observeNativeTheme(loading), {
+    once: true,
+  });
+}
 
 function showLoading(text: string): void {
   if (!loading) return;
@@ -42,12 +50,6 @@ if (!container) {
         })
         .catch((error: unknown) => {
           loading?.classList.remove("molvis-loading--hidden");
-          if (loading) {
-            const releaseTheme = observeNativeTheme(loading);
-            window.addEventListener("beforeunload", releaseTheme, {
-              once: true,
-            });
-          }
           loading?.replaceChildren(
             createNativeErrorBar({
               sentence: "Could not open MolVis.",

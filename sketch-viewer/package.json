@@ -82,7 +82,7 @@
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-icons": "2.0.348",
     "@fluentui/svg-icons": "1.1.348",
-    "@molcrafts/ui": "file:../vendor/ui/molcrafts-ui-0.2.0-alpha.0.tgz",
+    "@molcrafts/ui": "0.2.0-alpha.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "@fluentui/web-components": "3.2.8",

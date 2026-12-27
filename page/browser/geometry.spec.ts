@@ -262,6 +262,32 @@ test("C7.4 the workbench reports and dismisses a viewer runtime failure", async 
   await expect(bar).toHaveCount(0);
 });
 
+test("C7.4 the stage's own status panel discloses and dismisses a failure", async ({
+  page,
+  baseURL,
+}) => {
+  // An embedded stage has no workbench around it and reports in its own panel.
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __MOLVIS_VSCODE_INIT__: {
+        config: { ui: { showStatusPanel: true } },
+        mount: { chrome: { statusBar: false } },
+      },
+    });
+  });
+  const url = new URL("/broken.xyz", baseURL).href;
+  await page.route(url, (route) =>
+    route.fulfill({ contentType: "text/plain", body: "this is not xyz\n" }),
+  );
+  await page.goto(`/?${new URLSearchParams({ url })}`);
+  const panel = page.locator(".molvis-status-panel");
+  const diagnostic = panel.getByText(/invalid atom count line/);
+  await panel.getByRole("button", { name: "Details" }).click();
+  await expect(diagnostic).toBeVisible();
+  await panel.getByLabel("Dismiss", { exact: true }).click();
+  await expect(panel).toBeHidden();
+});
+
 test("C7.4 correcting the SMILES input clears its parser error", async ({
   page,
   baseURL,

@@ -81,4 +81,79 @@ describe("AtomLabel", () => {
     );
     expect(mark?.strokes).toHaveLength(2);
   });
+
+  // Bonds in every direction a 30 degree layout uses, one to four at a time.
+  const directions = Array.from({ length: 12 }, (_, k) => (k * Math.PI) / 6);
+  const neighborsAt = (angles: readonly number[]) =>
+    angles.map((a) => ({ x: 30 * Math.cos(a), y: 30 * Math.sin(a) }));
+  /** From the ring's edge to the nearest bond, in px; negative when crossed. */
+  const clearance = (
+    atom: ConstructorParameters<typeof AtomLabel>[0],
+    angles: readonly number[],
+  ) => {
+    const mark = new AtomLabel(
+      atom,
+      { x: 0, y: 0 },
+      neighborsAt(angles),
+    ).chargeMark(20);
+    if (!mark) throw new Error("no charge mark");
+    return Math.min(
+      ...angles.map((a) => {
+        const along = Math.max(
+          0,
+          mark.cx * Math.cos(a) + mark.cy * Math.sin(a),
+        );
+        return (
+          Math.hypot(
+            mark.cx - along * Math.cos(a),
+            mark.cy - along * Math.sin(a),
+          ) - mark.radius
+        );
+      }),
+    );
+  };
+
+  it("keeps the ringed sign off the bonds", () => {
+    for (const element of ["N", "Cl"])
+      for (const charge of [1, -1, 2])
+        for (const first of directions)
+          for (const second of directions) {
+            const third = first + (2 * Math.PI) / 3;
+            const cross = [0, 1, 2, 3].map(
+              (k) => first + Math.PI / 4 + (k * Math.PI) / 2,
+            );
+            for (const angles of [
+              [first],
+              [first, second],
+              [first, third],
+              cross,
+            ])
+              expect(
+                clearance({ element, x: 0, y: 0, charge }, angles),
+                `${element} ${charge} ${angles}`,
+              ).toBeGreaterThan(0);
+          }
+  });
+
+  it("never sets a magnitude as a subscript while an upper corner is free", () => {
+    const magnitude = new AtomLabel(
+      { element: "Ca", x: 0, y: 0, charge: 2 },
+      { x: 0, y: 0 },
+      neighborsAt([-Math.PI / 6]),
+    )
+      .runs(20)
+      .find((run) => run.role === "charge");
+    expect(magnitude?.dy).toBeLessThan(0);
+  });
+
+  it("leaves the sign at the upper right while no bond is there", () => {
+    const at = (angles: number[]) =>
+      new AtomLabel(
+        { element: "N", x: 0, y: 0, charge: 1 },
+        { x: 0, y: 0 },
+        neighborsAt(angles),
+      ).chargeMark(20);
+    // N+ between two horizontal and two vertical bonds.
+    expect(at([0, Math.PI / 2, Math.PI, -Math.PI / 2])).toEqual(at([]));
+  });
 });

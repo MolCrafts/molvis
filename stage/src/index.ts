@@ -357,7 +357,6 @@ export {
   frameWithCoords,
   type UnwrapState,
   wrapAtoms,
-  wrapEnabledFromLegacy,
 } from "./coords";
 export {
   type AtomRow,
@@ -637,7 +636,6 @@ export { DrawRibbonModifier } from "./pipeline/draw_ribbon";
 export { DrawSurfaceModifier } from "./pipeline/draw_surface";
 export {
   bootstrapEmptyPipeline,
-  EMPTY_SCENE_FILENAME,
   ensurePrimaryDataSource,
   primaryDataSource,
 } from "./pipeline/empty_scene";

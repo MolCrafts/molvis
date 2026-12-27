@@ -1,6 +1,5 @@
 import type { ArcRotateCamera, Observer, Scene } from "@babylonjs/core";
 import type { MolvisApp } from "./app";
-import { Material } from "./artist/material";
 
 /**
  * User settings that can be adjusted at runtime
@@ -131,21 +130,6 @@ export class Settings {
     this.defaults = defaultMolvisSettings();
     // Use helper to ensure deep merge of nested properties
     this.values = defaultMolvisSettings(initialSetting);
-    const legacy = initialSetting?.lighting as
-      | (LightingSettings & { specular?: number; specularPower?: number })
-      | undefined;
-    if (
-      legacy &&
-      (legacy.specular !== undefined || legacy.specularPower !== undefined)
-    ) {
-      const value = new Material({
-        preset: "matte",
-        specular: legacy.specular ?? 0,
-        specularPower: legacy.specularPower ?? 4,
-      });
-      app.styleManager.setMaterial("atom", value);
-      app.styleManager.setMaterial("bond", value);
-    }
     this.applyAll();
     this.attachAdaptiveCameraControl();
   }
@@ -541,37 +525,10 @@ export function defaultMolvisSettings(
     grid: { ...DEFAULT_SETTING.grid },
     graphics: { ...DEFAULT_SETTING.graphics },
   };
-  const legacyLighting = settings.lighting as
-    | (LightingSettings & { specular?: unknown; specularPower?: unknown })
-    | undefined;
-  const {
-    specular: _specular,
-    specularPower: _power,
-    ...lighting
-  } = legacyLighting ?? {};
-  base.lighting = Settings.resolveLighting(lighting);
-  const legacyGraphics = settings.graphics as
-    | (GraphicsConfig & {
-        ssao?: boolean;
-        dof?: boolean;
-        shadows?: boolean;
-        bloom?: boolean;
-        ssr?: boolean;
-        postProcessing?: boolean;
-      })
-    | undefined;
-  const { ssao, dof, shadows, bloom, ssr, postProcessing, ...graphics } =
-    legacyGraphics ?? {};
-  if (bloom || ssr || postProcessing)
-    throw new Error("Bloom, SSR and postProcessing are not supported");
-  base.effects = Settings.resolveEffects({
-    ...(ssao === undefined ? {} : { ssao }),
-    ...(shadows === undefined ? {} : { shadows }),
-    ...(dof === undefined ? {} : { dof }),
-    ...settings.effects,
-  });
+  base.lighting = Settings.resolveLighting(settings.lighting ?? {});
+  base.effects = Settings.resolveEffects(settings.effects ?? {});
   if (settings.grid) base.grid = { ...base.grid, ...settings.grid };
-  base.graphics = Settings.resolveGraphics(graphics);
+  base.graphics = Settings.resolveGraphics(settings.graphics ?? {});
 
   // Copy other scalar props
   if (settings.showFps !== undefined) base.showFps = settings.showFps;

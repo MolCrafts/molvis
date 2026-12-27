@@ -37,7 +37,6 @@ export {
 // Pipeline bootstrap (empty list by default; user adds Source)
 export {
   bootstrapEmptyPipeline,
-  EMPTY_SCENE_FILENAME,
   ensurePrimaryDataSource,
   primaryDataSource,
 } from "./empty_scene";

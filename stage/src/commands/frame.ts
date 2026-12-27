@@ -8,11 +8,9 @@ import { Command } from "./base";
  */
 export class NewFrameCommand extends Command<void> {
   private clear: boolean;
-  private frameName?: string;
 
-  constructor(app: MolvisApp, args: { name?: string; clear?: boolean }) {
+  constructor(app: MolvisApp, args: { clear?: boolean }) {
     super(app);
-    this.frameName = args.name;
     this.clear = args.clear ?? true;
   }
 
@@ -22,8 +20,6 @@ export class NewFrameCommand extends Command<void> {
       index.clear();
       this.app.artist.clear();
     }
-    // Frame naming is retained for forward compatibility but not persisted in v0.0.2.
-    void this.frameName;
   }
 
   undo(): Command {

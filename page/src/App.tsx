@@ -12,7 +12,6 @@ import {
   PanelLeftRegular,
 } from "@fluentui/react-icons";
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { Workspace, type WorkspaceDocument } from "@molcrafts/ui/workspace";
 import type React from "react";
 import type { ReactNode } from "react";
 import {
@@ -39,7 +38,6 @@ import {
   PreviewNotice,
 } from "@/components/viewer/PreviewHeader";
 import { ResetMolvisDialog } from "@/components/viewer/ResetMolvisDialog";
-import { SketchDocument } from "@/components/viewer/SketchDocument";
 import {
   ModeRail,
   StructureInspector,
@@ -47,6 +45,11 @@ import {
 import { TrajectoryTimeline } from "@/components/viewer/TrajectoryTimeline";
 import { ViewerStatusOverlay } from "@/components/viewer/ViewerStatusOverlay";
 import { ViewerToolbar } from "@/components/viewer/ViewerToolbar";
+import {
+  ScenePanels,
+  SceneViewer,
+  ViewerWorkspace,
+} from "@/components/viewer/ViewerWorkspace";
 import { WeChatOpenBrowserBanner } from "@/components/viewer/WeChatOpenBrowserBanner";
 import {
   bottomPanelDefaultSize,
@@ -60,6 +63,7 @@ import { isEditingText } from "@/hooks/useCommandShortcuts";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { useMolvisUiState } from "@/hooks/useMolvisUiState";
 import { useTheme } from "@/hooks/useTheme";
+import { useViewerTabs, type ViewerScene } from "@/hooks/useViewerTabs";
 import {
   isReadonlySurface,
   type MolvisSurface,
@@ -71,11 +75,11 @@ import { PluginDialogHost, useCommandPaletteHotkey } from "@/plugins";
 import {
   COARSE_POINTER_INLINE_PANEL_BREAKPOINT,
   INLINE_PANEL_BREAKPOINT,
+  layoutStorage,
   SIDE_PANEL_DEFAULT,
   SIDE_PANEL_MAX,
   SIDE_PANEL_MIN,
 } from "./lib/layout";
-import MolvisWrapper from "./MolvisWrapper";
 import { KeyboardShortcutsDialog } from "./ui/layout/KeyboardShortcutsDialog";
 import { LeftShellProvider } from "./ui/layout/LeftShellContext";
 import { StateSyncDialog } from "./ui/layout/StateSyncDialog";
@@ -141,6 +145,8 @@ const useStyles = makeStyles({
     paddingInline: tokens.spacingHorizontalL,
     paddingBottom: `max(env(safe-area-inset-bottom), ${tokens.spacingVerticalS})`,
   },
+  // The workspace's tab strip is 32px high.
+  belowTabs: { top: `calc(32px + ${tokens.spacingVerticalS})` },
   canvasColumn: {
     display: "flex",
     height: "100%",
@@ -165,37 +171,6 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: tokens.colorBackgroundOverlay },
   },
 });
-
-// A notebook can deny storage. Resizing still works for the current mount.
-const layoutStorage = {
-  getItem(key: string) {
-    try {
-      const text = localStorage.getItem(key);
-      if (text) {
-        const layout: unknown = JSON.parse(text);
-        if (
-          layout &&
-          typeof layout === "object" &&
-          !Array.isArray(layout) &&
-          Object.values(layout).every(
-            (size) => typeof size === "number" && Number.isFinite(size),
-          )
-        )
-          return text;
-      }
-    } catch {
-      /* Unavailable or damaged layout. */
-    }
-    return null;
-  },
-  setItem(key: string, value: string) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      /* Storage is optional. */
-    }
-  },
-};
 
 export interface AppProps {
   /**
@@ -233,20 +208,6 @@ export interface AppProps {
  * 3D canvas is rendered (useful for embeds that supply their own UI).
  */
 
-/** The 3D canvas: the workbench's main document, which cannot be closed. */
-const STRUCTURE_DOCUMENT: WorkspaceDocument = {
-  id: "structure",
-  title: "3D structure",
-  closable: false,
-};
-
-/** The 2D sketch, kept in step with the 3D scene, opened to its left. */
-const SKETCH_DOCUMENT: WorkspaceDocument = {
-  id: "sketch",
-  title: "2D sketch",
-  opensBeside: { reference: STRUCTURE_DOCUMENT.id, side: "left" },
-};
-
 const App: React.FC<AppProps> = ({
   onAppChange,
   onSurfaceChange,
@@ -265,19 +226,25 @@ const App: React.FC<AppProps> = ({
     !chrome.statusBar &&
     !chrome.timeline;
 
-  const [app, setAppState] = useState<Molvis | null>(null);
   const onAppChangeRef = useRef(onAppChange);
   onAppChangeRef.current = onAppChange;
-  const setApp = useCallback((next: Molvis | null) => {
-    setAppState(next);
-    onAppChangeRef.current?.(next);
-  }, []);
+  const setOwnApp = useCallback(
+    (next: Molvis | null) => onAppChangeRef.current?.(next),
+    [],
+  );
+  const viewer = useViewerTabs({
+    onOwnApp: setOwnApp,
+    background: opts.background,
+  });
+  // `app` is the structure in front, which the workbench's panels act on;
+  // `ownApp` is the page's own, which its controller and host talk to.
+  const { app, own: ownApp, reload: reloadViewer } = viewer;
 
   // Host-supplied canvas colour (`mv.Stage(background="#FFFFFF")` or
   // `?background=`). Applied once, when the engine hands us the app; the
   // Style panel owns it from then on.
   useEffect(() => {
-    if (!app) return;
+    if (!ownApp) return;
     // A light read-only preview sits in a light report: paint the canvas with
     // the muted surface token instead of the default navy.
     const background =
@@ -285,8 +252,8 @@ const App: React.FC<AppProps> = ({
       (isReadonlySurface(opts.surface) && theme === "light"
         ? providerTheme.colorNeutralBackground3
         : undefined);
-    if (background) app.setBackgroundColor(background);
-  }, [app, opts.background, opts.surface, theme, providerTheme]);
+    if (background) ownApp.setBackgroundColor(background);
+  }, [ownApp, opts.background, opts.surface, theme, providerTheme]);
   const {
     currentMode,
     setCurrentMode,
@@ -298,39 +265,27 @@ const App: React.FC<AppProps> = ({
   // Bind plugin runtime once the engine is ready; restore Settings plugins
   // and host-injected sources (VSCode molvis.plugins / Python plugins=).
   useEffect(() => {
-    if (!app) return;
+    if (!ownApp) return;
     let cancelled = false;
     const hostPlugins = opts.plugins ?? [];
     void import("@/plugins").then(
       ({ pluginManager, registerBuiltinModifierPanels }) => {
         if (cancelled) return;
         registerBuiltinModifierPanels();
-        pluginManager.bindApp(app);
+        pluginManager.bindApp(ownApp);
         void pluginManager.restore(hostPlugins);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [app, opts.plugins]);
+  }, [ownApp, opts.plugins]);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const openFile = useRef<() => void>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
-  /**
-   * Bumped to restart the viewer. Remounting MolvisWrapper disposes the
-   * Babylon engine and builds a fresh one, which is what "reload" has to
-   * mean here — `location.reload()` would reload the *host* page, and
-   * MolVis usually lives inside someone else's (a notebook cell, a VSCode
-   * webview).
-   */
-  const [viewerGeneration, setViewerGeneration] = useState(0);
-  const reloadViewer = useCallback(() => {
-    setApp(null);
-    setViewerGeneration((n) => n + 1);
-  }, [setApp]);
   const openCommandPalette = useCallback(() => {
     setCommandPaletteOpen(true);
   }, []);
@@ -343,7 +298,6 @@ const App: React.FC<AppProps> = ({
   // leaving only the 3D canvas. The canvas panel stays mounted so the engine
   // is never torn down; exit via the floating button or Esc.
   const [uiHidden, setUiHidden] = useState(false);
-  const [sketchOpen, setSketchOpen] = useState(false);
   const bottomVisible = bottom.open && !uiHidden && !canvasOnly;
   const { defaultLayout: bottomLayout, onLayoutChanged: saveBottomLayout } =
     useDefaultLayout({
@@ -396,7 +350,7 @@ const App: React.FC<AppProps> = ({
     setLeftOpen(true);
   }, [setLeftOpen]);
 
-  const stateSync = useBackendStateSync(app, {
+  const stateSync = useBackendStateSync(ownApp, {
     readonly: isReadonlySurface(opts.surface),
   });
   const showInlineCompute =
@@ -409,7 +363,7 @@ const App: React.FC<AppProps> = ({
   const showStatusOverlay = !uiHidden && chrome.statusBar;
 
   // VS Code hosts own postMessage IO in vsc-ext (never reverse-depend on page).
-  useDevDemo(app, setCurrentMode, opts);
+  useDevDemo(ownApp, setCurrentMode, opts);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -443,73 +397,41 @@ const App: React.FC<AppProps> = ({
     }
   };
 
-  // The 3D canvas and the overlays drawn over it: the workbench's main
-  // document, which stays mounted whatever surface or tab is shown.
-  const structureView = (
-    <>
-      {canvas ?? (
-        <MolvisWrapper
-          key={viewerGeneration}
-          openFile={openFile}
-          linkOpen={linkOpen}
-          onLinkOpenChange={setLinkOpen}
-          onMount={setApp}
-          onDropUris={onDropUris}
-        />
-      )}
-      {isReadonlySurface(opts.surface) && (
-        <PreviewNotice
-          app={app}
-          openWorkbench={() => onSurfaceChange?.("full")}
-        />
-      )}
-      {uiHidden && <CameraTrajectoryOverlay app={app} />}
-      {uiHidden && (
-        <Tooltip relationship="label" content="Exit fullscreen">
-          <Button
-            className={styles.overlay}
-            aria-label="Exit fullscreen"
-            icon={<FullScreenMinimizeRegular />}
-            onClick={() => setUiHidden(false)}
+  // A structure's 3D canvas, which stays mounted whatever surface or tab is
+  // shown. The page's file commands go to the structure in front.
+  const renderCanvas = (scene: ViewerScene) => {
+    const inFront = scene.id === viewer.active;
+    const isOwn = viewer.isOwn(scene.id);
+    return (
+      <>
+        {canvas ?? (
+          <SceneViewer
+            key={scene.generation}
+            scene={scene}
+            onMount={viewer.mount}
+            ownsPage={isOwn}
+            openFile={inFront ? openFile : undefined}
+            linkOpen={inFront && linkOpen}
+            onLinkOpenChange={setLinkOpen}
+            onDropUris={isOwn ? onDropUris : undefined}
           />
-        </Tooltip>
-      )}
-      {/*
-                          Canvas surface has no chrome to click, so this is the
-                          only way back. Reporting-only: the host owns the bit
-                          and writes it back through `setOpts`. Without a
-                          handler there is nothing to ask, so nothing renders.
-                        */}
-      {canvasOnly && !uiHidden && onSurfaceChange && (
-        <Tooltip relationship="label" content="Show controls">
-          <Button
-            className={styles.overlay}
-            aria-label="Show controls"
-            icon={<PanelLeftRegular />}
-            onClick={() => onSurfaceChange("full")}
+        )}
+        {isOwn && isReadonlySurface(opts.surface) && (
+          <PreviewNotice
+            app={scene.app}
+            openWorkbench={() => onSurfaceChange?.("full")}
           />
-        </Tooltip>
-      )}
-      {showStatusOverlay && (
-        <div className={styles.hud}>
-          <ViewerStatusOverlay app={app} />
-        </div>
-      )}
-    </>
-  );
-  const documents = sketchOpen
-    ? [STRUCTURE_DOCUMENT, SKETCH_DOCUMENT]
-    : [STRUCTURE_DOCUMENT];
-  const renderDocument = (id: string): ReactNode =>
-    id === SKETCH_DOCUMENT.id ? <SketchDocument app={app} /> : structureView;
-  const closeDocument = (id: string) => {
-    if (id === SKETCH_DOCUMENT.id) setSketchOpen(false);
+        )}
+        {uiHidden && inFront && <CameraTrajectoryOverlay app={scene.app} />}
+      </>
+    );
   };
+  const tabStrip = !canvasOnly && !isReadonlySurface(opts.surface) && !uiHidden;
 
   return (
     <ErrorBoundary>
       <BackendConnectionProvider
-        app={app}
+        app={ownApp}
         initial={{
           wsUrl: opts.wsUrl,
           token: opts.token,
@@ -547,8 +469,13 @@ const App: React.FC<AppProps> = ({
                         onReset: () => setResetOpen(true),
                       }}
                       hasStructure={hasStructure}
-                      sketchOpen={sketchOpen}
-                      onToggleSketch={() => setSketchOpen((open) => !open)}
+                      sketchOpen={
+                        viewer.tabs.showing({
+                          scene: viewer.active,
+                          view: "2d",
+                        }) !== undefined
+                      }
+                      onToggleSketch={viewer.toggleSketch}
                       onOpenFile={() => openFile.current?.()}
                       onOpenLink={() => setLinkOpen(true)}
                       bottomOpen={bottom.open}
@@ -625,25 +552,63 @@ const App: React.FC<AppProps> = ({
                             <Panel key="canvas" id="canvas" minSize={0}>
                               <div className={styles.canvasColumn}>
                                 <div className={styles.canvas}>
-                                  <Workspace
-                                    aria-label="Documents"
-                                    documents={documents}
-                                    renderDocument={renderDocument}
-                                    onCloseRequest={closeDocument}
-                                    // One document needs no tab strip: the
-                                    // 3D canvas stands alone until a sketch
-                                    // opens beside it.
-                                    tabs={
-                                      documents.length > 1 &&
-                                      !canvasOnly &&
-                                      !isReadonlySurface(opts.surface) &&
-                                      !uiHidden
-                                    }
+                                  <ViewerWorkspace
+                                    viewer={viewer}
+                                    tabStrip={tabStrip}
+                                    renderCanvas={renderCanvas}
                                   />
+                                  {uiHidden && (
+                                    <Tooltip
+                                      relationship="label"
+                                      content="Exit fullscreen"
+                                    >
+                                      <Button
+                                        className={styles.overlay}
+                                        aria-label="Exit fullscreen"
+                                        icon={<FullScreenMinimizeRegular />}
+                                        onClick={() => setUiHidden(false)}
+                                      />
+                                    </Tooltip>
+                                  )}
+                                  {/*
+                                    Canvas surface has no chrome to click, so
+                                    this is the only way back. Reporting-only:
+                                    the host owns the bit and writes it back
+                                    through `setOpts`. Without a handler there
+                                    is nothing to ask, so nothing renders.
+                                  */}
+                                  {canvasOnly &&
+                                    !uiHidden &&
+                                    onSurfaceChange && (
+                                      <Tooltip
+                                        relationship="label"
+                                        content="Show controls"
+                                      >
+                                        <Button
+                                          className={styles.overlay}
+                                          aria-label="Show controls"
+                                          icon={<PanelLeftRegular />}
+                                          onClick={() =>
+                                            onSurfaceChange("full")
+                                          }
+                                        />
+                                      </Tooltip>
+                                    )}
+                                  {showStatusOverlay && (
+                                    <div
+                                      className={mergeClasses(
+                                        styles.hud,
+                                        tabStrip && styles.belowTabs,
+                                      )}
+                                    >
+                                      <ViewerStatusOverlay app={app} />
+                                    </div>
+                                  )}
                                 </div>
                                 {showTimeline && !uiHidden && (
                                   <div className={styles.timeline}>
                                     <TrajectoryTimeline
+                                      key={viewer.active}
                                       app={app}
                                       totalFrames={trajectoryLength}
                                       indexComplete={
@@ -714,10 +679,14 @@ const App: React.FC<AppProps> = ({
                                     <Spinner label="Loading compute tools…" />
                                   }
                                 >
-                                  <LeftSidebar
-                                    app={app}
-                                    onClose={() => setLeftOpen(false)}
-                                  />
+                                  <ScenePanels viewer={viewer}>
+                                    {(scene) => (
+                                      <LeftSidebar
+                                        app={scene.app}
+                                        onClose={() => setLeftOpen(false)}
+                                      />
+                                    )}
+                                  </ScenePanels>
                                 </Suspense>
                               )}
                             </WorkbenchSidePanel>
@@ -732,11 +701,14 @@ const App: React.FC<AppProps> = ({
                               panelRef={toolsPanelRef}
                               side="right"
                             >
-                              <StructureInspector
-                                app={app}
-                                currentMode={currentMode}
-                                onClose={() => setRightOpen(false)}
-                              />
+                              <ScenePanels viewer={viewer}>
+                                {(scene) => (
+                                  <StructureInspector
+                                    app={scene.app}
+                                    onClose={() => setRightOpen(false)}
+                                  />
+                                )}
+                              </ScenePanels>
                             </WorkbenchSidePanel>
                           )}
                         </div>
@@ -761,7 +733,14 @@ const App: React.FC<AppProps> = ({
                               : bottomPanelDefaultSize(bottom.active)
                           }
                         >
-                          <WorkbenchBottomPanel app={app} state={bottom} />
+                          <ScenePanels viewer={viewer}>
+                            {(scene) => (
+                              <WorkbenchBottomPanel
+                                app={scene.app}
+                                state={bottom}
+                              />
+                            )}
+                          </ScenePanels>
                         </Panel>
                       )}
                     </Group>

@@ -3,7 +3,7 @@
  * exposes.
  *
  * `new MrecReader(host)` pulls bytes through a synchronous
- * {@link MrecStoreHost}; only the byte ranges a frame decode touches cross
+ * {@link MrecStorageHost}; only the byte ranges a frame decode touches cross
  * into wasm. Two hosts live here — one over a map already in memory, one over
  * browser `File` handles read synchronously (`FileReaderSync`, so a worker) —
  * and both the main-thread provider (`io/zarr.ts`) and the trajectory worker
@@ -11,7 +11,7 @@
  * this module in and must not drag the scene graph along.
  */
 
-import type { MrecReader, MrecStoreHost } from "@molcrafts/molvis-core/molrs";
+import type { MrecReader, MrecStorageHost } from "@molcrafts/molvis-core/molrs";
 
 /** Whether `key` is `prefix` itself or lies under it (`""` matches all). */
 function underPrefix(key: string, prefix: string): boolean {
@@ -24,7 +24,7 @@ function underPrefix(key: string, prefix: string): boolean {
  * copy (unlike `new MrecReader(files)`, which duplicates every file
  * into wasm linear memory).
  */
-export class MapMrecStoreHost implements MrecStoreHost {
+export class MapMrecStoreHost implements MrecStorageHost {
   constructor(private readonly files: ReadonlyMap<string, Uint8Array>) {}
 
   get(key: string): Uint8Array | null {
@@ -88,7 +88,7 @@ export function fileReaderSyncRange(): FileRangeReadSync {
  * multi-gigabyte store opens without being read into memory — nothing but
  * the touched chunks ever leaves the disk.
  */
-export class FileTreeMrecStoreHost implements MrecStoreHost {
+export class FileTreeMrecStoreHost implements MrecStorageHost {
   constructor(
     private readonly files: ReadonlyMap<string, File>,
     private readonly readRange: FileRangeReadSync,

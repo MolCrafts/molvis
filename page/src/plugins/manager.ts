@@ -82,9 +82,7 @@ export class PluginManager {
   private async _restore(hostSources: readonly string[]): Promise<void> {
     const store = loadPluginStore();
     for (const entry of store.entries) {
-      // Migrate long/pasted URLs to short owner/repo[@ref] keys.
-      const source = canonicalizePluginSourceKey(entry.source);
-      if (!source) continue;
+      const { source } = entry;
       const prev = this.plugins.get(source);
       this.plugins.set(source, {
         state: {
@@ -95,15 +93,6 @@ export class PluginManager {
           installedAt: prev?.state.installedAt ?? entry.installedAt,
         },
       });
-      if (source !== entry.source) {
-        removeInstallRecord(entry.source);
-        upsertInstallRecord({
-          source,
-          enabled: entry.enabled || prev?.state.enabled === true,
-          id: entry.id ?? prev?.state.id,
-          installedAt: prev?.state.installedAt ?? entry.installedAt,
-        });
-      }
     }
     this.emit();
 

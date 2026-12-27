@@ -19,19 +19,14 @@ import { buildStoredZip } from "./fixtures/stored_zip";
 import { TINY_ZARR_FILES } from "./fixtures/tiny_zarr_files";
 import "../setup_wasm";
 
-function decodeBase64(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-function memoryMrecSource(files: Record<string, string>): MrecDirectorySource {
+function memoryMrecSource(
+  files: Record<string, Uint8Array>,
+): MrecDirectorySource {
   const bytes = new Map<string, Uint8Array>();
   for (const [path, content] of Object.entries(files)) {
-    bytes.set(path, decodeBase64(content));
+    bytes.set(path, content);
   }
 
   return {
@@ -62,9 +57,9 @@ function memoryMrecSource(files: Record<string, string>): MrecDirectorySource {
 describe("collectMrecDirectory", () => {
   it("walks a directory source into store-relative keys", async () => {
     const source = memoryMrecSource({
-      "zarr.json": btoa("root"),
-      "trajectory/zarr.json": btoa("traj"),
-      "trajectory/step/c/0": btoa("chunk"),
+      "zarr.json": utf8("root"),
+      "trajectory/zarr.json": utf8("traj"),
+      "trajectory/step/c/0": utf8("chunk"),
     });
     const files = await collectMrecDirectory(source);
     expect([...files.keys()].sort()).toEqual([
@@ -77,8 +72,8 @@ describe("collectMrecDirectory", () => {
 
   it("strips a nested root prefix from keys", async () => {
     const source = memoryMrecSource({
-      "artifacts/pkg/zarr.json": btoa("root"),
-      "artifacts/pkg/meta/zarr.json": btoa("meta"),
+      "artifacts/pkg/zarr.json": utf8("root"),
+      "artifacts/pkg/meta/zarr.json": utf8("meta"),
     });
     const files = await collectMrecDirectory(source, "artifacts/pkg");
     expect([...files.keys()].sort()).toEqual(["meta/zarr.json", "zarr.json"]);
@@ -96,7 +91,7 @@ describe("loadMrecStore", () => {
   it("constructs MrecReader (not RecordReader)", () => {
     const files = new Map<string, Uint8Array>();
     for (const [path, content] of Object.entries(TINY_ZARR_FILES)) {
-      files.set(path, decodeBase64(content));
+      files.set(path, content);
     }
 
     const originalNFrames = MrecReader.prototype.nFrames;
@@ -154,7 +149,7 @@ describe("mrec provider readahead", () => {
   function tinyStore(): Map<string, Uint8Array> {
     const files = new Map<string, Uint8Array>();
     for (const [path, content] of Object.entries(TINY_ZARR_FILES)) {
-      files.set(path, decodeBase64(content));
+      files.set(path, content);
     }
     return files;
   }
@@ -237,23 +232,6 @@ describe("loadMrecFiles / loadMrecDirectory", () => {
     }
   });
 
-  it("accepts raw bytes and base64 text side by side", () => {
-    const entries = Object.entries(TINY_ZARR_FILES);
-    const mixed: Record<string, Uint8Array | string> = {};
-    entries.forEach(([path, content], i) => {
-      mixed[path] = i % 2 === 0 ? decodeBase64(content) : content;
-    });
-    const bundle = loadMrecFiles(mixed);
-    try {
-      expect(bundle.trajectory.length).toBe(2);
-      expect([
-        ...(bundle.trajectory.get(1)!.get("atoms").copy("element") as string[]),
-      ]).toEqual(["H", "He"]);
-    } finally {
-      bundle.dispose();
-    }
-  });
-
   it("opens the same store from a directory source", async () => {
     const bundle = await loadMrecDirectory(memoryMrecSource(TINY_ZARR_FILES));
     try {
@@ -270,7 +248,7 @@ describe("loadMrecZip / loadMrecInput", () => {
   function tinyFiles(): Map<string, Uint8Array> {
     const files = new Map<string, Uint8Array>();
     for (const [path, content] of Object.entries(TINY_ZARR_FILES)) {
-      files.set(path, decodeBase64(content));
+      files.set(path, content);
     }
     return files;
   }

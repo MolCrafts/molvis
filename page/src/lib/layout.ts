@@ -33,3 +33,34 @@ export function clampResizeHeight(
   const maxH = maxResizeHeight(containerHeight);
   return Math.max(Math.min(minHeight, maxH), Math.min(desired, maxH));
 }
+
+// A notebook can deny storage. Resizing still works for the current mount.
+export const layoutStorage = {
+  getItem(key: string) {
+    try {
+      const text = localStorage.getItem(key);
+      if (text) {
+        const layout: unknown = JSON.parse(text);
+        if (
+          layout &&
+          typeof layout === "object" &&
+          !Array.isArray(layout) &&
+          Object.values(layout).every(
+            (size) => typeof size === "number" && Number.isFinite(size),
+          )
+        )
+          return text;
+      }
+    } catch {
+      /* Unavailable or damaged layout. */
+    }
+    return null;
+  },
+  setItem(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* Storage is optional. */
+    }
+  },
+};

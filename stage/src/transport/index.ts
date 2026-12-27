@@ -87,6 +87,7 @@ export function attachWebSocketBridge(
             bridge.disconnect();
           },
           {
+            label: opts.session,
             call: (method, params, buffers, options) =>
               bridge.call(method, params, buffers, options),
           },

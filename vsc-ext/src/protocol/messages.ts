@@ -42,11 +42,10 @@ export type LoadMode = "replace" | "augment" | "extend";
  * - `string` — decoded text for small/eager loads
  * - `Uint8Array` — raw bytes for streaming trajectories and binary formats
  * - `Record` — mrec (zarr) directory, store path → raw bytes. The host posts
- *   typed arrays (VS Code's serializer moves them as buffers, no base64);
- *   base64 `string` values are still accepted during the transition.
+ *   typed arrays (VS Code's serializer moves them as buffers).
  */
 export type MolecularFilePayload =
-  string | Uint8Array | Record<string, Uint8Array | string>;
+  string | Uint8Array | Record<string, Uint8Array>;
 
 /**
  * Hierarchy node for the native Structure Outline tree.

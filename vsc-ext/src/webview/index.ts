@@ -1,6 +1,7 @@
 import { productHeader } from "@molcrafts/molvis-core/native-chrome";
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
 import { createNativeErrorBar } from "@molcrafts/ui/native-error";
+import "@fluentui/web-components/spinner/define.js";
 
 const releaseDocumentTheme = observeNativeTheme(document.documentElement);
 window.addEventListener("beforeunload", releaseDocumentTheme);

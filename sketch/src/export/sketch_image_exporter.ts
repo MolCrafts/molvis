@@ -197,7 +197,7 @@ export class SketchImageExporter {
         }
       } else {
         for (const run of label.runs(ink.fontPx)) {
-          const fill = label.colorForRun(run.role, this.theme.labelFill);
+          const fill = label.colorForRun(run.role, this.theme);
           body.push(
             `<text x="${num(point.x + run.dx)}" y="${num(point.y + run.dy + ink.baselineNudgePx)}" fill="${escapeXml(fill)}" font-family="${escapeXml(ink.fontFamily)}" font-size="${num(run.size)}" font-weight="${run.weight}" text-anchor="${run.anchor}" dominant-baseline="central">${escapeXml(run.text)}</text>`,
           );
@@ -209,7 +209,7 @@ export class SketchImageExporter {
               point,
               charge,
               ink.lineWidth,
-              label.colorForRun("charge", this.theme.labelFill),
+              label.colorForRun("charge", this.theme),
             ),
           );
         }

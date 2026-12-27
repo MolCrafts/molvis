@@ -31,9 +31,9 @@ tab restores the drawing, including shapes and text. Use **Save Sketch document*
 ## 2D beside 3D
 
 The MolVis workbench shows a drawing beside the 3D scene: the toolbar's
-**2D sketch** button opens a Sketch tab to the left of the 3D structure, and
-the two stay in step through the sketch–stage link
-(`@molcrafts/molvis-sketch-viewer/link`).
+**2D sketch** button opens the drawing of the structure in front in a tab to
+the left of its 3D view, and the two stay in step through the sketch–stage
+link (`@molcrafts/molvis-sketch-viewer/link`).
 
 A drawing enters the 3D scene as its structure: flat (x and y in Å, z = 0)
 with only the hydrogens that were drawn. The scene's pipeline makes it 3D —

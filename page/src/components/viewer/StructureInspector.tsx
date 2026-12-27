@@ -14,7 +14,7 @@ import { CodeRegular, DismissRegular } from "@fluentui/react-icons";
 import type { Molvis } from "@molcrafts/molvis-stage";
 import React, { useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-
+import { useMolvisUiState } from "@/hooks/useMolvisUiState";
 import { usePluginModePanels, usePluginModeTabs } from "@/plugins";
 import { EditPanel } from "@/ui/modes/edit/EditPanel";
 import { ManipulatePanel } from "@/ui/modes/manipulate/ManipulatePanel";
@@ -23,7 +23,7 @@ import { SelectPanel } from "@/ui/modes/select/SelectPanel";
 import { ViewPanel } from "@/ui/modes/view/ViewPanel";
 import { builtinModes, type ModeTab } from "./mode-items";
 
-export interface StructureInspectorProps {
+interface ModeRailProps {
   app: Molvis | null;
   currentMode: string;
   onModeChange: (mode: string) => void;
@@ -83,11 +83,7 @@ function useModeItems() {
     return [...builtinModes, ...pluginItems].sort((a, b) => a.order - b.order);
   }, [pluginTabs]);
 }
-export function ModeRail({
-  app,
-  currentMode,
-  onModeChange,
-}: StructureInspectorProps) {
+export function ModeRail({ app, currentMode, onModeChange }: ModeRailProps) {
   const styles = useStyles();
   const modeItems = useModeItems();
   const hintTarget = useRef<string | null>(null);
@@ -145,10 +141,13 @@ export function ModeRail({
 
 export function StructureInspector({
   app,
-  currentMode,
   onClose,
-}: Omit<StructureInspectorProps, "onModeChange"> & { onClose: () => void }) {
+}: {
+  app: Molvis | null;
+  onClose: () => void;
+}) {
   const styles = useStyles();
+  const { currentMode } = useMolvisUiState(app);
   const modeItems = useModeItems();
   const active =
     modeItems.find((item) => item.value === currentMode) ?? builtinModes[0];

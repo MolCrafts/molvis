@@ -22,7 +22,7 @@ import { CommandManager } from "./commands/manager";
 import { SetMaterialCommand } from "./commands/material";
 import { SetVisualStyleCommand } from "./commands/representation";
 import { commitSceneBox, restoreCommittedSceneBox } from "./commands/scene_box";
-import { disposeComputeRuntime } from "./compute/runtime";
+import { retainComputeRuntime } from "./compute/runtime";
 import { defaultMolvisConfig, type MolvisConfig } from "./config";
 import { createMolvisDOM, registerWebComponents } from "./dom_helpers";
 import { EventEmitter, type MolvisEventMap } from "./events";
@@ -121,6 +121,8 @@ export class MolvisApp implements App {
   /** Serializes canvas → producer writes so overlapping clicks cannot race. */
   private _writeLiveInFlight: Promise<void> = Promise.resolve();
   private readonly _frameScheduler: FrameRenderScheduler;
+  /** Lets go of the compute worker every viewer on the page shares. */
+  private readonly _releaseCompute: () => void;
   /** Scene / data-source orchestration (extracted from this façade). */
   private _sceneSession!: SceneSession;
 
@@ -384,6 +386,8 @@ export class MolvisApp implements App {
       this._syncAnchoredOverlays();
       this.measurements.refresh(box);
     });
+
+    this._releaseCompute = retainComputeRuntime();
   }
 
   // Getters
@@ -810,7 +814,7 @@ export class MolvisApp implements App {
     // trajectories / workers), runs Session.onRemoved (WebSocket), and
     // clears modifier observers. Source-only dispose left Sessions alive.
     this.primary.pipeline.clear();
-    disposeComputeRuntime();
+    this._releaseCompute();
     this._measurementView?.dispose();
     this.overlayManager.dispose();
     this._guiManager?.unmount();

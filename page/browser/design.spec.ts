@@ -311,7 +311,16 @@ test("C8.2 C9.3 the named 3D canvas follows the application bar in keyboard orde
   await expect(scene).toHaveAccessibleDescription(/3 atoms, .*Frame 1/);
   const more = page.getByRole("button", { name: "More commands" });
   await more.focus();
+  // Between the two lies the tab strip: the tab, then its commands.
   await more.press("Tab");
+  await expect(
+    page.getByRole("tab", { name: "water.xyz", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Tab contents", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(scene).toBeFocused();
   await expect(scene).toHaveCSS("outline-style", "solid");
 });

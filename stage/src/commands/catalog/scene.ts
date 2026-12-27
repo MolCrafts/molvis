@@ -52,15 +52,6 @@ function sceneAtomId(label: string): ParamSpec {
   };
 }
 
-/**
- * Label for a backend data source, anchored to the trajectory length (when
- * above one) so the pipeline shows `backend · 250 frames` after a push.
- */
-function sessionLabel(app: MolvisApp, frameCount?: number): string {
-  const n = frameCount ?? app.system.trajectory?.length ?? 0;
-  return n > 1 ? `backend · ${n} frames` : "backend";
-}
-
 /** Replace the scene with one empty frame and frame the camera on it. */
 async function installEmptyScene(app: MolvisApp): Promise<void> {
   await app.setTrajectory(new Trajectory([new Frame()]), {
@@ -456,7 +447,7 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
       const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
       await app.setTrajectory(new Trajectory(frames, boxes), {
         sourceType: "backend",
-        filename: sessionLabel(app, frames.length),
+        filename: app.modifierPipeline.session()?.label,
       });
       await app.applyPipeline({ fullRebuild: true });
       app.world.fit();
@@ -487,7 +478,10 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
       const { index, installedScene } = await app.appendFrame(
         frame,
         frame.box,
-        { sourceType: "backend", filename: sessionLabel(app) },
+        {
+          sourceType: "backend",
+          filename: app.modifierPipeline.session()?.label,
+        },
       );
       if (installedScene) {
         // First frame of the stream: nothing on screen, camera never framed.
@@ -633,7 +627,9 @@ const SCENE_SOURCE_COMMANDS: readonly CommandSpec[] = [
       );
       const ds = new MemoryDataSource(frame, {
         sourceType: "backend",
-        filename: (p.filename as string | null) ?? sessionLabel(app),
+        filename:
+          (p.filename as string | null) ??
+          app.modifierPipeline.session()?.label,
         contributedBlocks: p.contributed_blocks as string[],
       });
       try {

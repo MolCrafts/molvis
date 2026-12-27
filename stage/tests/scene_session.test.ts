@@ -9,6 +9,7 @@ import {
   DATA_SOURCE_CATEGORY,
   FileDataSource,
 } from "../src/pipeline/data_source";
+import { primaryDataSource } from "../src/pipeline/empty_scene";
 import { MeshOverlayModifier } from "../src/pipeline/mesh_overlay";
 import { ModifierPipeline } from "../src/pipeline/pipeline";
 import { Session } from "../src/pipeline/session";
@@ -371,7 +372,9 @@ async function connectedSceneWithStructure(): Promise<{
   });
   let disconnected = 0;
   pipeline.setSession(
-    new Session("session", "ws://controller", () => disconnected++),
+    new Session("session", "ws://controller", () => disconnected++, {
+      label: "peptides",
+    }),
   );
   const app = {
     modifierPipeline: pipeline,
@@ -408,6 +411,14 @@ function controllerState(withFrames: boolean): BackendStateSync {
 }
 
 describe("applyBackendState over a loaded scene", () => {
+  it("names unnamed frames after the session that sent them", async () => {
+    const { app, pipeline } = await connectedSceneWithStructure();
+
+    await applyBackendState(app, controllerState(true));
+
+    expect(primaryDataSource(pipeline)?.filename).toBe("peptides");
+  });
+
   for (const withFrames of [true, false]) {
     const label = withFrames ? "with frames" : "without frames";
 

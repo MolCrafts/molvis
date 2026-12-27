@@ -70,7 +70,7 @@ export async function applyBackendState(
     // Frame) and keeps the Session row, the socket delivering this state.
     await app.setTrajectory(new Trajectory(state.frames, state.boxes), {
       sourceType: primary?.source_type ?? "backend",
-      filename: primary?.filename ?? "backend-sync",
+      filename: primary?.filename ?? app.modifierPipeline.session()?.label,
     });
 
     // setTrajectory auto-attaches default Draws. A snapshot that lists its

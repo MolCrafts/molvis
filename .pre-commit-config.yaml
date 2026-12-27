@@ -28,6 +28,9 @@ repos:
         name: biome check
         entry: biome check --files-ignore-unknown=true --no-errors-on-unmatched
         language: node
+        # The major of .nvmrc. Unpinned, pre-commit installs the newest Node,
+        # prereleases included, whose version it cannot parse.
+        language_version: "22.24.0"
         additional_dependencies: ["@biomejs/biome@2.6.11"]
         types: [text]
 

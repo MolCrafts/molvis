@@ -4,8 +4,13 @@ import {
   Hierarchy,
   NDArray,
 } from "@molcrafts/molvis-core/molrs";
+import type { Residue } from "../artist/ribbon/backbone";
 import { writeResidueRows } from "../artist/ribbon/backbone_block";
-import type { Residue } from "../artist/ribbon/pdb_backbone";
+import {
+  type Nucleotide,
+  nucleicStrands,
+  nucleotideOf,
+} from "../artist/ribbon/nucleic";
 import {
   DEFAULT_RIBBON_STYLE,
   displayRgbFromHex,
@@ -20,6 +25,9 @@ import type { ModifierSchema, ParamValues } from "./param_schema";
 import type { PipelineContext } from "./types";
 
 const BACKBONE_NAMES = new Set(["N", "CA", "C", "O"]);
+/** The atoms a polymer is known by: a protein's Cα, a nucleotide's `C1'`
+ * (`C1*` before PDB v3). */
+const POLYMER_NAMES = new Set(["CA", "C1'", "C1*"]);
 
 const RIBBON_COLOR_MODES: readonly RibbonColorMode[] = [
   "ss",
@@ -167,20 +175,21 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
 }
 
 /**
- * Single modifier covering both backbone derivation and ribbon
- * rendering for protein frames.
+ * Single modifier covering both backbone derivation and cartoon
+ * rendering for protein and nucleic-acid frames.
  *
  * Auto-attaches when the atoms block carries the four PDB-parity
  * residue columns (`name`, `res_name`, `res_id`, `chain`) AND
- * at least one CA atom — the same predicate that distinguishes a
- * polymer from a small-molecule frame.
+ * at least one CA or C1' atom — the same predicate that distinguishes
+ * a polymer from a small-molecule frame.
  *
  * On `apply` the modifier:
  * 1. Walks the atoms block, groups N/CA/C/O atoms by
- *    `(chain, res_id)` into a residues table.
- * 2. Runs a geometric DSSP-lite pass to assign helix/sheet/coil.
+ *    `(chain, res_id)` into a residues table, and collects the
+ *    nucleotides into strands.
+ * 2. Assigns helix/sheet/coil: what the file states, else DSSP.
  * 3. Writes a `residues` block onto the frame.
- * 4. Tells the artist to (re)build the ribbon mesh from it.
+ * 4. Tells the artist to (re)build the cartoon from both.
  *
  * This was originally split across `BackboneRibbonModifier`
  * (TransformsData) and a separate render call — but the two were
@@ -288,6 +297,7 @@ export class DrawRibbonModifier extends BaseModifier {
         "atoms.res_name",
         "atoms.res_id",
         "atoms.chain",
+        "atoms.secondary_structure",
       ],
       writes: ["residues"],
       produces: ["drawing"],
@@ -375,10 +385,10 @@ export class DrawRibbonModifier extends BaseModifier {
   }
 
   matches(frame: Frame): boolean {
-    return DrawRibbonModifier.isProteinFrame(frame);
+    return DrawRibbonModifier.isPolymerFrame(frame);
   }
 
-  static isProteinFrame(frame: Frame): boolean {
+  static isPolymerFrame(frame: Frame): boolean {
     if (!frame.has("atoms")) return false;
     const atoms = frame.get("atoms");
     const hasResColumns =
@@ -393,13 +403,13 @@ export class DrawRibbonModifier extends BaseModifier {
     if (!hasResColumns) return false;
     const names = atoms.copy("name") as string[];
     for (let i = 0; i < names.length; i++) {
-      if (names[i].trim() === "CA") return true;
+      if (POLYMER_NAMES.has(names[i].trim())) return true;
     }
     return false;
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
-    if (!DrawRibbonModifier.isProteinFrame(input)) return input;
+    if (!DrawRibbonModifier.isPolymerFrame(input)) return input;
     if (!input.has("atoms")) return input;
     const atoms = input.get("atoms");
     const n = atoms.nRows;
@@ -409,10 +419,17 @@ export class DrawRibbonModifier extends BaseModifier {
     const y = atoms.copy("y") as Float64Array;
     const z = atoms.copy("z") as Float64Array;
     const names = atoms.copy("name") as string[];
+    // Null for the atoms of a structure whose file states none, when another
+    // structure in the frame does.
+    const stated = atoms.has("secondary_structure")
+      ? (atoms.copy("secondary_structure") as string[])
+      : undefined;
+    const statedValid = stated && atoms.validity("secondary_structure");
 
     // Residues are molrs Hierarchy's — (chain, res_id, icode), as `byres`
     // groups them — so an insertion-code residue keeps its own trace point.
     const residues: Residue[] = [];
+    const nucleotides: Nucleotide[] = [];
     const hierarchy = new Hierarchy(input);
     try {
       for (let r = 0; r < hierarchy.nResidues; r++) {
@@ -428,7 +445,21 @@ export class DrawRibbonModifier extends BaseModifier {
           o: undefined,
           ss: "coil",
         };
-        for (const i of hierarchy.residueAtoms(r)) {
+        const members = hierarchy.residueAtoms(r);
+        const nucleotide = nucleotideOf(
+          residue,
+          Array.from(members, (i) => names[i]),
+          (k) => ({ x: x[members[k]], y: y[members[k]], z: z[members[k]] }),
+        );
+        if (nucleotide) {
+          nucleotides.push(nucleotide);
+          continue;
+        }
+        const first = members[0];
+        if (stated && statedValid?.[first] !== 0) {
+          residue.stated = stated[first];
+        }
+        for (const i of members) {
           const atomName = names[i].trim();
           if (!BACKBONE_NAMES.has(atomName)) continue;
           const atom = {
@@ -461,7 +492,11 @@ export class DrawRibbonModifier extends BaseModifier {
     assignSecondaryStructureAuto(rows);
     writeResidueRows(input, rows);
 
-    ctx.object.artist.drawRibbon(input, this.currentStyle());
+    ctx.object.artist.drawRibbon(
+      input,
+      this.currentStyle(),
+      nucleicStrands(nucleotides),
+    );
     return input;
   }
 

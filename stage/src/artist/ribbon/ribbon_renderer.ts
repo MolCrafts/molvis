@@ -1,11 +1,11 @@
 /**
- * RibbonRenderer — stateless (w.r.t. events) protein-backbone mesh holder.
+ * RibbonRenderer — stateless (w.r.t. events) cartoon mesh holder: protein
+ * ribbons, and nucleic-acid strands with their bases.
  *
- * Driven by `DrawRibbonModifier.apply()` via `Artist.drawRibbon()`. A
- * frame without a `residues` block (populated by
- * `DrawRibbonModifier`'s own pre-render pass) produces no meshes —
- * this class never traverses atoms or computes secondary structure;
- * it only consumes the residues block and emits geometry.
+ * Driven by `DrawRibbonModifier.apply()` via `Artist.drawRibbon()`, which
+ * hands it the frame's `residues` block and the nucleic strands. Without
+ * either it produces no meshes — this class never traverses atoms or
+ * computes secondary structure; it only emits geometry.
  *
  * Per redraw it accepts a {@link RibbonStyle} (color mode, width
  * scale, smoothness) so the modifier's UI sliders / dropdowns
@@ -22,12 +22,16 @@ import {
   VertexData,
 } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { ChainTrace, SecondaryStructureType } from "./backbone";
 import { readBackboneBlock } from "./backbone_block";
+import type { Nucleotide } from "./nucleic";
+import { buildBaseGeometry } from "./nucleic_geometry";
 import { computeSideVectors } from "./orientation";
-import type { ChainTrace, SecondaryStructureType } from "./pdb_backbone";
 import {
   buildRibbonGeometry,
   RIBBON_CROSS_SECTION_SEGMENTS,
+  type RibbonMeshData,
+  type RibbonProfile,
 } from "./ribbon_geometry";
 import {
   chainColor,
@@ -47,9 +51,9 @@ export interface RibbonMeshMeta {
   resNames: string[];
   /** Residue sequence number per residue. */
   resSeqs: number[];
-  /** Residue index for each spline sample point. */
-  residueOfPoint: number[];
-  /** Triangles between consecutive spline rings. */
+  /** Residue index for each run of {@link trisPerStep} triangles. */
+  residueOfStep: number[];
+  /** Triangles per step: a ribbon's between two spline rings, a base's 1. */
   trisPerStep: number;
 }
 
@@ -74,22 +78,29 @@ export class RibbonRenderer {
   }
 
   /**
-   * Rebuild ribbon meshes from `frame` using the given style. Safe to
-   * call repeatedly; stale meshes are torn down first.
+   * Rebuild the meshes of `frame`'s `residues` block and of the nucleic
+   * `strands` using the given style. Safe to call repeatedly; stale meshes
+   * are torn down first.
    */
   public syncFromFrame(
     frame: Frame,
     style: RibbonStyle = DEFAULT_RIBBON_STYLE,
+    strands: readonly (readonly Nucleotide[])[] = [],
   ): void {
     const chains = readBackboneBlock(frame);
     this.dispose();
-    if (chains.length === 0) return;
+    if (chains.length === 0 && strands.length === 0) return;
 
     const material = this.getOrCreateMaterial();
     this.applyOpacity(material, style.opacity);
     chains.forEach((chain, chainIdx) => {
       const mesh = this.buildChainMesh(chain, chainIdx, style, material);
       if (mesh) this.meshes.push(mesh);
+    });
+    strands.forEach((strand, i) => {
+      this.meshes.push(
+        ...this.buildStrandMeshes(strand, chains.length + i, style, material),
+      );
     });
   }
 
@@ -152,58 +163,119 @@ export class RibbonRenderer {
     const n = residues.length;
     if (n < 2) return null;
 
-    // Pack CA positions into a flat buffer; collect SS + colors in
-    // residue order. The side-vector field is derived from CA-only
-    // geometry (Carson-Bugg) — see `orientation.ts` for why the old
-    // `O − CA` approach was scientifically wrong on β-strands.
+    // The side-vector field is derived from CA-only geometry (Carson-Bugg)
+    // — see `orientation.ts` for why the old `O − CA` approach was
+    // scientifically wrong on β-strands.
     const caResidues = residues.filter((r) => r.ca);
     const m = caResidues.length;
     if (m < 2) return null;
 
-    const positions = new Float64Array(m * 3);
-    const ssTypes: SecondaryStructureType[] = [];
-    const resNames: string[] = [];
-    const resSeqs: number[] = [];
-    const residueColors: [number, number, number][] = [];
+    return this.buildTraceMesh(
+      `ribbon_${chain.chainId}`,
+      {
+        chainId: chain.chainId,
+        chainIndex: chainIdx,
+        resNames: caResidues.map((r) => r.resName),
+        resSeqs: caResidues.map((r) => r.resSeq),
+      },
+      caResidues.flatMap((r) => r.ca ?? []),
+      caResidues.map((r) => r.ss),
+      caResidues.map((r, i) => this.colorFor(r.ss, i, m, chainIdx, style)),
+      style,
+      material,
+    );
+  }
 
-    for (let i = 0; i < m; i++) {
-      const r = caResidues[i];
-      const ca = r.ca;
-      if (!ca) continue;
-      positions[i * 3 + 0] = ca.x;
-      positions[i * 3 + 1] = ca.y;
-      positions[i * 3 + 2] = ca.z;
-      ssTypes.push(r.ss);
-      resNames.push(r.resName);
-      resSeqs.push(r.resSeq);
-      residueColors.push(this.colorFor(r.ss, i, m, chainIdx, style));
-    }
+  /** The strand's ribbon through its sugars, then its bases. */
+  private buildStrandMeshes(
+    strand: readonly Nucleotide[],
+    chainIdx: number,
+    style: RibbonStyle,
+    material: StandardMaterial,
+  ): Mesh[] {
+    const n = strand.length;
+    const { chainId } = strand[0];
+    const residues = {
+      chainId,
+      chainIndex: chainIdx,
+      resNames: strand.map((r) => r.resName),
+      resSeqs: strand.map((r) => r.resSeq),
+    };
+    // A nucleic acid has no protein secondary structure: "ss" colors it coil.
+    const colors = strand.map((_, i) =>
+      this.colorFor("coil", i, n, chainIdx, style),
+    );
+    const ribbon = this.buildTraceMesh(
+      `nucleic_${chainId}`,
+      residues,
+      strand.map((r) => r.trace),
+      strand.map(() => "nucleic"),
+      colors,
+      style,
+      material,
+    );
+    const { residueOfTriangle, ...geo } = buildBaseGeometry(
+      strand,
+      colors,
+      style.widthScale,
+    );
+    const bases =
+      residueOfTriangle.length > 0
+        ? this.createMesh(`nucleic_bases_${chainId}`, geo, material, {
+            type: "ribbon",
+            ...residues,
+            residueOfStep: residueOfTriangle,
+            trisPerStep: 1,
+          })
+        : null;
+    return [ribbon, bases].filter((mesh) => mesh !== null);
+  }
 
+  /** One smooth ribbon through a trace point per residue. */
+  private buildTraceMesh(
+    name: string,
+    residues: Pick<
+      RibbonMeshMeta,
+      "chainId" | "chainIndex" | "resNames" | "resSeqs"
+    >,
+    trace: readonly { x: number; y: number; z: number }[],
+    profiles: readonly RibbonProfile[],
+    colors: readonly [number, number, number][],
+    style: RibbonStyle,
+    material: StandardMaterial,
+  ): Mesh | null {
+    const positions = Float64Array.from(trace.flatMap((p) => [p.x, p.y, p.z]));
     const sides = computeSideVectors(positions);
     const splinePoints = catmullRomSpline(positions, sides, style.smoothness);
     if (splinePoints.length < 2) return null;
 
-    // Resample SS + color from per-residue arrays into per-spline-point
-    // arrays. Spline parameter `pt.t` is in [0, m-1]; floor gives the
+    // Resample profile + color from per-residue arrays into per-spline-point
+    // arrays. Spline parameter `pt.t` is in [0, n-1]; floor gives the
     // upstream residue index.
-    const residueOfPoint: number[] = splinePoints.map((pt) =>
-      Math.min(Math.floor(pt.t), m - 1),
+    const residueOfPoint = splinePoints.map((pt) =>
+      Math.min(Math.floor(pt.t), trace.length - 1),
     );
-    const ssPerPoint: SecondaryStructureType[] = residueOfPoint.map(
-      (idx) => ssTypes[idx],
-    );
-    const colorPerPoint: [number, number, number][] = residueOfPoint.map(
-      (idx) => residueColors[idx],
-    );
-
     const geo = buildRibbonGeometry(
       splinePoints,
-      ssPerPoint,
-      colorPerPoint,
+      residueOfPoint.map((idx) => profiles[idx]),
+      residueOfPoint.map((idx) => colors[idx]),
       style.widthScale,
     );
+    return this.createMesh(name, geo, material, {
+      type: "ribbon",
+      ...residues,
+      residueOfStep: residueOfPoint,
+      trisPerStep: RIBBON_CROSS_SECTION_SEGMENTS * 2,
+    });
+  }
 
-    const mesh = new Mesh(`ribbon_${chain.chainId}`, this.scene);
+  private createMesh(
+    name: string,
+    geo: RibbonMeshData,
+    material: StandardMaterial,
+    meta: RibbonMeshMeta,
+  ): Mesh {
+    const mesh = new Mesh(name, this.scene);
     mesh.parent = this.parent;
     const vertexData = new VertexData();
     vertexData.positions = geo.positions;
@@ -228,18 +300,7 @@ export class RibbonRenderer {
     // at oblique angles even when the visible portion is on screen.
     // Skip frustum culling; raster cost is unaffected.
     mesh.alwaysSelectAsActiveMesh = true;
-
-    const meta: RibbonMeshMeta = {
-      type: "ribbon",
-      chainId: chain.chainId,
-      chainIndex: chainIdx,
-      resNames,
-      resSeqs,
-      residueOfPoint,
-      trisPerStep: RIBBON_CROSS_SECTION_SEGMENTS * 2,
-    };
     mesh.metadata = meta;
-
     return mesh;
   }
 

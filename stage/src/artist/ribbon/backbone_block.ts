@@ -1,26 +1,17 @@
 /**
- * Bidirectional bridge between the PDB backbone parser and the Frame
- * `residues` block. The PDB reader populates this block at load time;
- * the RibbonRenderer reads it back at render time. Renderers therefore
- * dispatch on *data* (is there a residues block?) rather than on file
- * format, matching the same pattern used for volumetric grids.
+ * The Frame `residues` block: `DrawRibbonModifier` writes a protein's
+ * backbone into it and the RibbonRenderer reads it back. Renderers
+ * therefore dispatch on *data* (is there a residues block?) rather than on
+ * file format, matching the same pattern used for volumetric grids.
  */
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import {
-  type ChainTrace,
-  parsePdbBackbone,
-  type Residue,
-  type SecondaryStructureType,
-} from "./pdb_backbone";
+import type { ChainTrace, Residue, SecondaryStructureType } from "./backbone";
 
 export const RESIDUES_BLOCK = "residues";
 
 /**
  * Write a flat residues block from already-grouped backbone rows.
- * Shared by every ingress that produces a `residues` block —
- * `writeBackboneBlock` (PDB-text driven) and the streaming-path
- * `BackboneRibbonModifier` (atoms-block driven).
  *
  * Each row's `ca` MUST be defined; rows lacking CA should be filtered
  * before calling. `o` is optional — missing oxygens become NaN. `ss`
@@ -74,21 +65,6 @@ export function writeResidueRows(frame: Frame, rows: Residue[]): void {
   block.set("o_y", oY);
   block.set("o_z", oZ);
   block.set("ss", ss);
-}
-
-/**
- * Parse `pdbText` and store the resulting backbone trace as a `residues`
- * block on `frame`. No-op if the text carries no CA atoms.
- */
-export function writeBackboneBlock(frame: Frame, pdbText: string): void {
-  const chains = parsePdbBackbone(pdbText);
-  const rows: Residue[] = [];
-  for (const chain of chains) {
-    for (const residue of chain.residues) {
-      if (residue.ca) rows.push(residue);
-    }
-  }
-  writeResidueRows(frame, rows);
 }
 
 /**

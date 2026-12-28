@@ -2,7 +2,7 @@
  * Generate ribbon mesh geometry from spline points and secondary
  * structure data.
  *
- * All three secondary-structure types share a single rounded-rectangle
+ * Every profile shares a single rounded-rectangle
  * cross-section parameterization — only the (width, height, cornerRadius)
  * triple changes. Coil is a near-circle tube; helix/sheet use a sharp
  * rectangular plank (tiny fillets) so edges catch light the way
@@ -17,7 +17,7 @@
  * modes without geometry knowing or caring.
  */
 
-import type { SecondaryStructureType } from "./pdb_backbone";
+import type { SecondaryStructureType } from "./backbone";
 import type { SplinePoint } from "./spline";
 
 export interface RibbonMeshData {
@@ -33,12 +33,18 @@ interface CrossSectionProfile {
   cornerRadius: number;
 }
 
-const SS_PROFILES: Record<SecondaryStructureType, CrossSectionProfile> = {
+/** What a stretch of ribbon is: protein secondary structure, or a strand of
+ * nucleic acid. */
+export type RibbonProfile = SecondaryStructureType | "nucleic";
+
+const PROFILES: Record<RibbonProfile, CrossSectionProfile> = {
   // Soft publication cartoon (ChimeraX / RCSB style): rounded helix
   // plank, thin sheet, round coil — not toy-thick, not razor-slab.
   helix: { width: 1.6, height: 0.4, cornerRadius: 0.14 },
   sheet: { width: 1.85, height: 0.18, cornerRadius: 0.02 },
   coil: { width: 0.32, height: 0.32, cornerRadius: 0.16 },
+  // Narrower than a helix: the bases carry the width of a duplex.
+  nucleic: { width: 1.2, height: 0.4, cornerRadius: 0.14 },
 };
 
 /** Cross-section vertex count. 16 keeps tubes visibly smooth without
@@ -63,7 +69,7 @@ const SHEET_ARROW_HEAD_SCALE = 1.5;
  * Smoothing runs *before* the arrowhead so the tip stays crisp.
  */
 function computePointProfiles(
-  ssPerPoint: SecondaryStructureType[],
+  ssPerPoint: RibbonProfile[],
   widthScale: number,
 ): { widths: Float32Array; heights: Float32Array; radii: Float32Array } {
   const n = ssPerPoint.length;
@@ -71,7 +77,7 @@ function computePointProfiles(
   const heights = new Float32Array(n);
   const radii = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const p = SS_PROFILES[ssPerPoint[i]];
+    const p = PROFILES[ssPerPoint[i]];
     widths[i] = p.width * widthScale;
     heights[i] = p.height;
     radii[i] = p.cornerRadius;
@@ -96,7 +102,7 @@ function computePointProfiles(
     }
     let j = i;
     while (j < n && ssPerPoint[j] === "sheet") j++;
-    const baseWidth = SS_PROFILES.sheet.width * widthScale;
+    const baseWidth = PROFILES.sheet.width * widthScale;
     const headStart = Math.max(i, j - SHEET_ARROW_POINTS);
     const tailLen = j - headStart;
     for (let k = 0; k < tailLen; k++) {
@@ -212,13 +218,13 @@ function sampleRoundedRect(
  * Build ribbon geometry for one chain.
  *
  * @param splinePoints - Smooth spline points along the backbone.
- * @param ssPerPoint   - Secondary-structure type per spline point.
+ * @param ssPerPoint   - Profile per spline point.
  * @param colorPerPoint- RGB triple per spline point (each in [0, 1]).
  * @param widthScale   - Multiplier on the SS profile's nominal width.
  */
 export function buildRibbonGeometry(
   splinePoints: SplinePoint[],
-  ssPerPoint: SecondaryStructureType[],
+  ssPerPoint: RibbonProfile[],
   colorPerPoint: ReadonlyArray<readonly [number, number, number]>,
   widthScale = 1.0,
 ): RibbonMeshData {

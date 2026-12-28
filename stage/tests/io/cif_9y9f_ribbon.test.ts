@@ -50,7 +50,7 @@ describe("EM mmCIF 1×1×1 cell + ribbon", () => {
     );
     try {
       const frame = bundle.trajectory.get(0)!;
-      expect(DrawRibbonModifier.isProteinFrame(frame)).toBe(true);
+      expect(DrawRibbonModifier.isPolymerFrame(frame)).toBe(true);
       // 1×1×1 stays on the frame (modifier can attach) but is not usable
       // for PBC/MI — ribbon must not treat it as a real cell.
       expect(frame.box).toBeDefined();

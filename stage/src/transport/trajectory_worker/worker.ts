@@ -197,6 +197,7 @@ async function openStream(
     );
     if (use.action === "hit") {
       state.index = use.index.entries;
+      if (HEADER_FORMATS.has(job.format)) await feedHeader();
       return { result: openResult(totalBytes) };
     }
     if (use.action === "resume") {
@@ -285,15 +286,7 @@ async function runIndexingPass(
   let lastProgressAt = 0;
   let announcedFirst = state.index.length >= 1;
 
-  if (startAt > 0 && job.format === "dcd" && state.index[0]) {
-    const headerEnd = state.index[0].byteOffset;
-    if (headerEnd > 0) {
-      const header = await state.source.readRange(0, headerEnd);
-      writeStreamInput(state.indexStream, header);
-      takeFrameOffsets(state.indexStream.feedIndexChunk(0, header.byteLength));
-      copyDecoderState();
-    }
-  }
+  if (startAt > 0 && HEADER_FORMATS.has(job.format)) await feedHeader();
 
   while (bytesScanned < totalBytes) {
     if (ctx.isCancelled()) {
@@ -337,6 +330,20 @@ async function runIndexingPass(
   copyDecoderState();
 }
 
+/** Formats whose frames need the file's header to decode. */
+const HEADER_FORMATS: ReadonlySet<StreamFormat> = new Set(["dcd", "pdb"]);
+
+/** Read the header — the bytes before frame 0 — when a restored index means
+ *  no scan passes over it. */
+async function feedHeader(): Promise<void> {
+  const headerEnd = state.index[0]?.byteOffset ?? 0;
+  if (headerEnd === 0 || !state.indexStream || !state.source) return;
+  const header = await state.source.readRange(0, headerEnd);
+  writeStreamInput(state.indexStream, header);
+  takeFrameOffsets(state.indexStream.feedIndexChunk(0, header.byteLength));
+  copyDecoderState();
+}
+
 function reportIndexProgress(
   ctx: WorkloadWorkerContext,
   bytesScanned: number,
@@ -368,7 +375,7 @@ function persistIndex(
   });
 }
 
-/** DCD parse needs the header the indexer already saw. Text / XTC / TRR
+/** DCD and PDB parses need the header the indexer already saw. Other
  *  streams return an empty state and this is a no-op. */
 function copyDecoderState(): void {
   const decoderState = state.indexStream?.decoderState();

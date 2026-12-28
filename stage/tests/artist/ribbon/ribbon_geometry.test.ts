@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@rstest/core";
-import type { SecondaryStructureType } from "../../../src/artist/ribbon/pdb_backbone";
+import type { SecondaryStructureType } from "../../../src/artist/ribbon/backbone";
 import { buildRibbonGeometry } from "../../../src/artist/ribbon/ribbon_geometry";
 import type { SplinePoint } from "../../../src/artist/ribbon/spline";
 

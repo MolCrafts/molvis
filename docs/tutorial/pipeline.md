@@ -141,6 +141,11 @@ Full OVITO ↔ MolVis gap table (and backlog):
 Visual elements such as **Particles** and **Cartoon** auto-attach when a file
 loads.
 
+**Cartoon** draws protein chains as ribbons, and DNA and RNA strands as a
+ribbon with the rings of each base. Helices and strands are the ones the file
+states (PDB `HELIX` / `SHEET`, mmCIF `struct_conf` / `struct_sheet_range`); for
+a file that states none they are computed from the backbone with DSSP.
+
 Use the eye control to mute a modifier without deleting its configuration.
 Drag to reorder. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z to undo and redo command
 history.

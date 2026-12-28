@@ -3,7 +3,7 @@ import "../../setup_wasm";
 import type {
   BackboneAtom,
   Residue,
-} from "../../../src/artist/ribbon/pdb_backbone";
+} from "../../../src/artist/ribbon/backbone";
 import { assignSecondaryStructureAuto } from "../../../src/artist/ribbon/secondary_structure";
 
 /**
@@ -262,15 +262,34 @@ describe("assignSecondaryStructureAuto with a full backbone", () => {
     ]);
   });
 
-  it("prefers the depositor's ranges over DSSP", () => {
-    const rows = fullBackboneHelix(12);
-    const method = assignSecondaryStructureAuto(rows, [
-      { type: "sheet", chainId: "A", startResSeq: 3, endResSeq: 5 },
+  it("takes what the file states over DSSP", () => {
+    const letters = ["", "T", "E", "B", "H", "G", "I", "", "", "", "", ""];
+    const rows = fullBackboneHelix(12).map((r, i) => ({
+      ...r,
+      stated: letters[i],
+    }));
+    expect(assignSecondaryStructureAuto(rows)).toBe("model");
+    expect(rows.map((r) => r.ss)).toEqual([
+      "coil",
+      "coil",
+      "sheet",
+      "sheet",
+      "helix",
+      "helix",
+      "helix",
+      ...Array(5).fill("coil"),
     ]);
-    expect(method).toBe("model");
-    expect(rows.filter((r) => r.ss === "sheet").map((r) => r.resSeq)).toEqual([
-      3, 4, 5,
-    ]);
-    expect(rows.some((r) => r.ss === "helix")).toBe(false);
+  });
+
+  it("computes the residues of a file that states none beside one that does", () => {
+    const stated = fullBackboneHelix(12).map((r) => ({
+      ...r,
+      chainId: "B",
+      stated: "",
+    }));
+    const rows = [...fullBackboneHelix(12), ...stated];
+    expect(assignSecondaryStructureAuto(rows)).toBe("dssp");
+    expect(rows.slice(1, 11).every((r) => r.ss === "helix")).toBe(true);
+    expect(rows.slice(12).every((r) => r.ss === "coil")).toBe(true);
   });
 });

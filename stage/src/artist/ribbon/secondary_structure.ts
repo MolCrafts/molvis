@@ -4,7 +4,8 @@
  *
  * ## Mol\* `auto` (default)
  *
- * 1. **Model SS** — depositor records when present:
+ * 1. **Model SS** — what the file states, which molrs reads as the atoms'
+ *    `secondary_structure` ({@link Residue.stated}):
  *    - PDB `HELIX` / `SHEET`
  *    - mmCIF `struct_conf` / `struct_sheet_range`
  * 2. Else **DSSP** (molrs `dssp`) for atomic models with backbone N/C/O.
@@ -13,12 +14,7 @@
  * A run of rows sharing `chainId` is one segment: structure never spans two.
  */
 import { dssp, zhangSkolnick } from "@molcrafts/molvis-core/molrs";
-import type {
-  BackboneAtom,
-  Residue,
-  SecondaryStructureRange,
-  SecondaryStructureType,
-} from "./pdb_backbone";
+import type { BackboneAtom, Residue, SecondaryStructureType } from "./backbone";
 
 export type SsMethod = "model" | "dssp" | "zhang-skolnick";
 
@@ -33,17 +29,27 @@ const PROFILE: readonly SecondaryStructureType[] = [
   "coil",
 ];
 
+/** DSSP letter → cartoon profile; any other letter is a coil. */
+const PROFILE_OF_LETTER: Readonly<Record<string, SecondaryStructureType>> = {
+  H: "helix",
+  G: "helix",
+  I: "helix",
+  E: "sheet",
+  B: "sheet",
+};
+
 /**
- * Mol\* `auto` for a residue list that already has CA positions.
+ * Mol\* `auto` for a residue list that already has CA positions. Rows of a
+ * file that states secondary structure take it; the others — a second
+ * structure in the scene whose file states none — are computed.
+ *
+ * @returns The method of the computed rows, `"model"` when there are none.
  */
-export function assignSecondaryStructureAuto(
-  rows: Residue[],
-  modelRanges?: readonly SecondaryStructureRange[],
-): SsMethod {
-  if (modelRanges && modelRanges.length > 0) {
-    applySsRanges(rows, modelRanges);
-    return "model";
+export function assignSecondaryStructureAuto(rows: Residue[]): SsMethod {
+  for (const r of rows) {
+    if (r.stated !== undefined) r.ss = PROFILE_OF_LETTER[r.stated] ?? "coil";
   }
+  if (rows.every((r) => r.stated !== undefined)) return "model";
   const chain = segmentLabels(rows);
   const byDssp = dssp(
     chain,
@@ -56,7 +62,7 @@ export function assignSecondaryStructureAuto(
       positions(rows, (r) => [r.ca]),
     );
   rows.forEach((r, k) => {
-    r.ss = PROFILE[codes[k]];
+    if (r.stated === undefined) r.ss = PROFILE[codes[k]];
   });
   return byDssp ? "dssp" : "zhang-skolnick";
 }
@@ -89,43 +95,4 @@ function positions(
 export function baseChainId(chainId: string): string {
   const i = chainId.indexOf("__brk");
   return i >= 0 ? chainId.slice(0, i) : chainId;
-}
-
-/**
- * Apply depositor HELIX/SHEET (Mol\* model SS) onto residue rows.
- */
-export function applySsRanges(
-  rows: Residue[],
-  ranges: readonly SecondaryStructureRange[],
-): number {
-  if (rows.length === 0 || ranges.length === 0) return 0;
-
-  for (const r of rows) r.ss = "coil";
-
-  const byChain = new Map<string, SecondaryStructureRange[]>();
-  for (const range of ranges) {
-    if (range.type === "coil") continue;
-    const list = byChain.get(range.chainId);
-    if (list) list.push(range);
-    else byChain.set(range.chainId, [range]);
-  }
-
-  let assigned = 0;
-  for (const r of rows) {
-    const list = byChain.get(baseChainId(r.chainId));
-    if (!list) continue;
-    let ss: SecondaryStructureType = "coil";
-    for (const range of list) {
-      if (r.resSeq >= range.startResSeq && r.resSeq <= range.endResSeq) {
-        if (range.type === "sheet") {
-          ss = "sheet";
-          break;
-        }
-        if (range.type === "helix") ss = "helix";
-      }
-    }
-    r.ss = ss;
-    if (ss !== "coil") assigned++;
-  }
-  return assigned;
 }

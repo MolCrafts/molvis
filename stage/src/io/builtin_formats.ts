@@ -65,8 +65,8 @@ class StreamFrameReader implements MultiFrameReader {
         ...takeFrameOffsets(indexer.finishIndex()),
       ];
       this.parser = makeParser();
-      // DCD decodes against the header the indexer saw; text formats and
-      // XTC / TRR report an empty state.
+      // DCD and PDB decode against the header the indexer saw; the other
+      // formats report an empty state.
       const decoderState = indexer.decoderState();
       if (decoderState && decoderState.length > 0) {
         this.parser.setDecoderState(decoderState);

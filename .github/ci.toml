@@ -14,7 +14,7 @@ node = ".nvmrc"
 # The commit of .github/partners.env, which release.yml and nightly.yml read:
 # move both files together.
 [partners]
-molpy = "MolCrafts/molpy@5381bd51a4aa84369169a8f40a1009435fadb6ba"
+molpy = "MolCrafts/molpy@1cf492a5fc5514a74571a6d473f3984f774cdf8b"
 
 # Needs @molcrafts/molwasm built in ../molpy: docs/development/testing.md.
 [check.js]

@@ -320,7 +320,7 @@ export const ANALYSIS_ROWS: readonly AnalysisRow[] = [
     label: "Environment matching",
     resultKind: "table",
     params: {
-      rmsd_threshold: { label: "RMSD threshold", unit: "Å", default: 0.1 },
+      threshold: { label: "Bond vector threshold", unit: "Å", default: 0.1 },
       registration: { label: "Registration" },
       max_neighbors_for_registration: {
         label: "Max neighbors",

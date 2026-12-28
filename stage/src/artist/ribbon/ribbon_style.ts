@@ -15,7 +15,7 @@
  */
 
 import { categoricalColorAt, getColorMap, type LinearRGB } from "../palette";
-import type { SecondaryStructureType } from "./pdb_backbone";
+import type { SecondaryStructureType } from "./backbone";
 
 const SS_DEFAULT_HEX = {
   helix: "#E5533D",

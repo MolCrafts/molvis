@@ -17,6 +17,7 @@ molpy = "MolCrafts/molpy@0.20.1-dev.3"
 
 # Needs @molcrafts/molwasm built in ../molpy: docs/development/testing.md.
 [check.js]
+wasm = true
 paths = ["core/*", "stage/*", "stage-viewer/*", "sketch/*", "sketch-viewer/*", "plugin/*", "page/*", "vsc-ext/*", "vendor/*", "python/src/molvis/commands/*", "python/pyproject.toml", "package.json"]
 setup = ".github/scripts/setup-molpy.sh wasm"
 cache = [".ci-cache"]
@@ -39,6 +40,7 @@ run = "uv run --project python --extra dev python -m pytest python/tests"
 # Every artifact as it ships, the extension's tests, then the page in a browser.
 [check.page]
 stage = "master"
+wasm = true
 setup = ".github/scripts/setup-molpy.sh wasm && npx playwright install --with-deps --only-shell chromium"
 cache = [".ci-cache"]
 run = [

@@ -3,6 +3,8 @@ description: Build the pinned MolWASM dependency, then install the MolVis worksp
 runs:
   using: composite
   steps:
+    # Before setup-node: it brings a Node of its own.
+    - uses: MolCrafts/molcrafts-ci/actions/setup-wasm@v1
     - uses: MolCrafts/molcrafts-ci/actions/setup-node@v1
       with:
         install: "false"

@@ -114,8 +114,7 @@ MOLVIS_SKIP_UI_BUILD=1 uv run --project python --extra docs zensical build --str
 
 Python and MolWASM use the same unified MolPy checkout: `../molpy/molpy` for
 Python and `../molpy/molwasm/pkg` for TypeScript. `[partners]` in
-`.github/ci.toml` pins the revision the tests use, `.github/partners.env` the
-same one for releases. Validate against the intended revision. `python/uv.lock` is
+`.github/ci.toml` names the version, a tag, for the tests and the releases. `python/uv.lock` is
 not tracked: it would record the local sibling checkout's metadata, not the pin.
 
 After changing sibling Rust source, install its pinned Rust toolchain,
@@ -141,5 +140,7 @@ workflows build and dry-run their artifacts before publishing an upstream
 `v*` tag. npm publishes the checked tarballs; VSIX packaging uses the existing
 `vscode:prepublish` lifecycle. `check:molrs-release` rejects development/local
 MolWASM dependencies, which must be replaced with a compatible published
-version before release. Read `release.yml` and `nightly.yml` for publication
+version before release; a manual dry run reports this and still builds and packs
+every artifact. `@types/vscode` stays on the minor version in `engines.vscode`,
+or `vsce` refuses to package the extension. Read `release.yml` and `nightly.yml` for publication
 configuration rather than duplicating it in test scripts.

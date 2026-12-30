@@ -12,7 +12,7 @@ name: nightly
 #                     `pypi` is for v* tags only.
 #
 # GitHub only schedules the copy of this file on the default branch
-# (master). Shared context resolves `dev` once; every job checks out that
+# (master). `prepare` resolves `dev` once; every job checks out that
 # same immutable commit.
 "on":
   schedule:
@@ -23,34 +23,27 @@ permissions:
   contents: read
 
 # One group per file, workflow, event and ref; a nightly run is never cancelled.
-# The canonical block: actions/check-workflows.
 concurrency:
   group: nightly-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # Where this run happens, decided once: MolCrafts/molcrafts-ci/actions/ci-context.
-  context:
-    permissions:
-      contents: read
-    name: nightly
-    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@f545bed45f7b6314d81b926fdb7e819f040eeafd
-
   prepare:
     name: nightly / prepare
-    needs: context
-    if: needs.context.outputs.nightly == 'true'
+    if: github.repository_owner == 'MolCrafts' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
       changed: ${{ steps.v.outputs.changed }}
+      sha: ${{ steps.v.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.context.outputs.source-ref }}
+          ref: dev
       - id: v
         run: |
           set -euo pipefail
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           BASE=$(sed -n 's/^version = "\(.*\)"/\1/p' python/pyproject.toml | head -n1)
           echo "version=${BASE}.dev$(date -u +%Y%m%d%H%M)" | tee -a "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" = workflow_dispatch ] || [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
@@ -62,9 +55,8 @@ jobs:
       cancel-in-progress: false
     name: nightly / page
     needs:
-      - context
       - prepare
-    if: needs.context.outputs.nightly == 'true' && (needs.prepare.outputs.changed == 'true')
+    if: needs.prepare.outputs.changed == 'true'
     runs-on: ubuntu-latest
     # The Cloudflare token and account live in this environment, nowhere else.
     environment: cloudflare-pages-nightly
@@ -76,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.context.outputs.source-ref }}
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: ./.github/actions/setup-source
       - run: npm run build:page
       - run: grep -F 'window.__MOLVIS_ASSET_BASE__="/nightly/molvis/"' page/dist/index.html
@@ -96,24 +88,24 @@ jobs:
   # (docs/development/benchmarks.md).
   bench:
     name: nightly / bench
-    needs: [context, prepare]
-    if: needs.context.outputs.nightly == 'true' && (needs.prepare.outputs.changed == 'true')
+    needs: [prepare]
+    if: needs.prepare.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.context.outputs.source-ref }}
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: ./.github/actions/setup-source
       - run: npm run build:stage-viewer
       - run: npx playwright install --with-deps chromium
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      - uses: actions/cache/restore@v5.1.0
         with:
           path: stage-viewer/bench/results/history.json
           key: molvis-bench-${{ github.run_id }}
           restore-keys: molvis-bench-
       - run: npm run bench
-      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      - uses: actions/cache/save@v5.1.0
         with:
           path: stage-viewer/bench/results/history.json
           key: molvis-bench-${{ github.run_id }}
@@ -124,8 +116,8 @@ jobs:
 
   python:
     name: nightly / python
-    needs: [context, prepare]
-    if: needs.context.outputs.nightly == 'true' && (needs.prepare.outputs.changed == 'true')
+    needs: [prepare]
+    if: needs.prepare.outputs.changed == 'true'
     runs-on: ubuntu-latest
     environment:
       name: pypi-nightly
@@ -138,9 +130,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.context.outputs.source-ref }}
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: ./.github/actions/setup-source
-      - uses: MolCrafts/molcrafts-ci/actions/setup-python@f545bed45f7b6314d81b926fdb7e819f040eeafd
+      - uses: MolCrafts/molcrafts-ci/actions/setup-python@v1
       - run: npm run build:page
       - name: Stamp the nightly distribution
         env:

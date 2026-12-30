@@ -19,12 +19,7 @@ case $kind in
 wasm)
   pkg=../molpy/molwasm/pkg
   if ! $built; then
-    # Build-tool pins, matching molpy master's shared WASM setup.
-    wasm_pack=wasm-pack-v0.15.0-x86_64-unknown-linux-musl
-    binaryen=version_133
-    curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v0.15.0/$wasm_pack.tar.gz" | tar -xz -C "$RUNNER_TEMP"
-    curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/$binaryen/binaryen-$binaryen-x86_64-linux.tar.gz" | tar -xz -C "$RUNNER_TEMP"
-    PATH="$RUNNER_TEMP/$wasm_pack:$RUNNER_TEMP/binaryen-$binaryen/bin:$PATH" npm run build:molwasm
+    npm run build:molwasm
     cp -r "$pkg" "$out/pkg"
   fi
   rm -rf "$pkg"

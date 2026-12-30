@@ -11,10 +11,9 @@ MOLVIS_SKIP_UI_BUILD = "1"
 python = "3.12"
 node = ".nvmrc"
 
-# The commit of .github/partners.env, which release.yml and nightly.yml read:
-# move both files together.
+# Python and MolWASM, here and in release.yml and nightly.yml: a version tag.
 [partners]
-molpy = "MolCrafts/molpy@1cf492a5fc5514a74571a6d473f3984f774cdf8b"
+molpy = "MolCrafts/molpy@0.20.1-dev.3"
 
 # Needs @molcrafts/molwasm built in ../molpy: docs/development/testing.md.
 [check.js]

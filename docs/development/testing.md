@@ -114,8 +114,7 @@ MOLVIS_SKIP_UI_BUILD=1 uv run --project python --extra docs zensical build --str
 
 Python and MolWASM use the same unified MolPy checkout: `../molpy/molpy` for
 Python and `../molpy/molwasm/pkg` for TypeScript. `[partners]` in
-`.github/ci.toml` pins the revision the tests use, `.github/partners.env` the
-same one for releases. Validate against the intended revision. `python/uv.lock` is
+`.github/ci.toml` names the version, a tag, for the tests and the releases. `python/uv.lock` is
 not tracked: it would record the local sibling checkout's metadata, not the pin.
 
 After changing sibling Rust source, install its pinned Rust toolchain,

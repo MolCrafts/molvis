@@ -3,9 +3,8 @@
 # takes from ../molpy, then install the rest. Compiling takes minutes, so the
 # result stays in .ci-cache/ (a `cache` in ci.toml) until ../molpy moves.
 #
-#   setup-molpy.sh wasm    @molcrafts/molwasm, then the npm workspace. The shell
-#                          form of .github/actions/setup-source, which release.yml
-#                          and nightly.yml use: change both.
+#   setup-molpy.sh wasm    @molcrafts/molwasm, then the npm workspace; also run by
+#                          .github/actions/setup-source for release.yml and nightly.yml
 #   setup-molpy.sh wheel   python/.venv, with molpy as a wheel
 set -euo pipefail
 

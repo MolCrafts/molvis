@@ -41,6 +41,9 @@ jobs:
       - env:
           GITHUB_TOKEN: ${{ github.token }}
         run: molci release-ready --version "$(node -p 'require("./package.json").version')"
+      # A source-built MolWASM blocks a release; a dry run only reports it.
+      - run: npm run check:molrs-release
+        continue-on-error: ${{ github.event_name != 'push' }}
 
   npm-build:
     name: release / npm-build
@@ -52,10 +55,8 @@ jobs:
       - run: npm run build:packages
       - run: npm run check:pack
       - name: Pack core, engines, viewers, plugin SDK and the umbrella
-        # Source-built MolRS is a development dependency, not a registry release.
         run: |
           set -euo pipefail
-          npm run check:molrs-release
           mkdir -p npm-dist
           i=0
           for w in @molcrafts/molvis-core @molcrafts/molvis-stage @molcrafts/molvis-stage-viewer \

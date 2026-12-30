@@ -140,5 +140,7 @@ workflows build and dry-run their artifacts before publishing an upstream
 `v*` tag. npm publishes the checked tarballs; VSIX packaging uses the existing
 `vscode:prepublish` lifecycle. `check:molrs-release` rejects development/local
 MolWASM dependencies, which must be replaced with a compatible published
-version before release. Read `release.yml` and `nightly.yml` for publication
+version before release; a manual dry run reports this and still builds and packs
+every artifact. `@types/vscode` stays on the minor version in `engines.vscode`,
+or `vsce` refuses to package the extension. Read `release.yml` and `nightly.yml` for publication
 configuration rather than duplicating it in test scripts.

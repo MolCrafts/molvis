@@ -17,7 +17,8 @@ import asyncio
 import inspect
 import math
 import sys
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import AsyncIterator, Callable, Mapping, MutableMapping
+from contextlib import asynccontextmanager
 from typing import Any
 
 from .interrupt import check as check_interrupt
@@ -39,19 +40,6 @@ class _LoopPacer(ast.NodeTransformer):
     def __init__(self, *, can_await: bool = True) -> None:
         self.can_await = can_await
 
-    @staticmethod
-    def _beat(template: ast.stmt) -> ast.Expr:
-        beat = ast.Expr(
-            value=ast.Await(
-                value=ast.Call(
-                    func=ast.Name(id=_STEP_HELPER, ctx=ast.Load()),
-                    args=[],
-                    keywords=[],
-                )
-            )
-        )
-        return ast.copy_location(beat, template)
-
     def visit(self, node: ast.AST) -> ast.AST:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             # A synchronous scope can itself contain async helpers or methods.
@@ -60,12 +48,14 @@ class _LoopPacer(ast.NodeTransformer):
 
         self.generic_visit(node)
         if self.can_await and isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
-            # Run once even on continue, after user cleanup and before loop else.
-            iteration = ast.Try(
+            step = ast.Call(
+                func=ast.Name(id=_STEP_HELPER, ctx=ast.Load()),
+                args=[],
+                keywords=[],
+            )
+            iteration = ast.AsyncWith(
+                items=[ast.withitem(context_expr=step)],
                 body=node.body,
-                handlers=[],
-                orelse=[],
-                finalbody=[self._beat(node.body[-1])],
             )
             node.body = [ast.copy_location(iteration, node)]
         return node
@@ -188,7 +178,10 @@ async def run_demo(
             remaining -= step
         check_interrupt()
 
-    async def iteration_step() -> None:
+    @asynccontextmanager
+    async def iteration_step() -> AsyncIterator[None]:
+        # Continue exits normally. Cancellation and other exceptions skip the pause.
+        yield
         # Let a pending interrupt run even in a tight loop with no delay.
         if interval == 0:
             await asyncio.sleep(0)

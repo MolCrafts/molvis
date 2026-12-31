@@ -13,6 +13,50 @@ import {
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("ops commands", () => {
+  it("adjusts both counts by the order difference and undoes clamping", async () => {
+    const graph = new MoleculeGraph();
+    graph.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: 0, hydrogens: 3 },
+        { element: "O", x: 1, y: 0, hydrogens: 1 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 1 }],
+    });
+    const history = new CommandManager({ events: { emit: () => {} } });
+    const counts = () => graph.getMoleculeData().atoms.map((a) => a.hydrogens);
+    await history.execute(new SetBondOrderCommand(graph, 0, 3));
+    expect(counts()).toEqual([1, 0]);
+    await history.undo();
+    expect(counts()).toEqual([3, 1]);
+    await history.redo();
+    expect(counts()).toEqual([1, 0]);
+    await history.execute(new CycleBondOrderCommand(graph, 0));
+    expect(counts()).toEqual([3, 2]);
+    await history.execute(new CycleBondOrderCommand(graph, 0));
+    expect(counts()).toEqual([2, 1]);
+    await history.execute(new SetBondOrderCommand(graph, 0, 1));
+    expect(counts()).toEqual([3, 2]);
+    await history.undo();
+    await history.undo();
+    await history.undo();
+    expect(counts()).toEqual([1, 0]);
+  });
+
+  it("drops a count only when the element changes", async () => {
+    const graph = new MoleculeGraph();
+    const atom = { element: "O", x: 0, y: 0, hydrogens: 1, charge: -1 };
+    graph.loadMoleculeData({ atoms: [atom], bonds: [] });
+    const history = new CommandManager({ events: { emit: () => {} } });
+    await history.execute(new SetAtomElementCommand(graph, 0, "O"));
+    expect(graph.getAtom(0)).toEqual(atom);
+    await history.execute(new SetAtomElementCommand(graph, 0, "C"));
+    expect(graph.getAtom(0)).toEqual({ element: "C", x: 0, y: 0, charge: -1 });
+    await history.undo();
+    expect(graph.getAtom(0)).toEqual(atom);
+    await history.redo();
+    expect(graph.getAtom(0).hydrogens).toBeUndefined();
+  });
+
   it("PlaceRingCommand places 6 atoms for benzene with alternating double bonds", async () => {
     const g = new MoleculeGraph();
     const h = new CommandManager({ events: { emit: () => {} } });

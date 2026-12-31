@@ -2,8 +2,11 @@ import { SketchCommand } from "../sketch_command";
 
 /** Run several commands as one history entry (undo reverses in reverse order). */
 export class CompositeCommand extends SketchCommand {
-  constructor(private readonly commands: SketchCommand[]) {
+  private readonly commands: SketchCommand[];
+
+  constructor(commands: SketchCommand[]) {
     super();
+    this.commands = [...commands];
   }
 
   do(): void {

@@ -1,4 +1,5 @@
 import { distance, type Point } from "../geometry/plane";
+import { withHydrogenDelta } from "../molecule_graph";
 import type { MoleculeData } from "../types";
 import { findAtomLabel } from "./hit_test";
 
@@ -74,6 +75,7 @@ export function snapMovedBond(
   return {
     atoms: atoms.flatMap((atom, index) => {
       if (index === tip) return [];
+      if (index === target) return [withHydrogenDelta(atom, -bond.order)];
       if (index === anchor && translateAnchor)
         return [{ ...atom, x: atom.x + deltaX, y: atom.y + deltaY }];
       return [atom];

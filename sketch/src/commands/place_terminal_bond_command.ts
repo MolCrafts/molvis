@@ -1,11 +1,13 @@
 import {
   type BondTarget,
+  cloneBondTarget,
   DEFAULT_BOND_LENGTH,
   resolveBondTarget,
 } from "../geometry/snap";
 import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { MoleculeData } from "../types";
+import { AddBondCommand } from "./edit_commands";
 
 /**
  * ChemDraw-like bond drag to empty: angle-snap + fixed bond length,
@@ -13,6 +15,7 @@ import type { MoleculeData } from "../types";
  */
 export class PlaceTerminalBondCommand extends SketchCommand {
   private before: MoleculeData | null = null;
+  private readonly target?: BondTarget;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -22,9 +25,10 @@ export class PlaceTerminalBondCommand extends SketchCommand {
     private readonly order: number,
     private readonly bondLength: number = DEFAULT_BOND_LENGTH,
     private readonly color?: string,
-    private readonly target?: BondTarget,
+    target?: BondTarget,
   ) {
     super();
+    if (target) this.target = cloneBondTarget(target);
   }
 
   do(): void {
@@ -58,12 +62,12 @@ export class PlaceTerminalBondCommand extends SketchCommand {
     if (end === start) return;
 
     if (this.graph.findBondIndex(start, end) === null) {
-      this.graph.addBondInternal({
+      new AddBondCommand(this.graph, {
         i: start,
         j: end,
         order: this.order,
         ...(this.color ? { color: this.color } : {}),
-      });
+      }).do();
     }
   }
 

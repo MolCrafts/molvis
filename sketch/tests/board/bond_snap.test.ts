@@ -41,7 +41,7 @@ describe("snapMovedBond", () => {
   it("retains the length and order of a loose bond when its end snaps", () => {
     const data: MoleculeData = {
       atoms: [
-        { element: "N", label: "CN", x: 4, y: 0 },
+        { element: "N", label: "CN", x: 4, y: 0, hydrogens: 3 },
         { element: "C", x: 0, y: 0 },
         { element: "C", x: 1, y: 0 },
       ],
@@ -58,8 +58,12 @@ describe("snapMovedBond", () => {
         0.12,
       ),
     ).toEqual({
-      atoms: [data.atoms[0], { ...data.atoms[1], x: 3 }],
+      atoms: [
+        { ...data.atoms[0], hydrogens: 1 },
+        { ...data.atoms[1], x: 3 },
+      ],
       bonds: [{ i: 1, j: 0, order: 2 }],
     });
+    expect(data.atoms[0].hydrogens).toBe(3);
   });
 });

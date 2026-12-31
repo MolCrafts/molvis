@@ -7,7 +7,7 @@ describe("PlaceChainCommand", () => {
   it("commits a reversible three-segment single-bond chain at 120 degrees", async () => {
     const graph = new MoleculeGraph();
     const before = {
-      atoms: [{ element: "C", x: 0, y: 0 }],
+      atoms: [{ element: "C", x: 0, y: 0, hydrogens: 4 }],
       bonds: [],
     };
     graph.loadMoleculeData(before);
@@ -16,6 +16,7 @@ describe("PlaceChainCommand", () => {
     await history.execute(new PlaceChainCommand(graph, 0, 3, 0, 1, 1));
     const after = graph.getMoleculeData();
     expect(after.atoms).toHaveLength(4);
+    expect(after.atoms[0].hydrogens).toBe(3);
     expect(after.bonds).toEqual([
       { i: 0, j: 1, order: 1 },
       { i: 1, j: 2, order: 1 },

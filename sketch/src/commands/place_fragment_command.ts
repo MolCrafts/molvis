@@ -1,6 +1,10 @@
 import type { FragmentTemplate } from "../geometry/fragment_templates";
 import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
-import { MoleculeGraph } from "../molecule_graph";
+import {
+  cloneMoleculeData,
+  MoleculeGraph,
+  withHydrogenDelta,
+} from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { MoleculeData } from "../types";
 
@@ -33,33 +37,18 @@ type PlacementInputs = PlaceFragmentOptions &
  */
 export class PlaceFragmentCommand extends SketchCommand {
   private before: MoleculeData | null = null;
-  private inputs: PlacementInputs | null = null;
+  private readonly inputs: PlacementInputs;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    private readonly template: FragmentTemplate,
-    private readonly options: PlaceFragmentOptions,
+    template: FragmentTemplate,
+    options: PlaceFragmentOptions,
   ) {
     super();
-  }
-
-  private snapshotInputs(): PlacementInputs {
-    const { rootIndex, attachMode } = this.template;
-    // Validate and materialize all fields, including those exposed by getters.
-    const fragment = new MoleculeGraph();
-    fragment.loadMoleculeData(this.template.data);
-    const data = fragment.getMoleculeData();
-    if (
-      !Number.isInteger(rootIndex) ||
-      rootIndex < 0 ||
-      rootIndex >= data.atoms.length
-    ) {
-      throw new Error(`fragment rootIndex out of range: ${rootIndex}`);
-    }
-
-    const { x, y, targetAtom, color, bondDir } = this.options;
-    return {
-      data,
+    const { data, rootIndex, attachMode } = template;
+    const { x, y, targetAtom, color, bondDir } = options;
+    this.inputs = {
+      data: cloneMoleculeData(data),
       rootIndex,
       attachMode,
       x,
@@ -72,8 +61,18 @@ export class PlaceFragmentCommand extends SketchCommand {
 
   do(): void {
     // Replay the same fragment, resolving its target against the current drawing.
-    const inputs = this.inputs ?? this.snapshotInputs();
-    const { data, rootIndex, attachMode, targetAtom, color } = inputs;
+    const inputs = this.inputs;
+    const { rootIndex, attachMode, targetAtom, color } = inputs;
+    const fragment = new MoleculeGraph();
+    fragment.loadMoleculeData(inputs.data);
+    const data = fragment.getMoleculeData();
+    if (
+      !Number.isInteger(rootIndex) ||
+      rootIndex < 0 ||
+      rootIndex >= data.atoms.length
+    ) {
+      throw new Error(`fragment rootIndex out of range: ${rootIndex}`);
+    }
     const root = data.atoms[rootIndex];
     let { x, y } = inputs;
     if (targetAtom !== undefined) {
@@ -110,7 +109,10 @@ export class PlaceFragmentCommand extends SketchCommand {
       return placedIndex;
     });
 
+    // Template counts already account for internal bonds.
+    let attachmentOrder = 0;
     if (targetAtom !== undefined && attachMode === "bond") {
+      attachmentOrder = 1;
       bonds.push({
         i: targetAtom,
         j: indexMap[rootIndex],
@@ -119,17 +121,22 @@ export class PlaceFragmentCommand extends SketchCommand {
       });
     }
     for (const bond of data.bonds) {
+      const i = indexMap[bond.i];
+      const j = indexMap[bond.j];
+      if (i === targetAtom || j === targetAtom) attachmentOrder += bond.order;
       bonds.push({
         ...bond,
-        i: indexMap[bond.i],
-        j: indexMap[bond.j],
+        i,
+        j,
         ...override,
       });
     }
 
+    if (targetAtom !== undefined && attachmentOrder > 0) {
+      atoms[targetAtom] = withHydrogenDelta(atoms[targetAtom], -attachmentOrder);
+    }
     this.graph.replaceAll({ atoms, bonds });
     this.before = before;
-    this.inputs = inputs;
   }
 
   undo(): void {

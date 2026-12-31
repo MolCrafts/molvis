@@ -1,5 +1,6 @@
 import {
   type BondTarget,
+  cloneBondTarget,
   DEFAULT_BOND_LENGTH,
   findAtom,
   resolveBondTarget,
@@ -8,6 +9,7 @@ import {
 import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { MoleculeData } from "../types";
+import { AddBondCommand } from "./edit_commands";
 
 /**
  * Place a complete bond gesture that starts on empty paper.
@@ -16,6 +18,7 @@ import type { MoleculeData } from "../types";
  */
 export class PlaceBondFromPointCommand extends SketchCommand {
   private before: MoleculeData | null = null;
+  private readonly target?: BondTarget;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -27,9 +30,10 @@ export class PlaceBondFromPointCommand extends SketchCommand {
     private readonly element = "C",
     private readonly bondLength = DEFAULT_BOND_LENGTH,
     private readonly color?: string,
-    private readonly target?: BondTarget,
+    target?: BondTarget,
   ) {
     super();
+    if (target) this.target = cloneBondTarget(target);
   }
 
   do(): void {
@@ -72,12 +76,12 @@ export class PlaceBondFromPointCommand extends SketchCommand {
         ...(this.color ? { color: this.color } : {}),
       });
     if (end !== start && this.graph.findBondIndex(start, end) === null) {
-      this.graph.addBondInternal({
+      new AddBondCommand(this.graph, {
         i: start,
         j: end,
         order: this.order,
         ...(this.color ? { color: this.color } : {}),
-      });
+      }).do();
     }
   }
 

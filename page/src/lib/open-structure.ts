@@ -221,10 +221,16 @@ export async function fetchStructureFile(
     },
   };
   let res = await fetchImpl(url, options);
-  if (res.status === 404) {
-    // Only an RCSB entry download has a known alternative representation.
-    const id = normalizePdbId(filename.split(".")[0]);
-    if (id && url === rcsbPdbUrl(id)) {
+  if (res.status === 404 && URL.canParse(url)) {
+    // A direct link may include a query or fragment unrelated to the entry.
+    const { origin, pathname } = new URL(url);
+    const download = origin + pathname;
+    const prefix = `${RCSB_DOWNLOAD_BASE}/`;
+    const id =
+      download.startsWith(prefix) && /\.pdb$/i.test(pathname)
+        ? normalizePdbId(download.slice(prefix.length, -4))
+        : null;
+    if (id) {
       filename = `${id}.cif`;
       res = await fetchImpl(rcsbPdbUrl(id, "cif"), options);
       if (res.status === 404) {

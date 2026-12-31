@@ -43,10 +43,12 @@ Both views edit the same connectivity. Atom and bond changes propagate in
 either direction; moving the 2D drawing or navigating 3D does not rebuild
 the other view. A 2D connectivity change generates a new 3D conformation;
 a 3D connectivity change lays out a coherent new 2D depiction with the
-current drawing colors. Closing the pane releases Stage and retains a
-snapshot of its conformation for reopening
-as long as the 2D connectivity is unchanged. Failed generation leaves the
-drawing intact and offers **Retry**.
+current drawing colors. **Hide 3D structure** lets an active conversion finish
+and releases the renderer. Reopening restores the saved coordinates if the
+drawing still matches the saved connectivity. You can keep drawing while
+Stage closes. Changing connectivity during the save generates a fresh
+conformation on reopen. Failed generation leaves the drawing intact. Use
+**Refresh linked structure** to retry.
 
 Wedge-bond stereochemistry does not yet have a chiral-reference export from
 Sketch. Linked 3D reports that limitation and keeps the 2D drawing instead

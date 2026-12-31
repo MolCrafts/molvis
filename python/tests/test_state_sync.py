@@ -577,3 +577,31 @@ def test_reload_preserves_matched_params_when_another_row_is_skipped(plugin_avai
         ]
         assert updates == [{"id": target, "params": {"opacity": 0.5}}]
         scene.list_modifiers()
+
+
+@pytest.mark.parametrize(
+    "failure", [TimeoutError("list timed out"), {"error": {"message": "list refused"}}]
+)
+def test_reload_lookup_failure_still_sends_atom_colors(failure, caplog):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [{"id": "Alpha", "name": "Transparent"}]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    page.replies["pipeline.set_params"] = {"result": {"params": {"opacity": 0.5}}}
+    scene.get_modifier("Transparent").set_params(opacity=0.5)
+    rows.append({"id": "Bravo", "name": "Atom Colors"})
+    page.replies["view.color_atoms"] = {"result": {"id": "Bravo", "colored": 1}}
+    scene.color_atoms([0], "#112233")
+    scene.list_modifiers()
+    scene.set_background("#ffffff")
+
+    # The snapshot succeeds. Only the ID lookup fails. The first colour
+    # table needs no ID, so it can still be restored, like the background.
+    page.replies["pipeline.list"] = failure
+    methods = page.reload(scene)
+    assert "list" in caplog.text
+    assert "pipeline.set_params" not in methods
+    assert "view.set_background" in methods
+    colors = [c["params"] for c in page.calls if c["method"] == "view.color_atoms"]
+    assert colors == [{"indices": [0], "color": "#112233", "reset": False}]

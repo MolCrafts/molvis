@@ -116,11 +116,24 @@ type RPCHandler = (
  * frame without symbols stays without them. Without this a structure pushed
  * over the wire differs from the same file dropped on the page.
  */
-function normalizedFrame(frame: Frame): Frame {
-  normalizeAtomCoords(frame);
-  normalizeAtomElements(frame);
-  normalizeFrameBox(frame);
-  return frame;
+function decodeNormalizedFrame(
+  raw: unknown,
+  buffers: readonly DataView[],
+  context: string,
+): Frame {
+  const frame = decodeFrame(raw, buffers, context);
+  try {
+    normalizeAtomCoords(frame);
+    normalizeAtomElements(frame);
+    normalizeFrameBox(frame);
+    return frame;
+  } catch (error) {
+    frame.free();
+    throw new FramePayloadError(
+      context,
+      error instanceof Error ? error : String(error),
+    );
+  }
 }
 
 function decodeTrajectoryFrames(
@@ -129,21 +142,15 @@ function decodeTrajectoryFrames(
   method: string,
 ) {
   const frames: Frame[] = [];
-  for (const [i, raw] of rawFrames.entries()) {
-    const context = `${method} frames[${i}]`;
-    try {
-      const frame = decodeFrame(raw, buffers, context);
-      // Claim ownership before normalization, which can itself fail.
-      frames.push(frame);
-      normalizedFrame(frame);
-    } catch (error) {
-      for (const frame of frames) frame.free();
-      if (error instanceof FramePayloadError) throw error;
-      throw new FramePayloadError(
-        context,
-        error instanceof Error ? error : String(error),
+  try {
+    for (const [i, raw] of rawFrames.entries()) {
+      frames.push(
+        decodeNormalizedFrame(raw, buffers, `${method} frames[${i}]`),
       );
     }
+  } catch (error) {
+    for (const frame of frames) frame.free();
+    throw error;
   }
   return { frames, boxes: frames.map((frame) => frame.box) };
 }
@@ -884,8 +891,10 @@ export class RPCRouter {
       );
     }
     const follow = params.follow === undefined ? true : Boolean(params.follow);
-    const frame = normalizedFrame(
-      decodeFrame(params.frame, buffers, "scene.append_frame frame"),
+    const frame = decodeNormalizedFrame(
+      params.frame,
+      buffers,
+      "scene.append_frame frame",
     );
 
     const { index, installedScene } = await this.app.appendFrame(

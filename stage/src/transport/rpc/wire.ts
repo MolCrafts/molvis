@@ -31,6 +31,7 @@ import {
   type MetaValue,
   type NumericColumn,
 } from "@molcrafts/molvis-core/molrs";
+import { BOX_ZERO_EPS } from "../../io/box_presence";
 
 // ---------------------------------------------------------------------------
 //  Types
@@ -483,7 +484,7 @@ export function decodeBox(
   buffers: readonly DataView[] = [],
 ): Box {
   const box = decodeFrameBox(payload, buffers);
-  if (!box) throw new WireError("box.h", "expected a nonzero cell matrix");
+  if (!box) throw new WireError("box.h", "cell has a zero-length edge");
   return box;
 }
 
@@ -524,9 +525,11 @@ function decodeFrameBox(
     );
   }
 
-  // A frame can carry nine zeros for an absent cell. MolRS rejects a
-  // singular matrix before the loader can strip the zero-size box.
-  if (h.every((value) => value === 0)) return undefined;
+  // Lattice vectors are columns of row-major h. Check before constructing
+  // the box because MolRS rejects a matrix with a zero-length edge.
+  for (let i = 0; i < 3; i++) {
+    if (Math.hypot(h[i], h[i + 3], h[i + 6]) <= BOX_ZERO_EPS) return undefined;
+  }
   try {
     return new Box(Cell.matrix(h), origin, pbc as [boolean, boolean, boolean]);
   } catch (error) {

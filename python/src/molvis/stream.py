@@ -252,6 +252,8 @@ class FrameStream:
         """
         with self._lock:
             if self._thread is not None:
+                if self._session.stopped:
+                    raise StreamError("finish stop() before restarting the stream")
                 return self
             if self._session.stopped:
                 self._session = _Session(self._queue_size)
@@ -279,22 +281,31 @@ class FrameStream:
 
         An append already in progress can finish. A subsequent start uses a
         fresh queue and keeps the cumulative frame counts.
+
+        Raises:
+            TimeoutError: A thread is still running. Retry stop() before start().
         """
         with self._progress:
             thread, worker = self._thread, self._worker
             if thread is None or worker is None:
                 return
-            self._thread = self._worker = None
             session = self._session
-            session.stopped = True
-            session.inbox.clear()
-            session.socket = None
-            # The reader clears task under the same lock before closing its loop.
-            if session.task is not None:
-                session.task.get_loop().call_soon_threadsafe(session.task.cancel)
-            self._progress.notify_all()
+            if not session.stopped:
+                session.stopped = True
+                session.inbox.clear()
+                session.socket = None
+                # The reader clears task under this lock before closing its loop.
+                if session.task is not None:
+                    session.task.get_loop().call_soon_threadsafe(session.task.cancel)
+                self._progress.notify_all()
         thread.join(timeout=timeout)
         worker.join(timeout=timeout)
+        if thread.is_alive() or worker.is_alive():
+            raise TimeoutError("stream still stopping, retry stop() before restarting")
+        with self._lock:
+            # Another stop may already have joined this session and allowed a restart.
+            if self._session is session:
+                self._thread = self._worker = None
 
     def __enter__(self) -> Self:
         return self.start()

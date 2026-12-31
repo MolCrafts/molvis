@@ -101,6 +101,8 @@ control. It re-dials by default: opening the viewer before the simulation
 starts is the normal case, not an error.
 
 `stop()` discards queued frames and lets an append already in progress finish.
+If `stop()` raises `TimeoutError`, call it again to finish shutdown before
+restarting. This keeps a late append from overwriting newer frames.
 Call `start()` again on the same stream to receive fresh frames. The counters
 are cumulative, so to wait for the next frame after a stop, save
 `target = stream.frames_forwarded + 1` before restarting and then call

@@ -239,6 +239,53 @@ describe("Generate trajectory lines", () => {
     expect(positions()).toEqual([10, 20, 40].slice(0, limit).flatMap(path));
   });
 
+  it("uses chosen row indices when an ID repeats within a source", async () => {
+    const input = frame([10, 20], [7, 7]);
+    const { draw, positions } = setup(
+      new Trajectory([input, frame([11, 21], [7, 7])]),
+    );
+    await draw(input, SelectionMask.fromIndices(2, [1]));
+    expect(positions()).toEqual([20, 0, 0, 21, 0, 0]);
+    await draw(input, SelectionMask.fromIndices(2, [0]));
+    expect(positions()).toEqual([10, 0, 0, 11, 0, 0]);
+  });
+
+  it("keeps a unique capped path when an unrelated repeated ID moves ahead of it", async () => {
+    const input = frame([10, 20, 30], [7, 42, 42]);
+    const next = frame([21, 11, 31], [42, 7, 42]);
+    const { draw, modifier, positions, scene } = setup(
+      new Trajectory([input, next]),
+    );
+    modifier.setMaxAtoms(1);
+    await draw(input);
+    const mesh = scene.meshes[0];
+    await draw(next);
+    expect(positions()).toEqual([10, 0, 0, 11, 0, 0]);
+    expect(scene.meshes[0]).toBe(mesh);
+  });
+
+  it("follows full-width IDs within their source and reports a missing pair", async () => {
+    const id = 1n << 63n;
+    const combined = (x: number, y: number, ids: bigint[]) => {
+      const first = frame([10]);
+      first.get("atoms").set("id", BigUint64Array.of(id));
+      const second = frame([x, y]);
+      second.get("atoms").set("id", BigUint64Array.from(ids));
+      return extendFrames([first, second]);
+    };
+    const input = combined(20, 30, [id, id + 1n]);
+    const trajectory = new Trajectory([input, combined(31, 21, [id + 1n, id])]);
+    const { draw, positions, overlayManager } = setup(trajectory);
+    const selected = SelectionMask.fromIndices(3, [1]);
+    await draw(input, selected);
+    expect(positions()).toEqual([20, 0, 0, 21, 0, 0]);
+    trajectory.replaceFrame(1, combined(31, 41, [id + 1n, id + 2n]));
+    await expect(draw(input, selected)).rejects.toThrow(
+      /frame 1.*9223372036854775808/,
+    );
+    expect(overlayManager.size).toBe(0);
+  });
+
   it("reports the failing frame, clears stale paths and can retry", async () => {
     const input = frame([1]);
     const { system, draw, overlayManager } = setup(

@@ -3,13 +3,8 @@
  * across the loaded trajectory.
  */
 
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { trajectoryLineFrames } from "../algo/trajectory_lines";
-import {
-  resolveTrackedAtomIndices,
-  resolveTrackedAtomSelection,
-  type TrackedAtomSelection,
-} from "../analysis/trajectory_runner";
 import type { MolvisApp } from "../app";
 import { viewAtomCoords } from "../io/atom_coords";
 import { toIoError } from "../io/load_error";
@@ -27,10 +22,50 @@ import {
 import type { Trajectory } from "../system/trajectory";
 import { DType } from "../utils/dtype";
 
+type AtomKey = bigint | string;
+
+/** Extend assigns a source ordinal to each file, whose atom IDs may overlap. */
+class PathAtomIndex {
+  readonly keys: AtomKey[] = [];
+  private readonly rows = new Map<AtomKey, number | null>();
+
+  constructor(atoms: Block) {
+    if (!atoms.has("id") || atoms.dtype("id") !== DType.Uint) return;
+    const ids = atoms.view("id") as BigUint64Array;
+    const sources = atoms.has("source_id")
+      ? (atoms.view("source_id") as Int32Array)
+      : undefined;
+    for (let row = 0; row < ids.length; row++) {
+      const key = sources ? `${sources[row]}:${ids[row]}` : ids[row];
+      this.keys.push(key);
+      this.rows.set(key, this.rows.has(key) ? null : row);
+    }
+  }
+
+  hasUnique(keys: AtomKey[]): boolean {
+    return keys.every((key) => typeof this.rows.get(key) === "number");
+  }
+
+  resolve(keys: AtomKey[]): number[] {
+    return keys.map((key) => {
+      const row = this.rows.get(key);
+      if (row === undefined) throw new Error(`missing atom ID ${key}`);
+      if (row === null) throw new Error(`ambiguous atom ID ${key}`);
+      return row;
+    });
+  }
+}
+
+interface PathSelection {
+  indices: number[];
+  keys?: AtomKey[];
+}
+
 interface CachedPaths {
   trajectory: Trajectory;
   key: string;
-  atoms: BigUint64Array | number[];
+  tracked: PathSelection;
+  selectedKeys: AtomKey[];
   lines: Promise<LineSystemProps["lines"]>;
   drawnStyle?: string;
 }
@@ -129,38 +164,42 @@ export class TrajectoryLinesModifier extends BaseModifier {
     const topologyKey = topology
       .map((s) => `${s.id}:${s.trajectory.revision}`)
       .join(",");
-    // Compare all selected IDs independent of row order, including repeats.
-    // Only the capped rows need unique IDs for tracking.
-    const ids =
-      block.has("id") && block.dtype("id") === DType.Uint
-        ? (block.view("id") as BigUint64Array)
-        : undefined;
-    const atoms = ids
-      ? (selected.length
-          ? BigUint64Array.from(selected, (row) => ids[row])
-          : ids.slice()
-        ).sort()
-      : indices;
+    // Only chosen identities must be unique, but check them against all rows.
+    // For ID tracking compare the entire selection before applying the cap.
+    const index = new PathAtomIndex(block);
+    const chosen = index.keys.length
+      ? indices.map((row) => index.keys[row])
+      : undefined;
+    const keys = chosen && index.hasUnique(chosen) ? chosen : undefined;
     const key = `${trajectory.revision}:${length}:${this._frameStride}:${this._maxAtoms}:${topologyKey}`;
     const cached = this._paths;
+    const selectedKeys =
+      chosen && (keys || cached?.tracked.keys)
+        ? (selected.length
+            ? selected.map((row) => index.keys[row])
+            : index.keys.slice()
+          ).sort()
+        : [];
     let paths: CachedPaths;
     if (
       cached?.trajectory === trajectory &&
       cached.key === key &&
-      cached.atoms.length === atoms.length &&
-      atoms.every((atom, i) => atom === cached.atoms[i])
+      (cached.tracked.keys
+        ? index.hasUnique(cached.tracked.keys) &&
+          cached.selectedKeys.length === selectedKeys.length &&
+          selectedKeys.every((id, i) => id === cached.selectedKeys[i])
+        : !keys &&
+          cached.tracked.indices.length === indices.length &&
+          indices.every((row, i) => row === cached.tracked.indices[i]))
     ) {
       paths = cached;
     } else {
-      const tracked = resolveTrackedAtomSelection(
-        input,
-        { kind: "indices", indices },
-        context.frameIndex,
-      );
+      const tracked = { indices, keys };
       paths = {
         trajectory,
         key,
-        atoms,
+        tracked,
+        selectedKeys: keys ? selectedKeys : [],
         lines: this.readLines(
           trajectory,
           length,
@@ -213,7 +252,7 @@ export class TrajectoryLinesModifier extends BaseModifier {
   private async readLines(
     trajectory: Trajectory,
     length: number,
-    tracked: TrackedAtomSelection,
+    tracked: PathSelection,
     topology: readonly CompositionSource[],
     isCurrent: () => boolean,
   ): Promise<LineSystemProps["lines"]> {
@@ -225,36 +264,30 @@ export class TrajectoryLinesModifier extends BaseModifier {
         if (!isCurrent()) return [];
         if (!frame.has("atoms")) throw new Error("missing atoms block");
         let rows = tracked.indices;
-        if (
-          tracked.idColumn &&
-          !frame.get("atoms").has(tracked.idColumn) &&
-          topology.length
-        ) {
+        if (tracked.keys && !frame.get("atoms").has("id") && topology.length) {
           // A broadcast topology supplies the IDs for coordinate-only files.
           // Its mapping is constant, so resolve just the chosen rows once.
           if (!aligned) {
             const reference = await composeSources(topology, 0);
             if (!isCurrent()) return [];
-            const resolved = resolveTrackedAtomIndices(reference, tracked);
-            if (!resolved.ok)
-              throw new Error(`missing atom ID ${resolved.missing[0]}`);
+            if (!reference.has("atoms"))
+              throw new Error("missing topology atoms");
+            const atoms = reference.get("atoms");
+            const resolved = new PathAtomIndex(atoms).resolve(tracked.keys);
             const alignment = AtomIdAlignment.between(
-              reference.get("atoms"),
+              atoms,
               frame.get("atoms"),
             );
             aligned = {
-              count: resolved.atomCount,
-              rows: resolved.indices.map((row) => alignment.sourceRow(row)),
+              count: atoms.nRows,
+              rows: resolved.map((row) => alignment.sourceRow(row)),
             };
           }
           if (frame.get("atoms").nRows !== aligned.count)
             throw new Error("atom count differs from topology");
           rows = aligned.rows;
-        } else if (tracked.mode === "id-column") {
-          const resolved = resolveTrackedAtomIndices(frame, tracked);
-          if (!resolved.ok)
-            throw new Error(`missing atom ID ${resolved.missing[0]}`);
-          rows = resolved.indices;
+        } else if (tracked.keys) {
+          rows = new PathAtomIndex(frame.get("atoms")).resolve(tracked.keys);
         }
         const coords = viewAtomCoords(frame.get("atoms"));
         if (!coords) throw new Error("missing atom coordinates");

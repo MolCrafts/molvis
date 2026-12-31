@@ -1,5 +1,6 @@
 import {
   type BondTarget,
+  cloneBondTarget,
   DEFAULT_BOND_LENGTH,
   resolveBondTarget,
 } from "../geometry/snap";
@@ -27,7 +28,7 @@ export class PlaceTerminalBondCommand extends SketchCommand {
     target?: BondTarget,
   ) {
     super();
-    if (target) this.target = { ...target };
+    if (target) this.target = cloneBondTarget(target);
   }
 
   do(): void {

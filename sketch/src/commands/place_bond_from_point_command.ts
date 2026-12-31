@@ -1,5 +1,6 @@
 import {
   type BondTarget,
+  cloneBondTarget,
   DEFAULT_BOND_LENGTH,
   findAtom,
   resolveBondTarget,
@@ -32,7 +33,7 @@ export class PlaceBondFromPointCommand extends SketchCommand {
     target?: BondTarget,
   ) {
     super();
-    if (target) this.target = { ...target };
+    if (target) this.target = cloneBondTarget(target);
   }
 
   do(): void {

@@ -14,26 +14,36 @@ export function withHydrogenDelta(atom: Atom2D, delta: number): Atom2D {
   return { ...atom, hydrogens: Math.max(0, atom.hydrogens + delta) };
 }
 
-function cloneAtom(a: Atom2D): Atom2D {
+/** Read each field once, including values supplied by class getters. */
+export function cloneAtom(atom: Atom2D): Atom2D {
+  const { element, label, x, y, charge, color, hydrogens, port } = atom;
   return {
-    element: a.element,
-    ...(a.label !== undefined ? { label: a.label } : {}),
-    x: a.x,
-    y: a.y,
-    ...(a.charge !== undefined ? { charge: a.charge } : {}),
-    ...(a.color !== undefined ? { color: a.color } : {}),
-    ...(a.hydrogens !== undefined ? { hydrogens: a.hydrogens } : {}),
-    ...(a.port !== undefined ? { port: a.port } : {}),
+    element,
+    ...(label !== undefined ? { label } : {}),
+    x,
+    y,
+    ...(charge !== undefined ? { charge } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(hydrogens !== undefined ? { hydrogens } : {}),
+    ...(port !== undefined ? { port } : {}),
   };
 }
 
-function cloneBond(b: Bond2D): Bond2D {
+export function cloneBond(bond: Bond2D): Bond2D {
+  const { i, j, order, stereo, color } = bond;
   return {
-    i: b.i,
-    j: b.j,
-    order: b.order,
-    ...(b.stereo !== undefined ? { stereo: b.stereo } : {}),
-    ...(b.color !== undefined ? { color: b.color } : {}),
+    i,
+    j,
+    order,
+    ...(stereo !== undefined ? { stereo } : {}),
+    ...(color !== undefined ? { color } : {}),
+  };
+}
+
+export function cloneMoleculeData(data: MoleculeData): MoleculeData {
+  return {
+    atoms: data.atoms.map(cloneAtom),
+    bonds: data.bonds.map(cloneBond),
   };
 }
 
@@ -160,8 +170,7 @@ export class MoleculeGraph {
   private bonds: Bond2D[] = [];
 
   loadMoleculeData(data: MoleculeData): void {
-    const atoms = data.atoms.map(cloneAtom);
-    const bonds = data.bonds.map(cloneBond);
+    const { atoms, bonds } = cloneMoleculeData(data);
     this.validateData(atoms, bonds);
     // Commit only after the whole candidate validates. A rejected import must
     // never leave a half-loaded graph behind.

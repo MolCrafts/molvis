@@ -1,6 +1,10 @@
 import type { FragmentTemplate } from "../geometry/fragment_templates";
 import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
-import { type MoleculeGraph, withHydrogenDelta } from "../molecule_graph";
+import {
+  cloneMoleculeData,
+  type MoleculeGraph,
+  withHydrogenDelta,
+} from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { Atom2D, MoleculeData } from "../types";
 
@@ -39,8 +43,23 @@ export class PlaceFragmentCommand extends SketchCommand {
     options: PlaceFragmentOptions,
   ) {
     super();
-    this.template = structuredClone(template);
-    this.options = structuredClone(options);
+    const { id, category, label, data, rootIndex, attachMode } = template;
+    this.template = {
+      id,
+      category,
+      label,
+      data: cloneMoleculeData(data),
+      rootIndex,
+      attachMode,
+    };
+    const { x, y, targetAtom, bondDir, color } = options;
+    this.options = {
+      x,
+      y,
+      targetAtom,
+      bondDir: bondDir && { x: bondDir.x, y: bondDir.y },
+      color,
+    };
   }
 
   do(): void {

@@ -1,4 +1,10 @@
-import { type MoleculeGraph, withHydrogenDelta } from "../molecule_graph";
+import {
+  cloneAtom,
+  cloneBond,
+  cloneMoleculeData,
+  type MoleculeGraph,
+  withHydrogenDelta,
+} from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { Atom2D, Bond2D, MoleculeData } from "../types";
 
@@ -12,7 +18,7 @@ export class ReplaceMoleculeCommand extends SketchCommand {
     data: MoleculeData,
   ) {
     super();
-    this.after = structuredClone(data);
+    this.after = cloneMoleculeData(data);
   }
 
   do(): void {
@@ -34,7 +40,7 @@ export class AddAtomCommand extends SketchCommand {
     atom: Atom2D,
   ) {
     super();
-    this.atom = { ...atom };
+    this.atom = cloneAtom(atom);
   }
 
   do(): void {
@@ -107,7 +113,7 @@ export class AddBondCommand extends SketchCommand {
     bond: Bond2D,
   ) {
     super();
-    this.bond = { ...bond };
+    this.bond = cloneBond(bond);
   }
 
   do(): void {

@@ -233,6 +233,34 @@ describe("AMBER record boundaries", () => {
   const withoutPointer = topology.slice(0, start) + topology.slice(end);
   const pointer = topology.slice(start, end);
 
+  it.each([
+    { indent: "space", prefix: " " },
+    { indent: "tab", prefix: "\t" },
+  ])("reads the sole residue pointer after a $indent", ({ prefix }) => {
+    const section = withoutPointer + prefix + pointer;
+    const top = loadTextTrajectory(section, "water.prmtop");
+    try {
+      const atoms = top.trajectory.get(0)!.get("atoms");
+      expect([...(atoms.copy("res_name") as string[])]).toEqual([
+        "WAT",
+        "WAT",
+        "WAT",
+      ]);
+    } finally {
+      top.dispose();
+    }
+  });
+
+  it.each([
+    " ",
+    "\t",
+  ])("rejects an empty indented residue pointer (%j)", (prefix) => {
+    const cut = withoutPointer + prefix + pointer.trimEnd().slice(0, -8);
+    expect(() => loadTextTrajectory(cut, "water.parm7").dispose()).toThrow(
+      /AMBER.*prmtop/i,
+    );
+  });
+
   it("opens a single residue with its pointer in the final section", () => {
     const top = loadTextTrajectory(withoutPointer + pointer, "water.prmtop");
     try {

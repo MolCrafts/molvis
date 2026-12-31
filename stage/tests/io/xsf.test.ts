@@ -1,4 +1,4 @@
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { type Frame, readPoscar } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import { loadTextTrajectory } from "../../src/io/reader";
 import { writeFrame } from "../../src/io/writer";
@@ -73,6 +73,42 @@ describe("XCrySDen XSF", () => {
     }
   });
 
+  it.each([
+    { kind: "only element symbols", numbers: false },
+    { kind: "atomic numbers overriding stale symbols", numbers: true },
+  ])("round-trips a crystal with $kind without editing it", ({ numbers }) => {
+    const frame = readPoscar(`ZnO
+1
+4 0 0
+-2 3.464101616 0
+0 0 6
+Zn O
+1 1
+Cartesian
+0 0 0
+1.234567891 2.345678912 3.456789123
+`);
+    try {
+      if (numbers) {
+        const atoms = frame.get("atoms");
+        atoms.set("atomic_number", BigUint64Array.of(30n, 8n));
+        atoms.set("element", ["C", "H"]);
+      }
+      const payload = writeFrame(frame, { format: "xsf" });
+      const saved = loadTextTrajectory(payload.content as string, "out.xsf");
+      try {
+        expectCrystal(saved.trajectory.get(0)!);
+        expect(frame.get("atoms").has("atomic_number")).toBe(numbers);
+        const symbols = frame.get("atoms").copy("element") as string[];
+        expect([...symbols]).toEqual(numbers ? ["C", "H"] : ["Zn", "O"]);
+      } finally {
+        saved.dispose();
+      }
+    } finally {
+      frame.free();
+    }
+  });
+
   it("opens a molecule without a simulation cell", () => {
     const { trajectory, dispose } = loadTextTrajectory(WATER, "water", "xsf");
     try {
@@ -91,5 +127,19 @@ describe("XCrySDen XSF", () => {
     for (const text of ["", "1\nhelium\nHe 0 0 0\n"]) {
       expect(() => loadTextTrajectory(text, "bad.xsf")).toThrow(/XSF/);
     }
+  });
+
+  it.each([
+    {
+      kind: "XYZ with a PRIMCOORD title",
+      text: "2\nPRIMCOORD\n1 1 0 0\n8 0 0 0\n",
+    },
+    { kind: "unrelated header", text: WATER.replace("MOLECULE", "notes") },
+    {
+      kind: "missing crystal vectors",
+      text: WATER.replace("MOLECULE", "CRYSTAL"),
+    },
+  ])("rejects $kind even when numeric rows follow", ({ text }) => {
+    expect(() => loadTextTrajectory(text, "bad.xsf").dispose()).toThrow(/XSF/);
   });
 });

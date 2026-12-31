@@ -1,8 +1,10 @@
 import {
+  FreeCamera,
   type Mesh,
   NullEngine,
   Scene,
   type StandardMaterial,
+  Vector3,
   VertexBuffer,
 } from "@babylonjs/core";
 import { afterEach, beforeEach, describe, expect, it } from "@rstest/core";
@@ -60,6 +62,52 @@ describe("PointMarkersOverlay", () => {
     expect(scene.meshes).toHaveLength(0);
     expect(scene.materials).toHaveLength(0);
     expect(scene.getGeometries()).toHaveLength(0);
+  });
+
+  it("draws translucent markers back to front after camera and point changes", async () => {
+    scene.getEngine().getCaps().instancedArrays = true;
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -10), scene);
+    const red: PointMarker = { position: [0, 0, -2], color: "#ff0000" };
+    const blue: PointMarker = { position: [0, 0, 2], color: "#0000ff" };
+    const overlay = PointMarkersOverlay.create(scene, { points: [red, blue] });
+    const mesh = scene.meshes[0] as Mesh;
+
+    // Both spheres project onto the same pixel. Record z and RGB at draw time
+    // because source-over blending gives the last sphere the most weight.
+    const draws: number[][][] = [];
+    mesh.onBeforeDrawObservable.add(() => {
+      const colors = mesh
+        .getVertexBuffer(VertexBuffer.ColorInstanceKind)
+        ?.getFloatData(mesh.thinInstanceCount);
+      if (!colors) throw new Error("Missing marker colors");
+      draws.push(
+        mesh
+          .thinInstanceGetWorldMatrices()
+          .map((matrix, i) => [
+            matrix.getTranslation().z,
+            ...colors.slice(4 * i, 4 * i + 3),
+          ]),
+      );
+    });
+    const renderFrom = (z: number) => {
+      camera.position.z = z;
+      camera.setTarget(Vector3.Zero());
+      scene.render();
+    };
+    await scene.whenReadyAsync();
+    renderFrom(-10);
+    renderFrom(10);
+    overlay.update({ points: [blue, red], opacity: 0.5 });
+    renderFrom(10);
+    renderFrom(-10);
+    overlay.dispose();
+
+    const redNearer = [
+      [2, 0, 0, 1],
+      [-2, 1, 0, 0],
+    ];
+    const blueNearer = [...redNearer].reverse();
+    expect(draws).toEqual([redNearer, blueNearer, blueNearer, redNearer]);
   });
 
   it("keeps transforms and colors aligned through invalid, fewer and empty points", () => {

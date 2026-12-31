@@ -10,8 +10,11 @@ let pluginHostModules: PluginHostModules | undefined;
 const moduleBlobUrls = new Map<string, string>();
 /** Absolute source URL → rewritten blob URL (supports multi-chunk graphs). */
 const rewrittenModuleBlobs = new Map<string, string>();
-/** In-flight rewrite promises for cycle-safe parallel loads. */
-const rewriteInFlight = new Map<string, Promise<string>>();
+/** Pending imports are tracked across parallel branches of the same graph. */
+const rewriteInFlight = new Map<
+  string,
+  { promise: Promise<string>; imports: Map<string, string> }
+>();
 /**
  * Entry URL → every chunk URL its graph pulled in, so unload can revoke them.
  *
@@ -71,33 +74,6 @@ export async function ensurePluginHostModules(): Promise<PluginHostModules> {
   return modules;
 }
 
-async function rewriteBareImports(source: string): Promise<string> {
-  const modules = await ensurePluginHostModules();
-  const specs = Object.keys(modules);
-  let out = source;
-  for (const spec of specs) {
-    const blobUrl = moduleBlobUrls.get(spec);
-    if (!blobUrl) continue;
-    const escaped = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // Static: from"pkg" / from "pkg" / from 'pkg'
-    out = out.replace(
-      new RegExp(`(from\\s*)(['"])${escaped}\\2`, "g"),
-      `$1$2${blobUrl}$2`,
-    );
-    // Dynamic: import("pkg") — allow whitespace *and* block/line comments
-    // between `import(` and the string (TS builds often leave webpackIgnore
-    // comments on their own lines, which broke the old `\\s*`-only pattern).
-    out = out.replace(
-      new RegExp(
-        `import\\s*\\((\\s*(?:\\/\\*[\\s\\S]*?\\*\\/\\s*|\\/\\/[^\\n]*\\n\\s*)*)(['"])${escaped}\\2`,
-        "g",
-      ),
-      `import($1$2${blobUrl}$2`,
-    );
-  }
-  return out;
-}
-
 async function fetchText(url: string): Promise<string> {
   const res = await fetch(url, { cache: "no-cache" });
   if (!res.ok) {
@@ -131,7 +107,30 @@ export async function fetchPluginManifest(
   return m;
 }
 
-const REL_IMPORT_RE = /(from\s*|import\s*\(\s*)(['"])(\.[^'"]+)\2/g;
+// Match from clauses, literal import() calls (including webpackIgnore comments)
+// and side-effect imports at a statement boundary, including minified bundles.
+const IMPORT_RE =
+  /((?:\bfrom|\bimport\s*\(|(?:^|(?<=[;}]|\*\/))[ \t]*import)\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*)(['"])([^'"\r\n]+)\2/gm;
+
+// A sibling may already be waiting on this chunk. Follow pending imports
+// before awaiting them, even if the two loads began on separate branches.
+function checkImportCycle(url: string, imports: Iterable<string>): void {
+  const seen = new Set<string>();
+  const path: string[] = [];
+  function visit(child: string): void {
+    if (child === url) {
+      const cycle = [...path, child, path[0] ?? child];
+      throw new Error(`Plugin import cycle: ${cycle.join(" -> ")}`);
+    }
+    const pending = rewriteInFlight.get(child);
+    if (!pending || seen.has(child)) return;
+    seen.add(child);
+    path.push(child);
+    for (const next of pending.imports.values()) visit(next);
+    path.pop();
+  }
+  for (const child of imports) visit(child);
+}
 
 /**
  * Fetch a module graph starting at `url`, rewrite bare host imports to
@@ -155,34 +154,32 @@ export async function rewriteModuleGraph(
   if (cached) return cached;
 
   const inflight = rewriteInFlight.get(absolute);
-  if (inflight) return inflight;
+  if (inflight) return inflight.promise;
 
+  const imports = new Map<string, string>();
   const promise = (async () => {
-    // Reserve the key early so mutual imports don't loop forever.
-    // Temporary empty string is replaced before return.
-    rewrittenModuleBlobs.set(absolute, "");
-
     const source = await fetchText(absolute);
-    let rewritten = await rewriteBareImports(source);
-
-    const relSpecs = new Set<string>();
-    for (const match of source.matchAll(REL_IMPORT_RE)) {
-      relSpecs.add(match[3]);
+    await ensurePluginHostModules();
+    for (const match of source.matchAll(IMPORT_RE)) {
+      const spec = match[3];
+      if (spec.startsWith(".")) {
+        imports.set(spec, new URL(spec, absolute).href);
+      }
     }
+    checkImportCycle(absolute, imports.values());
 
     const relToBlob = new Map<string, string>();
     await Promise.all(
-      [...relSpecs].map(async (rel) => {
-        const childAbs = new URL(rel, absolute).href;
+      [...imports].map(async ([rel, childAbs]) => {
         const childBlob = await rewriteModuleGraph(childAbs, owner);
         relToBlob.set(rel, childBlob);
       }),
     );
 
-    rewritten = rewritten.replace(
-      REL_IMPORT_RE,
-      (full, prefix: string, quote: string, rel: string) => {
-        const blob = relToBlob.get(rel);
+    let rewritten = source.replace(
+      IMPORT_RE,
+      (full, prefix: string, quote: string, spec: string) => {
+        const blob = relToBlob.get(spec) ?? moduleBlobUrls.get(spec);
         if (!blob) return full;
         return `${prefix}${quote}${blob}${quote}`;
       },
@@ -202,7 +199,7 @@ export async function rewriteModuleGraph(
     return blobUrl;
   })();
 
-  rewriteInFlight.set(absolute, promise);
+  rewriteInFlight.set(absolute, { promise, imports });
   try {
     return await promise;
   } finally {

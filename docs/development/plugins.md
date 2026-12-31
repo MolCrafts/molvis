@@ -140,9 +140,20 @@ CDN/release URLs. Users install the **repo**, not this file’s path.
 
 ### Multi-chunk
 
-Host recursively rewrites **relative** imports under the entry URL into blob
-modules. Everything in `pluginExternals` must stay external (see Build rules).
+Ship every chunk with the entry file. MolVis resolves relative imports from
+the file that imports them and fetches each shared chunk once per load.
+The loader rewrites static imports, re-exports and literal `import("./chunk.js")`
+calls to blob URLs. Side-effect imports such as `import "./setup.js"` and
+`import "react"` work too. Keep everything in `pluginExternals` external
+(see Build rules).
+
+Keep the emitted chunks acyclic. If chunks import each other, installation
+fails with the URLs in the cycle. Move shared code into a separate chunk
+or bundle the cycle into one file. A missing chunk reports its URL and HTTP
+status. After publishing the missing file, retry the install.
+
 Workers for pyodide-kernel must sit next to `plugin.js` on the same Release.
+
 ## Build rules
 
 Every module the host injects must be **external** in your bundle. Do not

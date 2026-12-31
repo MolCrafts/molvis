@@ -18,7 +18,8 @@ import { loadTextTrajectory } from "../../src/io/reader";
 import { MeasureMode } from "../../src/mode/measure";
 import type { SceneHit } from "../../src/mode/types";
 import { TextLabelOverlay } from "../../src/overlays/text_label";
-import { frameWithBox } from "../../src/pipeline/draw_box";
+import { DrawBoxModifier, frameWithBox } from "../../src/pipeline/draw_box";
+import type { PipelineContext } from "../../src/pipeline/types";
 import { SceneIndex } from "../../src/scene_index";
 import { System } from "../../src/system";
 
@@ -416,5 +417,63 @@ describe("live measurements", () => {
     expect(text).toEqual([expected]);
     expect(bounds.min.x).toBeCloseTo(Math.min(9, end));
     expect(bounds.max.x).toBeCloseTo(Math.max(9, end));
+  });
+
+  it.each([
+    "replace",
+    "remove",
+  ])("keeps the rendered manual lattice when pending edits %s the source cell", async (edit) => {
+    fixture = new MeasureFixture();
+    const { mode, system, scene, index, labels } = fixture;
+    mode.finish();
+    const cell = (edge: number) =>
+      new Box(
+        Cell.lengths(new Float64Array([edge, edge, edge])),
+        new Float64Array(3),
+        [true, true, true],
+      );
+    system.updateCurrentFrame(frameWithBox(system.frame, cell(14)));
+    const manual = new DrawBoxModifier("manual", {
+      lengths: [10, 10, 10],
+      tilts: [0, 0, 0],
+      origin: [0, 0, 0],
+      pbc: [true, true, true],
+    });
+    const drawBox = rstest.fn();
+    const app = Object.assign(fixture, {
+      modifierPipeline: { modifiers: () => [manual] },
+      styleManager: new StyleManager(scene),
+      artist: { drawBox },
+    }) as unknown as MolvisApp;
+    fixture.registerFrame(
+      manual.apply(system.frame, {
+        app,
+        changeKind: "full",
+      } as PipelineContext),
+    );
+    const history = new CommandManager(app);
+    await history.execute(
+      new SetSceneBoxCommand(app, edit === "replace" ? cell(12) : undefined),
+    );
+    mode.start();
+    await fixture.click(0, 1);
+    const positions = new EditPoolPositions(index, app.styleManager);
+    positions.writeAtom(0, 9, 1, 1);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const values = [mode.readings[0].value];
+    const text = Array.from(labels, (label) => label.text);
+    const bounds = scene
+      .getMeshByName("measurement_line")!
+      .getHierarchyBoundingVectors();
+    await history.undo();
+    values.push(mode.readings[0].value);
+    await history.redo();
+    values.push(mode.readings[0].value);
+    // The scene command leaves the manual lattice in place throughout.
+    expect(drawBox).toHaveBeenCalledTimes(1);
+    expect(values).toEqual(["3.00 Å", "3.00 Å", "3.00 Å"]);
+    expect(text).toEqual(["3.00 Å"]);
+    expect(bounds.min.x).toBeCloseTo(9);
+    expect(bounds.max.x).toBeCloseTo(12);
   });
 });

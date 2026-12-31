@@ -447,6 +447,29 @@ Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
 
+### `FreezePropertyModifier`
+
+Freeze a column from a zero-based trajectory frame. The default reference
+is frame 0, even if playback starts elsewhere.
+
+```typescript
+const freeze = new FreezePropertyModifier();
+freeze.setColumn("charge");
+freeze.setReferenceFrame(10);
+app.modifierPipeline.addModifier(freeze);
+```
+
+When calling `await freeze.apply(frame, context)` directly, the modifier reads
+the reference through `context.app.system.trajectory.frame(index)` without moving
+the playhead. It copies the column once. Changing the column, reference index or
+trajectory resets the snapshot. Call `clearFreeze()` to reread an edited
+reference. Without a trajectory, the first supplied frame serves as frame 0.
+
+If both frames have atom `id` columns, current atoms may be in any order or
+form a subset of the reference. Duplicate IDs and IDs missing from the
+reference are errors. Otherwise rows must match in count and order. A missing
+reference column or an index outside the indexed trajectory is an error.
+
 ### `ModifierRegistry`
 
 ```typescript

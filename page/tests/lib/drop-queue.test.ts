@@ -2,6 +2,11 @@ import { setImmediate } from "node:timers/promises";
 import { dropLoadMode } from "@molcrafts/molvis-stage/io/formats";
 import { describe, expect, it } from "@rstest/core";
 import { DropQueue } from "../../src/lib/drop-queue";
+import type {
+  DirectoryEntryLike,
+  DirectoryHandleLike,
+  FileHandleLike,
+} from "../../src/lib/mrec-open";
 
 const topology = new File(["1\nbase\nHe 0 0 0\n"], "base.xyz");
 const motion = new File(["1\nt0\nHe 0 0 0\n1\nt1\nHe 1 0 0\n"], "motion.xyz");
@@ -161,6 +166,61 @@ describe("DropQueue", () => {
       "denied.xyz: Error: access denied",
       "motion.xyz: invalid frame",
     ]);
+  });
+
+  it("names failed handles and entries without a matching fallback File and continues", async () => {
+    const loaded: string[] = [];
+    const failed: string[] = [];
+    const queue = new DropQueue(
+      () => true,
+      () => "replace",
+      async (file) => {
+        loaded.push(file.name);
+      },
+      (errors) => failed.push(...errors.map(({ name }) => name)),
+    );
+    queue.setReady(true);
+    const denied: FileHandleLike = {
+      kind: "file",
+      name: "denied.xyz",
+      async getFile() {
+        throw new Error("Access denied");
+      },
+    };
+    const store: DirectoryHandleLike = {
+      kind: "directory",
+      name: "run.mrec",
+      async *entries() {
+        yield [denied.name, denied];
+      },
+    };
+    const legacy: DirectoryEntryLike = {
+      name: "legacy.mrec",
+      isDirectory: true,
+      isFile: false,
+      createReader: () => ({
+        readEntries: (_ok, reject) => reject?.(new Error("Access denied")),
+      }),
+    };
+    await queue.drop(
+      [],
+      [
+        {
+          kind: "file",
+          getAsFile: () => null,
+          getAsFileSystemHandle: async () => denied,
+        },
+        {
+          kind: "file",
+          getAsFile: () => null,
+          getAsFileSystemHandle: async () => store,
+        },
+        { kind: "file", getAsFile: () => null, webkitGetAsEntry: () => legacy },
+        { kind: "file", getAsFile: () => topology },
+      ],
+    );
+    expect(loaded).toEqual(["base.xyz"]);
+    expect(failed).toEqual(["denied.xyz", "run.mrec", "legacy.mrec"]);
   });
 
   it("augments an occupied scene for a single drop and preserves explicit replace opens", async () => {

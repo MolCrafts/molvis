@@ -6,7 +6,7 @@ import {
   ComputeSpec,
   Frame,
 } from "@molcrafts/molvis-core/molrs";
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import {
   type AnalysisRequirement,
   buildAnalysisCatalog,
@@ -20,6 +20,7 @@ import {
   analysisAvailability,
   frameHasStructure,
   probeRequirements,
+  structureProbeKey,
 } from "../../src/analysis/requirements";
 import { ANALYSIS_ROWS, type AnalysisRow } from "../../src/analysis/ui_rows";
 
@@ -35,9 +36,9 @@ const specNames = (ComputeSpec.all() as Array<{ name: string }>).map(
 );
 
 /** A minimal periodic frame: positions only, no velocities, no bonds. */
-function positionsOnlyFrame(withBox = true): Frame {
+function positionsOnlyFrame(withBox = true, side = 10, x = 0): Frame {
   const block = new Block();
-  block.set("x", new Float64Array([0, 1, 2]));
+  block.set("x", new Float64Array([x, 1, 2]));
   block.set("y", new Float64Array([0, 0, 0]));
   block.set("z", new Float64Array([0, 0, 0]));
   block.set("element", ["C", "C", "O"]);
@@ -45,7 +46,7 @@ function positionsOnlyFrame(withBox = true): Frame {
   frame.set("atoms", block);
   if (withBox) {
     frame.box = new Box(
-      Cell.lengths(new Float64Array([10, 10, 10])),
+      Cell.lengths(new Float64Array([side, side, side])),
       new Float64Array(3),
       [true, true, true],
     );
@@ -216,10 +217,53 @@ describe("catalog validation", () => {
 });
 
 describe("requirement probing", () => {
+  it("updates the Compute key when Radical Voronoi gains or loses its cell", () => {
+    const periodic = positionsOnlyFrame();
+    const open = positionsOnlyFrame(false);
+    const entry = analysis("locality.radical_voronoi");
+    const context = { hasSelection: false };
+    try {
+      expect(analysisAvailability(periodic, entry, context).runnable).toBe(
+        true,
+      );
+      expect(analysisAvailability(open, entry, context)).toMatchObject({
+        runnable: false,
+        reason: "needs a simulation cell on the frame",
+      });
+      expect(structureProbeKey(periodic, context)).not.toBe(
+        structureProbeKey(open, context),
+      );
+    } finally {
+      periodic.free();
+      open.free();
+    }
+  });
+
+  it("reuses the key across motion and cell resizing and frees each box copy", () => {
+    const frame = positionsOnlyFrame();
+    const moved = positionsOnlyFrame(true, 10, 0.5);
+    const resized = positionsOnlyFrame(true, 12);
+    const free = rstest.spyOn(Box.prototype, "free");
+    try {
+      const key = structureProbeKey(frame);
+      expect(structureProbeKey(frame)).toBe(key);
+      expect(structureProbeKey(moved)).toBe(key);
+      expect(structureProbeKey(resized)).toBe(key);
+      expect(free).toHaveBeenCalledTimes(4);
+    } finally {
+      free.mockRestore();
+      frame.free();
+      moved.free();
+      resized.free();
+    }
+  });
+
   it("blocks every analysis when no structure (empty frame) is loaded", () => {
     const empty = new Frame();
     expect(frameHasStructure(empty)).toBe(false);
     expect(frameHasStructure(null)).toBe(false);
+    expect(structureProbeKey(empty)).toBe("empty|sel=0");
+    expect(structureProbeKey(null, { hasSelection: true })).toBe("empty|sel=1");
     for (const entry of catalog.analyses) {
       const availability = analysisAvailability(empty, entry);
       expect(availability.runnable).toBe(false);

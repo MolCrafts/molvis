@@ -225,7 +225,8 @@ function openBinaryReader(
 function evictOldest(cache: Map<number, Frame>): void {
   const oldest = cache.keys().next().value as number | undefined;
   if (oldest === undefined) return;
-  cache.get(oldest)?.free();
+  // A wide smoothing window can evict its own input. The pipeline may
+  // still hold the Frame, so release only the cache's reference here.
   cache.delete(oldest);
 }
 

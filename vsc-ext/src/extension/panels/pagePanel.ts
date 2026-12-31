@@ -10,7 +10,7 @@ import {
   handleRangeMessage,
   handleSaveFile,
   onWebviewMessage,
-  sendLoadedFile,
+  restorePanelFile,
   sendToWebview,
 } from "./messaging";
 
@@ -52,6 +52,8 @@ export function openPagePanel(
 
   const getHtml = () => getPageHtml(panel.webview, context.extensionUri);
   panel.webview.html = getHtml();
+  const restore = () =>
+    restorePanelFile(panel.webview, uri, fileLoader, logger);
 
   const messageDisposable = onWebviewMessage(
     panel.webview,
@@ -59,9 +61,7 @@ export function openPagePanel(
       switch (message.type) {
         case "ready":
           sendToWebview(panel.webview, createInitMessage("full"));
-          if (uri) {
-            await sendLoadedFile(panel.webview, uri, fileLoader, logger);
-          }
+          await restore();
           break;
         case "saveFile":
           await handleSaveFile(message.data, message.suggestedName, logger);
@@ -93,14 +93,8 @@ export function openPagePanel(
   panelRegistry.register(panel, {
     getHtml,
     viewType: PAGE_VIEW_TYPE,
-    ...(uri
-      ? {
-          sourceUri: uri,
-          reload: async () => {
-            await sendLoadedFile(panel.webview, uri, fileLoader, logger);
-          },
-        }
-      : {}),
+    sourceUri: uri,
+    reload: uri ? restore : undefined,
   });
 
   panel.onDidDispose(() => {

@@ -1,4 +1,5 @@
 import type { PanelHandle, PanelRegistry, WebviewPanelMeta } from "../types";
+import { sendToWebview } from "./webview";
 
 /**
  * In-memory registry for active webview panels and their reload metadata.
@@ -14,6 +15,28 @@ export class InMemoryPanelRegistry implements PanelRegistry {
 
   public unregister(panel: PanelHandle): void {
     this.panels.delete(panel);
+  }
+
+  /** Resolve focus once, before an asynchronous command can change it. */
+  private get active() {
+    for (const [panel, meta] of this.panels) {
+      if (panel.active && panel.visible) return { panel, meta };
+    }
+    return undefined;
+  }
+
+  public async saveActive(): Promise<void> {
+    const target = this.active;
+    if (target)
+      await sendToWebview(target.panel.webview, { type: "triggerSave" });
+  }
+
+  public async reloadActive(): Promise<void> {
+    const target = this.active;
+    if (!target) return;
+    const { panel, meta } = target;
+    if (meta.reload) return meta.reload();
+    panel.webview.html = meta.getHtml();
   }
 
   public getRegisteredViewTypes(): readonly string[] {

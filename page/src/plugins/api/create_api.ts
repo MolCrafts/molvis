@@ -54,6 +54,36 @@ function makeLogger(pluginId: string): PluginLogger {
   };
 }
 
+function reportCommandError(
+  app: Molvis,
+  log: PluginLogger,
+  label: string,
+  error: unknown,
+): void {
+  let detail = "Unknown error";
+  try {
+    const message = extractMessage(error);
+    if (message.trim()) detail = message;
+  } catch {
+    // A plugin can reject with an object whose message getter throws.
+  }
+
+  // The palette does not await clicks, so isolate both reporting paths.
+  try {
+    log.error(label, error);
+  } catch {
+    // Still show the status if the console cannot inspect the thrown value.
+  }
+  try {
+    app.events.emit("status-message", {
+      type: "error",
+      text: `${label}: ${detail}`,
+    });
+  } catch {
+    // A listener may have already received the status. Do not emit it twice.
+  }
+}
+
 function tagModifier(modifier: Modifier, kind: string): Modifier {
   Object.defineProperty(modifier, PLUGIN_MODIFIER_TYPE_ID, {
     value: kind,
@@ -175,11 +205,7 @@ export function createPluginAPI(
                 try {
                   await fn(a, args as A);
                 } catch (error) {
-                  api.log.error(label, error);
-                  a.events.emit("status-message", {
-                    type: "error",
-                    text: `${label}: ${extractMessage(error)}`,
-                  });
+                  reportCommandError(a, api.log, label, error);
                   return;
                 }
                 if (opensDialog) {

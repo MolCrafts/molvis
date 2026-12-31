@@ -1,0 +1,82 @@
+import { EventEmitter } from "@molcrafts/molvis-core/events";
+import {
+  commands,
+  type Molvis,
+  type MolvisEventMap,
+} from "@molcrafts/molvis-stage";
+import { expect, it, onTestFinished, rstest } from "@rstest/core";
+import { createPluginAPI } from "../../../src/plugins/api/create_api";
+import {
+  closePluginDialog,
+  getOpenPluginDialogId,
+} from "../../../src/plugins/contributions/dialog_host";
+import { toolbarActionStore } from "../../../src/plugins/contributions/ui";
+import type { PluginCommandFn } from "../../../src/plugins/types";
+
+function registerExport(fn: PluginCommandFn<string>) {
+  const events = new EventEmitter<MolvisEventMap>();
+  const app = {
+    events,
+    execute: (name: string, args: unknown) => commands.execute(name, app, args),
+  } as Molvis;
+  const messages: MolvisEventMap["status-message"][] = [];
+  events.on("status-message", (message) => messages.push(message));
+  const log = rstest.spyOn(console, "error").mockImplementation(() => {});
+  const { api, disposeAll } = createPluginAPI(app, "example.csv");
+  onTestFinished(() => {
+    disposeAll();
+    closePluginDialog();
+    log.mockRestore();
+  });
+  api.commands.register("export", fn, {
+    toolbar: {
+      label: "Export CSV",
+      args: "atoms.csv",
+      opensDialog: "preview",
+    },
+  });
+  const action = toolbarActionStore.get("plugin.example.csv.export.toolbar")!;
+  return { app, action, messages, log };
+}
+
+for (const mode of ["throw", "reject"]) {
+  it(`reports a palette ${mode} once and leaves app.execute errors to its caller`, async () => {
+    const error = new Error("No atoms selected");
+    const { app, action, messages, log } = registerExport(() => {
+      if (mode === "throw") throw error;
+      return Promise.reject(error.message);
+    });
+
+    await action.onClick(app);
+    expect(messages).toEqual([
+      { type: "error", text: "Export CSV: No atoms selected" },
+    ]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0][0]).toBe("[plugin:example.csv]");
+    expect(getOpenPluginDialogId()).toBeNull();
+
+    const run = () => app.execute("plugin.example.csv.export", "atoms.csv");
+    if (mode === "throw") expect(run).toThrow(error);
+    else await expect(run()).rejects.toBe(error.message);
+    expect(messages).toHaveLength(1);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+}
+
+it("opens the dialog only after export succeeds and reports nothing", async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const exportCsv = rstest.fn(() => pending);
+  const { app, action, messages, log } = registerExport(exportCsv);
+
+  const click = action.onClick(app);
+  expect(exportCsv).toHaveBeenCalledWith(app, "atoms.csv");
+  expect(getOpenPluginDialogId()).toBeNull();
+  finish();
+  await click;
+  expect(getOpenPluginDialogId()).toBe("plugin.example.csv.preview");
+  expect(messages).toHaveLength(0);
+  expect(log).not.toHaveBeenCalled();
+});

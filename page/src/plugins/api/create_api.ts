@@ -8,6 +8,7 @@ import {
   type PluginModeFactory,
   registerRpcExtensionHandler,
 } from "@molcrafts/molvis-stage";
+import { extractMessage } from "@molcrafts/molvis-stage/io";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
   PLUGIN_MODIFIER_TYPE_ID,
@@ -158,20 +159,29 @@ export function createPluginAPI(
         if (options?.toolbar) {
           const tb = options.toolbar;
           const toolbarId = tb.id ? ns(pluginId, tb.id) : `${fullName}.toolbar`;
-          const args = tb.args;
+          const { args, label } = tb;
           const opensDialog = tb.opensDialog
             ? ns(pluginId, tb.opensDialog)
             : undefined;
           track(
             registerToolbarAction({
               id: toolbarId,
-              label: tb.label,
+              label,
               icon: tb.icon,
               order: tb.order,
               isVisible: tb.isVisible,
               opensDialog,
-              onClick: (a) => {
-                void fn(a, args as A);
+              onClick: async (a) => {
+                try {
+                  await fn(a, args as A);
+                } catch (error) {
+                  api.log.error(label, error);
+                  a.events.emit("status-message", {
+                    type: "error",
+                    text: `${label}: ${extractMessage(error)}`,
+                  });
+                  return;
+                }
                 if (opensDialog) {
                   openPluginDialog(opensDialog);
                 }

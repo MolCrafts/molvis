@@ -1,5 +1,5 @@
 import { Vector3 } from "@babylonjs/core";
-import { type Box, type Frame, NDArray } from "@molcrafts/molvis-core/molrs";
+import { Box, Cell, type Frame, NDArray } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { hasPresentBox } from "../io/box_presence";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
@@ -29,18 +29,22 @@ function checkedDirection(v: Triple, label: string): Triple {
 }
 
 /** H⁻ᵀ (h,k,l): project the fractional Cartesian basis onto the indices.
- * Box.toFrac subtracts the origin, so start each unit step there. */
+ * Transform directions with a zero origin so translation cannot round the
+ * unit steps and move atoms across the plane. */
 function millerNormal(box: Box, indices: Triple): Vector3 {
-  const origin = box.origin();
+  const h = box.h();
+  let cell: Cell | undefined;
+  let linear: Box | undefined;
   let axes: NDArray | undefined;
   let fractional: NDArray | undefined;
   try {
-    const [x, y, z] = origin.toCopy();
+    cell = Cell.matrix(h.toCopy());
+    linear = new Box(cell, new Float64Array(3), box.pbc());
     axes = NDArray.from(
-      new Float64Array([x + 1, y, z, x, y + 1, z, x, y, z + 1]),
+      new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
       new Uint32Array([3, 3]),
     );
-    fractional = box.toFrac(axes);
+    fractional = linear.toFrac(axes);
     const basis = fractional.toCopy();
     const hkl = Vector3.FromArray(indices);
     return new Vector3(
@@ -51,7 +55,9 @@ function millerNormal(box: Box, indices: Triple): Vector3 {
   } finally {
     fractional?.free();
     axes?.free();
-    origin.free();
+    linear?.free();
+    cell?.free();
+    h.free();
   }
 }
 

@@ -20,7 +20,12 @@ editor choice; binary DCD/TRR/XTC open in Quick look by default.
 
 ## Save is disabled or fails
 
-Confirm that:
+In **Sketch** or **Quick look (Sketch)**, document Save is unavailable even
+for writable MOL and SDF files. Before closing or reloading, use **Save Sketch
+document** to keep an editable JSON copy under a new name. **Export image…**
+produces an image only. See [Save semantics](quick-view.md#save-semantics).
+
+For other editors, confirm that:
 
 - the active tab is a MolVis custom editor or Quick look;
 - the source format has a writer;

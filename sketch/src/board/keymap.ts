@@ -2,6 +2,7 @@ import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 export type SketchAction =
   | { type: "undo" }
   | { type: "redo" }
+  | { type: "selectAll" }
   | { type: "delete" }
   | { type: "cancel" }
   | { type: "bondOrder"; order: 1 | 2 | 3 }
@@ -40,12 +41,15 @@ export function resolveKeymap(e: {
   if (mod && e.key.toLowerCase() === "y") return { type: "redo" };
   if (e.key === "Delete" || e.key === "Backspace") return { type: "delete" };
   if (e.key === "Escape") return { type: "cancel" };
+  if (e.key === " ") return { type: "panHold", down: true };
+  if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a")
+    return { type: "selectAll" };
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.key === "1") return { type: "bondOrder", order: 1 };
   if (e.key === "2") return { type: "bondOrder", order: 2 };
   if (e.key === "3") return { type: "bondOrder", order: 3 };
-  if (e.key === " ") return { type: "panHold", down: true };
 
-  // two-char elements: Cl, Br via sequential is board-level; single keys:
+  // The board handles sequential keys for Cl, Br and Si.
   const sym = ELEMENT_KEYS[e.key.toLowerCase()];
   if (sym) return { type: "element", symbol: sym };
   return null;

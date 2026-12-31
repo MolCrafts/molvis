@@ -2,7 +2,6 @@ import { CommandManager } from "@molcrafts/molvis-core/command";
 import type { AppEventMap } from "@molcrafts/molvis-core/events";
 import { EventEmitter } from "@molcrafts/molvis-core/events";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import {
   ANNOTATION_ROTATION_HANDLE_PX,
   annotationBounds,
@@ -2147,8 +2146,7 @@ export class SketchBoard {
   private handleKeyDown(e: KeyboardEvent): void {
     if (this.disabled || this.readonlyMode) return;
     const key = e.key.toLowerCase();
-    const hasModifier =
-      isCtrlOrMeta({ ctrlKey: e.ctrlKey, metaKey: e.metaKey }) || e.altKey;
+    const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
     const now = performance.now();
     if (
       !hasModifier &&
@@ -2179,7 +2177,7 @@ export class SketchBoard {
     }
 
     const action = resolveKeymap(e);
-    if (!action) return;
+    if (!action || (action.type === "selectAll" && !this.hasContent())) return;
     e.preventDefault();
     switch (action.type) {
       case "undo":
@@ -2187,6 +2185,17 @@ export class SketchBoard {
         break;
       case "redo":
         this.redo();
+        break;
+      case "selectAll":
+        this.clearSelection();
+        for (let i = 0; i < this.graph.atomCount(); i++)
+          this.selectedAtoms.add(i);
+        for (let i = 0; i < this.graph.bondCount(); i++)
+          this.selectedBonds.add(i);
+        for (const i of this.annotations.keys())
+          this.selectedAnnotations.add(i);
+        this.emitState();
+        this.markDirty();
         break;
       case "delete":
         this.deleteSelection();

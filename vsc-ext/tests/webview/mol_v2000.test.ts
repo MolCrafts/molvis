@@ -32,3 +32,122 @@ suite("tryParseMolV2000", () => {
     assert.strictEqual(tryParseMolV2000("not a molecule"), null);
   });
 });
+
+suite("Sketch V2000 connection tables", () => {
+  test("reads adjacent counts, directed endpoints and signed coordinate fields", () => {
+    const otherAtoms = "    0.0000    0.0000    0.0000 C   0  0\n".repeat(100);
+    const chain = Array.from(
+      { length: 99 },
+      (_, i) =>
+        `${String(i + 1).padStart(3)}${String(i + 2).padStart(3)}  1  0  0  0  0`,
+    );
+    const data = tryParseMolV2000(`chain
+  MolVis
+
+101100  0  0  0  0  0  0  0  0999 V2000
+${otherAtoms}-1234.5678-2345.6789-3456.7890 Cl  0  5
+${chain.join("\n")}
+101100  1  6  0  0  0
+M  END`);
+    assert.ok(data);
+    assert.strictEqual(data.atoms.length, 101);
+    assert.strictEqual(data.bonds.length, 100);
+    assert.deepStrictEqual(data.atoms[100], {
+      x: -1234.5678,
+      y: -2345.6789,
+      element: "Cl",
+      charge: -1,
+    });
+    assert.deepStrictEqual(data.bonds[98], { i: 98, j: 99, order: 1 });
+    assert.deepStrictEqual(data.bonds[99], {
+      i: 100,
+      j: 99,
+      order: 1,
+      stereo: "down",
+    });
+  });
+
+  test("keeps atom charge codes, wedge direction and multiple bond orders", () => {
+    const mol = WATER.replace("O   0  0", "N   0  3")
+      .replace("H   0  0", "O   0  6")
+      .replace("  1  2  1  0", "  2  1  1  1")
+      .replace("  1  3  1  0", "  1  3  2  0");
+    const data = tryParseMolV2000(mol.replaceAll("\n", "\r\n"));
+    assert.ok(data);
+    assert.deepStrictEqual(
+      data.atoms.map((a) => a.charge ?? 0),
+      [1, -2, 0],
+    );
+    assert.deepStrictEqual(data.bonds, [
+      { i: 1, j: 0, order: 1, stereo: "up" },
+      { i: 0, j: 2, order: 2 },
+    ]);
+    assert.strictEqual(
+      tryParseMolV2000(mol.replace("  1  3  2", "  1  3  3"))?.bonds[1].order,
+      3,
+    );
+  });
+
+  test("M  CHG records supersede the atom block and stop at the first SDF record", () => {
+    const sdf = WATER.replace("O   0  0", "O   0  5").replace(
+      "M  END",
+      () => `M  CHG  1   2   1
+M  CHG  1   3  -1
+M  END
+> <comment>
+M  CHG  1   1  -3
+
+$$$$`,
+    );
+    const data = tryParseMolV2000(sdf + WATER);
+    assert.ok(data);
+    assert.deepStrictEqual(
+      data.atoms.map((a) => a.charge ?? 0),
+      [0, 1, -1],
+    );
+    assert.strictEqual(
+      tryParseMolV2000(sdf.replace("2   1\nM  CHG", "4   1\nM  CHG")),
+      null,
+    );
+    assert.strictEqual(tryParseMolV2000(sdf.replace("CHG  1", "CHG  2")), null);
+    assert.strictEqual(tryParseMolV2000(`other\n$$$$\n${WATER}`), null);
+  });
+
+  test("rejects the whole table for invalid or unsupported bonds", () => {
+    for (const bond of [
+      "  1  3",
+      "  1  3     1  0  0  0",
+      "  1  3  x  0",
+      "  1  3  0  0",
+      "  1  3  4  0",
+      "  1  3  8  0",
+      "  1  31.5  0",
+      "  0  3  1  0",
+      "  1  4  1  0",
+      "  3  3  1  0",
+      "  2  1  2  0",
+      "  1  3  2  1",
+      "  1  3  1  4",
+      "  1  3  1  x",
+      "  1  3  1  0  0  0  0  1",
+    ]) {
+      assert.strictEqual(
+        tryParseMolV2000(WATER.replace("  1  3  1  0  0  0  0", bond)),
+        null,
+        bond,
+      );
+    }
+  });
+
+  test("retains support for compact whitespace-delimited files", () => {
+    const data = tryParseMolV2000(
+      "test\n\n\n2 1 V2000\n0 0 0 C\n1 -1 0 O\n1 2 2\nM  END",
+    );
+    assert.ok(data);
+    assert.deepStrictEqual(data.bonds, [{ i: 0, j: 1, order: 2 }]);
+    const large = tryParseMolV2000(
+      `test\n\n\n101 1 V2000\n${"0 0 0 C\n".repeat(101)}100 101 1\nM  END`,
+    );
+    assert.deepStrictEqual(large?.bonds, [{ i: 99, j: 100, order: 1 }]);
+  });
+});

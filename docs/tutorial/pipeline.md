@@ -111,6 +111,19 @@ Use the eye control to mute a modifier without deleting its configuration.
 Drag to reorder. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z to undo and redo command
 history.
 
+## Displacement vectors
+
+Choose **Add → Analysis → Displacement vectors** and set
+**Reference frame index** (zero-based, default 0). Each vector points from
+the reference position to the current position in Å. MolVis uses the minimum
+image along periodic cell directions, including in tilted cells.
+Choose **Add Vector field (Displacement.\*)** to draw the arrows.
+
+MolVis matches atoms by unique `id` and keeps the current row order. If both
+frames lack IDs, their rows must be in the same order. If the reference
+cannot be read, coordinates are missing, atom counts differ, or IDs cannot
+be matched one-to-one, the step reports an error and produces no vectors.
+
 ## A prediction exercise
 
 Imagine selecting `element O`, assigning those atoms red, then hiding the same

@@ -443,6 +443,12 @@ app.pipeline.setEnabled(id, false);
 | `DrawBoxModifier` | Visualization | **Simulation cell** (user-addable). |
 | `HideSelectionModifier` | Selection | Hide atoms in the current selection. |
 
+`await displacement.apply(frame, context)` on a `DisplacementVectorsModifier`
+loads the trajectory frame selected by `setReferenceFrame(index)` (default 0).
+The returned columns follow current atom order, matched by `id` or by row when
+both frames lack IDs. An unavailable or incompatible reference rejects the
+operation with the reference index and reason.
+
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.

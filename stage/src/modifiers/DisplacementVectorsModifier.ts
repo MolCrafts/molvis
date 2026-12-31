@@ -6,12 +6,17 @@
  * Pair with **Vector field** for drawing.
  */
 
-import { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  resolveTrackedAtomIndices,
+  resolveTrackedAtomSelection,
+} from "../analysis/trajectory_runner";
 import { micDisplacements } from "../coords/mic";
 import { viewAtomCoords } from "../io/atom_coords";
+import { toIoError } from "../io/load_error";
+import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
-import type { PipelineContext } from "../pipeline/types";
-import { logger } from "../utils/logger";
+import { type PipelineContext, SelectionMask } from "../pipeline/types";
 
 export const DISPLACEMENT_X = "Displacement.X";
 export const DISPLACEMENT_Y = "Displacement.Y";
@@ -42,60 +47,87 @@ export class DisplacementVectorsModifier extends BaseModifier {
     return `${super.getCacheKey()}:${this._referenceFrame}`;
   }
 
-  apply(input: Frame, context: PipelineContext): Frame {
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!input.has("atoms")) return input;
-    const atoms = input.get("atoms");
-    const coords = viewAtomCoords(atoms);
-    if (!coords?.x || !coords.y || !coords.z) {
-      logger.warn("Displacement vectors: missing coordinates");
-      return input;
+    const index = this._referenceFrame;
+    const trajectory = context.app?.system?.trajectory;
+    try {
+      if (!trajectory) throw new Error("no trajectory available");
+      // A streaming reference may have been evicted. Read it before borrowing
+      // any coordinate views, without changing the trajectory playhead.
+      const reference = await trajectory.frame(index);
+      if (!reference?.has("atoms")) throw new Error("missing atoms");
+      return displacementFrame(input, reference);
+    } catch (cause) {
+      throw toIoError(cause, `${this.name} — reference frame ${index}`);
     }
-    const n = atoms.nRows;
+  }
+}
 
-    const traj = context.app?.system?.trajectory;
-    let refFrame: Frame | null = null;
-    if (traj && typeof traj.get === "function") {
-      try {
-        refFrame = traj.get(this._referenceFrame) ?? null;
-      } catch {
-        refFrame = null;
-      }
-    }
-    if (!refFrame) {
-      // Unit tests / no traj: zero displacement
-      return writeDisplacement(
-        input,
-        n,
-        new Float64Array(n),
-        new Float64Array(n),
-        new Float64Array(n),
-      );
-    }
+/** Reference rows in current order, or direct row pairing for two ID-less frames. */
+function referenceRows(input: Frame, reference: Frame): number[] | undefined {
+  const atoms = input.get("atoms");
+  const refAtoms = reference.get("atoms");
+  const n = atoms.nRows;
+  if (refAtoms.nRows !== n) {
+    throw new Error(`${refAtoms.nRows} atoms, expected ${n}`);
+  }
 
-    const refAtoms = refFrame.has("atoms") ? refFrame.get("atoms") : undefined;
-    const refCoords = refAtoms ? viewAtomCoords(refAtoms) : null;
+  const hasIds = atoms.has("id");
+  const refHasIds = refAtoms.has("id");
+  if (!hasIds && !refHasIds) return undefined;
+  if (
+    !hasIds ||
+    !refHasIds ||
+    atoms.validity("id") ||
+    refAtoms.validity("id")
+  ) {
+    throw new Error("both frames must have complete atom IDs");
+  }
+
+  // Track every current row explicitly: the runner's "all" mode follows
+  // row order. With equal counts, matching every unique ID is a bijection.
+  const tracked = resolveTrackedAtomSelection(input, {
+    kind: "mask",
+    mask: SelectionMask.all(n),
+  });
+  if (tracked.mode !== "id-column") {
+    throw new Error("current atom IDs must be unique");
+  }
+  const match = resolveTrackedAtomIndices(reference, tracked);
+  if (!match.ok) throw new Error(`missing atom ID ${match.missing[0]}`);
+  return match.indices;
+}
+
+function displacementFrame(input: Frame, reference: Frame): Frame {
+  const rows = referenceRows(input, reference);
+  const atoms = input.get("atoms");
+  const refAtoms = reference.get("atoms");
+  const n = atoms.nRows;
+  const inputBox = input.box;
+  const box = inputBox ?? reference.box;
+  const coords = viewAtomCoords(atoms);
+  const refCoords = viewAtomCoords(refAtoms);
+  if (!coords || !refCoords) throw new Error("missing atom coordinates");
+  for (const axis of ["x", "y", "z"] as const) {
     if (
-      !refCoords?.x ||
-      !refCoords.y ||
-      !refCoords.z ||
-      refAtoms?.nRows !== n
+      atoms.validity(coords.columns[axis]) ||
+      refAtoms.validity(refCoords.columns[axis]) ||
+      coords[axis].length !== n ||
+      refCoords[axis].length !== n ||
+      !coords[axis].every(Number.isFinite) ||
+      !refCoords[axis].every(Number.isFinite)
     ) {
-      logger.warn("Displacement vectors: reference frame mismatch");
-      return writeDisplacement(
-        input,
-        n,
-        new Float64Array(n),
-        new Float64Array(n),
-        new Float64Array(n),
-      );
+      throw new Error(`invalid ${axis} coordinates`);
     }
+  }
 
-    const box = input.box ?? refFrame.box;
-    let dx: Float64Array;
-    let dy: Float64Array;
-    let dz: Float64Array;
-    if (box) {
-      const d = micDisplacements(
+  let dx: Float64Array;
+  let dy: Float64Array;
+  let dz: Float64Array;
+  if (box) {
+    try {
+      ({ dx, dy, dz } = micDisplacements(
         box,
         refCoords.x,
         refCoords.y,
@@ -104,49 +136,27 @@ export class DisplacementVectorsModifier extends BaseModifier {
         coords.y,
         coords.z,
         n,
-      );
-      dx = d.dx;
-      dy = d.dy;
-      dz = d.dz;
-    } else {
-      dx = new Float64Array(n);
-      dy = new Float64Array(n);
-      dz = new Float64Array(n);
-      for (let i = 0; i < n; i++) {
-        dx[i] = coords.x[i] - refCoords.x[i];
-        dy[i] = coords.y[i] - refCoords.y[i];
-        dz[i] = coords.z[i] - refCoords.z[i];
-      }
+        rows,
+      ));
+    } finally {
+      if (!inputBox) box.free();
     }
-
-    return writeDisplacement(input, n, dx, dy, dz);
+  } else {
+    dx = new Float64Array(n);
+    dy = new Float64Array(n);
+    dz = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const j = rows?.[i] ?? i;
+      dx[i] = coords.x[i] - refCoords.x[j];
+      dy[i] = coords.y[i] - refCoords.y[j];
+      dz[i] = coords.z[i] - refCoords.z[j];
+    }
   }
-}
 
-function writeDisplacement(
-  input: Frame,
-  n: number,
-  dx: Float64Array,
-  dy: Float64Array,
-  dz: Float64Array,
-): Frame {
-  if (!input.has("atoms")) return input;
-  const atoms = input.get("atoms");
-  const result = new Frame();
-  result.set("atoms", atoms);
-  if (!result.has("atoms")) return input;
+  const result = frameWithBox(input, inputBox);
   const out = result.get("atoms");
-  out.set(DISPLACEMENT_X, dx.length === n ? dx : new Float64Array(n));
-  out.set(DISPLACEMENT_Y, dy.length === n ? dy : new Float64Array(n));
-  out.set(DISPLACEMENT_Z, dz.length === n ? dz : new Float64Array(n));
-
-  const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-  if (bonds) result.set("bonds", bonds);
-  for (const name of input.keys()) {
-    if (name === "atoms" || name === "bonds") continue;
-    const block = input.has(name) ? input.get(name) : undefined;
-    if (block) result.set(name, block);
-  }
-  if (input.box) result.box = input.box;
+  out.set(DISPLACEMENT_X, dx);
+  out.set(DISPLACEMENT_Y, dy);
+  out.set(DISPLACEMENT_Z, dz);
   return result;
 }

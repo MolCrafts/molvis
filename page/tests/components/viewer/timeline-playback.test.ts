@@ -206,3 +206,28 @@ it("keeps the newest queued control when the same trajectory grows", async () =>
   expect(trajectory.currentIndex).toBe(2);
   expect(frames.at(-1)).toBe(2);
 });
+
+it("lets a replacement start seeking before the old playback request rejects", async () => {
+  const { playback, requests, system, events, frames, playing, errors } =
+    timeline(0);
+  playback.setPlaying(true);
+  const old = playback.advance(5);
+  system.trajectory = { currentIndex: 2 };
+  events.emit("trajectory-change", system.trajectory as Trajectory);
+  expect(frames.at(-1)).toBe(2);
+  expect(playing.at(-1)).toBe(false);
+
+  playback.setPlaying(true);
+  const next = playback.advance(5);
+  expect(requests.map((request) => request.index)).toEqual([1, 3]);
+  requests[0].fail("old file closed");
+  await old;
+  expect(errors).toHaveLength(0);
+  expect(frames.at(-1)).toBe(3);
+  expect(playing.at(-1)).toBe(true);
+  void playback.advance(5);
+  expect(requests).toHaveLength(2);
+  requests[1].finish();
+  await next;
+  expect(system.trajectory.currentIndex).toBe(3);
+});

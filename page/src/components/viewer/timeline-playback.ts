@@ -5,11 +5,14 @@ interface TimelineApp extends Pick<Molvis, "events" | "seekFrame"> {
   readonly system: { readonly trajectory: { readonly currentIndex: number } };
 }
 
+interface SeekQueue {
+  pending: number | null;
+}
+
 /** One timeline's playback and manual seeks, scoped to its mounted app. */
 export class TimelinePlayback {
   private playing = false;
-  private seeking = false;
-  private pending: number | null = null;
+  private queue: SeekQueue | null = null;
   private disposed = false;
   private readonly offFrame: () => void;
   private readonly offTrajectory: () => void;
@@ -21,10 +24,16 @@ export class TimelinePlayback {
   ) {
     // Stage emits frame-change before seekFrame resolves. During a drag the
     // readout belongs to the newest request, even if an older frame landed.
+    let trajectory = app.system.trajectory;
     const sync = () => {
-      if (!this.seeking && !this.disposed) {
-        showFrame(app.system.trajectory.currentIndex);
+      if (this.disposed) return;
+      // Appending a frame also emits trajectory-change, with the same object.
+      if (trajectory !== app.system.trajectory) {
+        trajectory = app.system.trajectory;
+        this.queue = null;
+        this.setPlaying(false);
       }
+      if (!this.queue) showFrame(trajectory.currentIndex);
     };
     this.offFrame = app.events.on("frame-change", sync);
     this.offTrajectory = app.events.on("trajectory-change", sync);
@@ -34,7 +43,7 @@ export class TimelinePlayback {
 
   dispose(): void {
     this.disposed = true;
-    this.pending = null;
+    this.queue = null;
     this.offFrame();
     this.offTrajectory();
   }
@@ -47,7 +56,7 @@ export class TimelinePlayback {
 
   advance(totalFrames: number): Promise<void> | undefined {
     // A slow frame must finish before the clock can request its successor.
-    if (!this.playing || this.seeking || this.disposed || totalFrames <= 1)
+    if (!this.playing || this.queue || this.disposed || totalFrames <= 1)
       return;
     const next = this.app.system.trajectory.currentIndex + 1;
     return this.seek(next >= totalFrames ? 0 : next);
@@ -61,17 +70,20 @@ export class TimelinePlayback {
 
   private async seek(index: number): Promise<void> {
     this.showFrame(index);
-    this.pending = index;
-    if (this.seeking) return;
-    this.seeking = true;
+    if (this.queue) {
+      this.queue.pending = index;
+      return;
+    }
+    const queue: SeekQueue = { pending: index };
+    this.queue = queue;
     try {
-      while (this.pending !== null) {
-        const target = this.pending;
-        this.pending = null;
+      while (this.queue === queue && queue.pending !== null) {
+        const target = queue.pending;
+        queue.pending = null;
         try {
           await this.app.seekFrame(target);
         } catch (error) {
-          if (this.disposed || this.pending !== null) continue;
+          if (this.queue !== queue || queue.pending !== null) continue;
           this.setPlaying(false);
           this.app.events.emit("status-message", {
             type: "error",
@@ -83,9 +95,10 @@ export class TimelinePlayback {
         }
       }
     } finally {
-      this.seeking = false;
-      if (!this.disposed)
+      if (this.queue === queue) {
+        this.queue = null;
         this.showFrame(this.app.system.trajectory.currentIndex);
+      }
     }
   }
 }

@@ -1,8 +1,8 @@
 /**
  * How the VS Code host should open a molecular file.
  *
- * Streamable trajectories use `open-uri` so the webview can `readRange`
- * instead of copying the whole file through postMessage.
+ * On `file:` URIs the webview can use `open-uri` and request byte ranges.
+ * On other providers it can only stream from a whole-file copy.
  */
 
 import {
@@ -13,16 +13,13 @@ import {
 
 export type MolecularLoadIntent =
   | { action: "open-uri" }
-  | { action: "read-bytes" }
+  | { action: "read-bytes"; stream?: boolean }
   | { action: "refuse"; reason: string };
 
-/**
- * Route a VS Code open. `hostCanRange` is always true for `file:` after
- * this module exists — callers still pass size in **bytes**.
- */
 export function decideMolecularLoadIntent(
   format: FileFormat | undefined,
   byteLength: number,
+  hostCanRange = true,
 ): MolecularLoadIntent {
   if (!format) {
     if (byteLength >= TRAJECTORY_WHOLE_FILE_CAP_BYTES) {
@@ -33,12 +30,14 @@ export function decideMolecularLoadIntent(
     }
     return { action: "read-bytes" };
   }
-  const decision = decideIngest(format, byteLength, { hostCanRange: true });
+  const decision = decideIngest(format, byteLength, { hostCanRange });
   if (decision.path === "refuse") {
     return { action: "refuse", reason: decision.reason };
   }
   if (decision.path === "stream") {
-    return { action: "open-uri" };
+    return hostCanRange
+      ? { action: "open-uri" }
+      : { action: "read-bytes", stream: true };
   }
   return { action: "read-bytes" };
 }

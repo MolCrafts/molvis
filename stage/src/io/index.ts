@@ -681,24 +681,44 @@ function seconds(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
-/** Drain through the gzip trailer before a reader can replace the scene. */
-async function decompressGzip(
-  content: string | Uint8Array,
-  filename: string,
-  format: FileFormat,
-): Promise<string | Uint8Array> {
-  if (typeof content === "string") {
-    throw new Error(`Expected gzip bytes for ${filename}, received text.`);
+/** RFC 1952 magic, DEFLATE method and zero reserved flag bits. A header
+ * pattern can occur inside a member, so these are only candidate ends. */
+function* gzipMemberEnds(bytes: Uint8Array): Generator<number> {
+  for (
+    let i = bytes.indexOf(0x1f, 1);
+    i !== -1;
+    i = bytes.indexOf(0x1f, i + 1)
+  ) {
+    if (
+      bytes[i + 1] === 0x8b &&
+      bytes[i + 2] === 8 &&
+      (bytes[i + 3] & 0xe0) === 0
+    ) {
+      yield i;
+    }
   }
-  try {
-    const descriptor = describeFormat(format);
-    let output = new Blob([content as BlobPart])
+  yield bytes.length;
+}
+
+/** DecompressionStream validates one gzip member, including its trailer.
+ * Join verified bytes before UTF-8 decoding or parsing binary records. */
+async function gzipBody(
+  bytes: Uint8Array,
+  format: FileFormat,
+): Promise<Response | Blob> {
+  const archive = new Blob([bytes as BlobPart]);
+  const trajectory = describeFormat(format).ingest === "trajectory";
+  const members: Blob[] = [];
+  let start = 0;
+  let verifiedSize = 0;
+  for (const end of gzipMemberEnds(bytes)) {
+    let output = archive
+      .slice(start, end)
       .stream()
       .pipeThrough(new DecompressionStream("gzip"));
-    // Gzip has no seekable frame offsets. Enforce the whole-file limit on
-    // expanded bytes as they arrive, before buffering the entire trajectory.
-    if (descriptor.ingest === "trajectory") {
-      let size = 0;
+    // Enforce the whole-file limit across all members as bytes arrive.
+    let size = verifiedSize;
+    if (trajectory) {
       output = output.pipeThrough(
         new TransformStream({
           transform(chunk, controller) {
@@ -712,7 +732,34 @@ async function decompressGzip(
       );
     }
     const body = new Response(output);
-    return descriptor.payload === "binary"
+    // Keep the single-member path free of intermediate expanded copies.
+    if (start === 0 && end === archive.size) return body;
+    try {
+      members.push(await body.blob());
+      start = end;
+      verifiedSize = size;
+    } catch (error) {
+      // A false header truncated this candidate. Retry from the same start.
+      if (end === archive.size || size >= TRAJECTORY_WHOLE_FILE_CAP_BYTES) {
+        throw error;
+      }
+    }
+  }
+  return new Blob(members);
+}
+
+/** Drain through the gzip trailer before a reader can replace the scene. */
+async function decompressGzip(
+  content: string | Uint8Array,
+  filename: string,
+  format: FileFormat,
+): Promise<string | Uint8Array> {
+  if (typeof content === "string") {
+    throw new Error(`Expected gzip bytes for ${filename}, received text.`);
+  }
+  try {
+    const body = await gzipBody(content, format);
+    return describeFormat(format).payload === "binary"
       ? new Uint8Array(await body.arrayBuffer())
       : await body.text();
   } catch (error) {

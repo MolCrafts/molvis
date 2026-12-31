@@ -45,6 +45,8 @@ from ._codec import decode_binary_frame, encode_binary_frame
 from ._jupyter_env import resolve_endpoints
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ..events import EventBus
     from ..headless import HeadlessBrowser
 
@@ -292,6 +294,7 @@ class WebSocketTransport:
         self._response_lock = threading.Lock()
         self._request_counter = 0
         self._responses: dict[int, Queue[dict[str, Any] | _Closed]] = {}
+        self._completions: dict[int, Callable[[dict[str, Any]], None]] = {}
 
         self._ready_event = threading.Event()
         self._connected_event = threading.Event()
@@ -648,6 +651,7 @@ class WebSocketTransport:
         buffers: list[Any] | None = None,
         wait_for_response: bool = False,
         timeout: float = 10.0,
+        _on_response: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any] | None:
         self._wait_until_browser_connected()
 
@@ -669,6 +673,8 @@ class WebSocketTransport:
             if wait_for_response:
                 response_queue = Queue(maxsize=1)
                 self._responses[request_id] = response_queue
+            elif _on_response is not None:
+                self._completions[request_id] = _on_response
 
         request = JsonRPCRequest(
             jsonrpc="2.0",
@@ -677,19 +683,18 @@ class WebSocketTransport:
             id=request_id,
         )
 
-        payload_buffers: list[Any] = list(buffers or [])
-        if payload_buffers:
-            frame = encode_binary_frame(asdict(request), payload_buffers)
-            future = asyncio.run_coroutine_threadsafe(self._ws.send(frame), self._loop)
-        else:
-            text = json.dumps(asdict(request))
-            future = asyncio.run_coroutine_threadsafe(self._ws.send(text), self._loop)
-
         try:
+            message = (
+                encode_binary_frame(asdict(request), buffers)
+                if buffers
+                else json.dumps(asdict(request))
+            )
+            future = asyncio.run_coroutine_threadsafe(self._ws.send(message), self._loop)
             future.result(timeout=timeout)
         except Exception:
             with self._response_lock:
                 self._responses.pop(request_id, None)
+                self._completions.pop(request_id, None)
             raise
 
         if not wait_for_response or response_queue is None:
@@ -714,6 +719,7 @@ class WebSocketTransport:
         """Wake every request still waiting for a reply: none will come."""
         with self._response_lock:
             queues = list(self._responses.values())
+            self._completions.clear()
         for queue in queues:
             if queue.empty():
                 queue.put_nowait(_Closed(reason))
@@ -788,6 +794,13 @@ class WebSocketTransport:
             return
         with self._response_lock:
             queue = self._responses.get(int(request_id))
+            complete = self._completions.pop(int(request_id), None)
+        if complete is not None:
+            try:
+                complete(decoded)
+            except Exception:
+                logger.exception("Failed to process reply to request %s", request_id)
+            return
         if queue is None:
             logger.debug("No waiter for request id %s", request_id)
             return

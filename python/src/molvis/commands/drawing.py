@@ -130,7 +130,6 @@ class DrawingCommandsMixin:
             wait_for_response=wait,
         )
         if clear:
-            self._clear_mirror()
             self._atom_ids = []
         if wait:
             self.list_modifiers()
@@ -326,9 +325,8 @@ class DrawingCommandsMixin:
         Fire-and-forget by default. Pass ``wait=True`` to block on the
         frontend ACK.
         """
-        self._atom_ids = []
         self.send_cmd(FrontendCommands.CLEAR.method, {}, wait_for_response=wait)
-        self._clear_mirror()
+        self._atom_ids = []
         return self
 
     def color_atoms(

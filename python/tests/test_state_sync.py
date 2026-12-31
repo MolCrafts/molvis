@@ -15,8 +15,9 @@ from typing import Any
 import molpy as mp
 import numpy as np
 import pytest
-from molvis import Molvis
+from molvis import Molvis, MolvisRPCError, WebSocketTransport
 from molvis.commands import ModifierInfo
+from molvis.wire import resolve_buffers
 
 
 @pytest.fixture(autouse=True)
@@ -26,15 +27,39 @@ def _reset_registry() -> None:
     Molvis._scene_registry.clear()
 
 
-def _capture_send_request(scene: Molvis) -> list[dict[str, Any]]:
-    """Replace ``transport.send_request`` with a capture stub."""
-    calls: list[dict[str, Any]] = []
+class _Page:
+    def __init__(self):
+        self.calls = []
+        self.replies = {}
+        self.pending = []
+        self.defer = False
 
-    def stub(method, params, *, buffers=None, wait_for_response=False, timeout=10.0):
-        calls.append({"method": method, "params": params})
+    def send_request(
+        self,
+        method,
+        params,
+        *,
+        buffers=None,
+        wait_for_response=False,
+        timeout=10.0,
+        _on_response=None,
+    ):
+        self.calls.append({"method": method, "params": params, "buffers": buffers})
+        reply = self.replies.get(method, {"result": {"success": True}})
+        if isinstance(reply, Exception):
+            raise reply
+        if wait_for_response:
+            return reply
+        if _on_response:
+            if self.defer:
+                self.pending.append(_on_response)
+            else:
+                _on_response(reply)
 
-    scene._transport.send_request = stub  # type: ignore[method-assign]
-    return calls
+    def reload(self, scene):
+        self.calls.clear()
+        scene._send_state_sync_snapshot()
+        return [c["method"] for c in self.calls]
 
 
 def _water_frame() -> mp.Frame:
@@ -48,8 +73,9 @@ def _water_frame() -> mp.Frame:
 
 
 def test_empty_payload_when_nothing_pushed() -> None:
-    scene = Molvis(name="sync-empty")
-    calls = _capture_send_request(scene)
+    page = _Page()
+    scene = Molvis(name="sync-empty", transport=page)
+    calls = page.calls
 
     scene._send_state_sync_snapshot()
 
@@ -62,7 +88,9 @@ def test_empty_payload_when_nothing_pushed() -> None:
 
 
 def test_payload_carries_pipeline_and_frames() -> None:
-    scene = Molvis(name="sync-populated")
+    page = _Page()
+    scene = Molvis(name="sync-populated", transport=page)
+    scene.set_trajectory([_water_frame()])
     scene._mirror_pipeline = [
         ModifierInfo(
             id="data-source-1",
@@ -82,10 +110,8 @@ def test_payload_carries_pipeline_and_frames() -> None:
             source_owner_id=None,
         ),
     ]
-    frame = _water_frame()
-    scene._mirror_trajectory = [frame]
-    scene._mirror_boxes = None
-    calls = _capture_send_request(scene)
+    calls = page.calls
+    calls.clear()
 
     scene._send_state_sync_snapshot()
 
@@ -132,3 +158,218 @@ def test_event_bus_dispatch_triggers_send(monkeypatch: pytest.MonkeyPatch) -> No
     assert ready.wait(timeout=2.0), "state-sync handler did not fire"
     assert captured[0]["method"] == "scene.apply_state"
     assert [p["id"] for p in captured[0]["params"]["pipeline"]] == ["m1"]
+
+
+def test_confirmed_look_and_binary_labels_on_reload():
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame(), _water_frame()])
+    scene.set_style("graph").set_style("flat")
+    scene.set_material("atom", "matte").set_material("atom", "glossy")
+    scene.set_material("bond", "unlit")
+    scene.set_representation("spacefill").set_theme("tab10")
+    scene.set_element_palette("vesta")
+    scene.set_element_colors({"H": "#111111", "O": "#333333"})
+    scene.set_element_colors({"H": None, "O": "#ff0000"})
+    scene.set_background("#000000").set_background("#ffffff")
+    scene.color_atoms([0, 1], "#123456").color_atoms([1, 2], "#abcdef", reset=True)
+    scene.color_atoms([1], None)
+    scene.set_frame_labels({"time": [1, 2], "energy": [0, 0]})
+    values = np.array([1.234567890123, -3.0])
+    scene.set_frame_labels({"energy": values})
+    values[:] = 0
+
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "view.set_style",
+        "view.set_material",
+        "view.set_material",
+        "view.set_representation",
+        "view.set_theme",
+        "view.set_element_palette",
+        "view.set_element_colors",
+        "view.set_background",
+        "view.color_atoms",
+        "scene.set_frame_labels",
+    ]
+    params = [c["params"] for c in page.calls]
+    assert len(params[0]["frames"]) == 2
+    assert params[1]["style"] == "flat"
+    assert params[2:10] == [
+        {"target": "atom", "preset": "glossy"},
+        {"target": "bond", "preset": "unlit"},
+        {"representation": "spacefill"},
+        {"theme": "tab10"},
+        {"palette": "vesta"},
+        {"colors": {"O": "#ff0000"}, "replace": True},
+        {"color": "#ffffff"},
+        {"indices": [2], "color": "#abcdef", "reset": True},
+    ]
+    labels = resolve_buffers(params[-1]["labels"], page.calls[-1]["buffers"])
+    assert labels["time"]["data"].tolist() == [1, 2]
+    assert labels["energy"]["data"].tolist() == [1.234567890123, -3.0]
+
+
+def test_style_tweaks_preserve_the_preset_and_later_material():
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_representation("graph").set_style("flat", atom_radius=0.4)
+    scene.set_material("bond", "matte").set_style(outline=False)
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "view.set_style",
+        "view.set_material",
+    ]
+    assert page.calls[1]["params"] == {
+        "style": "flat",
+        "outline": False,
+        "atoms": {"radius": 0.4},
+        "bonds": {"radius": None},
+    }
+    scene.set_representation("bubble").set_style(atom_radius=0.5)
+    scene.set_representation("graph").set_style(bond_radius=0.1)
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "view.set_style",
+        "view.set_material",
+        "view.set_representation",
+        "view.set_style",
+    ]
+    assert page.calls[3]["params"] == {"representation": "graph"}
+    assert page.calls[4]["params"] == {"outline": False, "bonds": {"radius": 0.1}}
+
+
+def test_clear_pipeline_keeps_frames_and_clear_keeps_global_style():
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()]).set_style("flat")
+    scene.set_frame_labels({"energy": [0.125]})
+    scene.clear_pipeline()
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "view.set_style",
+        "scene.set_frame_labels",
+    ]
+    assert page.calls[0]["params"]["pipeline"] == []
+    assert len(page.calls[0]["params"]["frames"]) == 1
+    scene.color_atoms([0], "#ffffff").clear()
+    assert page.reload(scene) == ["scene.apply_state", "view.set_style"]
+    assert page.calls[0]["params"]["frames"] is None
+
+
+def test_rejected_replacements_keep_the_confirmed_look():
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()]).set_style("flat")
+    scene.set_frame_labels({"temperature": [300]})
+    error = {"error": {"code": -32602, "message": "refused"}}
+    page.replies = {
+        method: error
+        for method in (
+            "view.set_style",
+            "scene.set_frame_labels",
+            "scene.clear",
+            "scene.set_trajectory",
+        )
+    }
+    with pytest.raises(MolvisRPCError, match="refused"):
+        scene.set_style("graph")
+    scene.set_frame_labels({"temperature": [300, 310]})
+    scene.clear().set_trajectory([_water_frame(), _water_frame()])
+    page.replies.clear()
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "view.set_style",
+        "scene.set_frame_labels",
+    ]
+    assert len(page.calls[0]["params"]["frames"]) == 1
+    assert page.calls[1]["params"]["style"] == "flat"
+    assert np.frombuffer(page.calls[2]["buffers"][0]).tolist() == [300]
+
+
+def test_late_replies_cannot_overwrite_newer_labels_or_undo_clear():
+    page = _Page()
+    page.defer = True
+    scene = Molvis(transport=page)
+    scene.set_frame_labels({"t": [1]})
+    scene.set_frame_labels({"t": [2]})
+    assert page.reload(scene) == ["scene.apply_state"]
+    page.pending.pop()({"result": {}})
+    page.pending.pop()({"result": {}})
+    assert page.reload(scene) == ["scene.apply_state", "scene.set_frame_labels"]
+    assert np.frombuffer(page.calls[1]["buffers"][0]).tolist() == [2]
+    scene.set_frame_labels({"t": [3]})
+    scene.clear(wait=True)
+    page.pending.pop()({"result": {}})
+    assert page.reload(scene) == ["scene.apply_state"]
+
+
+@pytest.mark.parametrize(
+    "failure", [TimeoutError("offline"), {"error": {"message": "bad style"}}]
+)
+def test_replay_failure_does_not_stop_later_commands(failure, caplog):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_style("graph").set_background("#ffffff")
+    page.replies["view.set_style"] = failure
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "view.set_style",
+        "view.set_background",
+    ]
+    assert "Failed to replay view.set_style" in caplog.text
+    page.replies.clear()
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "view.set_style",
+        "view.set_background",
+    ]
+
+
+def test_modifier_replays_the_accepted_record_against_the_rebuilt_id():
+    page = _Page()
+    scene = Molvis(transport=page)
+    rows = [{"id": "Alpha", "name": "Slice"}, {"id": "Bravo", "name": "Slice"}]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    modifier = scene.get_modifier("Bravo")
+    page.replies["pipeline.set_params"] = {
+        "result": {"params": {"distance": 5, "width": 3}}
+    }
+    modifier.set_params(distance=5, ignored=True)
+    rows[0]["id"], rows[1]["id"] = "Delta", "Echo"
+    assert page.reload(scene) == [
+        "scene.apply_state",
+        "pipeline.list",
+        "pipeline.set_params",
+    ]
+    assert page.calls[-1]["params"] == {
+        "id": "Echo",
+        "params": {"distance": 5, "width": 3},
+    }
+    rows.pop()
+    scene.list_modifiers()
+    assert page.reload(scene) == ["scene.apply_state"]
+
+
+def test_websocket_matches_nonwaiting_replies_and_drops_disconnected_requests(
+    monkeypatch,
+):
+    from unittest.mock import Mock
+
+    transport = WebSocketTransport(open_browser=False)
+    transport._connected_event.set()
+    transport._ws = Mock()
+    transport._loop = Mock()
+    monkeypatch.setattr(transport, "start", lambda: None)
+    monkeypatch.setattr("asyncio.run_coroutine_threadsafe", Mock())
+    scene = Molvis(transport=transport)
+    scene.set_frame_labels({"t": [1]}).set_frame_labels({"t": [2]})
+    transport._dispatch_response({"id": 2, "error": {"message": "refused"}}, [])
+    transport._dispatch_response({"id": 1, "result": {}}, [])
+    scene.set_frame_labels({"t": [3]})
+    transport._fail_pending("closed")
+    transport._dispatch_response({"id": 3, "result": {}}, [])
+    page = _Page()
+    scene._transport = page
+    assert page.reload(scene) == ["scene.apply_state", "scene.set_frame_labels"]
+    assert np.frombuffer(page.calls[-1]["buffers"][0]).tolist() == [1]

@@ -5,9 +5,8 @@
  * Called after the user confirms "use backend" in the conflict dialog
  * (or automatically when the local pipeline is empty). Rebuilds the
  * pipeline in the order provided, re-using the registry's default
- * factory for each modifier type — v1 does not sync per-modifier
- * parameters, so Expression-type filters come back with their default
- * expression and similar.
+ * factory for each modifier type. The controller follows up with
+ * parameter and appearance commands over the same session.
  *
  * Multi-data-source spec phase 4: backend snapshots can carry multiple
  * DataSource entries. The first DS adopts the snapshot's `frames`
@@ -64,9 +63,6 @@ export async function applyBackendState(
   app: MolvisApp,
   state: BackendStateSync,
 ): Promise<void> {
-  // Clear existing pipeline (frames + modifiers) before replay.
-  app.modifierPipeline.clear();
-
   const dsEntries = state.pipeline.filter((e) => isDataSourceEntry(e));
   // A session row is the live socket, not something a snapshot can rebuild.
   const nonDsEntries = state.pipeline.filter(
@@ -79,12 +75,20 @@ export async function applyBackendState(
   // their files after restore (the snapshot format intentionally does
   // not embed N×file payloads).
   const idMap = new Map<string, string>();
-  if (dsEntries.length > 0 && state.frames.length > 0) {
+  // setTrajectory clears the old pipeline while keeping the live Session.
+  // A bare clear() would disconnect the controller before the next RPC.
+  if (state.frames.length > 0) {
     await app.setTrajectory(new Trajectory(state.frames, state.boxes), {
-      sourceType: dsEntries[0].source_type ?? "backend",
-      filename: dsEntries[0].filename ?? "backend-sync",
+      sourceType: dsEntries[0]?.source_type ?? "backend",
+      filename: dsEntries[0]?.filename ?? "backend-sync",
     });
+  } else {
+    app.modifierPipeline.clear({ keepMeshOverlays: true });
+  }
 
+  // Without a mirrored source (e.g. after clear_pipeline), keep the default
+  // draws that make the remembered trajectory visible.
+  if (dsEntries.length > 0 && state.frames.length > 0) {
     // setTrajectory auto-attaches default Draws; the snapshot's non-DS list
     // is authoritative (order, enabled flags, ownership). Strip auto-attach
     // residue before replaying so we do not double-stack Particles/Bonds.

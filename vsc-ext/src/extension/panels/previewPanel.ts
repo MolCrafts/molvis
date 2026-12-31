@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { PageSurface, StructureOutlinePayload } from "../../protocol";
+import type { PageSurface } from "../../protocol";
 import { createInitMessage } from "../configuration";
 import { resolveActiveUri } from "../loading/activeUri";
 import type { MolecularFileLoader } from "../loading/molecularFileLoader";
@@ -15,6 +15,7 @@ import {
   restorePanelFile,
   sendToWebview,
 } from "./messaging";
+import type { OutlineModel } from "./outlineModel";
 
 /**
  * A Quick look panel plus the two things a caller needs from it.
@@ -37,12 +38,7 @@ export async function openQuickViewPanel(
   logger: Logger,
   fileLoader: MolecularFileLoader,
   uri?: vscode.Uri,
-  options?: {
-    onStructureOutline?: (
-      outline: StructureOutlinePayload | null,
-      webview: vscode.Webview,
-    ) => void;
-  },
+  outline?: OutlineModel,
 ): Promise<QuickLookHandle> {
   const targetUri = resolveActiveUri(uri);
   const displayName = targetUri ? getDisplayName(targetUri) : undefined;
@@ -90,6 +86,7 @@ export async function openQuickViewPanel(
     sourceUri: targetUri,
   });
 
+  const onStructureOutline = outline?.attach(panel);
   const messageDisposable = onWebviewMessage(
     panel.webview,
     withErrorHandler(async (message) => {
@@ -111,7 +108,7 @@ export async function openQuickViewPanel(
           );
           break;
         case "structureOutline":
-          options?.onStructureOutline?.(message.outline, panel.webview);
+          onStructureOutline?.(message.outline);
           break;
         case "dirtyStateChanged":
           isDirty = message.isDirty;

@@ -7,8 +7,8 @@ Stage and Sketch are peer editor tabs. The Activity Bar never hosts a canvas.
 - **Page** — the same viewer as Quick look with its interface showing
   (`MolVis: Open Page`), same shell as the web app
 - **Files** — workspace molecular files plus recent paths
-- **Stage** outline — chain / residue / atom tree of the open Stage
-- **Sketch** outline — atoms and bonds of the open Sketch
+- **Stage** outline — chains, residues, and atoms in Stage or Quick look
+- **Sketch** outline — atoms and bonds in Sketch or Quick look (Sketch)
 
 ## Files
 
@@ -41,8 +41,14 @@ after a molecule loads.
 
 ## Outlines
 
-After a tab loads a molecule, the matching outline lists hierarchy (Stage) or
-atoms/bonds (Sketch). Click a node to select those atoms on that tab.
+Each outline follows the tab that most recently loaded or updated a molecule
+or received focus. For example, if you open **Quick look (Sketch)** beside
+**Sketch**, click a bond in the outline to select its atoms in the preview.
+Focus the Sketch tab to see and select from its own outline again.
+
+Closing a tab or clearing its molecule removes only its outline. If that
+outline was showing, the most recent remaining one takes its place. The
+outline disappears when no matching tab has a molecule.
 
 ## Related commands
 

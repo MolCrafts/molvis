@@ -57,6 +57,11 @@ board.export_svg("cation.svg")
 
 `MOLVIS_HEADLESS=1` (or Linux with no `DISPLAY`) makes headless the default;
 `molvis stage FILE --output shot.png` renders headlessly from the shell.
+Use `--output -` to stream the Stage PNG to stdout. If rendering fails,
+stdout stays empty. Both `stage` and `sketch` exit with status 1 and report
+rendering or output errors on stderr. They replace a PNG file only after
+writing the complete image. If `molvis sketch FILE --preview` cannot read
+the file, it reports the error and exits with status 1 before serving a page.
 
 ## Agent control and visual feedback
 

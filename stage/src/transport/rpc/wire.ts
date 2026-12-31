@@ -627,7 +627,8 @@ export function encodeFrame(frame: Frame): EncodedFrame {
 
   const metaNames = frame.metaKeys();
   if (metaNames.length > 0) {
-    const meta: NonNullable<WireFrame["meta"]> = {};
+    // Frame keys such as "__proto__" must become ordinary JSON properties.
+    const meta: NonNullable<WireFrame["meta"]> = Object.create(null);
     for (const name of metaNames) {
       // JSON numbers cannot carry native i64/u64 exactly.
       const value = frame.getMeta(name);

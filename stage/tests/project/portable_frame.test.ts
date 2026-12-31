@@ -26,17 +26,56 @@ function waterFrame(): Frame {
 }
 
 describe("portable frame wire for project files", () => {
-  it("round-trips element and bond topology", () => {
+  it("round-trips frame metadata alongside atoms and bonds through JSON", () => {
     const src = waterFrame();
-    const portable = frameToPortable(src);
+    src.setMeta("title", "Water");
+    src.setMeta("__proto__", "literal key");
+    src.setMeta("energy", -12.5);
+    src.setMeta("timestep", 18446744073709551615n);
+    src.setMeta("offset", -9223372036854775808n);
+    src.setMeta("run", { steps: [1, 2], label: null });
+    const portable = JSON.parse(JSON.stringify(frameToPortable(src)));
     expect(portable.buffers.length).toBeGreaterThan(0);
     const dst = portableToFrame(portable, "test");
-    const els = dst.get("atoms").copy("element") as string[];
-    expect([...els]).toEqual(["O", "H", "H"]);
-    const types = dst.get("bonds").view("bond_type") as BigUint64Array;
-    expect(types && Array.from(types, Number)).toEqual([1, 1]);
-    src.free();
-    dst.free();
+    try {
+      expect(dst.metaKeys()).toEqual(src.metaKeys());
+      for (const key of src.metaKeys()) {
+        expect(dst.getMeta(key)).toEqual(src.getMeta(key));
+      }
+      expect(dst.keys()).toEqual(src.keys());
+      for (const name of src.keys()) {
+        const original = src.get(name);
+        const restored = dst.get(name);
+        expect(restored.keys()).toEqual(original.keys());
+        for (const key of original.keys()) {
+          expect(restored.copy(key)).toEqual(original.copy(key));
+        }
+      }
+    } finally {
+      src.free();
+      dst.free();
+    }
+  });
+
+  it("loads an older project frame without metadata", () => {
+    const frame = portableToFrame({ blocks: {}, buffers: [] }, "test");
+    try {
+      expect(frame.metaKeys()).toEqual([]);
+    } finally {
+      frame.free();
+    }
+  });
+
+  it("identifies the project frame and key for malformed metadata", () => {
+    const context = "project.dataSource[run].frames[3]";
+    const portable = {
+      blocks: {},
+      buffers: [],
+      meta: { timestep: { dtype: "u64" as const, data: "-1" } },
+    };
+    expect(() => portableToFrame(portable, context)).toThrow(
+      `${context}: meta.timestep`,
+    );
   });
 });
 

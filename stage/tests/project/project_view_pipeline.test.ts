@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ArcRotateCamera, NullEngine, Scene, Vector3 } from "@babylonjs/core";
 import { afterEach, describe, expect, it, rstest } from "@rstest/core";
 import "../setup_wasm";
@@ -9,6 +10,8 @@ import {
   setCameraProjection,
 } from "../../src/camera/control";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
+import { readFrames } from "../../src/io/reader";
+import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import type { Modifier } from "../../src/pipeline/modifier";
 import { hydrateProject } from "../../src/project/hydrate";
@@ -122,6 +125,24 @@ function emptyProject(pipeline: unknown[] = []) {
 
 afterEach(() => {
   rstest.restoreAllMocks();
+});
+
+it("reopens COD 9011998 silicon with its cell and symmetry for Boundary", async () => {
+  const file = new URL("../fixtures/si_cod_9011998.cif", import.meta.url);
+  const [cell] = readFrames(readFileSync(file, "utf8"), "silicon.cif");
+  const saved = fakeApp();
+  saved.entries.push(new MemoryDataSource(cell, { filename: "silicon.cif" }));
+  const project = JSON.parse(JSON.stringify(await serializeProject(saved.app)));
+  const loaded = fakeApp();
+  await hydrateProject(loaded.app, project);
+
+  const restored = await loaded.app.system.trajectory.frame(0);
+  expect(restored.getMeta("symops")).toEqual(cell.getMeta("symops"));
+  expect(restored.box?.h().toCopy()).toEqual(cell.box?.h().toCopy());
+  expect(restored.box?.origin().toCopy()).toEqual(cell.box?.origin().toCopy());
+  expect(restored.box?.pbc()).toEqual(cell.box?.pbc());
+  expect(restored.get("atoms").nRows).toBe(8);
+  expect(new BoundaryModifier().matches(restored)).toBe(true);
 });
 
 describe("project camera projection", () => {

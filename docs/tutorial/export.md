@@ -16,6 +16,14 @@ A screenshot changes when you orbit. An XYZ export does not. Hiding atoms with a
 pipeline modifier can affect both because those atoms are no longer in the
 rendered/output working frame.
 
+## Save a Stage project
+
+A `.molvis.json` project keeps each source frame's blocks, simulation box,
+and metadata. Strings, finite numbers, exact 64-bit integers, and JSON
+documents survive reopening. This preserves titles, energies, time steps,
+and the CIF symmetry operations that **Boundary** uses to recognize a crystal
+cell. Older projects without frame metadata still open.
+
 ## A reproducible export checklist
 
 Before exporting, record or verify:

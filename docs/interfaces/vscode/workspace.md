@@ -10,6 +10,11 @@ Stage and Sketch are peer editor tabs. The Activity Bar never hosts a canvas.
 - **Stage** outline — chain / residue / atom tree of the open Stage
 - **Sketch** outline — atoms and bonds of the open Sketch
 
+Opening a molecular file in the text editor or reading it in the background
+leaves open Stage and Sketch tabs unchanged. To add a source to Stage or
+replace the current Sketch drawing, use **Open Stage**, **Open Sketch**, or
+**Files**. Use **Quick look** to inspect the file beside its text.
+
 ## Files
 
 The Activity Bar **Files** view scans the workspace for molecular formats and
@@ -52,5 +57,14 @@ atoms/bonds (Sketch). Click a node to select those atoms on that tab.
 | Quick look (Sketch) | 2D peek beside a MOL/SDF file |
 | Open Structure… | Pick a file; Stage or Sketch by format |
 | Reload View | Rebuild the active Stage or Sketch tab |
+
+In a split editor, **Save** and **Reload View** affect only the active MolVis
+tab, including Sketch Quick look. Other visible tabs keep their edits and
+camera positions. Neither command changes a document when another editor is
+active.
+
+**Reload View** reads the most recently opened molecular file in a reused
+Stage or Sketch tab. Adding an STL overlay keeps that file as the reload
+source. If you open an STL by itself, **Reload View** reads the STL.
 
 Continue with [configuration](configuration.md).

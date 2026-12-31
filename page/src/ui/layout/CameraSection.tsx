@@ -1,6 +1,7 @@
 import type { Molvis } from "@molcrafts/molvis-stage";
-import type React from "react";
-import { useEffect, useState } from "react";
+import { useReducer } from "react";
+import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+import { cameraLimits, changeViewerSettings } from "@/lib/viewer-settings";
 import { NumericSetting } from "./NumericSetting";
 
 interface CameraSectionProps {
@@ -8,106 +9,68 @@ interface CameraSectionProps {
   sectionId?: string;
 }
 
-interface CameraState {
-  rotateSpeed: number;
-  panSpeed: number;
-  zoomSpeed: number;
-  inertia: number;
-  panInertia: number;
-}
-
-export const CameraSection: React.FC<CameraSectionProps> = ({
-  app,
-  sectionId,
-}) => {
-  const [state, setState] = useState<CameraState | null>(null);
-
-  useEffect(() => {
-    if (!app) {
-      setState(null);
-      return;
-    }
-    setState({
-      rotateSpeed: app.settings.getCameraRotateSpeed(),
-      panSpeed: app.settings.getCameraPanSpeed(),
-      zoomSpeed: app.settings.getCameraZoomSpeed(),
-      inertia: app.settings.getCameraInertia(),
-      panInertia: app.settings.getCameraPanInertia(),
-    });
-  }, [app]);
-
-  const patch = (partial: Partial<CameraState>, apply: () => void) => {
-    setState((prev) => (prev ? { ...prev, ...partial } : prev));
-    apply();
+export function CameraSection({ app, sectionId }: CameraSectionProps) {
+  const { running } = usePipelineOperation();
+  const [, refresh] = useReducer((revision) => revision + 1, 0);
+  const commit = (key: keyof typeof cameraLimits, value: number) => {
+    if (!app || running) return;
+    changeViewerSettings(app.settings, { [key]: value });
+    refresh();
   };
 
   return (
     <section id={sectionId}>
-      {!app || !state ? (
+      {!app ? (
         <p>Viewer not ready.</p>
       ) : (
         <>
           <NumericSetting
             label="Camera rotate speed"
             hint="Set camera rotation sensitivity."
-            value={state.rotateSpeed}
-            min={50}
-            max={2000}
+            value={app.settings.getCameraRotateSpeed()}
+            {...cameraLimits.cameraRotateSpeed}
             step={25}
-            onCommit={(v) =>
-              patch({ rotateSpeed: v }, () =>
-                app.settings.setCameraRotateSpeed(v),
-              )
-            }
+            disabled={running}
+            onCommit={(v) => commit("cameraRotateSpeed", v)}
           />
           <NumericSetting
             label="Camera pan speed"
             hint="Set camera panning sensitivity."
-            value={state.panSpeed}
-            min={50}
-            max={2000}
+            value={app.settings.getCameraPanSpeed()}
+            {...cameraLimits.cameraPanSpeed}
             step={25}
-            onCommit={(v) =>
-              patch({ panSpeed: v }, () => app.settings.setCameraPanSpeed(v))
-            }
+            disabled={running}
+            onCommit={(v) => commit("cameraPanSpeed", v)}
           />
           <NumericSetting
             label="Camera zoom speed"
             hint="Set camera zoom sensitivity."
-            value={state.zoomSpeed}
-            min={1}
-            max={50}
+            value={app.settings.getCameraZoomSpeed()}
+            {...cameraLimits.cameraZoomSpeed}
             step={1}
-            onCommit={(v) =>
-              patch({ zoomSpeed: v }, () => app.settings.setCameraZoomSpeed(v))
-            }
+            disabled={running}
+            onCommit={(v) => commit("cameraZoomSpeed", v)}
           />
           <NumericSetting
             label="Camera inertia"
             hint="Set rotation and zoom momentum."
-            value={state.inertia}
-            min={0}
-            max={1}
+            value={app.settings.getCameraInertia()}
+            {...cameraLimits.cameraInertia}
             step={0.05}
-            onCommit={(v) =>
-              patch({ inertia: v }, () => app.settings.setCameraInertia(v))
-            }
+            disabled={running}
+            onCommit={(v) => commit("cameraInertia", v)}
           />
           <NumericSetting
             label="Camera pan inertia"
             hint="Set panning momentum."
-            value={state.panInertia}
-            min={0}
-            max={1}
+            value={app.settings.getCameraPanInertia()}
+            {...cameraLimits.cameraPanInertia}
             step={0.05}
-            onCommit={(v) =>
-              patch({ panInertia: v }, () =>
-                app.settings.setCameraPanInertia(v),
-              )
-            }
+            disabled={running}
+            onCommit={(v) => commit("cameraPanInertia", v)}
           />
         </>
       )}
     </section>
   );
-};
+}

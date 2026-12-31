@@ -35,6 +35,13 @@ export interface LineSystemProps {
   name?: string;
 }
 
+/** Read coordinates before cloning. Babylon Vector3 exposes them via accessors. */
+export function copyLines(
+  lines: LineSystemProps["lines"],
+): LineSystemProps["lines"] {
+  return lines.map((line) => line.map(({ x, y, z }) => ({ x, y, z })));
+}
+
 export class LineSystemOverlay implements Overlay {
   readonly id: string;
   readonly type = "line_system" as const;
@@ -43,24 +50,48 @@ export class LineSystemOverlay implements Overlay {
   private _visible = true;
   private _scene: Scene;
 
-  private constructor(scene: Scene, props: LineSystemProps) {
-    this.id = nextId();
+  private _props: Required<LineSystemProps>;
+
+  private constructor(scene: Scene, props: LineSystemProps, id = nextId()) {
+    this.id = id;
     this._scene = scene;
+    this._props = {
+      lines: props.lines,
+      color: props.color ?? "#66ccff",
+      opacity: props.opacity ?? 0.9,
+      name: props.name ?? "LineSystem",
+    };
     this._mat = new StandardMaterial(`${this.id}_mat`, scene);
     this._mat.disableLighting = true;
-    this._mat.emissiveColor = hexToColor3(props.color ?? "#66ccff");
-    this._mat.alpha = props.opacity ?? 0.9;
-    this.rebuild(props.lines, props.name ?? "LineSystem");
+    this._mat.emissiveColor = hexToColor3(this._props.color);
+    this._mat.alpha = this._props.opacity;
+    this.rebuild(props.lines, this._props.name);
   }
 
   static create(scene: Scene, props: LineSystemProps): LineSystemOverlay {
     return new LineSystemOverlay(scene, props);
   }
 
+  get props(): Readonly<Required<LineSystemProps>> {
+    return this._props;
+  }
+
+  snapshotForRemoval(): () => LineSystemOverlay {
+    const { id, _scene } = this;
+    const props = { ...this._props, lines: copyLines(this._props.lines) };
+    return () => new LineSystemOverlay(_scene, props, id);
+  }
+
   update(props: Partial<LineSystemProps>): void {
+    this._props = {
+      lines: props.lines ?? this._props.lines,
+      name: props.lines ? (props.name ?? "LineSystem") : this._props.name,
+      color: props.color || this._props.color,
+      opacity: props.opacity ?? this._props.opacity,
+    };
     if (props.color) this._mat.emissiveColor = hexToColor3(props.color);
     if (props.opacity !== undefined) this._mat.alpha = props.opacity;
-    if (props.lines) this.rebuild(props.lines, props.name ?? "LineSystem");
+    if (props.lines) this.rebuild(props.lines, this._props.name);
   }
 
   private rebuild(

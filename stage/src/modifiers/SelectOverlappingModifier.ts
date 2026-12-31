@@ -8,6 +8,9 @@ import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
+import { type ProjectParams, readNumber } from "../project/params";
+
+const MIN_CUTOFF = 1e-6;
 
 export class SelectOverlappingModifier extends BaseModifier {
   static readonly NAME = "Select overlapping";
@@ -27,7 +30,16 @@ export class SelectOverlappingModifier extends BaseModifier {
   }
 
   setCutoff(v: number): void {
-    this._cutoff = Math.max(1e-6, v);
+    this._cutoff = Math.max(MIN_CUTOFF, v);
+  }
+
+  toProjectParams(): ProjectParams {
+    return { cutoff: this.cutoff };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const cutoff = readNumber(params.cutoff, this.cutoff);
+    if (cutoff >= MIN_CUTOFF) this.setCutoff(cutoff);
   }
 
   getCacheKey(): string {

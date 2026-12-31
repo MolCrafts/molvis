@@ -7,11 +7,7 @@ import {
 } from "./configuration";
 import { resolveActiveUri } from "./loading/activeUri";
 import { MolecularFileLoader } from "./loading/molecularFileLoader";
-import {
-  isBinaryTrajectoryPath,
-  isMolecularPath,
-  isSketchPath,
-} from "./loading/molecularMatch";
+import { isBinaryTrajectoryPath, isSketchPath } from "./loading/molecularMatch";
 import { pickMolecularUri } from "./loading/openStructure";
 import { getDisplayName, mrecStoreRootPath } from "./loading/pathUtils";
 import { RecentFilesStore } from "./loading/recentFiles";
@@ -461,20 +457,8 @@ export function activate(context: vscode.ExtensionContext): void {
     command("molvis.showOutput", () => {
       logger.show();
     }),
-    command("molvis.save", async () => {
-      await panelRegistry.forEachVisible((panel) => {
-        sendToWebview(panel.webview, { type: "triggerSave" });
-      });
-    }),
-    command("molvis.reload", async () => {
-      await panelRegistry.forEachVisible(async (panel, meta) => {
-        if (meta.reload) {
-          await meta.reload();
-          return;
-        }
-        panel.webview.html = meta.getHtml();
-      });
-    }),
+    command("molvis.save", () => panelRegistry.saveActive()),
+    command("molvis.reload", () => panelRegistry.reloadActive()),
     ...(context.extensionMode !== vscode.ExtensionMode.Production
       ? [createHotReloadWatcher(context, panelRegistry)]
       : []),
@@ -484,23 +468,6 @@ export function activate(context: vscode.ExtensionContext): void {
       await panelRegistry.visitPanels((panel) => {
         sendToWebview(panel.webview, message);
       });
-    }),
-    vscode.workspace.onDidOpenTextDocument((doc) => {
-      if (doc.uri.scheme !== "file") return;
-      if (!isMolecularPath(doc.uri.fsPath)) return;
-      if (isSketchPath(doc.uri.fsPath)) {
-        if (!activeSketch) return;
-        void sendLoadedFile(activeSketch.webview, doc.uri, fileLoader, logger);
-        return;
-      }
-      if (!activeStage) return;
-      void sendLoadedFile(
-        activeStage.webview,
-        doc.uri,
-        fileLoader,
-        logger,
-        "augment",
-      );
     }),
   );
 }

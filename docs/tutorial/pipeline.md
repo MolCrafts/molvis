@@ -86,13 +86,42 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
+Where available, **Compute → Result → Download JSON** saves the complete
+result to `compute.json`, including values beyond the chart preview. For
+per-frame results the file contains every returned `{frameIndex, value}`
+entry, even when the slider shows one frame. Typed arrays become JSON arrays.
+The file keeps nested data, original field names and any `shape` and `shapes`
+fields. Big integers (including uint64 IDs) use exact decimal strings.
+Negative zero and non-finite numbers use the strings `"-0"`, `"NaN"`,
+`"Infinity"` and `"-Infinity"`.
+
+**Mean squared displacement (MSD)** needs unwrapped positions. For a periodic
+trajectory, Compute checks suspected jumps between sampled frames against
+the cell’s minimum-image displacement. Motion along a nonperiodic axis
+counts in full. The **Unwrap trajectories** modifier can restore
+continuous coordinates in the pipeline. Compute reads the source trajectory,
+so load unwrapped coordinates for MSD. If the sampling interval is large,
+try a smaller stride. Without a cell, MSD uses the supplied positions and
+cannot check for wrapping.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
 
+In **Volume cloud**, turn on **Periodic images** to repeat the grid once in
+each direction along every periodic lattice vector. Including the original
+cell, a wire shows 3 images, a slab 9 and a fully periodic grid 27. With the
+switch off or no periodic axes, only the original cell appears. Isosurfaces
+wrap only on fully periodic grids.
+
+The cloud threshold is a fraction of the largest finite voxel magnitude.
+MolVis skips non-finite voxels and warns if no finite nonzero value remains.
+
 **Iron law:** only steps that change the canvas belong in the pipeline. Charts
 and pure numerical analyses (RDF, MSD, spectra, Rings, …) live in the **left
 Compute** panel, driven by the molrs compute catalog plus product entries.
+Compute updates availability when the current frame gains or loses a simulation
+cell. For example, Radical Voronoi is available only on frames with a cell.
 
 **Left compute / right draw:** analysis-nature pipeline modifiers (Steinhardt,
 solid–liquid, molecular surface, vector field, isosurface, …) open the **left**
@@ -108,8 +137,55 @@ Visual elements such as **Particles** and **Cartoon** auto-attach when a file
 loads.
 
 Use the eye control to mute a modifier without deleting its configuration.
-Drag to reorder. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z to undo and redo command
-history.
+Drag to reorder. In any built-in Stage mode, focus the canvas or hover over it
+and press Ctrl/Cmd+Z to undo the last command. Press Ctrl/Cmd+Shift+Z or
+Ctrl/Cmd+Y to redo it. Text fields keep their own undo and redo shortcuts.
+
+## Edit atom types
+
+Select the atoms, add **Edit types**, and clear **Element** to change only
+the type. For a LAMMPS frame with only `type_id`, enter a non-negative
+64-bit integer such as `3`. A later **Select Type** step can then match
+`3`. Names and out-of-range IDs produce an error that includes the value.
+
+If a string `type` column exists, both steps use it even when `type_id`
+is present. A label such as `003` keeps its leading zeros. If neither
+column exists, **Edit types** creates string labels and leaves unselected
+rows blank.
+
+## Smooth trajectory
+
+Choose **Pipeline Add → Modification → Smooth trajectory** to average each
+atom's coordinates. The default **Window half-width** of 1 includes the
+current pipeline input and one trajectory frame on either side. At the first
+and last frames it averages just two frames. Set the half-width to 0 to pass
+the current frame through unchanged.
+
+MolVis matches atoms by `id` and keeps the current row order. If every frame
+lacks IDs, rows must stay in the same order. If a frame is unreadable, lacks
+coordinates, has a different atom count, or has inconsistent or duplicate
+IDs, smoothing stops and reports the frame index.
+
+**Vector field** draws arrows for all atoms unless you give it a selection
+scope. Only selected atoms with finite positions and vector components count
+toward the arrow limit. An empty selection or a frame missing any configured
+column clears the arrows. The eye control hides them, and removing the step
+removes its overlay.
+
+## Reopening a project
+
+Projects saved with `serializeProject` keep Expression select formulas and
+labels, manual atom and bond picks and their mode, Select type filters,
+Expand settings and the Select overlapping cutoff. Cluster keeps its slot,
+connectivity mode, cutoff and scene colouring. When `hydrateProject` reopens
+the project, a scoped step such as Assign color follows the same selection,
+even if its pipeline ID changes.
+
+Use atom fields such as `element`, `id`, `index`, `x`, `y` and `z` in saved
+expressions, for example `element === 'O' && Math.abs(x) < 1`. Imported
+expressions support comparisons, arithmetic, logic and Math functions.
+Invalid settings keep their defaults. If a modifier type is unavailable,
+MolVis skips it and lists all skipped types in one `status-message` warning.
 
 ## A prediction exercise
 

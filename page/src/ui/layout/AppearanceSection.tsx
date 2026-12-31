@@ -1,4 +1,5 @@
 import {
+  Button,
   Field,
   makeStyles,
   Radio,
@@ -10,7 +11,12 @@ import {
 import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
 import { useTheme } from "@/hooks/useTheme";
+import {
+  changeViewerSettings,
+  resetViewerSettings,
+} from "@/lib/viewer-settings";
 import { themeChoices } from "./ThemeToggle";
 
 const useStyles = makeStyles({
@@ -29,14 +35,15 @@ interface AppearanceSectionProps {
 }
 
 /**
- * Page chrome only (light / dark). Scene background and molecular palette
- * live under Settings → Style (stage).
+ * Theme, frame rate display and viewer preferences. Scene background and
+ * molecular palette live under Settings → Style.
  */
 export const AppearanceSection: React.FC<AppearanceSectionProps> = ({
   app,
   sectionId,
 }) => {
   const styles = useStyles();
+  const { run, running } = usePipelineOperation();
   const { preference, setTheme } = useTheme();
   const [showFps, setShowFps] = useState(false);
 
@@ -69,13 +76,28 @@ export const AppearanceSection: React.FC<AppearanceSectionProps> = ({
         <Switch
           aria-label="Show frame rate"
           checked={showFps}
-          disabled={!app}
+          disabled={!app || running}
           onChange={(_, { checked }) => {
-            setShowFps(checked);
-            app?.settings.setShowFps(checked);
+            if (app && !running)
+              changeViewerSettings(app.settings, { showFps: checked });
           }}
         />
       </div>
+      <Field hint="Reset frame rate display, camera, grid, graphics, lighting and effects.">
+        <Button
+          disabled={!app || running}
+          onClick={() => {
+            if (!app) return;
+            void run(() => resetViewerSettings(app.settings), {
+              running: "Restoring viewer defaults…",
+              success: "Viewer defaults restored",
+              error: "Could not restore viewer defaults",
+            });
+          }}
+        >
+          Restore viewer defaults
+        </Button>
+      </Field>
     </section>
   );
 };

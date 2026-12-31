@@ -6,6 +6,8 @@ export type {
   HistoryChange,
 } from "@molcrafts/molvis-core/command";
 
+export type CommandExecution = "history" | "registry";
+
 /**
  * Stage's binding of the engine-neutral {@link CoreCommand}.
  *
@@ -16,7 +18,10 @@ export type {
 export abstract class Command<TResult = unknown> extends CoreCommand<
   MolvisApp,
   TResult
-> {}
+> {
+  /** Registry invocations discard the instance and need no undo snapshot. */
+  abstract do(execution?: CommandExecution): TResult | Promise<TResult>;
+}
 
 /**
  * Metadata for RPC-exposed commands
@@ -63,7 +68,7 @@ export function command(name: string) {
     // Register in global command registry
     commands.register(name, (app, args) => {
       const cmd = new ctor(app, args);
-      return cmd.do();
+      return cmd.do("registry");
     });
   }) satisfies ClassDecorator;
 }

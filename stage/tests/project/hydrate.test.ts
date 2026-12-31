@@ -76,7 +76,7 @@ async function hydrateInto(
   let draws = 0;
   const app = {
     system: { resetToEmpty() {} },
-    modifierPipeline: { clear() {} },
+    modifierPipeline: { clear() {}, setWrapEnabled() {} },
     styleManager: {
       setRepresentation: (value: unknown) => {
         state.geometry = value;

@@ -237,6 +237,7 @@ function runWasmRdf(pairs: Neighbors, opts: RdfRunOpts): RdfResult {
     const data = wasmResult.toJSON() as {
       rdf: { data: number[] };
       n_r: { data: number[] };
+      bin_edges: { data: number[] };
       n_points: number;
       volume: number;
     };
@@ -248,8 +249,17 @@ function runWasmRdf(pairs: Neighbors, opts: RdfRunOpts): RdfResult {
     const nParticles = data.n_points;
     const dr = (opts.rMax - opts.rMin) / opts.nBins;
     const r = new Float64Array(opts.nBins);
+    const rUpper = new Float64Array(opts.nBins);
+    const coordinationNumber = new Float64Array(opts.nBins);
+    // A self pair (i < j) contributes a neighbor to both atoms. A cross
+    // pair contributes only to its group A reference atom.
+    const neighborsPerPair = pairs.isSelfQuery ? 2 : 1;
+    let neighbors = 0;
     for (let i = 0; i < opts.nBins; i++) {
       r[i] = opts.rMin + (i + 0.5) * dr;
+      rUpper[i] = data.bin_edges.data[i + 1];
+      neighbors += neighborsPerPair * counts[i];
+      coordinationNumber[i] = nParticles > 0 ? neighbors / nParticles : 0;
     }
 
     const hasReferenceVolume = opts.hasReferenceVolume;
@@ -260,6 +270,8 @@ function runWasmRdf(pairs: Neighbors, opts: RdfRunOpts): RdfResult {
 
     return {
       r,
+      rUpper,
+      coordinationNumber,
       y,
       yLabel: representationYLabel(representation),
       representation,

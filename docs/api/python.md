@@ -71,6 +71,29 @@ Drawing another frame preserves these choices. See
 `frame` is a `molpy.Frame`. Dense numeric arrays are shipped as binary
 buffers, so million-atom frames don't balloon the JSON message.
 
+### Render figure panels
+
+`molvis render spec.json` calls `molvis.render.load_spec(Path("spec.json"))`
+before starting the browser. Each panel needs a `structure` file and a distinct
+`.png` `output`. Relative paths start at the spec's directory. Unknown `style`
+or material `preset` names at either level, missing files and duplicate outputs
+raise `RenderSpecError` with the field path, such as `panels[1].materials.atom.preset`.
+If a structure reader fails, the error identifies the panel and no PNGs are written.
+
+For example, the second panel keeps the glossy atom preset and changes only
+its specular strength. A panel can also replace a target's material by specifying
+a preset or all three custom fields (`shading`, `specular`, `specularPower`).
+
+```json
+{
+  "materials": {"atom": {"preset": "glossy"}},
+  "panels": [
+    {"structure": "water.xyz", "output": "a.png"},
+    {"structure": "water.xyz", "output": "b.png", "materials": {"atom": {"specular": 0.1}}}
+  ]
+}
+```
+
 ### Trajectories & streaming
 
 ```python

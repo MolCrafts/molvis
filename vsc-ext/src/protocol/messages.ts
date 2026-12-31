@@ -32,6 +32,7 @@ export type FileFormat =
   | "pdb"
   | "xyz"
   | "cif"
+  | "xsf"
   | "lammps"
   | "lammps-dump"
   | "sdf"
@@ -41,6 +42,8 @@ export type FileFormat =
   | "gro"
   | "mol2"
   | "poscar"
+  | "prmtop"
+  | "inpcrd"
   | "trr"
   | "xtc";
 

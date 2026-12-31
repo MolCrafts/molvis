@@ -3,7 +3,9 @@ import {
   type TimeCorrelation,
   Msd as WasmMSD,
 } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
+import { MSD_ANALYSIS_ID } from "./analysis_ids";
+import { TrajectoryInputs } from "./compute_inputs";
+import { getAnalysisDefinition } from "./registry";
 
 export interface MsdFrameResult {
   /** System-average MSD in angstrom^2. */
@@ -23,8 +25,8 @@ export interface MsdResult {
  * Streaming MSD (Mean Squared Displacement) analyzer.
  *
  * Feed frames sequentially — the first frame becomes the reference. Each feed
- * copies the (selected) atoms' x / y / z rows; {@link MsdAnalyzer.result} stacks
- * them into the `frames × atoms × 3` trajectory molrs `Msd` takes and runs it
+ * copies the selected positions and optional cell. {@link MsdAnalyzer.result}
+ * passes those frame records to molrs `Msd` to check for wrapping and runs it
  * with a single time origin (`origins: "first"`) and one channel per atom
  * (`reduction: "per_item"`), so lag `t` is exactly frame `t` against frame 0.
  *
@@ -39,9 +41,14 @@ export interface MsdResult {
  * ```
  */
 export class MsdAnalyzer {
-  /** One `atoms × 3` row per fed frame — the analyzer's own accumulator. */
-  private rows: Float64Array[] = [];
-  private nAtoms: number | null = null;
+  private readonly inputs: TrajectoryInputs;
+
+  constructor() {
+    const definition = getAnalysisDefinition(MSD_ANALYSIS_ID);
+    if (!definition)
+      throw new Error("MSD is missing from the analysis catalog");
+    this.inputs = new TrajectoryInputs(definition);
+  }
 
   /**
    * Feed a frame. First frame becomes reference.
@@ -50,38 +57,18 @@ export class MsdAnalyzer {
    *   different number of (selected) atoms than the frames before it
    */
   feed(frame: Frame, atomIndices?: readonly number[]): void {
-    const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
-    const coords = atoms ? viewAtomCoords(atoms) : undefined;
-    if (!atoms || !coords) {
-      throw new Error("MSD: the frame has no atom coordinates");
-    }
-    const indices = atomIndices ?? null;
-    const n = indices ? indices.length : atoms.nRows;
-    if (this.nAtoms !== null && n !== this.nAtoms) {
-      throw new Error(
-        `MSD: frame ${this.rows.length} has ${n} atoms, the reference has ${this.nAtoms}`,
-      );
-    }
-    const row = new Float64Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const atom = indices ? indices[i] : i;
-      row[3 * i] = coords.x[atom];
-      row[3 * i + 1] = coords.y[atom];
-      row[3 * i + 2] = coords.z[atom];
-    }
-    this.nAtoms = n;
-    this.rows.push(row);
+    this.inputs.feed(frame, atomIndices);
   }
 
   /** Number of frames fed so far. */
   get count(): number {
-    return this.rows.length;
+    return this.inputs.count;
   }
 
-  /** Get accumulated results. */
+  /** @throws Error if molrs detects wrapped positions in the trajectory. */
   result(): MsdResult {
-    const nFrames = this.rows.length;
-    const nAtoms = this.nAtoms ?? 0;
+    const nFrames = this.count;
+    const nAtoms = this.inputs.atomCount;
     if (nFrames === 0) return { frames: [], count: 0 };
     if (nFrames === 1) {
       return {
@@ -93,12 +80,7 @@ export class MsdAnalyzer {
     const msd = new WasmMSD(nFrames - 1, "first", "per_item");
     let series: TimeCorrelation | null = null;
     try {
-      series = msd.compute(
-        this.rows.map((data) => ({
-          a: { dim: [nAtoms, 3], data },
-          dt: 1,
-        })),
-      );
+      series = this.inputs.compute(msd, { dt: 1 });
       const { values } = series.toJSON() as {
         values: { dim: number[]; data: number[] };
       };
@@ -122,8 +104,7 @@ export class MsdAnalyzer {
 
   /** Reset analyzer (clear reference and results). */
   reset(): void {
-    this.rows = [];
-    this.nAtoms = null;
+    this.inputs.reset();
   }
 
   /** Release what the analyzer holds. It owns no WASM memory between calls. */

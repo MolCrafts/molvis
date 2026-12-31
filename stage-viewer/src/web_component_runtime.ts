@@ -1,7 +1,7 @@
 import { Engine } from "@babylonjs/core";
 import {
   findVisualPreset,
-  type ModeType,
+  ModeType,
   Molvis,
   type MolvisConfig,
 } from "@molcrafts/molvis-stage";
@@ -167,7 +167,7 @@ async function mountSharedMolvisViewer(
   const source = await resolveSource(options, signal);
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
-  const canvas = document.createElement("canvas");
+  const canvas = root.ownerDocument.createElement("canvas");
   canvas.style.cssText =
     "display:block;width:100%;height:100%;touch-action:none;";
   root.appendChild(canvas);
@@ -178,6 +178,7 @@ async function mountSharedMolvisViewer(
     {
       gui: false,
       engine: shared.engine,
+      enabledModes: [ModeType.View],
       engineOwnership: "external",
       interactive: true,
       decorations: false,
@@ -186,6 +187,7 @@ async function mountSharedMolvisViewer(
     { grid: { enabled: false } },
   );
   shared.add(canvas, app);
+  const { ResizeObserver } = root.ownerDocument.defaultView ?? window;
   const resizeObserver = new ResizeObserver(() => shared.invalidate(canvas));
   let disposed = false;
   const dispose = () => {

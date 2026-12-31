@@ -144,11 +144,6 @@ function assignZhangSkolnickSegment(
   }
 }
 
-function baseChainId(chainId: string): string {
-  const i = chainId.indexOf("__brk");
-  return i >= 0 ? chainId.slice(0, i) : chainId;
-}
-
 /**
  * Apply depositor HELIX/SHEET (Mol\* model SS) onto residue rows.
  */
@@ -170,7 +165,8 @@ export function applySsRanges(
 
   let assigned = 0;
   for (const r of rows) {
-    const list = byChain.get(baseChainId(r.chainId));
+    // Splitting renames the residue, while its Cα keeps the deposited ID.
+    const list = byChain.get(r.ca?.chainId ?? r.chainId);
     if (!list) continue;
     let ss: SecondaryStructureType = "coil";
     for (const range of list) {

@@ -1,8 +1,9 @@
 import * as vscode from "vscode";
-import { createInitMessage } from "../configuration";
+import { createInitMessage, getDefaultViewer } from "../configuration";
 import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import type { RecentFilesStore } from "../loading/recentFiles";
 import type { Logger, PanelRegistry } from "../types";
+import { EditorSurface } from "./editorSurface";
 import { withErrorHandler } from "./errorBoundary";
 import { getPageHtml } from "./html";
 import {
@@ -85,11 +86,12 @@ export class MolvisBinaryEditorProvider
         vscode.Uri.joinPath(this.context.extensionUri, "out"),
       ],
     };
-    // Same viewer as Quick look and the Page, opened with its chrome off.
-    // "Show controls" on the canvas reveals the full interface in place.
+    const surface = new EditorSurface(getDefaultViewer(), (message) =>
+      sendToWebview(webviewPanel.webview, message),
+    );
     const getHtml = () =>
       getPageHtml(webviewPanel.webview, this.context.extensionUri, {
-        surface: "canvas",
+        surface: surface.current,
       });
     webviewPanel.webview.html = getHtml();
 
@@ -98,8 +100,14 @@ export class MolvisBinaryEditorProvider
       webviewPanel.webview,
       withErrorHandler(async (message) => {
         switch (message.type) {
+          case "surfaceChanged":
+            surface.setSurface(message.surface);
+            break;
           case "ready":
-            sendToWebview(webviewPanel.webview, createInitMessage());
+            sendToWebview(
+              webviewPanel.webview,
+              createInitMessage(surface.current),
+            );
             await sendLoadedFile(
               webviewPanel.webview,
               document.uri,

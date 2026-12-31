@@ -1,8 +1,8 @@
 import type { FragmentTemplate } from "../geometry/fragment_templates";
 import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
-import type { MoleculeGraph } from "../molecule_graph";
+import { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
-import type { Atom2D, MoleculeData } from "../types";
+import type { MoleculeData } from "../types";
 
 export interface PlaceFragmentOptions {
   /** Document point for free placement (root lands here). */
@@ -21,6 +21,9 @@ export interface PlaceFragmentOptions {
   color?: string;
 }
 
+type PlacementInputs = PlaceFragmentOptions &
+  Pick<FragmentTemplate, "data" | "rootIndex" | "attachMode">;
+
 /**
  * Insert a fragment template as one undo step.
  *
@@ -30,6 +33,7 @@ export interface PlaceFragmentOptions {
  */
 export class PlaceFragmentCommand extends SketchCommand {
   private before: MoleculeData | null = null;
+  private inputs: PlacementInputs | null = null;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -39,93 +43,93 @@ export class PlaceFragmentCommand extends SketchCommand {
     super();
   }
 
-  do(): void {
-    this.before = this.graph.getMoleculeData();
-    const { data, rootIndex, attachMode } = this.template;
-    if (rootIndex < 0 || rootIndex >= data.atoms.length) {
+  private snapshotInputs(): PlacementInputs {
+    const { rootIndex, attachMode } = this.template;
+    // Validate and materialize all fields, including those exposed by getters.
+    const fragment = new MoleculeGraph();
+    fragment.loadMoleculeData(this.template.data);
+    const data = fragment.getMoleculeData();
+    if (
+      !Number.isInteger(rootIndex) ||
+      rootIndex < 0 ||
+      rootIndex >= data.atoms.length
+    ) {
       throw new Error(`fragment rootIndex out of range: ${rootIndex}`);
     }
 
+    const { x, y, targetAtom, color, bondDir } = this.options;
+    return {
+      data,
+      rootIndex,
+      attachMode,
+      x,
+      y,
+      targetAtom,
+      color,
+      bondDir: bondDir && { x: bondDir.x, y: bondDir.y },
+    };
+  }
+
+  do(): void {
+    // Replay the same fragment, resolving its target against the current drawing.
+    const inputs = this.inputs ?? this.snapshotInputs();
+    const { data, rootIndex, attachMode, targetAtom, color } = inputs;
     const root = data.atoms[rootIndex];
-    const targetAtom = this.options.targetAtom;
-    const color = this.options.color;
-
-    let dx: number;
-    let dy: number;
-    let skipRoot = false;
-    let mergeTarget: number | null = null;
-
-    if (targetAtom !== undefined && attachMode === "merge") {
+    let { x, y } = inputs;
+    if (targetAtom !== undefined) {
       const target = this.graph.getAtom(targetAtom);
-      dx = target.x - root.x;
-      dy = target.y - root.y;
-      skipRoot = true;
-      mergeTarget = targetAtom;
-    } else if (targetAtom !== undefined && attachMode === "bond") {
-      const target = this.graph.getAtom(targetAtom);
-      const dir = this.options.bondDir ?? { x: 1, y: 0 };
-      const len = Math.hypot(dir.x, dir.y) || 1;
-      const ux = dir.x / len;
-      const uy = dir.y / len;
-      const rootX = target.x + ux * DEFAULT_BOND_LENGTH;
-      const rootY = target.y + uy * DEFAULT_BOND_LENGTH;
-      dx = rootX - root.x;
-      dy = rootY - root.y;
-    } else {
-      dx = this.options.x - root.x;
-      dy = this.options.y - root.y;
-    }
-
-    const indexMap: number[] = new Array(data.atoms.length);
-    for (let i = 0; i < data.atoms.length; i++) {
-      if (skipRoot && i === rootIndex && mergeTarget !== null) {
-        indexMap[i] = mergeTarget;
-        continue;
+      x = target.x;
+      y = target.y;
+      if (attachMode === "bond") {
+        const dir = inputs.bondDir ?? { x: 1, y: 0 };
+        const len = Math.hypot(dir.x, dir.y) || 1;
+        x += (dir.x / len) * DEFAULT_BOND_LENGTH;
+        y += (dir.y / len) * DEFAULT_BOND_LENGTH;
       }
-      const atom = data.atoms[i];
-      const placed: Atom2D = {
-        element: atom.element,
-        x: atom.x + dx,
-        y: atom.y + dy,
-        ...(atom.charge !== undefined ? { charge: atom.charge } : {}),
-        ...(color
-          ? { color }
-          : atom.color !== undefined
-            ? { color: atom.color }
-            : {}),
-      };
-      indexMap[i] = this.graph.addAtomInternal(placed);
     }
+
+    const before = this.graph.getMoleculeData();
+    const atoms = [...before.atoms];
+    const bonds = [...before.bonds];
+    const override = color ? { color } : {};
+    const indexMap = data.atoms.map((atom, index) => {
+      if (
+        index === rootIndex &&
+        targetAtom !== undefined &&
+        attachMode === "merge"
+      ) {
+        return targetAtom;
+      }
+      const placedIndex = atoms.length;
+      atoms.push({
+        ...atom,
+        x: x + (atom.x - root.x),
+        y: y + (atom.y - root.y),
+        ...override,
+      });
+      return placedIndex;
+    });
 
     if (targetAtom !== undefined && attachMode === "bond") {
-      const rootNew = indexMap[rootIndex];
-      if (this.graph.findBondIndex(targetAtom, rootNew) === null) {
-        this.graph.addBondInternal({
-          i: targetAtom,
-          j: rootNew,
-          order: 1,
-          ...(color ? { color } : {}),
-        });
-      }
-    }
-
-    for (const bond of data.bonds) {
-      const i = indexMap[bond.i];
-      const j = indexMap[bond.j];
-      if (i === j) continue;
-      if (this.graph.findBondIndex(i, j) !== null) continue;
-      this.graph.addBondInternal({
-        i,
-        j,
-        order: bond.order,
-        ...(bond.stereo !== undefined ? { stereo: bond.stereo } : {}),
-        ...(color
-          ? { color }
-          : bond.color !== undefined
-            ? { color: bond.color }
-            : {}),
+      bonds.push({
+        i: targetAtom,
+        j: indexMap[rootIndex],
+        order: 1,
+        ...override,
       });
     }
+    for (const bond of data.bonds) {
+      bonds.push({
+        ...bond,
+        i: indexMap[bond.i],
+        j: indexMap[bond.j],
+        ...override,
+      });
+    }
+
+    this.graph.replaceAll({ atoms, bonds });
+    this.before = before;
+    this.inputs = inputs;
   }
 
   undo(): void {

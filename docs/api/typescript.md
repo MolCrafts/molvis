@@ -36,6 +36,27 @@ const app = mountMolvis(document.getElementById("viewer")!, {
 await app.start();
 ```
 
+### `attachWebSocketBridge(app, options)`
+
+Connect a Python controller to a running app. The returned function disconnects
+the bridge and is safe to call while the handshake is in progress.
+
+```typescript
+import { attachWebSocketBridge } from "@molcrafts/molvis-stage";
+
+const disconnect = attachWebSocketBridge(app, {
+  wsUrl, token, session,
+  onConnected: () => console.log("Controller ready"),
+  onError: (error) => console.error("Handshake failed", error),
+  onDisconnected: (code, reason) => console.warn("Controller disconnected", code, reason),
+});
+```
+
+If the socket closes after the handshake, MolVis stops forwarding events,
+removes the Session row and calls `onDisconnected` once. The scene, trajectory
+and modifiers stay loaded. The reason can be empty. Calling `disconnect()` or
+removing the Session row yourself skips this callback.
+
 ### `class Molvis` (alias of `MolvisApp`)
 
 Re-exported for convenience and typing. `mountMolvis` returns a
@@ -107,6 +128,17 @@ To concatenate two structures (more atoms, not more frames), use
 When you already have a molrs `Frame`, call `app.renderFrame(frame)` after
 `start()`. For a navigable single-frame trajectory, use
 `await app.setTrajectory(frameToTrajectory(frame))`.
+
+### Save and reopen a Stage project
+
+`await serializeProject(app)` returns a project with the committed sources,
+pipeline and view. It also saves the zero-based trajectory index (`frameIndex`)
+and the **Wrap PBC** setting (`wrapEnabled`). Reopen it with
+`await hydrateProject(app, project)`.
+
+Older projects default to frame 0 with wrapping off. If the index is not an
+integer within the restored trajectory or the wrap setting is not a boolean,
+Stage warns with the invalid value and resets just that setting to its default.
 
 ### Geometry, material and complete looks
 
@@ -183,6 +215,12 @@ second atom/bond representation.
 app.events.on("frame-change", ({ index }) => { /* … */ });
 app.events.on("selection-change", ({ atoms, bonds }) => { /* … */ });
 ```
+
+`app.events.emit` calls listeners in registration order without waiting for
+promises. The unsubscribe function returned by `on` takes effect on the next
+dispatch. If a listener throws or returns a promise that rejects, MolVis logs
+the event name and original error to `console.error`. Other listeners still
+run, and the failing listener stays subscribed until removed.
 
 Event keys:
 
@@ -359,15 +397,64 @@ const lazy = Trajectory.fromProvider(provider);
 Prefer `loadFileContent` / `loadFileStream` for ordinary product loads so the
 pipeline head stays a proper data source.
 
+### Pair distribution and coordination number
+
+The `RDF_ANALYSIS_ID` worker result (`RdfTrajectoryResult`) contains an
+`RdfResult` for each frame in `perFrame` and one in `average`. The Compute
+panel shows the average in **Data** and exports it as CSV.
+
+| `RdfResult` field | Meaning |
+| --- | --- |
+| `r[i]` | Bin center in Å for `gr`, `counts`, `density` and the selected series `y`. |
+| `rUpper[i]` | Upper edge of bin `i` in Å (`r_upper` in CSV). |
+| `coordinationNumber[i]` | Mean number of B neighbors per A atom through bin `i` (**CN** in Data, `coordination_number` in CSV). |
+
+Read CN at the upper edge nearest the first minimum in g(r) to estimate
+first-shell coordination. The running count starts at `rMin`, so a positive
+`rMin` excludes closer neighbors. Self histograms count each pair for both
+atoms. Cross histograms count each pair once and divide by the size of group A.
+CN is independent of the reference volume and is available for `gr`, `pair`
+and `density`. Across frames, CN is the mean of the per-frame values and
+`counts` is the sum. The CSV preserves full numeric precision.
+
 ## Commands
 
 ### `CommandManager`
+
+Use `app.commandManager.execute` for edits the user can undo. Registry calls
+through `app.execute` and RPC leave both history stacks unchanged. For example,
+with atom 7 on the canvas, you can mark it and undo the mark.
+
+```typescript
+import { MarkAtomCommand } from "@molcrafts/molvis-stage";
+
+const { id } = await app.commandManager.execute(
+  new MarkAtomCommand(app, { anchorAtomId: 7, label: { text: "C7" } }),
+);
+await app.commandManager.undo();
+await app.commandManager.redo();
+const restored = app.overlayManager.get(id);
+```
+
+`AddOverlayCommand`, `UpdateOverlayCommand`, `RemoveOverlayCommand`,
+`MarkAtomCommand` and `UnmarkAtomCommand` preserve built-in overlay IDs
+across undo and redo. Look up the ID again after restoration because removal
+disposes the old instance. Restored labels and marks follow the current canvas
+position of their atom. To support undo of removal, custom overlays must
+implement `snapshotForRemoval()`. Return a factory that captures the current
+properties and rebuilds fresh resources under the same ID.
 
 ```typescript
 app.execute("draw_frame", { frame });
 app.commandManager.undo();
 app.commandManager.redo();
 ```
+
+`app.commandManager.clearHistory()` empties both stacks and emits
+`history-change` with `canUndo` and `canRedo` set to `false`. Pending commands
+still resolve or reject, but their completion cannot change the new history
+or emit another history event. Sketch starts a new history this way when
+`loadSketchDocument()` replaces the drawing.
 
 Built-in commands:
 
@@ -380,6 +467,25 @@ Built-in commands:
 | `select_*` | Selection operations (add, toggle, invert, expression). |
 | `add_modifier`, `remove_modifier`, `reorder_modifier` | Pipeline edits. |
 | `add_overlay`, `remove_overlay` | Overlay lifecycle. |
+| `update_overlay` | Patch an overlay's properties by ID. |
+| `mark_atom`, `unmark_atom` | Mark a canvas atom or remove a mark by ID. Unmark ignores missing IDs and other overlay kinds. |
+
+### Arrow overlays
+
+Pass `type: "arrow2d"` or `type: "arrow3d"` to `add_overlay` with `from` and
+`to` in world coordinates. Each endpoint must contain three finite numbers.
+Coincident endpoints draw nothing. For either arrow, `color` accepts
+case-insensitive `#RGB` or `#RRGGBB`, so `#f44` and `#FF4444` are equivalent.
+Both arrows also accept `#RRGGBBAA` from Babylon’s `Color4.toHexString()`.
+They use the RGB channels and ignore the alpha byte.
+
+- For `arrow2d`, use a positive `strokeWidth` and a non-negative `headSize`
+  multiplier.
+- For `arrow3d`, use positive `shaftRadius` and `headRadius` values.
+  Both `headRatio` and `opacity` range from 0 to 1 inclusive.
+
+Invalid values throw before the scene changes. Calling `update(patch)` on
+the returned arrow preserves its visibility, including when hidden.
 
 ### Registering a new command
 
@@ -408,6 +514,13 @@ app.pipeline.move(id, newIndex);
 app.pipeline.setEnabled(id, false);
 ```
 
+Scoped modifiers read `context.currentSelection`. Hide and Delete remap
+downstream scopes to the surviving rows with
+`SelectionMask.remapCache(context.selectionCache, indexMap, newCount)`,
+where `indexMap` maps old rows to new rows and marks removed rows with −1.
+If the scoped producer supplies no mask, the pipeline skips `apply` and calls
+the modifier's optional `cleanup(app)` to clear previous output.
+
 ### Built-in modifiers
 
 | Class | Category | What it does |
@@ -427,6 +540,8 @@ app.pipeline.setEnabled(id, false);
 | `ComputePropertyModifier` | Modification | Expression → per-atom float column. |
 | `FreezePropertyModifier` | Modification | Freeze a column across frames. |
 | `EditTypesModifier` | Modification | Set element/type on selection. |
+| `CenterOfMassModifier` | Analysis | Marks each cluster's center of mass. |
+| `RadiusOfGyrationModifier` | Analysis | Draws a sphere with the cluster's radius of gyration around its center. |
 
 | `HideSelectionModifier` | Modification | Drops selected atoms from the render. |
 | `DeleteSelectedModifier` | Modification | Removes selected atoms from the frame. |
@@ -436,6 +551,7 @@ app.pipeline.setEnabled(id, false);
 | `SteinhardtOrderModifier` | Structure identification | Writes `steinhardt_q{l}`; optional scene color. |
 | `SolidLiquidModifier` | Structure identification | Writes `solid_liquid` / `solid_liquid_n_bonds`; optional color. |
 | `DisplacementVectorsModifier` | Analysis | Displacement.X/Y/Z vs reference frame. |
+| `ClusterModifier` | Analysis | Writes cluster IDs to `cluster_{slot}` for atoms in its selection scope. |
 | `BondColumnRemapModifier` | Modification | Maps dump-local endpoint columns to `atomi`/`atomj`. Loader-attached, not in the Add menu. |
 | `MeshOverlayModifier` | Visualization | Imported STL. Not a data source; not user-addable (`loadMeshOverlay`). |
 | `ComputeBondsModifier` | Visualization | Create bonds (perceive topology). |
@@ -443,9 +559,35 @@ app.pipeline.setEnabled(id, false);
 | `DrawBoxModifier` | Visualization | **Simulation cell** (user-addable). |
 | `HideSelectionModifier` | Selection | Hide atoms in the current selection. |
 
+Both cluster modifiers use `computeClusterMaskProperties(frame, mask, params)`
+from `@molcrafts/molvis-stage`. Pass one cluster ID per atom in an `Int32Array`.
+Negative IDs are ignored. Each cluster uses minimum images relative to its
+first atom along periodic axes. Weights come from `params.masses`, the
+`mass` column, or unit masses, in that order. A cluster with zero total mass
+uses its geometric center.
+
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
+
+`SmoothTrajectoryModifier.setWindowHalf(n)` includes up to `n` neighbors on
+each side of the current frame (default 1, zero passes through). Use
+`await modifier.apply(input, context)` because uncached frames load
+asynchronously. An incompatible or unreadable frame raises an error with
+its zero-based index. See [Smooth trajectory](../tutorial/pipeline.md#smooth-trajectory)
+for atom matching and endpoint behavior.
+
+### Clustering a selection
+
+`computeClusters(frame, { mode: "bonds", selectedIndices: [0, 2] })` uses
+zero-based atom rows. In both `bonds` and `cutoff` modes, unselected atoms
+cannot connect clusters. For a chain 0–1–2, selecting just the ends gives
+`clusterIdx` of `[0, -1, 1]`. In cutoff mode, `minClusterSize` counts only
+selected atoms in each connected component.
+
+Omit `selectedIndices` to include all rows. Duplicate and invalid indices
+are ignored. An empty array gives zero clusters and `-1` for every row.
+`ClusterModifier` applies the same rules to its `selectionScopeId`.
 
 ### `ModifierRegistry`
 
@@ -512,6 +654,16 @@ coordinates and the box when present. Binary NetCDF restarts are unsupported.
 await loadFileContent(app, topologyText, "water.prmtop");
 await loadFileContent(app, restartText, "water.rst7", "inpcrd", "augment");
 ```
+
+### XCrySDen XSF
+
+`loadTextTrajectory(text, "sample.xsf")` reads one structure. Each atom
+row in `PRIMCOORD` starts with an atomic number followed by Cartesian
+coordinates in ångströms. A `CRYSTAL` file supplies its periodic cell
+through `PRIMVEC`. A `MOLECULE` file has no cell. The reader does not
+support `ATOMS` sections or volumetric grids.
+
+`writeFrame(frame, { format: "xsf" }).content` returns XSF text.
 
 ### Large trajectories
 

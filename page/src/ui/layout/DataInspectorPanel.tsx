@@ -13,10 +13,11 @@ import {
   TableHeaderCell,
   TableRow,
   Text,
+  Tooltip,
   tokens,
   useId,
 } from "@fluentui/react-components";
-import { SpinnerIosRegular } from "@fluentui/react-icons";
+import { ArrowDownloadRegular, SpinnerIosRegular } from "@fluentui/react-icons";
 
 import {
   type AtomRow,
@@ -39,7 +40,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
 import {
+  compareCellValues,
+  downloadInspectorTable,
   filterIndices,
   resolveInspectorRowHeight,
   rowIndexFromContentY,
@@ -47,6 +51,7 @@ import {
   sortIndices,
   toggleSort,
 } from "@/lib/data-inspector-rows";
+import { reportStatus } from "@/lib/status-report";
 
 const useStyles = makeStyles({
   row: {
@@ -81,6 +86,10 @@ const useStyles = makeStyles({
   },
   units: {
     marginLeft: "auto",
+    minWidth: "0px",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
     alignSelf: "center",
     paddingInline: tokens.spacingHorizontalS,
     color: tokens.colorNeutralForeground2,
@@ -282,6 +291,7 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
 }) => {
   const styles = useStyles();
   const id = useId();
+  const { running } = usePipelineOperation();
 
   const [columns, setColumns] = useState<ColumnDescriptor[]>([]);
   const [atomCount, setAtomCount] = useState(0);
@@ -396,7 +406,11 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
     const compare =
       atomSortKeys.kind === "numeric"
         ? (a: number, b: number) =>
-            dir * (atomSortKeys.values[a] - atomSortKeys.values[b]) || a - b
+            compareCellValues(
+              atomSortKeys.values[a],
+              atomSortKeys.values[b],
+              dir,
+            ) || a - b
         : (a: number, b: number) =>
             dir *
               atomSortKeys.values[a].localeCompare(atomSortKeys.values[b]) ||
@@ -442,13 +456,37 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
 
   const bondDisplayCount = bondDisplayIdx?.length ?? bondCols?.count ?? 0;
 
-  // No bonds → no Bonds tab at all; bounce back if it was active.
-  const showBondsTab = bondDisplayCount > 0;
+  // A filter with no matching bonds still has a downloadable table header.
+  const showBondsTab = (bondCols?.count ?? 0) > 0;
   useEffect(() => {
     if (!showBondsTab && tab === "bonds") setTab("atoms");
   }, [showBondsTab, tab]);
 
   const atomEmptyTitle = deferredFilterIds ? "No matching atoms" : "No atoms";
+
+  const handleDownload = () => {
+    try {
+      if (tab === "bonds") {
+        if (bondCols)
+          downloadInspectorTable({ bonds: bondCols }, bondDisplayIdx);
+      } else {
+        const frame = app?.system.frame;
+        if (!frame?.has("atoms"))
+          throw new Error("No atom table in this frame");
+        downloadInspectorTable(
+          { atoms: frame.get("atoms"), columns },
+          atomDisplayIdx,
+        );
+      }
+    } catch (error) {
+      reportStatus(
+        "Could not download table",
+        "error",
+        undefined,
+        String(error),
+      );
+    }
+  };
 
   const atomHeaderColumns: HeaderColumn[] = useMemo(
     () => [
@@ -572,6 +610,7 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
         {showBondsTab ? (
           <TabList
             aria-label="Structure data"
+            size="small"
             selectedValue={tab}
             onTabSelect={(_, { value }) => setTab(String(value))}
           >
@@ -600,6 +639,20 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
             ? `${atomDisplayCount} / ${atomCount} · Å`
             : `${bondDisplayCount} / ${bondCols?.count ?? 0}`}
         </span>
+        <Tooltip content="Download table" relationship="label">
+          <Button
+            icon={<ArrowDownloadRegular />}
+            appearance="subtle"
+            size="small"
+            disabled={
+              loading ||
+              running ||
+              !app ||
+              (tab === "atoms" ? !columns.length : !showBondsTab)
+            }
+            onClick={handleDownload}
+          />
+        </Tooltip>
       </div>
       <section
         id={`${id}atoms-panel`}
@@ -745,6 +798,11 @@ export const DataInspectorPanel: React.FC<DataInspectorPanelProps> = ({
                 </TableRow>
               </TableHeader>
 
+              {bondDisplayCount === 0 && (
+                <div className={styles.content2}>
+                  <Text weight="semibold">No matching bonds</Text>
+                </div>
+              )}
               <TableBody
                 style={{ height: bondTotalHeight, position: "relative" }}
               >

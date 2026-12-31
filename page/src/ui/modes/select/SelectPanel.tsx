@@ -429,7 +429,6 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
     [snapshot.atomIds],
   );
 
-  const hasSelection = snapshot.atomCount > 0 || snapshot.bondCount > 0;
   const canApplyExpression = expression.trim().length > 0;
   const itemIds = useMemo(
     () => selectionItems.map((i) => i.id),
@@ -555,14 +554,7 @@ export const SelectPanel: React.FC<SelectPanelProps> = ({ app }) => {
             aria-label="Selected atoms and bonds"
             className={styles.column2}
           >
-            {hasSelection ? (
-              <DataInspectorPanel
-                app={app}
-                filterAtomIds={selectedAtomIdsSet}
-              />
-            ) : (
-              <PanelEmpty>Empty region</PanelEmpty>
-            )}
+            <DataInspectorPanel app={app} filterAtomIds={selectedAtomIdsSet} />
           </section>
         ) : null}
       </div>

@@ -2,9 +2,17 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
+import { type ProjectParams, readEnum } from "../project/params";
 import { ExpressionSelector } from "../selection/expression";
 
 export type SelectModifierMode = "replace" | "add" | "remove" | "toggle";
+
+function isIdList(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.every((id) => Number.isSafeInteger(id) && id >= 0)
+  );
+}
 
 /**
  * Selection modifier that creates or updates a named selection.
@@ -12,6 +20,9 @@ export type SelectModifierMode = "replace" | "add" | "remove" | "toggle";
  * and bond IDs.
  */
 export class SelectModifier extends BaseModifier {
+  static readonly NAME = "Manual Select";
+  readonly projectType = SelectModifier.NAME;
+
   /** When false, the pipeline selection will not trigger visual highlighting. */
   public highlight = true;
 
@@ -74,6 +85,35 @@ export class SelectModifier extends BaseModifier {
   /** Display name: NATO ID (e.g. "Alpha"). */
   get name(): string {
     return this.id;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      selectionSource: Array.isArray(this._expression)
+        ? [...this._expression]
+        : this._expression,
+      bondIds: [...this.bondIds],
+      mode: this.mode,
+      highlight: this.highlight,
+    };
+  }
+
+  fromProjectParams({
+    selectionSource,
+    bondIds,
+    mode,
+    highlight,
+  }: ProjectParams): void {
+    if (isIdList(selectionSource)) this._expression = [...selectionSource];
+    else if (ExpressionSelector.isPortable(selectionSource))
+      this._expression = selectionSource;
+    if (isIdList(bondIds)) this.bondIds = [...bondIds];
+    this.mode = readEnum(
+      mode,
+      ["replace", "add", "remove", "toggle"],
+      this.mode,
+    );
+    if (typeof highlight === "boolean") this.highlight = highlight;
   }
 
   validate(input: Frame, _context: PipelineContext): ValidationResult {

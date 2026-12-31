@@ -30,7 +30,9 @@ class AtomColumns {
   ): unknown {
     if (typeof key === "symbol") return undefined;
     if (atom.attributes && Object.hasOwn(atom.attributes, key)) {
-      return atom.attributes[key];
+      // Undo can leave an undefined attribute, restoring frame lookup.
+      const value = atom.attributes[key];
+      if (value !== undefined) return value;
     }
 
     let column = this.columns.get(key);

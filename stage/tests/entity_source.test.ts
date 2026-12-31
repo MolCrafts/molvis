@@ -37,6 +37,7 @@ describe("geometry attributes", () => {
       try {
         const source = key === "position" ? new AtomSource() : new BondSource();
         source.setFrame(frame);
+        expect(source.getAttribute(0, key)).toEqual(original);
         source.setAttribute(0, "charge", 0);
         const before = source.getAttribute(0, key);
         const target = { x: 4, y: 5, z: 6 };
@@ -58,6 +59,7 @@ describe("geometry attributes", () => {
         if (key === "position") frame.get("atoms").set(key, ["A", "B"]);
         else frame.get("bonds").set(key, ["A"]);
         source.setFrame(frame);
+        expect(source.getAttribute(0, key)).toBe("A");
         source.setAttribute(0, "charge", 0);
         expect(source.getAttribute(0, key)).toBe("A");
         source.setAttribute(0, key, "C");

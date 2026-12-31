@@ -79,9 +79,13 @@ function attributeKey(
   key: string,
   source: AtomSource | BondSource,
 ): string | symbol {
-  // Without a same-named column, these edits target the live bond order.
+  // Without a same-named column, these edits target live geometry or bond order.
   if (
-    (key === "bondType" || key === "bondNumber") &&
+    (key === "position" ||
+      key === "start" ||
+      key === "end" ||
+      key === "bondType" ||
+      key === "bondNumber") &&
     !source.frameBlock?.has(key)
   )
     return key;
@@ -199,6 +203,8 @@ export class AtomSource {
    * Get a specific attribute value.
    */
   getAttribute(id: number, key: string): unknown {
+    const field = attributeKey(key, this);
+    if (field === "position") return this.getMeta(id)?.position;
     const edit = this.edits.get(id);
     if (edit) {
       if (key === "x") return edit.position.x;
@@ -206,7 +212,6 @@ export class AtomSource {
       if (key === "z") return edit.position.z;
       if (key === "element" && edit.element === "" && missingElement in edit)
         return undefined;
-      const field = attributeKey(key, this);
       if (Object.hasOwn(edit, field)) return Reflect.get(edit, field);
     }
 
@@ -346,8 +351,16 @@ export class BondSource {
   }
 
   getAttribute(id: number, key: string): unknown {
-    const edit = this.edits.get(id);
     const field = attributeKey(key, this);
+    if (
+      field === "start" ||
+      field === "end" ||
+      field === "bondType" ||
+      field === "bondNumber"
+    ) {
+      return this.getMeta(id)?.[field];
+    }
+    const edit = this.edits.get(id);
     if (edit && Object.hasOwn(edit, field)) return Reflect.get(edit, field);
 
     const block = this.frameBlock;
@@ -362,10 +375,6 @@ export class BondSource {
           ? (block.copy(key) as string[])
           : undefined;
       if (strCol) return strCol[id];
-      // These scene fields are derived from bond_type and bond_number.
-      if (key === "bondType" || key === "bondNumber") {
-        return this.getMeta(id)?.[key];
-      }
     }
     return undefined;
   }

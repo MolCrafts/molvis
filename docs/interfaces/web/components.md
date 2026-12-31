@@ -64,4 +64,32 @@ Changing `mode` or calling `element.app.setMode()` after load cannot switch to
 Select, Edit, Manipulate, or Measure. For those modes, use the default
 `engine="own"` and include them alongside `view` in `modes`.
 
+### Change a mounted viewer
+
+After `molvis:ready`, use `setAttribute` to update the current app. This
+example assumes the viewer declares `modes="view select"`.
+
+```js
+viewer.addEventListener("molvis:error", ({ detail }) => {
+  console.error(detail.attribute, detail.error.message);
+});
+viewer.setAttribute("mode", "select");
+viewer.setAttribute("representation", "flat");
+viewer.setAttribute("background", "#203040FF");
+```
+
+The same rules apply as on first load. The mode must be enabled in `modes`
+(only `view` by default and on shared viewers). Use a
+[representation preset](../../tutorial/representations.md) and a six- or
+eight-digit hex background with an optional `#`. Removing `mode` restores
+`view`, removing `representation` restores `ball-and-stick`, and clearing
+`background` reloads the viewer with its default color.
+
+If a live update fails, including a rejected preset change, the viewer
+disposes the app and emits `molvis:error`. For these updates,
+`event.detail.attribute` identifies the attribute and `event.detail.error`
+describes the failure. Correct the attribute and wait for `molvis:ready`
+before using the new app. Failures from superseded presets or previous
+mounts are ignored.
+
 Continue with [Lifecycle](lifecycle.md).

@@ -181,6 +181,23 @@ export function parseMolvisViewer(element: Element): MolvisViewerOptions {
     DEFAULT_CONTROLS,
     "controls",
   );
+  const { modes, mode, engine } = parseViewerInteraction(element);
+  return {
+    src,
+    content,
+    format,
+    controls: engine === "shared" ? [] : controls,
+    modes,
+    mode,
+    representation: parseRepresentation(element.getAttribute("representation")),
+    engine,
+    background: element.getAttribute("background")?.trim() || undefined,
+    width: element.getAttribute("width")?.trim() || "100%",
+    height: element.getAttribute("height")?.trim() || "420px",
+  };
+}
+
+function parseViewerInteraction(element: Element) {
   const modes = parseTokens(
     element.getAttribute("modes"),
     MOLVIS_VIEWER_MODES,
@@ -197,13 +214,7 @@ export function parseMolvisViewer(element: Element): MolvisViewerOptions {
     throw new Error(`Invalid mode: ${mode}.`);
   }
   if (!modes.includes(mode)) {
-    throw new Error(`Initial mode "${mode}" is not included in modes.`);
-  }
-
-  const representation = (element.getAttribute("representation")?.trim() ||
-    "ball-and-stick") as MolvisViewerRepresentation;
-  if (!MOLVIS_VIEWER_REPRESENTATIONS.includes(representation)) {
-    throw new Error(`Invalid representation: ${representation}.`);
+    throw new Error(`Mode "${mode}" is not included in modes.`);
   }
 
   const engine = (element.getAttribute("engine")?.trim() ||
@@ -224,19 +235,16 @@ export function parseMolvisViewer(element: Element): MolvisViewerOptions {
     );
   }
 
-  return {
-    src,
-    content,
-    format,
-    controls: engine === "shared" ? [] : controls,
-    modes,
-    mode,
-    representation,
-    engine,
-    background: element.getAttribute("background")?.trim() || undefined,
-    width: element.getAttribute("width")?.trim() || "100%",
-    height: element.getAttribute("height")?.trim() || "420px",
-  };
+  return { modes, mode, engine };
+}
+
+function parseRepresentation(value: string | null): MolvisViewerRepresentation {
+  const representation = (value?.trim() ||
+    "ball-and-stick") as MolvisViewerRepresentation;
+  if (!MOLVIS_VIEWER_REPRESENTATIONS.includes(representation)) {
+    throw new Error(`Invalid representation: ${representation}.`);
+  }
+  return representation;
 }
 
 /** Parse a read-only, shared-engine rendering-style gallery declaration. */
@@ -328,29 +336,43 @@ export class MolvisViewerElement extends HTMLElement {
       this.mounted?.resize();
       return;
     }
-    if (name === "mode" && this.mounted) {
-      const mode = newValue?.trim() || "view";
-      if (mode !== "view" && this.getAttribute("engine")?.trim() === "shared") {
-        return;
-      }
-      this.mounted.app.setMode(mode);
-      return;
-    }
-    if (name === "representation" && this.mounted) {
-      const representation = (newValue?.trim() ||
-        "ball-and-stick") as MolvisViewerRepresentation;
-      if (!MOLVIS_VIEWER_REPRESENTATIONS.includes(representation)) {
-        this.showError(new Error(`Invalid representation: ${representation}.`));
-        return;
-      }
-      void this.mounted.app.applyVisualPreset(representation);
-      return;
-    }
-    if (name === "background" && this.mounted && newValue) {
-      this.mounted.app.setBackgroundColor(newValue);
+    if (
+      this.mounted &&
+      (name === "mode" || name === "representation" || name === "background")
+    ) {
+      void this.applyLiveAttribute(this.mounted, name, newValue);
       return;
     }
     void this.reload();
+  }
+
+  private async applyLiveAttribute(
+    mounted: MountedMolvisViewer,
+    name: "mode" | "representation" | "background",
+    value: string | null,
+  ): Promise<void> {
+    // A later preset supersedes this one. Mode and color changes are independent.
+    const generation =
+      name === "representation" ? ++this.generation : this.generation;
+    try {
+      if (name === "mode") {
+        mounted.app.setMode(parseViewerInteraction(this).mode);
+      } else if (name === "representation") {
+        await mounted.app.applyVisualPreset(parseRepresentation(value));
+      } else {
+        const color = value?.trim();
+        if (color) mounted.app.setBackgroundColor(color);
+        else void this.reload();
+      }
+    } catch (error) {
+      if (
+        generation !== this.generation ||
+        mounted !== this.mounted ||
+        !this.isConnected
+      )
+        return;
+      this.showError(error, name);
+    }
   }
 
   async reload(): Promise<void> {
@@ -366,7 +388,7 @@ export class MolvisViewerElement extends HTMLElement {
       return;
     }
 
-    const root = document.createElement("div");
+    const root = this.ownerDocument.createElement("div");
     root.dataset.molvisViewerRoot = "";
     root.style.cssText =
       "position:relative;width:100%;height:calc(100% - 40px);overflow:hidden;";
@@ -424,7 +446,7 @@ export class MolvisViewerElement extends HTMLElement {
     this.visibilityObserver.observe(this);
   }
 
-  private showError(value: unknown): void {
+  private showError(value: unknown, attribute?: string): void {
     this.teardownMounted();
     const error = value instanceof Error ? value : new Error(String(value));
     const message = createNativeErrorBar({
@@ -436,7 +458,7 @@ export class MolvisViewerElement extends HTMLElement {
     this.dataset.state = "error";
     this.dispatchEvent(
       new CustomEvent("molvis:error", {
-        detail: { error },
+        detail: attribute ? { error, attribute } : { error },
         bubbles: true,
         composed: true,
       }),

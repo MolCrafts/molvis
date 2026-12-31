@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@rstest/core";
 import { SketchBoard } from "../../src/board/sketch_board";
 
-function drawing(disabled = false) {
-  const board = new SketchBoard({ zoomRange: [15, 60] });
+function drawing(disabled = false, zoomRange: [number, number] = [15, 60]) {
+  const board = new SketchBoard({ zoomRange });
   board.resize(400, 300);
   board.loadMoleculeData({
     atoms: [
@@ -46,6 +46,32 @@ function drawing(disabled = false) {
 }
 
 describe("SketchBoard touch navigation", () => {
+  it.each([
+    [15, 60, 1, 24],
+    [15, 60, 2, 36],
+    [40, 80, 1, 30],
+    [40, 80, 2, 36],
+    [10, 20, 1, 24],
+    [10, 20, 2, 30],
+  ] as const)("pans a fitted view without changing scale (range %i–%i, finger %i moves first)", (min, max, first, intermediate) => {
+    const { board, touch, view } = drawing(false, [min, max]);
+    board.fitToView();
+    expect(view.getScale()).toBeCloseTo(30);
+    const anchor = view.screenToDoc(150, 100);
+    touch("Down", 1, 100, 100);
+    touch("Down", 2, 200, 100);
+    // The span changes temporarily. A fitted view outside the host range
+    // can zoom toward the range while the second finger catches up.
+    touch("Move", first, first === 1 ? 120 : 220, 100);
+    expect(view.getScale()).toBeCloseTo(intermediate);
+    touch("Move", first === 1 ? 2 : 1, first === 1 ? 220 : 120, 100);
+    touch("Up", 1, 120, 100);
+    touch("Up", 2, 220, 100);
+    expect(view.getScale()).toBeCloseTo(30);
+    expect(view.docToScreen(anchor.x, anchor.y).x).toBeCloseTo(170);
+    expect(view.docToScreen(anchor.x, anchor.y).y).toBeCloseTo(100);
+  });
+
   it("keeps the drawing under the moving midpoint and respects zoom limits", () => {
     const { board, touch, captured, view } = drawing();
     const anchor = view.screenToDoc(120, 90);
@@ -95,6 +121,45 @@ describe("SketchBoard touch navigation", () => {
     expect(board.getSketchDocument()).toEqual(before);
     expect(board.getState().canUndo).toBe(false);
     expect(board.selectedAtomIndices()).toEqual([1]);
+  });
+
+  it.each([
+    "first atom",
+    "last atom",
+    "mixed selection",
+  ])("keeps the selection cleared after deleting the %s before the second touch", (target) => {
+    const { board, touch } = drawing();
+    board.setTool("select");
+    const x = target === "last atom" ? 230 : 200;
+    if (target === "mixed selection") {
+      board.loadSketchDocument({
+        ...board.getMoleculeData(),
+        annotations: [{ kind: "rectangle", x: -2, y: 0, width: 1, height: 1 }],
+      });
+      touch("Down", 3, 80, 80);
+      touch("Up", 3, 280, 220);
+      expect(board.getState()).toMatchObject({
+        selectedAtomCount: 2,
+        selectedBondCount: 1,
+        selectedAnnotationCount: 1,
+      });
+    } else {
+      board.replaceSelectedAtoms([target === "first atom" ? 0 : 1]);
+    }
+    const before = board.getSketchDocument();
+    touch("Down", 1, x, 150);
+    board.deleteSelection();
+    const deleted = board.getState();
+    expect(deleted.atomCount).toBe(target === "mixed selection" ? 0 : 1);
+    touch("Down", 2, 300, 150);
+    touch("Up", 2, 300, 150);
+    touch("Up", 1, x, 150);
+
+    // A saved index can now point to another atom or no longer exist.
+    expect(board.getState()).toEqual(deleted);
+    board.undo();
+    expect(board.getSketchDocument()).toEqual(before);
+    expect(board.getState().canUndo).toBe(false);
   });
 
   it("recovers from coincident touches in read-only preview", () => {

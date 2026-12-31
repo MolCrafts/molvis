@@ -69,6 +69,20 @@ describe("assignSecondaryStructureAuto", () => {
   // are not "unclassified noise", they are outside the window.
   const lastClassifiable = (n: number) => n - 5;
 
+  it("matches deposited ranges by atom chain even for break-like IDs", () => {
+    const rows = rowsFromCA(idealAlphaHelixCAs(2));
+    rows[0].chainId = "A__brk2";
+    rows[1].chainId = "A__brk1";
+    if (!rows[1].ca) throw new Error("Missing Cα");
+    rows[1].ca.chainId = "A__brk1";
+
+    assignSecondaryStructureAuto(rows, [
+      { chainId: "A", startResSeq: 1, endResSeq: 2, type: "helix" },
+      { chainId: "A__brk1", startResSeq: 1, endResSeq: 2, type: "sheet" },
+    ]);
+    expect(rows.map((r) => r.ss)).toEqual(["helix", "sheet"]);
+  });
+
   it("classifies an idealised α helix as helix in the interior", () => {
     const rows = rowsFromCA(idealAlphaHelixCAs(12));
     assignSecondaryStructureAuto(rows);

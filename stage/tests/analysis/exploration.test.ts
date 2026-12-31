@@ -60,6 +60,44 @@ describe("runExploration", () => {
     expect(result.embedding.axes[0]).toMatch(/^PC1/);
   });
 
+  it("measures each axis against all four uncorrelated descriptors", () => {
+    const labels = new Map([
+      ["alpha", Float64Array.of(1, -1, 0, 0, 0, 0, 0, 0)],
+      ["beta", Float64Array.of(0, 0, 2, -2, 0, 0, 0, 0)],
+      ["gamma", Float64Array.of(0, 0, 0, 0, 3, -3, 0, 0)],
+      ["delta", Float64Array.of(0, 0, 0, 0, 0, 0, 4, -4)],
+    ]);
+    const { embedding } = runExploration(labels, {
+      ...PCA_ONLY,
+      descriptorNames: [...labels.keys()],
+    });
+
+    expect(embedding.axes).toEqual(["PC1 (25.0%)", "PC2 (25.0%)"]);
+    expect(embedding.variance[0]).toBeCloseTo(1);
+    expect(embedding.variance[1]).toBeCloseTo(1);
+  });
+
+  it("accounts for all variance with two selected descriptors", () => {
+    const labels = new Map([
+      ["alpha", Float64Array.of(1, -1, 0)],
+      ["beta", Float64Array.of(1, 0, -1)],
+      ["unused", Float64Array.of(2, 2, 2)],
+    ]);
+    const { embedding } = runExploration(labels, PCA_ONLY);
+    expect(embedding.axes).toEqual(["PC1 (75.0%)", "PC2 (25.0%)"]);
+    expect(Math.abs(embedding.coords[0])).toBeCloseTo(Math.SQRT2);
+    expect(embedding.coords[1]).toBeCloseTo(0);
+  });
+
+  it("attributes all variance to PC1 for perfectly correlated descriptors", () => {
+    const labels = new Map([
+      ["alpha", Float64Array.of(1, 2, 3, 4, 5)],
+      ["beta", Float64Array.of(2, 4, 6, 8, 10)],
+    ]);
+    const { embedding } = runExploration(labels, PCA_ONLY);
+    expect(embedding.axes).toEqual(["PC1 (100.0%)", "PC2 (0.0%)"]);
+  });
+
   it("labels three blobs into three clusters with a fixed seed", () => {
     const n = 51;
     const config: ExplorationConfig = {
@@ -107,6 +145,14 @@ describe("runExploration", () => {
     labels.get("beta")?.fill(Number.NaN, 7, 8); // NaN at frame 7
     expect(() => runExploration(labels, PCA_ONLY)).toThrow(
       /non-finite value at frame 7/,
+    );
+  });
+
+  it("names a constant descriptor that cannot be standardized", () => {
+    const labels = makeBlobLabels(51);
+    labels.set("beta", new Float64Array(51).fill(0.1));
+    expect(() => runExploration(labels, PCA_ONLY)).toThrow(
+      /Descriptor "beta" is constant/,
     );
   });
 

@@ -6,6 +6,7 @@ import {
   Mol2Reader,
   readChgcar,
   readCube,
+  readXsf,
   VaspPoscarReader,
 } from "@molcrafts/molvis-core/molrs";
 import { type FrameProvider, Trajectory } from "../system/trajectory";
@@ -176,6 +177,29 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
         );
       case "cif":
         return new CifReader(content);
+      case "xsf": {
+        // MolRS accepts PRIMCOORD under arbitrary headings and supplies a
+        // unit cell when PRIMVEC is absent. Check the first non-comment line.
+        const header = /^[ \t\uFEFF]*([^#\s].*)/m
+          .exec(content)?.[1]
+          .trim()
+          .toUpperCase();
+        if (header !== "CRYSTAL" && header !== "MOLECULE") {
+          throw new Error("Expected a CRYSTAL or MOLECULE header.");
+        }
+        if (header === "CRYSTAL" && !/^[ \t]*PRIMVEC[ \t]*$/im.test(content)) {
+          throw new Error("Expected a PRIMVEC section for CRYSTAL.");
+        }
+        const frame = readXsf(content);
+        // MolRS can return an empty frame for unrecognized text.
+        if (!frame.has("atoms") || frame.get("atoms").nRows === 0) {
+          frame.free();
+          throw new Error("Expected atoms in a PRIMCOORD section.");
+        }
+        // MOLECULE has a nonperiodic unit box in MolRS, but no file cell.
+        if (!frame.box?.pbc().some(Boolean)) frame.box = undefined;
+        return new SingleFrameReader(frame);
+      }
       case "gro":
         return new GroReader(content);
       case "mol2":
@@ -225,7 +249,8 @@ function openBinaryReader(
 function evictOldest(cache: Map<number, Frame>): void {
   const oldest = cache.keys().next().value as number | undefined;
   if (oldest === undefined) return;
-  cache.get(oldest)?.free();
+  // A wide smoothing window can evict its own input. The pipeline may
+  // still hold the Frame, so release only the cache's reference here.
   cache.delete(oldest);
 }
 

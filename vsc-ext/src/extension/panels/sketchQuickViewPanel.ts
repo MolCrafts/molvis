@@ -11,7 +11,7 @@ import {
   handleDropUri,
   handleSaveFile,
   onWebviewMessage,
-  sendLoadedFile,
+  restorePanelFile,
   sendToWebview,
 } from "./messaging";
 
@@ -48,15 +48,12 @@ export async function openSketchQuickViewPanel(
 
   panel.webview.html = getSketchHtml(panel.webview, context.extensionUri);
 
-  const reloadPreview = targetUri
-    ? async () => {
-        await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-      }
-    : undefined;
+  const restore = () =>
+    restorePanelFile(panel.webview, targetUri, fileLoader, logger);
 
   panelRegistry.register(panel, {
     getHtml: () => getSketchHtml(panel.webview, context.extensionUri),
-    reload: reloadPreview,
+    reload: targetUri ? restore : undefined,
   });
 
   const baseTitle = panel.title;
@@ -66,9 +63,7 @@ export async function openSketchQuickViewPanel(
       switch (message.type) {
         case "ready":
           sendToWebview(panel.webview, createInitMessage());
-          if (targetUri) {
-            await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-          }
+          await restore();
           break;
         case "saveFile":
           await handleSaveFile(message.data, message.suggestedName, logger);

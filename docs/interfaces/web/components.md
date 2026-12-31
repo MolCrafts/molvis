@@ -10,8 +10,22 @@ Documentation pages use MolCrafts theme fences (`molvis`, `molvis-gallery`,
 `molplot`). The theme turns Markdown into Web Components; the page loads
 `@molcrafts/molvis-stage` at runtime.
 
-The `molvis` formatter validates its attributes and safely stores inline source
-inside the generated component:
+For Python-Markdown with `attr_list` and `pymdownx.superfences`, register
+`molvis.mdx.molvis_fence` for `molvis` and `molvis.mdx.molvis_gallery_fence`
+for `molvis-gallery`. Both formatters check the source and attributes when
+Markdown is converted.
+
+To load a file, set `src` and leave the fence empty. The browser resolves the
+URL relative to the published page. You can omit `format` when the filename
+identifies the format.
+
+````markdown
+```molvis {src="structures/aspirin.sdf" width="100%" height="24rem" background="#f0f4ff"}
+```
+````
+
+For inline text, omit `src` and specify `format`. Both fences require exactly
+one source. Binary trajectories (`dcd`, `trr`, `xtc`) always require `src`.
 
 ````markdown
 ```molvis {format="xyz" controls="view trajectory"}
@@ -23,9 +37,13 @@ H -0.2390  0.9266  0.0000
 ```
 ````
 
-Author-facing options include `format`, `controls`, `modes`, `mode`,
-`representation`, `background`, `width`, and `height`. View mode is always
-retained as a safe fallback.
+Set `width` and `height` to non-negative CSS lengths or percentages, such as
+`420px` or `80%`. Zero can be unitless. Both fences accept a `background` of
+six or eight hex digits with an optional `#` prefix. The last two digits
+specify opacity when present.
+
+The viewer also accepts `controls`, `modes`, `mode`, and `representation`.
+Include `view` whenever you specify `modes`.
 
 ## Representation gallery
 
@@ -56,5 +74,12 @@ HTML applications can declare the component themselves:
 Listen for `molvis:ready` before reading `element.app`; listen for
 `molvis:error` to surface fetch, format, or configuration failures. Removing the
 element aborts pending fetches and destroys its app.
+
+Use `<molvis-viewer engine="shared" src="/structures/aspirin.sdf"></molvis-viewer>`
+to share one WebGL context across previews. Omit `controls`, `modes`, and
+`mode`. Shared viewers have no panels and keep camera navigation in View.
+Changing `mode` or calling `element.app.setMode()` after load cannot switch to
+Select, Edit, Manipulate, or Measure. For those modes, use the default
+`engine="own"` and include them alongside `view` in `modes`.
 
 Continue with [Lifecycle](lifecycle.md).

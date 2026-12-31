@@ -15,6 +15,8 @@
 export type ProjectParams = Record<string, unknown>;
 
 export interface ProjectParamsCarrier {
+  /** Registry name when the displayed name depends on the instance. */
+  readonly projectType?: string;
   /** Values to persist. Must round-trip through {@link fromProjectParams}. */
   toProjectParams(): ProjectParams;
   /**

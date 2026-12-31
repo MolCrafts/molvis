@@ -68,6 +68,13 @@ Settings → Lighting & effects controls scene illumination, outlines, ambient
 occlusion and depth of field. Settings → Graphics contains anti-aliasing and
 render scale.
 
+The web app remembers changes you make in Settings to camera speeds and
+inertia, grid, graphics, lighting, effects and the frame rate display. They
+apply on your next visit in the same browser when local storage is available.
+Host settings take precedence for the fields they specify. Choose **Settings →
+Appearance → Restore viewer defaults** to reset these controls and remove
+their saved values. The theme, scene style and materials stay unchanged.
+
 The current glossy model adds a white Blinn–Phong highlight. It does not
 simulate metallic environment reflection or glass refraction. `metal-tube`
 selects a metal-aware geometry policy, not a metallic material. New material
@@ -85,6 +92,14 @@ For declarative PNG renders, `materials` is accepted globally and per panel:
 
 Each panel starts from default surface coefficients before applying its style
 and material overrides, so a previous panel's material cannot leak into it.
+
+## Protein ribbons
+
+The **Cartoon** layer leaves a gap where the backbone breaks or crosses a
+periodic boundary. **By Chain** keeps the same color on both sides, and
+**Spectrum (N→C)** runs once across the chain. An isolated residue counts
+toward the spectrum even though it draws no ribbon. Picking a ribbon on
+either side selects the residue by its original chain and residue number.
 
 ## Checkpoint
 

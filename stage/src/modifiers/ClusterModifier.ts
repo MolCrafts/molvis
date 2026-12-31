@@ -18,13 +18,17 @@ import {
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import { type ProjectParams, readEnum, readNumber } from "../project/params";
 import { logger } from "../utils/logger";
 import { cloneFrameWithAtoms } from "./structure_order_shared";
 
 export { CLUSTER_COLUMN_PREFIX, clusterColumnName };
 
+const MIN_R_MAX = 0.05;
+
 export class ClusterModifier extends BaseModifier {
   static readonly NAME = "Cluster";
+  readonly projectType = ClusterModifier.NAME;
 
   /** 1-based mask id → column `cluster_{id}`. */
   private _slot = 1;
@@ -86,7 +90,7 @@ export class ClusterModifier extends BaseModifier {
   }
 
   setRMax(v: number): void {
-    this._rMax = Math.max(0.05, v);
+    this._rMax = Math.max(MIN_R_MAX, v);
   }
 
   setMinClusterSize(_v: number): void {
@@ -99,6 +103,25 @@ export class ClusterModifier extends BaseModifier {
 
   setColorScene(on: boolean): void {
     this._colorScene = on;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      slot: this.slot,
+      mode: this.mode,
+      rMax: this.rMax,
+      colorScene: this.colorScene,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const slot = readNumber(params.slot, this.slot);
+    if (Number.isSafeInteger(slot) && slot >= 1) this.setSlot(slot);
+    this.setMode(readEnum(params.mode, ["bonds", "cutoff"], this.mode));
+    const rMax = readNumber(params.rMax, this.rMax);
+    if (rMax >= MIN_R_MAX) this.setRMax(rMax);
+    if (typeof params.colorScene === "boolean")
+      this.setColorScene(params.colorScene);
   }
 
   matches(_frame: Frame): boolean {
@@ -118,18 +141,15 @@ export class ClusterModifier extends BaseModifier {
     if (!this.enabled || !this.isApplicable(input)) return input;
 
     const n = input.has("atoms") ? input.get("atoms").nRows : 0;
-    let selectedIndices: number[] | undefined;
-    if (this.selectionScopeId) {
-      const idxs = context.currentSelection.getIndices().filter((i) => i < n);
-      if (idxs.length > 0) selectedIndices = idxs;
-    }
-
     const result = computeClusters(input, {
       mode: this._mode,
       rMax: this._mode === "cutoff" ? this._rMax : undefined,
       minClusterSize: 1,
       sortBySize: false,
-      selectedIndices,
+      selectedIndices:
+        this.selectionScopeId !== null
+          ? context.currentSelection.getIndices()
+          : undefined,
     });
 
     if (!result) {

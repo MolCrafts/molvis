@@ -202,6 +202,9 @@ export interface Modifier {
    */
   applyVisibility(app: import("../app").MolvisApp, visible: boolean): void;
 
+  /** Clear previous output when a missing selection scope skips apply(). */
+  cleanup?(app: import("../app").MolvisApp): void;
+
   /**
    * Optional teardown when the modifier is removed from the pipeline.
    * Side-effect modifiers (e.g. Camera track) stop observers here.

@@ -50,9 +50,12 @@ export class PointMarkersOverlay implements Overlay {
   private _visible = true;
   private readonly _scene: Scene;
 
-  private constructor(scene: Scene, props: PointMarkersProps) {
-    this.id = nextId();
+  private _props: PointMarkersProps;
+
+  private constructor(scene: Scene, props: PointMarkersProps, id = nextId()) {
+    this.id = id;
     this._scene = scene;
+    this._props = props;
     this.rebuild(props);
   }
 
@@ -60,7 +63,18 @@ export class PointMarkersOverlay implements Overlay {
     return new PointMarkersOverlay(scene, props);
   }
 
+  get props(): Readonly<PointMarkersProps> {
+    return this._props;
+  }
+
+  snapshotForRemoval(): () => PointMarkersOverlay {
+    const { id, _scene } = this;
+    const props = structuredClone(this._props);
+    return () => new PointMarkersOverlay(_scene, props, id);
+  }
+
   update(props: PointMarkersProps): void {
+    this._props = props;
     this.rebuild(props);
   }
 

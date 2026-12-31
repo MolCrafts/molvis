@@ -21,6 +21,12 @@ one mode active:
 The View mode is the safe fallback. Small embeds can enable only View and
 Select, preventing edit or manipulation commands from being entered at all.
 
+In Edit mode, choose a bond order from the right-click menu and drag from one
+atom to another. If the atoms are already bonded, dragging in either direction
+changes the existing bond’s order in one undoable step. Repeating the same
+order or releasing on the starting atom leaves the structure and undo history
+unchanged.
+
 ## Try a restricted viewer
 
 Click the viewer, press `2`, then click an atom. Hold Shift to extend the
@@ -37,6 +43,18 @@ H -0.629  0.629 -0.629
 H  0.629 -0.629 -0.629
 ```
 
+## Copy or download measurements
+
+In the web app, switch to **Measure** and click two atoms for a distance,
+a third for an angle, and a fourth for a dihedral. In **Measurements**, choose
+the distance and angle units, then use **Copy CSV** or **Download CSV**
+(`measurements.csv`). Both actions are disabled while the table is empty.
+
+The CSV follows the table order. Each row contains the type, a quoted list
+of atom indices in click order, the numeric value at the displayed precision,
+and its unit (Å, nm, pm, ° or rad). Export before starting a new set of
+measurements or leaving Measure mode.
+
 ## Selection is data for later operations
 
 Selection by itself does not remove or recolor atoms. It supplies a target to
@@ -44,6 +62,18 @@ commands and modifiers. For example, a later pipeline modifier can hide the
 selected atoms or assign them a fixed color. Manipulate mode can translate the
 same set as a rigid group. Python event handlers can receive the selected atom
 IDs without polling.
+
+## Download the selected rows
+
+In the application's **Select** panel, open **Atoms** or **Bonds** in the data
+inspector. A bond appears when both endpoints are selected. Click a column
+heading to sort, then choose **Download table** to save all matching rows in
+that order, including rows outside the scroll area. Numeric sorts put NaNs last
+in both directions.
+
+`atoms.csv` contains the zero-based frame row index and every displayed atom
+column at its original precision. `bonds.csv` contains `index`, `i`, `j`, and
+`order`. If no rows match, the CSV contains just the header.
 
 ## Checkpoint
 

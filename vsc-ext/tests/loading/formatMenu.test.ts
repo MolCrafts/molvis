@@ -54,6 +54,7 @@ suite("formatMenu", () => {
       "pdb",
       "xyz",
       "cif",
+      "xsf",
       "lammps",
       "lammps-dump",
       "sdf",

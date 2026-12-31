@@ -59,6 +59,11 @@ export interface AttachWebSocketBridgeOpts {
    * "connecting" to "connected".
    */
   onConnected?: () => void;
+  /**
+   * Called once if the controller connection closes after ready, with the
+   * WebSocket close code and reason. Local disconnects and disposal are silent.
+   */
+  onDisconnected?: (code: number, reason: string) => void;
 }
 
 /**
@@ -77,24 +82,36 @@ export function attachWebSocketBridge(
   const bridge = new WebSocketBridge(app);
   const forwarder = new EventForwarder(bridge, app);
   let cancelled = false;
+  const stop = () => {
+    cancelled = true;
+    forwarder.stop();
+    bridge.disconnect();
+  };
+  const session = new Session("session", opts.wsUrl, stop);
+  const dispose = () => {
+    if (cancelled) return;
+    // Only remove our own row. A replacement may already be connected.
+    if (app.modifierPipeline.session() === session) {
+      app.modifierPipeline.removeEntry(session.id);
+    } else {
+      stop();
+    }
+  };
 
   bridge
-    .connect(opts.wsUrl, opts.token ?? "", opts.session ?? "default")
+    .connect(
+      opts.wsUrl,
+      opts.token ?? "",
+      opts.session ?? "default",
+      (code, reason) => {
+        dispose();
+        opts.onDisconnected?.(code, reason);
+      },
+    )
     .then(() => {
-      if (cancelled) {
-        bridge.disconnect();
-        return;
-      }
+      if (cancelled) return;
       forwarder.start();
-      // The connection becomes a visible, operable row. Everything the
-      // operator can act on lives in one list; a live resource does not
-      // belong in a settings dialog.
-      app.modifierPipeline.setSession(
-        new Session("session", opts.wsUrl, () => {
-          forwarder.stop();
-          bridge.disconnect();
-        }),
-      );
+      app.modifierPipeline.setSession(session);
       opts.onConnected?.();
       // Ask the controller for whatever it last pushed — the reply
       // arrives as a ``scene.apply_state`` RPC which the router turns
@@ -102,6 +119,7 @@ export function attachWebSocketBridge(
       bridge.sendEvent("event.request_state_sync", {});
     })
     .catch((err) => {
+      if (cancelled) return;
       if (opts.onError) {
         opts.onError(err);
       } else {
@@ -109,16 +127,5 @@ export function attachWebSocketBridge(
       }
     });
 
-  return () => {
-    cancelled = true;
-    // Removing the row disconnects, so route the teardown through it and let
-    // the two paths converge instead of each closing the socket its own way.
-    const session = app.modifierPipeline.session();
-    if (session) {
-      app.modifierPipeline.removeEntry(session.id);
-      return;
-    }
-    forwarder.stop();
-    bridge.disconnect();
-  };
+  return dispose;
 }

@@ -36,6 +36,16 @@ describe("inferFormatFromFilename", () => {
     expect(inferFormatFromFilename("complex.mmcif")).toBe("cif");
   });
 
+  it("offers XSF as a single-frame text structure", () => {
+    expect(inferFormatFromFilename("crystal.XSF")).toBe("xsf");
+    expect(getAllAcceptExtensions().split(",")).toContain(".xsf");
+    expect(describeFormat("xsf")).toMatchObject({
+      payload: "text",
+      ingest: "structure",
+      streaming: "eager-only",
+    });
+  });
+
   it("detects LAMMPS data files across common extensions", () => {
     expect(inferFormatFromFilename("system.lammps")).toBe("lammps");
     expect(inferFormatFromFilename("system.lmp")).toBe("lammps");

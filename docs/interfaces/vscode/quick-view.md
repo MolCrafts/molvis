@@ -8,8 +8,13 @@ normal editor tabs, dirty state, and Save behavior.
 
 Right-click a supported file in Explorer and choose **Open With… → Quick
 look**. Text structures include PDB, XYZ, CIF, LAMMPS data/dump, SDF/MOL, Cube,
-CHGCAR, GRO, MOL2, and POSCAR variants. DCD, TRR, and XTC open as Quick look
-panels (no editor-picker bar).
+CHGCAR, GRO, MOL2, XSF, and POSCAR variants. DCD, TRR, XTC, and STL files open in
+the binary Quick look editor by default.
+
+Both editors start with the canvas alone. Choose **Show controls** to reveal
+the full interface in that tab without reloading the file or changing other
+tabs. To start new tabs with controls visible, set `molvis.defaultViewer` to
+`page`. The default is `quickLook`.
 
 Choose **Configure default editor for…** if a format should normally open in
 MolVis instead of the text editor.

@@ -113,13 +113,17 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
     }
   }
 
+  // A literal mmCIF chain may already be named e.g. "A__brk1".
+  const sourceIds = new Set(rows.map((row) => row.chainId));
   let prevOrigChain: string | null = null;
-  let breaksInChain = 0;
+  let pieceId = "";
+  let pieceNumber = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const origChain = r.chainId;
     if (i === 0 || origChain !== prevOrigChain) {
-      breaksInChain = 0;
+      pieceNumber = 0;
+      pieceId = origChain;
     } else {
       const k = (i - 1) * 3;
       const rawDx = bBuf[k] - aBuf[k];
@@ -144,11 +148,14 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
         }
       }
 
-      if (isBreak) breaksInChain++;
+      if (isBreak) {
+        do {
+          pieceNumber++;
+          pieceId = `${origChain}__brk${pieceNumber}`;
+        } while (sourceIds.has(pieceId));
+      }
     }
-    if (breaksInChain > 0) {
-      r.chainId = `${origChain}__brk${breaksInChain}`;
-    }
+    r.chainId = pieceId;
     prevOrigChain = origChain;
   }
 }

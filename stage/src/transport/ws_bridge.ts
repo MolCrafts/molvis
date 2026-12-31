@@ -144,7 +144,6 @@ export class WebSocketBridge {
   private pendingWs: WebSocket | null = null;
   private router: RPCRouter;
   private cleanupBeforeUnload: (() => void) | null = null;
-  private ready = false;
   /**
    * Inbound messages run one at a time, in arrival order, so a reply always
    * reflects every command the controller sent before it (a snapshot taken
@@ -168,7 +167,9 @@ export class WebSocketBridge {
     url: string,
     token: string,
     session: string,
+    onDisconnected: (code: number, reason: string) => void = () => {},
   ): Promise<BridgeConnectResult> {
+    this.disconnect();
     return new Promise<BridgeConnectResult>((resolve, reject) => {
       let settled = false;
       const settle = (fn: () => void) => {
@@ -185,7 +186,11 @@ export class WebSocketBridge {
       this.pendingWs = ws;
 
       const preReadyHandler = (event: MessageEvent) => {
-        if (typeof event.data !== "string") {
+        if (
+          this.pendingWs !== ws ||
+          settled ||
+          typeof event.data !== "string"
+        ) {
           return;
         }
         let msg: Record<string, unknown>;
@@ -201,18 +206,20 @@ export class WebSocketBridge {
           });
           this.ws = ws;
           this.pendingWs = null;
-          this.ready = true;
           settle(() => resolve({ session }));
         }
       };
       ws.addEventListener("message", preReadyHandler);
 
       ws.addEventListener("close", (event) => {
-        if (this.pendingWs === ws) this.pendingWs = null;
-        if (this.ws === ws) this.ws = null;
-        this.ready = false;
-        this.cleanupBeforeUnload?.();
-        this.cleanupBeforeUnload = null;
+        const connected = this.ws === ws;
+        if (connected || this.pendingWs === ws) {
+          this.clearSocket();
+        }
+        if (connected) {
+          onDisconnected(event.code, event.reason);
+          return;
+        }
         settle(() =>
           reject(
             new Error(
@@ -229,7 +236,9 @@ export class WebSocketBridge {
       });
 
       ws.addEventListener("open", () => {
+        if (this.pendingWs !== ws || settled) return;
         const onBeforeUnload = () => {
+          this.clearSocket();
           ws.close(1000, "tab_closed");
         };
         window.addEventListener("beforeunload", onBeforeUnload);
@@ -242,28 +251,22 @@ export class WebSocketBridge {
     });
   }
 
-  disconnect(): void {
+  private clearSocket(): void {
     this.cleanupBeforeUnload?.();
     this.cleanupBeforeUnload = null;
+    this.pendingWs = null;
+    this.ws = null;
+  }
 
-    // Close any in-flight pre-ready socket too — otherwise React
-    // StrictMode (or a re-rendered cell) can leak a dangling WebSocket
-    // that races the new bridge into the server's "session already bound"
-    // path, surfacing as a BrokenPipe during handshake.
-    if (this.pendingWs && this.pendingWs !== this.ws) {
-      try {
-        this.pendingWs.close(1000, "client_disconnect");
-      } catch {
-        /* socket already closed */
-      }
-      this.pendingWs = null;
+  disconnect(): void {
+    // Revoke ownership before close, even if the socket fires synchronously.
+    const socket = this.ws ?? this.pendingWs;
+    this.clearSocket();
+    try {
+      socket?.close(1000, "client_disconnect");
+    } catch {
+      /* socket already closed */
     }
-
-    if (this.ws) {
-      this.ws.close(1000, "client_disconnect");
-      this.ws = null;
-    }
-    this.ready = false;
   }
 
   /**
@@ -273,7 +276,7 @@ export class WebSocketBridge {
    * Silently no-ops if the socket is not ready.
    */
   sendEvent(method: string, params: Record<string, unknown>): void {
-    if (!this.ws || !this.ready || this.ws.readyState !== WebSocket.OPEN) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return;
     }
     this.ws.send(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@rstest/core";
 import {
   compareCellValues,
+  downloadInspectorTable,
   filterIndices,
   INSPECTOR_ROW_HEIGHT_COARSE,
   INSPECTOR_ROW_HEIGHT_FINE,
@@ -65,6 +66,18 @@ describe("compareCellValues", () => {
     expect(compareCellValues("1", "2", -1)).toBeGreaterThan(0);
   });
 
+  it("sorts finite keys across NaNs and keeps NaNs last in both directions", () => {
+    const keys = Float64Array.of(3, NaN, -1, 3, NaN, 2);
+    const sort = (dir: 1 | -1) =>
+      sortIndices(
+        null,
+        keys.length,
+        (a, b) => compareCellValues(keys[a], keys[b], dir) || a - b,
+      );
+    expect(Array.from(sort(1))).toEqual([2, 5, 0, 3, 1, 4]);
+    expect(Array.from(sort(-1))).toEqual([0, 3, 5, 2, 1, 4]);
+  });
+
   it("missing cells sort last in both directions", () => {
     expect(compareCellValues(undefined, "1", 1)).toBeGreaterThan(0);
     expect(compareCellValues(undefined, "1", -1)).toBeGreaterThan(0);
@@ -97,5 +110,76 @@ describe("sortIndices", () => {
     const sorted = sortIndices(base, 3, (a, b) => keys[a] - keys[b]);
     expect(Array.from(sorted)).toEqual([2, 0]);
     expect(Array.from(base)).toEqual([0, 2]);
+  });
+});
+
+describe("downloadInspectorTable", () => {
+  const columns = [
+    { name: "element", dtype: "string" },
+    { name: "x", dtype: "f64" },
+    { name: "id", dtype: "u64" },
+    { name: 'label, "Å"', dtype: "string" },
+  ];
+  const atoms = {
+    nRows: 3,
+    copy(name: string) {
+      switch (name) {
+        case "element":
+          return ["O", "C", "H"];
+        case "x":
+          return Float64Array.of(1.2345678901234567, 0, -1.2e-10);
+        case "id":
+          return BigUint64Array.of(9007199254740993n, 2n, 3n);
+        default:
+          return ["one, two", "omitted", 'a"b\r\nc'];
+      }
+    },
+  };
+  const bonds = {
+    count: 3,
+    i: Uint32Array.of(0, 1, 1),
+    j: Uint32Array.of(1, 2, 0),
+    order: Uint32Array.of(1, 1, 2),
+  };
+
+  it("exports filtered and sorted atom indices with raw values and escaped fields", async () => {
+    const kept = filterIndices(atoms.nRows, (i) => i !== 1);
+    const indices = sortIndices(kept, atoms.nRows, (a, b) => b - a);
+    const files: File[] = [];
+    downloadInspectorTable({ atoms, columns }, indices, (blob, name) =>
+      files.push(new File([blob], name, { type: blob.type })),
+    );
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toBe("atoms.csv");
+    expect(files[0].type).toContain("text/csv");
+    expect(await files[0].text()).toBe(
+      'index,element,x,id,"label, ""Å"""\r\n' +
+        '2,H,-1.2e-10,3,"a""b\r\nc"\r\n' +
+        '0,O,1.2345678901234567,9007199254740993,"one, two"',
+    );
+  });
+
+  it("uses bond display order and defaults absent orders to one", async () => {
+    const files: File[] = [];
+    const save = (blob: Blob, name: string) =>
+      files.push(new File([blob], name));
+    downloadInspectorTable({ bonds }, Uint32Array.of(2, 0), save);
+    downloadInspectorTable({ bonds: { ...bonds, order: null } }, null, save);
+    expect(files[0].name).toBe("bonds.csv");
+    expect(await files[0].text()).toBe("index,i,j,order\r\n2,1,0,2\r\n0,0,1,1");
+    expect(await files[1].text()).toBe(
+      "index,i,j,order\r\n0,0,1,1\r\n1,1,2,1\r\n2,1,0,1",
+    );
+  });
+
+  it("exports only headers for filters that keep no rows", async () => {
+    const empty = filterIndices(3, () => false);
+    const files: Blob[] = [];
+    downloadInspectorTable({ atoms, columns }, empty, (file) =>
+      files.push(file),
+    );
+    downloadInspectorTable({ bonds }, empty, (file) => files.push(file));
+    expect(await files[0].text()).toBe('index,element,x,id,"label, ""Å"""');
+    expect(await files[1].text()).toBe("index,i,j,order");
   });
 });

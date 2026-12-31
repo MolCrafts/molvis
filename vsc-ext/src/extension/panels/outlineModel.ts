@@ -40,8 +40,13 @@ export class OutlineModel {
   /** Capture the webview while the panel is live, including for disposal. */
   attach(panel: OutlinePanel): (payload: StructureOutlinePayload) => void {
     const { webview } = panel;
+    let wasActive = panel.active;
     const focus = panel.onDidChangeViewState(() => {
-      if (!panel.active || this.current?.source === webview) return;
+      // VS Code also fires this event when editor columns are renumbered.
+      const { active } = panel;
+      const gainedFocus = active && !wasActive;
+      wasActive = active;
+      if (!gainedFocus || this.current?.source === webview) return;
       const outline = this.outlines.find((entry) => entry.source === webview);
       if (outline) this.replace(webview, outline);
     });

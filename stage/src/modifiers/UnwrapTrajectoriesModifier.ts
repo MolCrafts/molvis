@@ -78,9 +78,9 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
       coords.z,
       coords.n,
       frameIndex,
-      this._state,
+      context.isReference ? null : this._state,
     );
-    this._state = stepped.state;
+    if (!context.isReference) this._state = stepped.state;
     return frameWithCoords(input, stepped.x, stepped.y, stepped.z);
   }
 }

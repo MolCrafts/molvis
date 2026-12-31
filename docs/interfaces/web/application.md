@@ -73,6 +73,17 @@ any earlier loads. The first file in an empty scene starts it. Subsequent files
 add to the scene. **Cancel** in the unsaved edits dialog skips only the named
 file. If a file fails, the app continues and lists failed files on the canvas.
 
+## Run a command in the web app
+
+Open **Search** or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS).
+Type a command name, then click it or press **Enter**. Selecting an enabled
+command closes the palette immediately. Disabled commands leave it open.
+
+If **Save scene**, **Undo**, **Redo**, or a plugin command fails, the viewer
+shows one dismissible alert with the command name and error details, even
+if the command finishes after the palette closes. Plugin authors should
+return the command’s promise so MolVis can report asynchronous failures.
+
 ## Respond to state
 
 ```typescript
@@ -84,5 +95,18 @@ const removeModeListener = app.events.on("mode-change", (mode) => {
 Keep ownership clear: the code that mounts the app should also call
 `removeModeListener()`, remove its other event listeners, and call
 `app.destroy()`.
+
+## Clear stored data in the MolVis app
+
+Open the command palette with **Ctrl+Shift+P** or **⌘+Shift+P**.
+**Clear cache** removes cached files and caches declared by active plugins.
+**Reset MolVis…** lets you choose groups before restarting the viewer. Select
+**Appearance & settings** to remove the saved theme, viewer settings and panel
+layout. Plugin installation records are a separate choice.
+
+An **unreadable** group can still be cleared. Both commands try every selected
+group and report any failures. If reset fails, the viewer stays open and only
+the failed groups remain checked for retry. Canceling leaves already cleared
+data erased.
 
 Continue with [Web Components](components.md) for declarative embeds.

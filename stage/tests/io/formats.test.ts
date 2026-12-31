@@ -16,6 +16,19 @@ import {
 } from "../../src/io/formats";
 
 describe("inferFormatFromFilename", () => {
+  it("resolves one gzip suffix using the inner filename", () => {
+    expect(inferFormatFromFilename("protein.pdb.gz")).toBe("pdb");
+    expect(inferFormatFromFilename("  /data/water.XYZ.GZ  ")).toBe("xyz");
+    expect(inferFormatFromFilename("run.dump.gz")).toBe("lammps-dump");
+    expect(inferFormatFromFilename("run.lammpstrj.gz")).toBe("lammps-dump");
+    expect(inferFormatFromFilename("run.dcd.gz")).toBe("dcd");
+    expect(inferFormatFromFilename("POSCAR.gz")).toBe("poscar");
+    expect(inferFormatFromFilename("bonds.dump.local.gz")).toBe("lammps-dump");
+    expect(inferFormatFromFilename(".gz")).toBeNull();
+    expect(inferFormatFromFilename("unknown.gz")).toBeNull();
+    expect(inferFormatFromFilename("water.xyz.gz.gz")).toBeNull();
+  });
+
   it("detects PDB files across common extensions", () => {
     expect(inferFormatFromFilename("protein.pdb")).toBe("pdb");
     expect(inferFormatFromFilename("MOLECULE.PDB")).toBe("pdb");
@@ -130,6 +143,10 @@ describe("format registry flags", () => {
 });
 
 describe("getAllAcceptExtensions", () => {
+  it("offers gzip files even when the inner name has no extension", () => {
+    expect(getAllAcceptExtensions().split(",")).toContain(".gz");
+  });
+
   it("emits a dotted comma-separated list of every registered extension", () => {
     const result = getAllAcceptExtensions();
     const parts = result.split(",");

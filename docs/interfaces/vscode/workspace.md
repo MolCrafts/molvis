@@ -7,8 +7,8 @@ Stage and Sketch are peer editor tabs. The Activity Bar never hosts a canvas.
 - **Page** — the same viewer as Quick look with its interface showing
   (`MolVis: Open Page`), same shell as the web app
 - **Files** — workspace molecular files plus recent paths
-- **Stage** outline — chain / residue / atom tree of the open Stage
-- **Sketch** outline — atoms and bonds of the open Sketch
+- **Stage** outline — chains, residues, and atoms in Stage or Quick look
+- **Sketch** outline — atoms and bonds in Sketch or Quick look (Sketch)
 
 Opening a molecular file in the text editor or reading it in the background
 leaves open Stage and Sketch tabs unchanged. To add a source to Stage or
@@ -17,13 +17,37 @@ replace the current Sketch drawing, use **Open Stage**, **Open Sketch**, or
 
 ## Files
 
-The Activity Bar **Files** view scans the workspace for molecular formats and
-keeps a Recent section. Click a coordinate/trajectory file to open Stage; click
+The Activity Bar **Files** view lists molecular files as you expand workspace
+folders and keeps a Recent section. Each folder shows its subfolders followed
+by up to 2,000 molecular files in name order. If more files match, the last
+row tells you how many are hidden. A `.mrec` store counts as one file. The
+view refreshes when you create or delete a store.
+
+Click a coordinate/trajectory file to open Stage; click
 a `.mol` / `.sdf` file to open Sketch. The view title bar has **Open
 Structure…** (picker, routed by format) and **Refresh**. Right-click a row for
 Quick look.
 
+The workspace tree applies each directory's `.gitignore` in order. Only a
+`#` in the first column starts a comment. For example, `\#a.xyz` hides
+`#a.xyz`, and `keep\*.xyz` hides the literal filename `keep*.xyz` while
+leaving `keep1.xyz` visible. A reversed range such as `[z-a]` skips only
+that rule.
+
 Empty workspace: **Open Structure…** from the welcome.
+
+## Open Structure
+
+Run **MolVis: Open Structure…** from the Command Palette or the **Files** view.
+On Windows and Linux, choose **Open File** for a file (including a packed
+`.mrec.zip` store) or **Open .mrec Folder** for a directory store. On macOS,
+one dialog accepts both. For a directory store, select the `.mrec` folder
+itself. If you choose another folder, MolVis names it in a warning and opens
+nothing.
+
+The **All** filter includes STL meshes and LAMMPS `.dump.local` overlays.
+VS Code matches the final `.local` extension, so you may see other
+`.local` files too.
 
 ## Open Stage
 
@@ -35,6 +59,13 @@ Empty workspace: **Open Structure…** from the welcome.
 The Stage tab owns the 3D canvas. Its outline appears in the Activity Bar
 after a frame loads.
 
+From the Command Palette, **MolVis: Open Stage** and **MolVis: Open Page**
+load the active text or custom editor only if MolVis recognizes its file.
+With a file like `README.md` active, either command opens an empty tab or
+reveals the existing one without asking for a format or changing **Recent**.
+A file selected explicitly in Explorer or **Files** takes precedence and can
+still prompt for a format.
+
 ## Open Sketch
 
 - Click a `.mol` / `.sdf` file in **Files**
@@ -44,10 +75,25 @@ after a frame loads.
 The Sketch tab owns the 2D canvas. Its outline appears in the Activity Bar
 after a molecule loads.
 
+**Files** and **Quick look (Sketch)** preview the first V2000 connection
+table in a MOL or SDF file. At 16 MiB, Stage starts streaming these files.
+Sketch reads only the first 16 MiB of a local file. For larger files, the
+first table must fit in that preview, including its `M  END` line.
+
+If a virtual file provider requires a whole-file read, Sketch accepts files
+smaller than 512 MiB. For larger collections, open a local copy or extract
+the first molecule into a separate MOL file.
+
 ## Outlines
 
-After a tab loads a molecule, the matching outline lists hierarchy (Stage) or
-atoms/bonds (Sketch). Click a node to select those atoms on that tab.
+Each outline follows the tab that most recently loaded or updated a molecule
+or received focus. For example, if you open **Quick look (Sketch)** beside
+**Sketch**, click a bond in the outline to select its atoms in the preview.
+Focus the Sketch tab to see and select from its own outline again.
+
+Closing a tab or clearing its molecule removes only its outline. If that
+outline was showing, the most recent remaining one takes its place. The
+outline disappears when no matching tab has a molecule.
 
 ## Related commands
 
@@ -55,7 +101,7 @@ atoms/bonds (Sketch). Click a node to select those atoms on that tab.
 |---------|------|
 | Quick look | 3D peek beside the source file |
 | Quick look (Sketch) | 2D peek beside a MOL/SDF file |
-| Open Structure… | Pick a file; Stage or Sketch by format |
+| Open Structure… | Open a file by format or a `.mrec` folder in Stage |
 | Reload View | Rebuild the active Stage or Sketch tab |
 
 In a split editor, **Save** and **Reload View** affect only the active MolVis

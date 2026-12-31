@@ -19,6 +19,7 @@ declare global {
       createWritable(): Promise<{
         write(data: Blob): Promise<void>;
         close(): Promise<void>;
+        abort?(): Promise<void>;
       }>;
     }>;
   }
@@ -56,7 +57,16 @@ export async function saveBlob(
   if (typeof picker === "function") {
     const handle = await picker({ suggestedName, types: options.types });
     const writable = await handle.createWritable();
-    await writable.write(blob);
+    try {
+      await writable.write(blob);
+    } catch (error) {
+      try {
+        await writable.abort?.();
+      } catch {
+        // Cleanup must preserve the original write error.
+      }
+      throw error;
+    }
     await writable.close();
     return;
   }

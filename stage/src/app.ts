@@ -24,7 +24,9 @@ import {
   type CommandRegistry,
   commands,
   registerDefaultCommands,
+  SelectAtomByIdCommand,
 } from "./commands";
+import { deleteSelectedCommand } from "./commands/delete_selected";
 import { CommandManager } from "./commands/manager";
 import { SetMaterialCommand } from "./commands/material";
 import { SetVisualStyleCommand } from "./commands/representation";
@@ -49,6 +51,7 @@ import {
   type DataSourceOptions,
   MemoryDataSource,
 } from "./pipeline/data_source";
+import { DrawBondModifier } from "./pipeline/draw_bond";
 import { primaryDataSource } from "./pipeline/empty_scene";
 import type { PipelineEntry } from "./pipeline/entry";
 import { type Modifier, ModifierCapability } from "./pipeline/modifier";
@@ -59,7 +62,10 @@ import type { FrameChangeKind, PipelineContext } from "./pipeline/types";
 import { SelectionMask } from "./pipeline/types";
 import { defaultSaveFile } from "./save_file";
 import { SceneSession } from "./scene_session";
-import { materializeFrameFromScene } from "./scene_sync";
+import {
+  type MaterializedSceneFrame,
+  materializeFrameFromScene,
+} from "./scene_sync";
 import {
   captureStructuralSelectionSnapshot,
   reconcileSelectionAfterStructuralUpdate,
@@ -571,7 +577,37 @@ export class MolvisApp implements App {
    * so hover / pick keep resolving atom info, auto-attaches Draw modifiers
    * when structure appears for the first time, and rebuilds the GPU scene.
    */
-  public async commitScene(): Promise<void> {
+  public async commitScene(
+    options:
+      | boolean
+      | { preserveLiveSelection?: boolean; selectAtomIds?: number[] } = {},
+  ): Promise<void> {
+    const pendingPick = options === true;
+    const { selectAtomIds, preserveLiveSelection } =
+      typeof options === "boolean" ? {} : options;
+    if (selectAtomIds) {
+      SelectAtomByIdCommand.validate(this._world.sceneIndex, selectAtomIds);
+    }
+    const built = this.materializeSceneCommit(pendingPick, !!selectAtomIds);
+    if (!built) {
+      if (selectAtomIds) this.execute("select_atoms", { ids: selectAtomIds });
+      return;
+    }
+    await this.installSceneFrame(built.frame, {
+      pendingPick,
+      preserveLiveSelection,
+      selectAtomIds: selectAtomIds?.map((id) => {
+        const row = built.atomIdToFrameIndex.get(id);
+        if (row === undefined) throw new RangeError(`Missing scene atom ${id}`);
+        return row;
+      }),
+    });
+  }
+
+  private materializeSceneCommit(
+    pendingPick: boolean,
+    replacingSelection = false,
+  ): MaterializedSceneFrame | undefined {
     // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
     // frame's box); the committed frame inherits it from `sourceFrame`.
     const sourceFrame = this._system.frame;
@@ -579,26 +615,99 @@ export class MolvisApp implements App {
     const built = materializeFrameFromScene(this._world.sceneIndex, {
       sourceFrame,
     });
-    const saved = built.frame;
+    const { atomIdToFrameIndex, bondIdToFrameIndex } = built;
 
     // Remap live canvas selection through dense re-index before dropping
-    // the edit pool — sparse edit ids become 0..N-1 rows.
+    // the edit pool. Keep the original array when no ids moved or vanished.
+    const remap = (
+      ids: readonly number[],
+      rows: ReadonlyMap<number, number>,
+    ) =>
+      ids.every((id) => rows.get(id) === id)
+        ? ids
+        : ids.map((id) => rows.get(id)).filter((row) => row !== undefined);
     const sm = this._world.selectionManager;
     const prevAtoms = [...sm.getSelectedAtomIds()];
     const prevBonds = [...sm.getSelectedBondIds()];
-    if (prevAtoms.length > 0 || prevBonds.length > 0) {
-      const nextAtoms = prevAtoms
-        .map((id) => built.atomIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      const nextBonds = prevBonds
-        .map((id) => built.bondIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      sm.apply({ type: "replace", atoms: nextAtoms, bonds: nextBonds });
+    const atoms = remap(prevAtoms, atomIdToFrameIndex);
+    const bonds = remap(prevBonds, bondIdToFrameIndex);
+    if (!replacingSelection && (atoms !== prevAtoms || bonds !== prevBonds)) {
+      sm.apply({ type: "replace", atoms, bonds });
     }
 
-    this._system.updateCurrentFrame(saved);
-    commitSceneBox(this);
+    // The live highlight includes implicit bonds and the result of the
+    // operation. An ordinary save must remap the producer's own operands.
+    if (!pendingPick) {
+      const active = this._modifierPipeline
+        .modifiers()
+        .find((m) => m.id === this._activeSelectionId);
+      if (
+        active instanceof SelectModifier &&
+        Array.isArray(active.selectionSource)
+      ) {
+        const source = remap(active.selectionSource, atomIdToFrameIndex);
+        const explicit = remap(active.selectedBondIds, bondIdToFrameIndex);
+        if (
+          source !== active.selectionSource ||
+          explicit !== active.selectedBondIds
+        ) {
+          active.setManualSelection(source, explicit, active.mode);
+        }
+      }
+    }
 
+    commitSceneBox(this);
+    return built;
+  }
+
+  /** Install a scene commit or the frame retained by its undo history. */
+  private async installSceneFrame(
+    saved: Frame,
+    {
+      pendingPick,
+      preserveLiveSelection,
+      selectAtomIds,
+      restoreEdits,
+    }: {
+      pendingPick?: boolean;
+      preserveLiveSelection?: boolean;
+      selectAtomIds?: number[];
+      restoreEdits?: () => void;
+    },
+  ): Promise<void> {
+    const active = this._modifierPipeline
+      .modifiers()
+      .find((m) => m.id === this._activeSelectionId);
+    // A canvas write replaces a manual region. Ordinary saves must retain
+    // its operation and explicit bonds, even when more bonds are highlighted.
+    const manual = active instanceof SelectModifier && active.isManual;
+    if (pendingPick && manual) {
+      const sm = this._world.selectionManager;
+      active.setManualSelection(
+        [...sm.getSelectedAtomIds()],
+        [...sm.getSelectedBondIds()],
+      );
+    }
+    const needsRebuild = this.installSceneFrameToHead(saved);
+    // Publish the replacement only after the scene uses dense IDs.
+    if (selectAtomIds) this.execute("select_atoms", { ids: selectAtomIds });
+    if (needsRebuild) {
+      await this.applyPipeline({
+        changeKind: "full",
+        preserveLiveSelection:
+          preserveLiveSelection || !!selectAtomIds || pendingPick || manual,
+        restoreEdits,
+      });
+    } else if (restoreEdits) {
+      this._world.sceneIndex.topology.clear();
+      restoreEdits();
+      this.artist.applySceneIndexToMeshes();
+    }
+  }
+
+  /** Install HEAD synchronously so a pending pick can be stored before redraw. */
+  private installSceneFrameToHead(saved: Frame): boolean {
+    this._system.updateCurrentFrame(saved);
     let primary = primaryDataSource(this._modifierPipeline);
     // Sketch/edit on an empty pipeline: install a memory primary so commit
     // has a composition head (user-facing name stays "Memory Source").
@@ -646,10 +755,9 @@ export class MolvisApp implements App {
         // A cell drawn or placed into a scene that had none.
         attachSimulationCell(this._modifierPipeline, saved, primary);
       }
-      // Rebuild GPU from HEAD so impostor pick IDs + frameOffset match the
-      // committed frame.
-      await this.applyPipeline({ changeKind: "full" });
+      return true;
     }
+    return false;
   }
 
   /**
@@ -1014,7 +1122,7 @@ export class MolvisApp implements App {
 
     const mask = this._lastSelectionSet.get(id);
     const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
-    sm.setHighlightColor(mod?.highlightColor ?? null);
+    const color = mod?.highlightColor ?? null;
 
     const explicitBonds =
       mod instanceof SelectModifier ? [...mod.selectedBondIds] : [];
@@ -1022,6 +1130,7 @@ export class MolvisApp implements App {
     if (mod instanceof SelectModifier && !mask && mod.isManual) {
       const src = mod.selectionSource;
       if (Array.isArray(src)) {
+        sm.setHighlightColor(color);
         sm.apply({ type: "replace", atoms: src, bonds: explicitBonds });
         return;
       }
@@ -1031,6 +1140,24 @@ export class MolvisApp implements App {
     // Highlight bonds whose both endpoints are selected so an atom selection
     // carries its backbone/connectivity, not only manual bond picks.
     const bonds = mergeBonds(explicitBonds, this.bondsWithinMask(mask, frame));
+    // Rebuilding unchanged manual highlights must not publish a new revision.
+    if (
+      frame &&
+      mod instanceof SelectModifier &&
+      mod.isManual &&
+      !sm.hasExpressionSelectionContext()
+    ) {
+      const live = sm.getState();
+      if (
+        live.highlightColor === color &&
+        live.atoms.size === atoms.length &&
+        live.bonds.size === bonds.length &&
+        atoms.every((id) => live.atoms.has(id)) &&
+        bonds.every((id) => live.bonds.has(id))
+      )
+        return;
+    }
+    sm.setHighlightColor(color);
     sm.apply({ type: "replace", atoms, bonds });
   }
 
@@ -1091,22 +1218,33 @@ export class MolvisApp implements App {
    * Write the current live SelectionManager set into the active manual
    * SelectModifier so the list / selectionSet / highlight stay one truth.
    *
-   * Always patches `_lastSelectionSet` immediately (UI list). Full pipeline
-   * recompute only when a consumer is bound to this region (Hide/Color/…);
-   * otherwise skip the expensive rebuild and just re-apply highlight.
+   * Rebuild only for committed edits or consumers bound to this region.
    */
-  async writeLiveSelectionToActive(): Promise<void> {
-    const run = this._writeLiveInFlight.then(() =>
-      this.writeLiveSelectionToActiveBody(),
-    );
+  async writeLiveSelectionToActive({
+    preserveLiveSelection = false,
+  }: {
+    preserveLiveSelection?: boolean;
+  } = {}): Promise<void> {
+    const run = this._writeLiveInFlight.then(async () => {
+      // A full rebuild projects the active region back onto the canvas.
+      // Store the remapped selection (even an empty one) before that happens.
+      const built = this._world.sceneIndex.hasUnsavedChanges
+        ? this.materializeSceneCommit(true)
+        : undefined;
+      const needsRebuild = built && this.installSceneFrameToHead(built.frame);
+      const id = this.updateActiveManualSelection();
+      if (needsRebuild || (id && this.consumersOfSelection(id).length > 0)) {
+        await this.applyPipeline({
+          changeKind: "full",
+          preserveLiveSelection: preserveLiveSelection || !!built,
+        });
+      }
+    });
     this._writeLiveInFlight = run.catch(() => undefined);
     return run;
   }
 
-  private async writeLiveSelectionToActiveBody(): Promise<void> {
-    if (this._world.sceneIndex.hasUnsavedChanges) {
-      await this.commitScene();
-    }
+  private updateActiveManualSelection(): string | undefined {
     const id = this.ensureEditableActiveSelection();
     const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
     if (!(mod instanceof SelectModifier) || !mod.isManual) {
@@ -1134,14 +1272,41 @@ export class MolvisApp implements App {
     this._lastSelectionSet.set(id, SelectionMask.fromIndices(nrows, atoms));
     // Always notify — same active id still means content changed.
     this.events.emit("active-selection-change", { id });
+    return id;
+  }
 
-    // Only re-run the pipeline when a consumer (Hide/Color/…) depends on this
-    // region. Canvas pick already updated SelectionManager + highlighter —
-    // do not invalidateAndRebuild here (discards originals while cyan is still
-    // on the GPU and locks the tint in).
-    if (this.consumersOfSelection(id).length > 0) {
-      await this.applyPipeline({ changeKind: "full" });
+  /** Delete the live canvas selection as a single pending scene edit. */
+  async deleteSelected(): Promise<void> {
+    // A preceding pick may still be committing and remapping sparse ids.
+    await this._writeLiveInFlight;
+    const { selectionManager } = this._world;
+    const selection = selectionManager.getState();
+    if (!selection.atoms.size && !selection.bonds.size) return;
+    const command = deleteSelectedCommand(
+      this,
+      selection,
+      (frame, restoreEdits) =>
+        this.installSceneFrame(frame, { pendingPick: true, restoreEdits }),
+    );
+
+    // Restore untinted buffers before the delete commands snapshot them.
+    // A pipeline rebuild here would replace the edit pool with HEAD.
+    selectionManager.clearSelection();
+    const id = this._activeSelectionId;
+    if (id) {
+      const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+      if (mod instanceof SelectModifier && mod.isManual) {
+        mod.setManualSelection([]);
+        const mask = this._lastSelectionSet.get(id);
+        if (mask) this._lastSelectionSet.set(id, SelectionMask.none(mask.size));
+        this.events.emit("active-selection-change", { id });
+      } else {
+        // Canvas edits preserve expression and derived producers.
+        this.createManualSelection();
+      }
     }
+    if (!command) return;
+    await this.commandManager.execute(command);
   }
 
   /** Empty the active region's content; keep the list row + active id. */
@@ -1613,9 +1778,12 @@ export class MolvisApp implements App {
   }
 
   public async applyPipeline(options?: {
+    /** Exact-ID writes keep their atom and bond sets through a rebuild. */
+    preserveLiveSelection?: boolean;
     fullRebuild?: boolean;
     changeKind?: FrameChangeKind;
     composed?: Frame;
+    restoreEdits?: () => void;
   }): Promise<Frame | null> {
     const changeKind: FrameChangeKind =
       MolvisApp.resolvePipelineChangeKind(options);
@@ -1659,6 +1827,17 @@ export class MolvisApp implements App {
     // composer: slice mask upload, dirty bookkeeping, and the public
     // frame-rendered event.
     const renderTarget = computed;
+    // Disabling Bonds hides the mesh but the scene still owns its edges.
+    // Keep the layer in sync with the new rows for edits and re-enabling.
+    if (changeKind === "full") {
+      const layer = this._modifierPipeline
+        .modifiers()
+        .find((m): m is DrawBondModifier => m instanceof DrawBondModifier);
+      if (layer && !layer.enabled && layer.matches(computed)) {
+        await this.artist.drawBonds(computed, { radii: layer.radius });
+      }
+      options?.restoreEdits?.();
+    }
     this.artist.applySceneIndexToMeshes();
 
     // Reflect each Draws-modifier's enable state on its render layer
@@ -1673,7 +1852,12 @@ export class MolvisApp implements App {
     // there is no edit overlay — otherwise hasUnsavedChanges would lie and
     // get_selected / confirm would treat canvas as clean HEAD.
     const meta = this._world.sceneIndex.metaRegistry;
-    if (meta.atoms.edits.size === 0 && meta.bonds.edits.size === 0) {
+    if (
+      meta.atoms.edits.size === 0 &&
+      meta.bonds.edits.size === 0 &&
+      meta.atoms.deleted.size === 0 &&
+      meta.bonds.deleted.size === 0
+    ) {
       this._world.sceneIndex.markAllSaved();
     }
     this.events.emit("frame-rendered", {
@@ -1686,7 +1870,7 @@ export class MolvisApp implements App {
     // into SM (expression re-eval may have changed the mask), then rebuild
     // the highlight overlay from those clean buffers.
     if (changeKind === "full") {
-      if (this._activeSelectionId) {
+      if (this._activeSelectionId && !options?.preserveLiveSelection) {
         this.syncHighlightFromActive(computed);
       }
       this._world.highlighter.invalidateAndRebuild();

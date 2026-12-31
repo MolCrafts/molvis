@@ -1,11 +1,13 @@
 import {
   type Block,
   CifReader,
-  type Frame,
+  Frame,
   GroReader,
   Mol2Reader,
   readChgcar,
   readCube,
+  readInpcrd,
+  readPrmtop,
   readXsf,
   VaspPoscarReader,
 } from "@molcrafts/molvis-core/molrs";
@@ -19,7 +21,7 @@ import {
 } from "../transport/trajectory_worker/streams";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
-import { normalizeFrameBox } from "./box_presence";
+import { hasPresentBox, normalizeFrameBox } from "./box_presence";
 import {
   DUMP_LOCAL_BONDS_LABEL,
   describeFormat,
@@ -30,6 +32,7 @@ import {
 } from "./formats";
 import { toIoError } from "./load_error";
 import { normalizeAtomCoords, normalizeAtomElements } from "./normalize_coords";
+import { MrecFrameCache } from "./zarr";
 
 export {
   canStream,
@@ -164,6 +167,110 @@ function callReader<T>(format: FileFormat, op: string, fn: () => T): T {
   }
 }
 
+function validatePrmtop(frame: Frame, content: string): void {
+  // Sections cut off at a record boundary can still parse. Compare the
+  // decoded data with the counts and flags MolRS retained from POINTERS.
+  for (const key of ["atoms", "bonds", "angles", "dihedrals"]) {
+    const expected = frame.getMeta(`n_${key}`);
+    const rows = frame.has(key) ? frame.get(key).nRows : 0;
+    if (typeof expected === "bigint" && rows < expected) {
+      throw new Error(
+        `Truncated topology: expected ${expected} ${key}, got ${rows}.`,
+      );
+    }
+  }
+  const residues = frame.getMeta("NRES");
+  if (typeof residues === "bigint" && residues > 0n) {
+    // With one residue, MolRS returns all-zero IDs even if the sole
+    // pointer is absent. Require the explicit first atom (one-based).
+    const firstResiduePointer =
+      /^[ \t]*%FLAG[ \t]+RESIDUE_POINTER\s+(?:%(?:FORMAT|COMMENT)[^\n]*\n\s*)*\+?0*1(?:\s|$)/m;
+    if (residues === 1n && !firstResiduePointer.test(content)) {
+      throw new Error("Truncated topology: missing first residue pointer.");
+    }
+    const atoms = frame.get("atoms");
+    // MolRS expands residue pointers to zero-based IDs in atom order.
+    if (
+      !atoms.has("res_name") ||
+      !atoms.has("res_id") ||
+      (atoms.view("res_id") as BigUint64Array).at(-1) !== residues - 1n
+    ) {
+      throw new Error(`Truncated topology: expected ${residues} residues.`);
+    }
+  }
+  const periodic = frame.getMeta("IFBOX");
+  if (
+    typeof periodic === "bigint" &&
+    periodic > 0n &&
+    !hasPresentBox(frame.box)
+  ) {
+    throw new Error("Truncated topology: missing periodic box.");
+  }
+}
+
+function readAmberRestart(content: string): Frame {
+  if (content.includes("\0")) {
+    throw new Error(
+      "Expected an ASCII restart. Binary NetCDF restarts are unsupported.",
+    );
+  }
+
+  // MolRS uses the time field as a velocity flag. AMBER permits either
+  // independently. Each coordinate or velocity record holds two atoms,
+  // and an optional cell occupies one final record.
+  const [title, header] = content.split("\n", 2);
+  if (!header) return readInpcrd(content);
+  const [count, time] = header.trim().split(/\s+/);
+  const atomCount = Number(count);
+  if (
+    !Number.isSafeInteger(atomCount) ||
+    atomCount < 1 ||
+    (time && !Number.isFinite(Number(time)))
+  ) {
+    return readInpcrd(content);
+  }
+  const coordinateRows = Math.ceil(atomCount / 2);
+  const text = content.trimEnd();
+  const extraRows = (text.match(/\n/g)?.length ?? 0) - 1 - coordinateRows;
+  const body = content.slice(title.length + header.length + 2);
+
+  if (time && extraRows === 1) {
+    const last = text.slice(text.lastIndexOf("\n") + 1);
+    // Velocities require one triple per atom. Allow packed F12.7 fields
+    // as well as whitespace-separated values. MolRS validates cell size.
+    const packed = last.length % 12 === 0 ? last.length / 12 : 0;
+    const fields = Math.max(packed, last.trim().split(/\s+/).length);
+    if (coordinateRows > 1 || fields !== 3 * atomCount) {
+      const frame = readInpcrd(`${title}\n${count}\n${body}`);
+      frame.setMeta("time", Number(time));
+      return frame;
+    }
+  }
+  if (
+    !time &&
+    (extraRows === coordinateRows + 1 ||
+      (coordinateRows > 1 && extraRows === coordinateRows))
+  ) {
+    // Give the native decoder its velocity hint, but don't expose a
+    // synthetic timestamp on the returned frame.
+    const decoded = readInpcrd(`${title}\n${count} 0.0\n${body}`);
+    try {
+      const frame = new Frame();
+      frame.set("atoms", decoded.get("atoms"));
+      frame.box = decoded.box;
+      for (const key of decoded.metaKeys()) {
+        if (key === "time") continue;
+        const value = decoded.getMeta(key);
+        if (value !== undefined) frame.setMeta(key, value);
+      }
+      return frame;
+    } finally {
+      decoded.free();
+    }
+  }
+  return readInpcrd(content);
+}
+
 function openTextReader(content: string, format: FileFormat): MultiFrameReader {
   return callReader(format, "open", () => {
     switch (format) {
@@ -206,6 +313,24 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
         return new Mol2Reader(content);
       case "poscar":
         return new VaspPoscarReader(content);
+      case "prmtop": {
+        const frame = readPrmtop(content);
+        try {
+          validatePrmtop(frame, content);
+        } catch (error) {
+          frame.free();
+          throw error;
+        }
+        return new SingleFrameReader(frame);
+      }
+      case "inpcrd": {
+        const frame = readAmberRestart(content);
+        // MolRS generates ATM1, ATM2, … for this coordinate-only format.
+        // A later single-frame source would overwrite the prmtop names.
+        const atoms = frame.get("atoms");
+        if (atoms.has("name")) atoms.renameColumn("name", "inpcrd_name");
+        return new SingleFrameReader(frame);
+      }
       case "cube":
         return new SingleFrameReader(readCube(content));
       case "chgcar":
@@ -244,14 +369,6 @@ function openBinaryReader(
         );
     }
   });
-}
-
-function evictOldest(cache: Map<number, Frame>): void {
-  const oldest = cache.keys().next().value as number | undefined;
-  if (oldest === undefined) return;
-  // Smoothing and export can evict a Frame still held by the scene.
-  // Release only the cache reference.
-  cache.delete(oldest);
 }
 
 /**
@@ -310,7 +427,10 @@ function numericColumnCount(block: Block): number {
   return n;
 }
 
-function resolveFormat(filename: string, format?: FileFormat): FileFormat {
+export function resolveFormat(
+  filename: string,
+  format?: FileFormat,
+): FileFormat {
   const resolved = format ?? inferFormatFromFilename(filename);
   if (!resolved) {
     throw new Error(
@@ -365,9 +485,15 @@ function buildLazyTrajectory(
     );
   }
 
-  const cache = new Map<number, Frame>();
+  // Smoothing and export can evict a displayed frame. Drop only the cache
+  // reference while the pipeline or SceneIndex may still own the Frame.
+  const cache = new MrecFrameCache(FRAME_CACHE_SIZE);
+  let disposed = false;
   const provider: FrameProvider = {
     length: frameCount,
+    assertReadable() {
+      if (disposed) throw new Error(`${label}: trajectory reader is disposed`);
+    },
     get(index: number): Frame {
       if (index < 0 || index >= frameCount) {
         throw new Error(
@@ -425,7 +551,6 @@ function buildLazyTrajectory(
         }
       }
 
-      if (cache.size >= FRAME_CACHE_SIZE) evictOldest(cache);
       cache.set(index, frame);
       return frame;
     },
@@ -447,18 +572,12 @@ function buildLazyTrajectory(
   }
 
   const trajectory = Trajectory.fromProvider(provider);
-  // Teardown-only free. `evictOldest` above refuses to free a mid-life frame
-  // (it races `_lastRenderedFrame` / SceneIndex); this closure frees the whole
-  // cache and must run only AFTER the scene has been swapped off these frames.
-  // `installPrimaryTrajectory` (io/index.ts) defers the outgoing file's cleanup
-  // until `replaceScene` has moved `_lastRenderedFrame` onto the incoming
-  // trajectory, so no render can deref a freed handle here. See
-  // `.agents/skills/molvis-data-flow/references/molrs-handles.md`.
+  // installPrimaryTrajectory waits for replaceScene to move the canvas off
+  // these frames before releasing the outgoing reader and its remaining cache.
   const dispose = () => {
-    for (const frame of cache.values()) {
-      frame.free();
-    }
-    cache.clear();
+    if (disposed) return;
+    disposed = true;
+    for (const frame of cache.drain()) frame.free();
     reader.free();
   };
 

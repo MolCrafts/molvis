@@ -40,10 +40,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import mmap
+import os
 import sys
 import webbrowser
 from collections.abc import Callable, Sequence
+from functools import wraps
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, TextIO
 
 import molpy as mp
@@ -72,14 +77,37 @@ _READERS: dict[str, Callable[[Path], Frame]] = {
     ".gro": mp.io.read_gro,
     ".mol2": mp.io.read_mol2,
     ".xsf": mp.io.read_xsf,
+    ".cif": mp.io.read_cif,
+    ".mmcif": mp.io.read_cif,
+    ".sdf": mp.io.read_sdf,
+    ".mol": mp.io.read_sdf,
+    ".poscar": mp.io.read_poscar,
+    ".contcar": mp.io.read_poscar,
+    ".vasp": mp.io.read_poscar,
+    ".cube": mp.io.read_cube,
+    ".cub": mp.io.read_cube,
+    ".chgcar": mp.io.read_chgcar,
 }
+
+_VASP_NAMES = ("POSCAR", "CONTCAR", "CHGCAR")
 
 # LAMMPS data carries no atom_style on disk, so it is dispatched separately
 # with the caller-supplied ``--atom-style``.
 _LAMMPS_DATA_EXT = frozenset({".data", ".lmp", ".lammps", ".lammpsdata"})
+_STRUCTURE_EXTENSIONS = " ".join(sorted({*_READERS, *_LAMMPS_DATA_EXT}))
+_VASP_HELP = f"Also accepts {' '.join(_VASP_NAMES)} and their _suffix variants."
 
 # Trajectory formats → an iterable molrs lazy reader.
+_BINARY_TRAJECTORIES = {
+    ".dcd": mp.io.dcd.DcdReader,
+    ".trr": mp.io.trr.TrrReader,
+    ".xtc": mp.io.xtc.XtcReader,
+}
+_MISSING_ELEMENTS = (
+    "trajectory lacks element information. Use molvis stage to view its coordinates"
+)
 _TRAJECTORY_READERS: dict[str, Callable[[Path], object]] = {
+    **_BINARY_TRAJECTORIES,
     ".lammpstrj": mp.io.lammps.LammpsDumpReader,
     ".dump": mp.io.lammps.LammpsDumpReader,
     ".xyz": mp.io.xyz.XyzReader,
@@ -108,6 +136,7 @@ _TRAJECTORY_STREAM_THRESHOLD = 64
 def _supported_extensions() -> str:
     """Space-joined list of every extension ``open`` understands."""
     exts = {*_READERS, *_LAMMPS_DATA_EXT, *_TRAJECTORY_READERS, *_MREC_SUFFIXES}
+    exts.add(".stl")
     return " ".join(sorted(exts))
 
 
@@ -116,9 +145,35 @@ def _is_mrec_store(path: Path) -> bool:
     return path.name.lower().endswith(_MREC_DIR_SUFFIX)
 
 
+def _file_errors(load: Callable[..., Any]) -> Callable[..., Any]:
+    """Give every CLI reader failure a filename and a single diagnostic line."""
+
+    @wraps(load)
+    def checked(path: Path, *args: Any, **kwargs: Any) -> Any:
+        try:
+            if path.stat().st_size == 0:
+                raise ValueError("empty file")
+            return load(path, *args, **kwargs)
+        except Exception as exc:
+            detail = " ".join(str(exc).splitlines())
+            raise ValueError(f"failed to read {path.name}: {detail}") from exc
+
+    return checked
+
+
+def _vasp_extension(path: Path) -> str:
+    name = path.name.partition("_")[0]
+    return "." + name.lower() if name in _VASP_NAMES else ""
+
+
+@_file_errors
 def _load_single_frame(path: Path, atom_style: str) -> Frame:
     """Read ``path`` as a single static frame."""
     ext = path.suffix.lower()
+    if not ext:
+        ext = _vasp_extension(path)
+    if ext in _BINARY_TRAJECTORIES:
+        raise ValueError(_MISSING_ELEMENTS)
     if ext in _LAMMPS_DATA_EXT:
         return mp.io.read_lammps_data(path, atom_style)
     reader = _READERS.get(ext)
@@ -130,6 +185,34 @@ def _load_single_frame(path: Path, atom_style: str) -> Frame:
     return reader(path)
 
 
+def _check_trr_tail(path: Path) -> None:
+    """Reject a partial next header that TrrReader treats as clean EOF."""
+    with (
+        path.open("rb") as source,
+        mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data,
+    ):
+        if len(data) % 4:
+            raise ValueError("truncated TRR: incomplete XDR word")
+        # Every TRR header starts with the same 24-byte magic/version field,
+        # then 13 XDR integers and two reals (up to 8 bytes each).
+        prefix = data[:24]
+        max_header_size = len(prefix) + 13 * 4 + 2 * 8
+        for length in range(4, max_header_size, 4):
+            if not data[-length:].startswith(prefix[:length]):
+                continue
+            # A coordinate can end in the magic word too. Only reject if
+            # molpy can still decode the preceding frame without this suffix.
+            start = data.rfind(prefix, 0, -length)
+            if start < 0:
+                continue
+            try:
+                mp.io.read_trr(data[start:-length])
+            except (OSError, ValueError):
+                continue
+            raise ValueError("truncated TRR: incomplete frame header")
+
+
+@_file_errors
 def _load_trajectory(path: Path) -> list[Frame]:
     """Read ``path`` as a multi-frame trajectory."""
     ext = path.suffix.lower()
@@ -141,6 +224,23 @@ def _load_trajectory(path: Path) -> list[Frame]:
             f"trajectory formats: {supported}"
         )
     reader = reader_factory(path)
+    count = len(reader)
+    if count == 0:
+        raise ValueError("no complete trajectory frames")
+    if ext == ".dcd":
+        # MolRS indexes only complete frames. Check the DCD header's NSET
+        # against that index so a torn last frame isn't silently discarded.
+        with path.open("rb") as source:
+            header = source.read(12)
+        # The first record marker is the 84-byte control block length.
+        byteorder = "little" if int.from_bytes(header[:4], "little") == 84 else "big"
+        declared = int.from_bytes(header[8:12], byteorder, signed=True)
+        if declared > count:
+            raise ValueError(
+                f"truncated DCD: expected {declared} frames, found {count}"
+            )
+    if ext == ".trr":
+        _check_trr_tail(path)
     return list(reader)
 
 
@@ -210,19 +310,66 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _render_error(exc: Exception) -> str:
+    """Transport futures can raise a timeout or disconnect without a message."""
+    if message := str(exc).strip():
+        return message
+    if isinstance(exc, TimeoutError):
+        return "Timed out waiting for the viewer"
+    if isinstance(exc, ConnectionError):
+        return "Viewer connection failed"
+    return type(exc).__name__
+
+
 def _write_png(path: str, data: bytes) -> None:
     """Write snapshot bytes to a file, or to stdout when *path* is ``-``."""
     if path == "-":
         sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
         return
-    Path(path).expanduser().write_bytes(data)
+    target = Path(path).expanduser()
+    # Publish only a complete image, even when replacing an earlier snapshot.
+    try:
+        # Check each parent before resolving "..", including paths stored in
+        # output symlinks. Only the final PNG itself may be missing.
+        seen: set[Path] = set()
+        while True:
+            target.parent.stat()
+            target = target.parent.resolve(strict=True) / target.name
+            if not target.is_symlink():
+                break
+            if target in seen:
+                raise OSError("Too many levels of symbolic links")
+            seen.add(target)
+            target = target.parent / target.readlink()
+        mode = None
+        if target.exists():
+            if not target.is_file():
+                # Never replace a pipe or device with a regular file.
+                target.write_bytes(data)
+                return
+            # A rename alone would bypass the file's write permissions.
+            if not os.access(target, os.W_OK):
+                raise PermissionError("Permission denied")
+            mode = target.stat().st_mode & 0o777
+        with TemporaryDirectory(dir=target.parent) as directory:
+            pending = Path(directory) / target.name
+            pending.write_bytes(data)
+            if mode is not None:
+                pending.chmod(mode)
+            pending.replace(target)
+    except OSError as exc:
+        raise OSError(f"cannot write {target}: {exc.strerror or exc}") from exc
 
 
 def _cmd_follow(args: argparse.Namespace, path: Path) -> int:
     """``molvis stage <dump> --follow``: draw a running simulation's frames as
     they are written, until the page closes or ``Ctrl+C``."""
     if args.output is not None or getattr(args, "preview", False):
-        print("molvis: --follow keeps a live page; it does not go with --output or --preview")
+        print(
+            "molvis: --follow keeps a live page; it does not go with --output or --preview",
+            file=sys.stderr,
+        )
         return 1
     if args.interval <= 0:
         print(f"molvis: --interval must be positive, got {args.interval:g}")
@@ -288,12 +435,15 @@ def _cmd_open(args: argparse.Namespace) -> int:
         in (
             ".lammpstrj",
             ".dump",
+            *_BINARY_TRAJECTORIES,
         )
     )
     steps: list[int] | None = None
     overlay: object | None = None
     try:
         if is_stl:
+            if path.stat().st_size == 0:
+                raise ValueError(f"{path.name}: empty file")
             payload = None
         elif is_mrec:
             payload, steps, overlay = _load_mrec_trajectory(path, args.every)
@@ -324,10 +474,10 @@ def _cmd_open(args: argparse.Namespace) -> int:
     )
     scene = mv.Molvis(name=args.name, transport=transport, gui=output is None)
 
-    def send() -> None:
+    def send() -> str:
         if is_stl:
             scene.add_mesh(path)
-            print(f"molvis: loaded mesh from {path.name}", file=log)
+            message = f"molvis: loaded mesh from {path.name}"
         elif is_trajectory:
             if len(payload) > _TRAJECTORY_STREAM_THRESHOLD:
                 # One set_trajectory message would carry every frame's buffers at
@@ -342,38 +492,50 @@ def _cmd_open(args: argparse.Namespace) -> int:
                 scene.add_data_source(overlay, filename=f"{path.name} (frame)")
             if steps is not None:
                 scene.set_frame_labels({"step": steps})
-            print(f"molvis: loaded {len(payload)} frame(s) from {path.name}", file=log)
+            message = f"molvis: loaded {len(payload)} frame(s) from {path.name}"
         else:
             # A file is viewed, not edited: one frame on the trajectory path keeps
             # the box and topology the file states, exactly as opening it on the
             # page does. ``draw_frame`` places atoms into the edit working tree.
             scene.set_trajectory([payload], wait=True)
-            print(f"molvis: opened {path.name}", file=log)
+            message = f"molvis: opened {path.name}"
         scene.set_style(style=args.style)
         if preview:
             # A structure file is often far from the origin; frame it so the
             # page does not open on an empty view.
             scene.fit()
+        return message
 
     if preview:
-        return _serve_preview(scene, transport, send, path.name, log)
-
-    # Live: say where the page is, try to open it, and send nothing until it
-    # attaches — a frame sent first would give up after a few seconds.
-    if output is None:
-        _attend(scene, no_browser=args.no_browser)
-    send()
+        return _serve_preview(
+            scene, transport, lambda: print(send(), file=log), path.name, log
+        )
 
     if output is not None:
+        # The controller logs rejected RPCs before raising. Avoid a second
+        # diagnostic from logging's fallback stderr handler in the CLI.
+        logger = logging.getLogger("molvis")
+        quiet = logging.NullHandler()
+        logger.addHandler(quiet)
         try:
+            message = send()
             # Frame the whole structure: a one-shot image has no user to
             # zoom out when the default view clips it.
             scene.fit()
             _write_png(output, scene.snapshot(timeout=_SNAPSHOT_TIMEOUT_S))
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"molvis: {_render_error(exc)}", file=sys.stderr)
+            return 1
         finally:
+            logger.removeHandler(quiet)
             scene.close()
+        print(message, file=log)
         return 0
 
+    # Live: say where the page is, try to open it, and send nothing until it
+    # attaches — a frame sent first would give up after a few seconds.
+    _attend(scene, no_browser=args.no_browser)
+    print(send(), file=log)
     print("molvis: viewer is live — press Ctrl+C to close", file=log)
     scene.wait()
     return 0
@@ -427,7 +589,7 @@ def _serve_preview(
                 send()
             except Exception as exc:  # noqa: BLE001 — the page went away mid-send; the next one is sent again
                 print(
-                    f"molvis: could not send {label} to the page: {exc}",
+                    f"molvis: could not send {label} to the page: {_render_error(exc)}",
                     file=log,
                     flush=True,
                 )
@@ -469,6 +631,21 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
     """Handle ``molvis sketch <file | SMILES>``."""
     source: str = args.molecule
     path = Path(source).expanduser()
+    # Reject unsupported or empty files before waiting for a browser.
+    try:
+        if path.is_file():
+            ext = path.suffix.lower() or _vasp_extension(path)
+            if ext in _BINARY_TRAJECTORIES:
+                raise ValueError(_MISSING_ELEMENTS)
+            if ext not in _READERS and ext not in _LAMMPS_DATA_EXT:
+                raise ValueError(
+                    f"unsupported file type. Supported: {_STRUCTURE_EXTENSIONS}"
+                )
+            if path.stat().st_size == 0:
+                raise ValueError("empty file")
+    except (OSError, ValueError) as exc:
+        print(f"molvis: {path.name}: {exc}", file=sys.stderr)
+        return 1
     output: str | None = args.output
     preview: bool = getattr(args, "preview", False)
     if preview:
@@ -478,7 +655,15 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        frame = _load_single_frame(path, args.atom_style) if path.is_file() else None
+        try:
+            frame = (
+                _load_single_frame(path, args.atom_style) if path.is_file() else None
+            )
+        except Exception as exc:  # noqa: BLE001 — molpy readers raise format-specific errors
+            print(
+                f"molvis: cannot sketch {source}: {_render_error(exc)}", file=sys.stderr
+            )
+            return 1
         transport = mv.WebSocketTransport(
             dist=resolve_sketch_dist(),
             open_browser=False,
@@ -521,12 +706,13 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
             if target.suffix.lower() == ".svg":
                 board.export_svg(target, width=args.width, height=args.height)
             else:
-                board.export_png(target, width=args.width, height=args.height)
+                png = board.export_png(width=args.width, height=args.height)
+                _write_png(output, png)
             print(f"molvis: wrote {target}", flush=True)
             board.close()
             return 0
     except Exception as exc:  # noqa: BLE001 — a reader, parser or page failure, reported plainly
-        print(f"molvis: cannot sketch {source}: {exc}", file=sys.stderr)
+        print(f"molvis: cannot sketch {source}: {_render_error(exc)}", file=sys.stderr)
         board.close()
         return 1
     print(f"molvis: sketched {label} — press Ctrl+C to close", flush=True)
@@ -558,15 +744,23 @@ def _print_cell(reply: dict[str, object]) -> int:
     return 0 if reply.get("success") else 1
 
 
-def _kernel_call(payload: dict[str, object]) -> int:
+def _kernel_call(payload: dict[str, object], *, timeout: float | None = None) -> int:
     """Send *payload* to the running kernel. Exit 2 when no kernel is listening."""
-    from molvis.kernel_pipe import KernelClient, KernelUnavailable
+    from molvis.kernel_pipe import KernelClient, KernelError, KernelUnavailable
 
     try:
-        reply = KernelClient().call(payload)
+        client = KernelClient()
+        reply = (
+            client.call(payload)
+            if timeout is None
+            else client.call(payload, timeout=timeout)
+        )
     except KernelUnavailable as exc:
         print(f"molvis: {exc}", file=sys.stderr)
         return 2
+    except KernelError as exc:
+        print(f"molvis: {exc}", file=sys.stderr)
+        return 1
     if payload.get("op") == "sessions":
         import json
 
@@ -590,30 +784,46 @@ def _kernel_call(payload: dict[str, object]) -> int:
 
 def _cmd_serve(_args: argparse.Namespace) -> int:
     """Run an IPython shell and accept ``exec`` / ``sessions`` / ``close``."""
-    from molvis.kernel_pipe import KernelPipe, kernel_file
+    from molvis.kernel_pipe import KernelError, KernelPipe, kernel_file
 
     pipe = KernelPipe()
     path = kernel_file()
-    print(f"molvis: kernel {path}", flush=True)
-    print(
-        "molvis: send a cell with `molvis exec`. Ctrl+C stops the kernel.", flush=True
-    )
+
+    def ready() -> None:
+        print(f"molvis: kernel {path}", flush=True)
+        print(
+            "molvis: send a cell with `molvis exec`. Ctrl+C stops the kernel.",
+            flush=True,
+        )
+
     try:
-        pipe.serve(path)
+        pipe.serve(path, on_ready=ready)
+    except (KernelError, OSError) as exc:
+        print(f"molvis: {exc}", file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         pipe.stop()
     return 0
 
 
+def _exec_timeout(value: str) -> float:
+    from threading import TIMEOUT_MAX
+
+    seconds = float(value)
+    if not 0 <= seconds <= TIMEOUT_MAX:
+        raise argparse.ArgumentTypeError("expected a non-negative timeout in seconds")
+    return seconds
+
+
 def _cmd_exec(args: argparse.Namespace) -> int:
     """Run one cell in the kernel started by ``molvis serve``."""
     code = sys.stdin.read() if args.code == "-" else args.code
-    return _kernel_call({"op": "exec", "code": code})
+    return _kernel_call({"op": "exec", "code": code}, timeout=args.timeout)
 
 
 def _cmd_sessions(_args: argparse.Namespace) -> int:
     """Print both viewer registries from the kernel."""
-    return _kernel_call({"op": "sessions"})
+    return _kernel_call({"op": "sessions"}, timeout=2.0)
 
 
 def _cmd_close(args: argparse.Namespace) -> int:
@@ -745,6 +955,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "without opening a tab; no display is needed. Reads the "
             "file with molpy and pushes it through the stage (draw_frame, "
             "set_trajectory, or add_mesh). "
+            f"{_VASP_HELP} DCD, TRR and XTC open as trajectories without -t. "
             f"Supported: {_supported_extensions()}"
         ),
     )
@@ -762,6 +973,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "board in the browser and block until the tab closes or Ctrl+C. "
             "With --output, render in headless Chromium, write one PNG or SVG "
             "and exit. In Python the same board is mv.Sketch."
+            f" {_VASP_HELP} Supported: {_STRUCTURE_EXTENSIONS}"
         ),
     )
     sketch_p.add_argument(
@@ -812,6 +1024,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "with same_scale, the magnification. Prints a JSON report. The spec "
             "format is documented in molvis.render. Needs the "
             "molcrafts-molvis[headless] extra."
+            f" {_VASP_HELP} Panel structures: {_STRUCTURE_EXTENSIONS}"
         ),
     )
     render_p.add_argument("spec", type=Path, metavar="SPEC", help="the JSON spec")
@@ -829,6 +1042,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Open a structure or trajectory in the 3D stage. "
             "`open` is an alias of `molvis stage` and still works. "
+            f"{_VASP_HELP} "
             f"Supported: {_supported_extensions()}"
         ),
     )
@@ -864,6 +1078,13 @@ def _build_parser() -> argparse.ArgumentParser:
     exec_p.add_argument(
         "code",
         help="Python source for one cell, or '-' to read the cell from stdin",
+    )
+    exec_p.add_argument(
+        "--timeout",
+        type=_exec_timeout,
+        metavar="SECONDS",
+        help="wait for the reply (default: 300 seconds, 0 waits indefinitely). "
+        "Timing out leaves the cell running.",
     )
     exec_p.set_defaults(func=_cmd_exec)
 

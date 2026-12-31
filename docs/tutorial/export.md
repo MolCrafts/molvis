@@ -17,6 +17,21 @@ A screenshot changes when you orbit. An XYZ export does not. Hiding atoms with a
 pipeline modifier can affect both because those atoms are no longer in the
 rendered/output working frame.
 
+## Export a 3D model
+
+In TypeScript, import `exportFrameToGLB` from
+`@molcrafts/molvis-stage/export-gltf`. Call
+`await exportFrameToGLB(frame, engine, { styleManager: app.styleManager })`
+to get a binary glTF model with the current radii, visibility, colours and
+single or multiple bond strokes. Bonds use the theme colour or take each
+half's colour from its endpoint. Per-atom colour overrides take precedence.
+
+Periodic bonds use the minimum image unless the bond specifies a lattice
+image. A crossing bond appears at both ends, each joined to the corresponding
+image across the boundary. Atom positions stay as given in the frame. The
+model contains spheres and cylinders and omits screen labels and lighting
+effects.
+
 ## A reproducible export checklist
 
 Before exporting, record or verify:
@@ -37,7 +52,21 @@ Before exporting, record or verify:
 - Use [VS Code](../interfaces/vscode/index.md) when editing and saving a workspace
   file is the center of the workflow.
 
+## Browser saves
+
+When you save a structure or Sketch image with the browser’s file picker,
+cancelling the picker stops the export. If writing fails, MolVis tries to
+abort the write without committing partial data and reports the original
+write error even if cleanup fails. Browsers without a picker start a normal
+download using the suggested filename.
+
 ## Export a Sketch figure
+
+To orient a structure before export, use **Select** to drag a box around
+the atoms or select bonds. In **More sketch commands**, choose **Rotate
+selection…** to enter a clockwise angle in degrees, or flip the group
+horizontally or vertically. Flips swap up and down wedges within the group
+to preserve the drawn stereochemistry. Each transform takes one undo step.
 
 Use the molecular tools in the left rail to draw the structure, and the
 figure tools for labels, colored panels and repeat brackets. Drag a shape

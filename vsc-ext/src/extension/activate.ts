@@ -1,3 +1,7 @@
+import {
+  STREAMING_FILE_THRESHOLD_BYTES,
+  TRAJECTORY_WHOLE_FILE_CAP_BYTES,
+} from "@molcrafts/molvis-stage/io/formats";
 import * as vscode from "vscode";
 import type { PageSurface } from "../protocol";
 import {
@@ -11,11 +15,13 @@ import { isBinaryTrajectoryPath, isSketchPath } from "./loading/molecularMatch";
 import { pickMolecularUri } from "./loading/openStructure";
 import { getDisplayName, mrecStoreRootPath } from "./loading/pathUtils";
 import { RecentFilesStore } from "./loading/recentFiles";
+import { SketchFileLoader } from "./loading/sketchFileLoader";
 import { MolvisBinaryEditorProvider } from "./panels/binaryEditorProvider";
 import { MolvisEditorProvider } from "./panels/editorProvider";
 import { MolvisFilesViewProvider, uriFromFilesArg } from "./panels/filesView";
 import { createHotReloadWatcher } from "./panels/hotReload";
 import { sendLoadedFile, sendToWebview } from "./panels/messaging";
+import type { OutlineTreeItem } from "./panels/outlineModel";
 import { openPagePanel } from "./panels/pagePanel";
 import { InMemoryPanelRegistry } from "./panels/panelRegistry";
 import {
@@ -25,13 +31,24 @@ import {
 import { openSketchPanel } from "./panels/sketchPanel";
 import { openSketchQuickViewPanel } from "./panels/sketchQuickViewPanel";
 import { openStagePanel } from "./panels/stagePanel";
-import {
-  type OutlineTreeItem,
-  StructureOutlineProvider,
-} from "./panels/structureOutline";
+import { StructureOutlineProvider } from "./panels/structureOutline";
 import { VsCodeLogger } from "./types";
 
 const DOCS_URL = "https://docs.molcrafts.org/molvis/interfaces/vscode/";
+
+/** Source commands also need the original URI of files with unknown formats. */
+function activeEditorUri(): vscode.Uri | undefined {
+  const editor = vscode.window.activeTextEditor;
+  if (editor) return editor.document.uri;
+  const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  if (
+    input instanceof vscode.TabInputCustom ||
+    input instanceof vscode.TabInputText
+  ) {
+    return input.uri;
+  }
+  return undefined;
+}
 
 let activePanelRegistry: InMemoryPanelRegistry | undefined;
 
@@ -40,6 +57,11 @@ export function activate(context: vscode.ExtensionContext): void {
   activePanelRegistry = panelRegistry;
   const logger = new VsCodeLogger();
   const fileLoader = new MolecularFileLoader();
+  const sketchLoader = new SketchFileLoader(
+    vscode.workspace.fs,
+    STREAMING_FILE_THRESHOLD_BYTES,
+    TRAJECTORY_WHOLE_FILE_CAP_BYTES,
+  );
   const recentFiles = new RecentFilesStore(context.globalState);
   const files = new MolvisFilesViewProvider(recentFiles);
 
@@ -82,24 +104,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const stageOutline = new StructureOutlineProvider(
     "molvis.stageOutline.select",
-    (selection, source) => {
-      // The publisher first: a Quick look outline must select in that Quick
-      // look, not in whichever Stage tab happens to be open.
-      const target = source ?? activeStage?.webview;
-      if (!target) return;
-      sendToWebview(target, { type: "selectAtoms", ...selection });
-    },
     "molvis.hasStageOutline",
   );
   const sketchOutline = new StructureOutlineProvider(
     "molvis.sketchOutline.select",
-    (selection) => {
-      if (!activeSketch) return;
-      sendToWebview(activeSketch.webview, {
-        type: "selectAtoms",
-        ...selection,
-      });
-    },
     "molvis.hasSketchOutline",
   );
 
@@ -153,15 +161,12 @@ export function activate(context: vscode.ExtensionContext): void {
       logger,
       fileLoader,
       uri,
-      {
-        onStructureOutline: (payload) => stageOutline.setOutline(payload),
-      },
+      stageOutline,
     );
     activeStage = panel;
     panel.onDidDispose(() => {
       if (activeStage === panel) {
         activeStage = undefined;
-        stageOutline.clear();
       }
     });
     return panel;
@@ -215,7 +220,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const openSketch = (uri?: vscode.Uri): vscode.WebviewPanel => {
     if (activeSketch) {
       if (uri) {
-        void sendLoadedFile(activeSketch.webview, uri, fileLoader, logger);
+        void sendLoadedFile(activeSketch.webview, uri, sketchLoader, logger);
       }
       activeSketch.reveal(
         activeSketch.viewColumn ?? vscode.ViewColumn.One,
@@ -227,17 +232,14 @@ export function activate(context: vscode.ExtensionContext): void {
       context,
       panelRegistry,
       logger,
-      fileLoader,
+      sketchLoader,
       uri,
-      {
-        onStructureOutline: (payload) => sketchOutline.setOutline(payload),
-      },
+      sketchOutline,
     );
     activeSketch = panel;
     panel.onDidDispose(() => {
       if (activeSketch === panel) {
         activeSketch = undefined;
-        sketchOutline.clear();
       }
     });
     return panel;
@@ -259,7 +261,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const loadIntoSketch = async (uri: vscode.Uri): Promise<void> => {
     recordRecent(uri);
     if (activeSketch) {
-      await sendLoadedFile(activeSketch.webview, uri, fileLoader, logger);
+      await sendLoadedFile(activeSketch.webview, uri, sketchLoader, logger);
       activeSketch.reveal(
         activeSketch.viewColumn ?? vscode.ViewColumn.One,
         false,
@@ -308,7 +310,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (item) sketchOutline.select(item);
     }),
     command("molvis.quickView", async (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       recordRecent(target);
       if (getDefaultViewer() === "page") {
         // `molvis.defaultViewer` = page: skip Quick look entirely rather
@@ -322,10 +324,7 @@ export function activate(context: vscode.ExtensionContext): void {
         logger,
         fileLoader,
         target,
-        {
-          onStructureOutline: (payload, webview) =>
-            stageOutline.setOutline(payload, webview),
-        },
+        stageOutline,
       );
       const { panel } = quickLook;
       const trackAsQuickView = () => {
@@ -354,38 +353,35 @@ export function activate(context: vscode.ExtensionContext): void {
       await panelRegistry.forEachVisible((_panel, meta) => {
         if (!source && meta.sourceUri) source = meta.sourceUri;
       });
-      source = source ?? resolveActiveUri();
+      source = source ?? activeEditorUri();
       if (!source) return;
       if (isBinaryTrajectoryPath(source.fsPath)) return;
       if (mrecStoreRootPath(source.path)) return;
       await vscode.window.showTextDocument(source);
     }),
     command("molvis.quickViewSketch", async (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       recordRecent(target);
       await openSketchQuickViewPanel(
         context,
         panelRegistry,
         logger,
-        fileLoader,
+        sketchLoader,
         target,
-        {
-          onStructureOutline: (payload) => sketchOutline.setOutline(payload),
-        },
+        sketchOutline,
       );
     }),
     command("molvis.openStage", (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       recordRecent(target);
       openStage(target);
     }),
     command("molvis.openPage", (arg?: unknown) => {
-      // Same rule as Open Stage: whatever file is in front of the user comes
-      // along, so "open this in the Page" is one click either way.
-      const target =
+      const target = resolveActiveUri(
         uriFromFilesArg(arg) ??
-        (activeQuickView?.panel.active ? activeQuickView.uri : undefined) ??
-        resolveActiveUri();
+          (activeQuickView?.panel.active ? activeQuickView.uri : undefined),
+        activeEditorUri(),
+      );
       recordRecent(target);
       openPage(target);
     }),
@@ -409,7 +405,7 @@ export function activate(context: vscode.ExtensionContext): void {
         recordRecent(quick.uri);
         return;
       }
-      const uri = resolveActiveUri();
+      const uri = activeEditorUri();
       const viewColumn = vscode.window.tabGroups.activeTabGroup.viewColumn;
       await vscode.commands.executeCommand(
         "workbench.action.closeActiveEditor",
@@ -425,7 +421,7 @@ export function activate(context: vscode.ExtensionContext): void {
       openPage(uri, viewColumn);
     }),
     command("molvis.openSketch", (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       const sketchUri =
         target && isSketchPath(target.fsPath) ? target : undefined;
       if (sketchUri) recordRecent(sketchUri);

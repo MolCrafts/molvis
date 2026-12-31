@@ -5,7 +5,7 @@
  */
 
 import { Matrix, Vector3 } from "@babylonjs/core";
-import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../../app";
 import { Material } from "../../artist/material";
 import {
@@ -68,6 +68,7 @@ import type { Modifier } from "../../pipeline/modifier";
 import { ModifierRegistry } from "../../pipeline/modifier_registry";
 import { SESSION_CATEGORY, Session } from "../../pipeline/session";
 import { carriesProjectParams } from "../../project/params";
+import { SelectionExpressionError } from "../../selection/expression";
 import { Trajectory } from "../../system/trajectory";
 import { listRpcMethods, RPC_METHODS } from "./catalog";
 import {
@@ -117,11 +118,43 @@ type RPCHandler = (
  * frame without symbols stays without them. Without this a structure pushed
  * over the wire differs from the same file dropped on the page.
  */
-function normalizedFrame(frame: Frame): Frame {
-  normalizeAtomCoords(frame);
-  normalizeAtomElements(frame);
-  normalizeFrameBox(frame);
-  return frame;
+function decodeNormalizedFrame(
+  raw: unknown,
+  buffers: readonly DataView[],
+  context: string,
+): Frame {
+  const frame = decodeFrame(raw, buffers, context);
+  try {
+    normalizeAtomCoords(frame);
+    normalizeAtomElements(frame);
+    normalizeFrameBox(frame);
+    return frame;
+  } catch (error) {
+    frame.free();
+    throw new FramePayloadError(
+      context,
+      error instanceof Error ? error : String(error),
+    );
+  }
+}
+
+function decodeTrajectoryFrames(
+  rawFrames: readonly unknown[],
+  buffers: readonly DataView[],
+  method: string,
+) {
+  const frames: Frame[] = [];
+  try {
+    for (const [i, raw] of rawFrames.entries()) {
+      frames.push(
+        decodeNormalizedFrame(raw, buffers, `${method} frames[${i}]`),
+      );
+    }
+  } catch (error) {
+    for (const frame of frames) frame.free();
+    throw error;
+  }
+  return { frames, boxes: frames.map((frame) => frame.box) };
 }
 
 export class BinaryResult {
@@ -233,17 +266,6 @@ function decodeLabelColumn(
   } finally {
     block.free?.();
   }
-}
-
-function toIntegerIdList(value: unknown, label: string): number[] {
-  const values = toNumberArray(value);
-  if (!values) {
-    throw invalidParams(`${label} must be an array of integer ids`);
-  }
-  if (!values.every((item) => Number.isInteger(item) && item >= 0)) {
-    throw invalidParams(`${label} must contain only non-negative integers`);
-  }
-  return values;
 }
 
 /** Legacy style changes only the layers represented by the old catalog. */
@@ -552,7 +574,13 @@ export class RPCRouter {
     }
 
     try {
-      const result = await handler(asRecord(parsed.params), buffers);
+      // Only an omitted params object means "use defaults". In particular,
+      // scene.new_frame defaults to clearing the current scene.
+      const { params } = parsed;
+      if (Object.prototype.toString.call(params) !== "[object Object]") {
+        throw invalidParams(`${method} params must be an object`);
+      }
+      const result = await handler(params, buffers);
       if (result instanceof BinaryResult) {
         return {
           content: createSuccessResponse(parsed.id, result.result),
@@ -639,12 +667,13 @@ export class RPCRouter {
       jsonrpc: "2.0",
       id: parsed.id,
       method: parsed.method,
-      params: asRecord(parsed.params),
+      params: parsed.params === undefined ? {} : parsed.params,
     };
   }
 
   private handleNewFrame: RPCHandler = async (params) => {
-    if (params.clear === false) {
+    const { clear = true } = params;
+    if (!requireBoolean(clear, "clear")) {
       return { success: true };
     }
     const frame = new Frame();
@@ -706,21 +735,15 @@ export class RPCRouter {
    * until scene.commit / Ctrl+S.
    */
   private handleDrawAtom: RPCHandler = async (params) => {
-    const x = Number(params.x);
-    const y = Number(params.y);
-    const z = Number(params.z);
-    if (![x, y, z].every((v) => Number.isFinite(v))) {
+    const x = ensureFiniteNumber(params.x, "x");
+    const y = ensureFiniteNumber(params.y, "y");
+    const z = ensureFiniteNumber(params.z, "z");
+    const element = params.element ?? params.symbol;
+    if (typeof element !== "string" || element.trim() === "") {
       throw invalidParams(
-        "scene.draw_atom requires finite numeric x, y, z coordinates",
+        "scene.draw_atom requires a nonblank 'element' (or 'symbol') string",
       );
     }
-    const elementRaw = params.element ?? params.symbol;
-    if (typeof elementRaw !== "string" || elementRaw.length === 0) {
-      throw invalidParams(
-        "scene.draw_atom requires a non-empty 'element' (or 'symbol') string",
-      );
-    }
-    const element = elementRaw;
     const result = await this.app.commandManager.execute(
       new DrawAtomCommand(this.app, new Vector3(x, y, z), { element }),
     );
@@ -733,19 +756,21 @@ export class RPCRouter {
    * are **scene atom ids** (as returned by scene.draw_atom / draw_frame).
    */
   private handleDrawBond: RPCHandler = async (params) => {
-    const atomi = params.atomi;
-    const atomj = params.atomj;
+    const { atomi, atomj, order = 1 } = params;
     if (
       typeof atomi !== "number" ||
       typeof atomj !== "number" ||
-      !Number.isInteger(atomi) ||
-      !Number.isInteger(atomj) ||
+      !Number.isSafeInteger(atomi) ||
+      !Number.isSafeInteger(atomj) ||
       atomi < 0 ||
       atomj < 0
     ) {
       throw invalidParams(
-        "scene.draw_bond requires non-negative integer atomi and atomj (scene atom ids)",
+        "scene.draw_bond requires non-negative safe integers for atomi and atomj (scene atom ids)",
       );
+    }
+    if (order !== 1 && order !== 2 && order !== 3) {
+      throw invalidParams("scene.draw_bond order must be 1, 2, or 3");
     }
     const meta1 = this.app.world.sceneIndex.metaRegistry.atoms.getMeta(atomi);
     const meta2 = this.app.world.sceneIndex.metaRegistry.atoms.getMeta(atomj);
@@ -754,10 +779,6 @@ export class RPCRouter {
         `scene.draw_bond: atom ids (${atomi}, ${atomj}) not in the working tree — draw atoms first`,
       );
     }
-    const order =
-      typeof params.order === "number" && Number.isFinite(params.order)
-        ? params.order
-        : 1;
     const start = new Vector3(
       meta1.position.x,
       meta1.position.y,
@@ -832,12 +853,11 @@ export class RPCRouter {
       );
     }
 
-    const frames: Frame[] = rawFrames.map((raw, i) =>
-      normalizedFrame(
-        decodeFrame(raw, buffers, `scene.set_trajectory frames[${i}]`),
-      ),
+    const { frames, boxes } = decodeTrajectoryFrames(
+      rawFrames,
+      buffers,
+      "scene.set_trajectory",
     );
-    const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
 
     const sessionLabel = this.sessionLabel(frames.length);
     await this.app.setTrajectory(new Trajectory(frames, boxes), {
@@ -877,9 +897,14 @@ export class RPCRouter {
         "scene.append_frame does not take a top-level 'box'; put it on the frame payload",
       );
     }
-    const follow = params.follow === undefined ? true : Boolean(params.follow);
-    const frame = normalizedFrame(
-      decodeFrame(params.frame, buffers, "scene.append_frame frame"),
+    const follow =
+      params.follow === undefined
+        ? true
+        : requireBoolean(params.follow, "follow");
+    const frame = decodeNormalizedFrame(
+      params.frame,
+      buffers,
+      "scene.append_frame frame",
     );
 
     const { index, installedScene } = await this.app.appendFrame(
@@ -972,12 +997,11 @@ export class RPCRouter {
     });
 
     const rawFrames = Array.isArray(decoded.frames) ? decoded.frames : [];
-    const frames: Frame[] = rawFrames.map((raw, i) =>
-      decodeFrame(raw, buffers, `scene.apply_state frames[${i}]`),
+    const { frames, boxes } = decodeTrajectoryFrames(
+      rawFrames,
+      buffers,
+      "scene.apply_state",
     );
-    // Each frame carries its own box, exactly as on the draw_frame path — the
-    // snapshot no longer replays a separate parallel array.
-    const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
 
     this.app.events.emit("backend-state-sync", {
       pipeline,
@@ -1087,16 +1111,26 @@ export class RPCRouter {
   };
 
   private handleSelectionSelectAtoms: RPCHandler = async (params) => {
-    const ids = toIntegerIdList(params.ids ?? [], "ids");
-    this.app.execute("select_atoms", { ids });
+    const ids = toNumberArray(params.ids ?? []);
+    if (!ids) throw invalidParams("ids must be an array of integer ids");
+    try {
+      if (this.app.world.sceneIndex.hasUnsavedChanges) {
+        await this.app.commitScene({ selectAtomIds: ids });
+      } else {
+        this.app.execute("select_atoms", { ids });
+      }
+    } catch (error) {
+      if (error instanceof RangeError) throw invalidParams(error.message);
+      throw error;
+    }
     // The reply is what Python unblocks on. Finish the manual region first,
     // then report the live set so `stage.selection` is not still empty.
-    await this.app.writeLiveSelectionToActive();
-    const meta = this.app.world.selectionManager.getSelectedMeta();
+    await this.app.writeLiveSelectionToActive({ preserveLiveSelection: true });
+    const sm = this.app.world.selectionManager;
     return {
       success: true,
-      atom_ids: meta.atoms.atomId,
-      bond_ids: meta.bonds.bondId,
+      atom_ids: [...sm.getSelectedAtomIds()],
+      bond_ids: [...sm.getSelectedBondIds()],
     };
   };
 
@@ -1106,20 +1140,35 @@ export class RPCRouter {
     return { success: true };
   };
 
-  private handleSelectionSelectByExpression: RPCHandler = (params) => {
+  private handleSelectionSelectByExpression: RPCHandler = async (params) => {
     const expression =
       typeof params.expression === "string" ? params.expression : "";
     if (!expression) {
       throw invalidParams("expression must be a non-empty string");
     }
-    const op = params.op;
-    const mode: "replace" | "add" | "remove" | "toggle" =
-      op === "add" || op === "remove" || op === "toggle" || op === "replace"
-        ? op
-        : "replace";
-    this.app.world.selectionManager.selectByExpression(expression, mode);
-    void this.app.writeLiveSelectionToActive();
-    return { success: true };
+    const { op = "replace" } = params;
+    if (
+      op !== "replace" &&
+      op !== "add" &&
+      op !== "remove" &&
+      op !== "toggle"
+    ) {
+      throw invalidParams(`Unknown selection op: ${JSON.stringify(op)}`);
+    }
+    const selection = this.app.world.selectionManager;
+    try {
+      selection.selectByExpression(expression, op, "throw");
+    } catch (error) {
+      if (error instanceof SelectionExpressionError) {
+        throw invalidParams(error.message);
+      }
+      throw error;
+    }
+    // Saving edits can remap logical IDs. Read the same live sets the
+    // manual region uses, including selections without render keys.
+    await this.app.writeLiveSelectionToActive();
+    const { atoms, bonds } = selection.getState();
+    return { success: true, atom_ids: [...atoms], bond_ids: [...bonds] };
   };
 
   private handleStateGet: RPCHandler = () => {

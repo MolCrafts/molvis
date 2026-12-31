@@ -116,6 +116,11 @@ so load unwrapped coordinates for MSD. If the sampling interval is large,
 try a smaller stride. Without a cell, MSD uses the supplied positions and
 cannot check for wrapping.
 
+In **Color by property**, choose a numeric column and select a **Color map**.
+**Reverse color map** swaps the endpoint colors while keeping the range fixed.
+The legend follows both settings. String and categorical properties use the
+categorical theme instead.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
@@ -134,6 +139,14 @@ and pure numerical analyses (RDF, MSD, spectra, Rings, …) live in the **left
 Compute** panel, driven by the molrs compute catalog plus product entries.
 Compute updates availability when the current frame gains or loses a simulation
 cell. For example, Radical Voronoi is available only on frames with a cell.
+
+For catalog analyses, omitting a parameter uses its default. A blank numeric
+field is an error. Compute accepts numeric strings such as `"6"`, checks
+inclusive limits and lists the allowed choices for an invalid selection.
+Integer fields and integer lists require whole numbers. Integer list entries
+must be nonnegative, and required lists need at least one entry. For a bond
+distribution, enter `min, max, bins` with `max` greater than `min` and a
+positive integer bin count, for example `0, 10, 100`.
 
 **Left compute / right draw:** analysis-nature pipeline modifiers (Steinhardt,
 solid–liquid, molecular surface, vector field, isosurface, …) open the **left**
@@ -224,6 +237,21 @@ or `VectorFieldOverlay.create` / `update`. Zero hides all arrows and one picks
 the middle valid row. The overlay reports `drawnCount` and `totalCount`
 (all position/vector pairs before filtering). The modifier logs a warning
 with both counts when they differ.
+
+## Displacement vectors
+
+Choose **Add → Analysis → Displacement vectors** and set
+**Reference frame index** (zero-based, default 0). Each vector points from
+the reference position to the current position in Å. MolVis uses the minimum
+image along periodic cell directions, including in tilted cells.
+Choose **Add Vector field (Displacement.\*)** to draw the arrows.
+
+MolVis composes the reference from the same enabled sources as the current
+frame, before applying modifiers. Disabling a source excludes it from both.
+MolVis matches atoms by unique `id` and keeps the current row order. If both
+frames lack IDs, their rows must be in the same order. If the reference
+cannot be read, coordinates are missing, atom counts differ, or IDs cannot
+be matched one-to-one, the step reports an error and produces no vectors.
 
 ## A prediction exercise
 

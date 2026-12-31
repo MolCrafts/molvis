@@ -87,6 +87,17 @@ If `label` is missing or blank, both elements use the decoded filename without
 its final extension. For example, `src="run%201.v2.xyz?frame=3"` gives “run 1.v2”.
 Inline sources default to “Molecular structure”.
 
+Both `<molvis-viewer>` and `<molvis-style-gallery>` infer the format from
+the `src` filename, ignoring the query string and fragment. For a packed
+record, use `src="/runs/run.mrec.zip"` and omit `format`.
+
+Set `format` for inline text or a URL without a recognizable filename.
+It overrides filename inference and accepts a format ID or a registered
+extension without the dot, case-insensitively. For example, `mol` selects
+`sdf`, `lammpstrj` selects `lammps-dump`, `extxyz` selects `xyz`, and
+`PDB` selects `pdb`. An unknown value produces an error listing the accepted
+names.
+
 Listen for `molvis:ready` before reading `element.app`; listen for
 `molvis:error` to surface fetch, format, or configuration failures. Removing the
 element aborts pending fetches and destroys its app.
@@ -97,5 +108,35 @@ to share one WebGL context across previews. Omit `controls`, `modes`, and
 Changing `mode` or calling `element.app.setMode()` after load cannot switch to
 Select, Edit, Manipulate, or Measure. For those modes, use the default
 `engine="own"` and include them alongside `view` in `modes`.
+
+### Change a mounted viewer
+
+After `molvis:ready`, use `setAttribute` to update the current app. This
+example assumes the viewer declares `modes="view select"`.
+
+```js
+viewer.addEventListener("molvis:error", ({ detail }) => {
+  console.error(detail.attribute, detail.error.message);
+});
+viewer.setAttribute("mode", "select");
+viewer.setAttribute("representation", "flat");
+viewer.setAttribute("background", "#203040FF");
+```
+
+The same rules apply as on first load. The mode must be enabled in `modes`
+(only `view` by default and on shared viewers). If the host changes
+`enabledModes` through `app.setConfig()`, the requested mode must also be
+enabled in the app's current configuration. Use a
+[representation preset](../../tutorial/representations.md) and a six- or
+eight-digit hex background with an optional `#`. Removing `mode` restores
+`view`, removing `representation` restores `ball-and-stick`, and clearing
+`background` reloads the viewer with its default color.
+
+If a live update fails, including a rejected preset change, the viewer
+disposes the app and emits `molvis:error`. For these updates,
+`event.detail.attribute` identifies the attribute and `event.detail.error`
+describes the failure. Correct the attribute and wait for `molvis:ready`
+before using the new app. Failures from superseded presets or previous
+mounts are ignored.
 
 Continue with [Lifecycle](lifecycle.md).

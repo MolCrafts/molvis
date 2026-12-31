@@ -22,6 +22,22 @@ import {
 
 Do **not** import `@molcrafts/molwasm` from sketch, stage, or page.
 
+### Worker cancellation
+
+`WorkloadHost` from `@molcrafts/molvis-core/workload` returns a ticket from
+`submit()` immediately. Call `host.cancel(ticket.id)` even while the worker
+is starting. Repeated calls and unknown or finished IDs are ignored.
+
+- With `cancelMode: "reject"`, cancellation rejects both pending ticket
+  promises with `WorkloadCancelledError`. Before dispatch, the job stays
+  local and its transfer buffers remain usable. After dispatch, cancellation
+  asks the worker to stop at its next checkpoint. An early result keeps its
+  value.
+- With the default `"resolve-partial"`, the worker still receives the job
+  and its buffers. A cancellation during startup reaches the worker before
+  the job starts, so it can return a partial result at its first checkpoint.
+  The worker's terminal reply settles `completion`.
+
 ### Worker failures
 
 `WorkloadHost` from `@molcrafts/molvis-core/workload` terminates its worker on
@@ -66,3 +82,21 @@ picker.addEventListener("input", () => {
 Use the `compact` attribute in a toolbar and `disabled` to match native input
 semantics. User selection emits bubbling, composed `input` followed by
 `change`.
+
+### Persistent source cache
+
+`fingerprintFile(file, kind)` from `@molcrafts/molvis-core/opfs` gives repeated
+opens of a local `File` a stable key. It uses the full filename, reader kind,
+byte length and `lastModified`. Stage uses this key for trajectory indexes.
+Files with identical metadata can still share a key, since fingerprinting
+doesn't read the contents or include the parent directory.
+
+To persist source bytes too, call `await OpfsBlobCache.set(key, file)`.
+A failed write rejects. After a failed first write, `has(key)` returns
+`false` and worker-side `openSync(key)` returns `null` even if an empty
+file remains on disk. You can retry with the same key. A failed write
+leaves other writers' committed bytes available, including a successfully
+stored empty blob. The cache records empty commits with a separate marker.
+Writes and evictions for one key run in sequence. Web Locks coordinate
+tabs and workers when available. Otherwise the queue is local to the
+current page or worker.

@@ -16,8 +16,6 @@ rstest.mock("@babylonjs/core", () => ({
   },
 }));
 rstest.mock("@molcrafts/molvis-stage/io", () => ({
-  FILE_FORMAT_REGISTRY: [{ format: "xyz" }],
-  describeFormat: () => ({ extensions: ["xyz"] }),
   loadFileContent: rstest.fn(),
 }));
 rstest.mock("../src/shared_engine", () => ({
@@ -205,5 +203,20 @@ it("names only the requested gallery views in order and renames them as text", a
     "Molecular structure rendered as Ball and Stick",
   );
   expect(loadFileContent).toHaveBeenCalledTimes(2);
+  mounted.dispose();
+});
+
+it("loads inline extxyz through the XYZ reader", async () => {
+  const mounted = await mountMolvisViewer(
+    root,
+    { ...options, format: "extxyz" },
+    new AbortController().signal,
+  );
+  expect(loadFileContent).toHaveBeenCalledWith(
+    mounted.app,
+    options.content,
+    "inline.xyz",
+    "xyz",
+  );
   mounted.dispose();
 });

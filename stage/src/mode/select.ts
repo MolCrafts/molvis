@@ -1,6 +1,9 @@
 import { Matrix, type PointerInfo, Vector3 } from "@babylonjs/core";
 import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import type { MolvisApp as Molvis } from "../app";
+import { readRibbonChainIds } from "../artist/ribbon/backbone_block";
+import { baseChainId } from "../artist/ribbon/secondary_structure";
+import { isModeEnabled } from "../config";
 import { type Point2D, simplifyPolyline } from "../selection/fence";
 import {
   type FenceWorldPoint,
@@ -105,12 +108,14 @@ function atomIdsForResidue(
   if (!frame?.has("atoms")) return [];
   const atoms = frame.get("atoms");
   if (!atoms.has("chain") || !atoms.has("res_id")) return [];
-  const chains = atoms.copy("chain") as string[];
+  const chains = readRibbonChainIds(atoms);
+  // Literal mmCIF IDs can themselves end in a ribbon break suffix.
+  const sourceChain = chains.includes(chainId) ? chainId : baseChainId(chainId);
   const seqs = atoms.copy("res_id") as BigUint64Array;
   const n = atoms.nRows;
   const candidates: number[] = [];
   for (let i = 0; i < n; i++) {
-    if ((chains[i] || "").trim() === chainId && Number(seqs[i]) === resSeq) {
+    if (chains[i] === sourceChain && Number(seqs[i]) === resSeq) {
       candidates.push(i);
     }
   }
@@ -214,48 +219,25 @@ class SelectMode extends BaseMode {
       return;
     }
 
-    // Click = active region (replace); Ctrl+click = multi-toggle.
-    const isCtrl = isCtrlOrMeta(pointerInfo.event);
+    const type = isCtrlOrMeta(pointerInfo.event)
+      ? "toggle"
+      : pointerInfo.event.shiftKey
+        ? "add"
+        : "replace";
     const sm = this.app.world.selectionManager;
     const hit = await this.pickHit();
 
-    if (
-      !hit ||
-      (hit.type !== "atom" && hit.type !== "bond" && hit.type !== "ribbon")
-    ) {
-      if (!isCtrl) {
-        sm.apply({ type: "clear" });
-        this.commitLiveToActive();
-      }
-      return;
-    }
-
-    if (hit.type === "ribbon") {
-      const residueAtoms = atomIdsForResidue(this.app, hit.chainId, hit.resSeq);
-      if (residueAtoms.length === 0) return;
-      if (isCtrl) {
-        sm.apply({ type: "toggle", atoms: residueAtoms });
-      } else {
-        sm.apply({ type: "replace", atoms: residueAtoms });
-      }
-      this.commitLiveToActive();
-      return;
-    }
-
-    const meta = hit.metadata;
-
-    if (meta.type === "atom") {
-      if (isCtrl) {
-        sm.apply({ type: "toggle", atoms: [meta.atomId] });
-      } else {
-        sm.apply({ type: "replace", atoms: [meta.atomId] });
-      }
-    } else if (meta.type === "bond") {
-      if (isCtrl) {
-        sm.apply({ type: "toggle", bonds: [meta.bondId] });
-      } else {
-        sm.apply({ type: "replace", bonds: [meta.bondId] });
-      }
+    if (!hit || hit.type === "empty") {
+      if (type !== "replace") return;
+      sm.apply({ type: "clear" });
+    } else if (hit.type === "ribbon") {
+      const atoms = atomIdsForResidue(this.app, hit.chainId, hit.resSeq);
+      if (atoms.length === 0) return;
+      sm.apply({ type, atoms });
+    } else if (hit.type === "atom") {
+      sm.apply({ type, atoms: [hit.metadata.atomId] });
+    } else {
+      sm.apply({ type, bonds: [hit.metadata.bondId] });
     }
     this.commitLiveToActive();
   }
@@ -279,6 +261,27 @@ class SelectMode extends BaseMode {
       return;
     }
     void this.app.escapeActiveSelection();
+  }
+
+  protected override async _on_press_delete(): Promise<void> {
+    if (!isModeEnabled(this.app.config, ModeType.Edit)) return;
+    try {
+      await this.app.deleteSelected();
+    } catch (error) {
+      this.app.events.emit("status-message", {
+        type: "error",
+        text: "Could not delete the selection.",
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  protected override _on_press_ctrl_z(): void {
+    void this.app.commandManager.undo();
+  }
+
+  protected override _on_press_ctrl_y(): void {
+    void this.app.commandManager.redo();
   }
 
   /** Cmd/Ctrl+A — select every atom currently on canvas into the active region. */

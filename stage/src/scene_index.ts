@@ -255,6 +255,7 @@ export class ImpostorState {
     id: number,
     values: Map<string, Float32Array | number[]>,
     subCount = 1,
+    upload?: () => void,
   ): number {
     if (this.idToIndex.has(id)) throw new Error(`Duplicate ID ${id}`);
     while (this.frameOffset + this.count + subCount > this.capacity) {
@@ -275,6 +276,9 @@ export class ImpostorState {
 
     for (let s = 0; s < subCount; s++) {
       this.writePickingColor(firstEditIndex + s, firstAbsIndex + s);
+    }
+    this.resizeAndUpload(subCount, upload);
+    for (let s = 0; s < subCount; s++) {
       this.indexToId.set(firstEditIndex + s, id);
     }
     this.idToIndex.set(id, firstEditIndex);
@@ -285,9 +289,35 @@ export class ImpostorState {
       this.logicalToAllIndices.set(id, all);
     }
 
-    this.count += subCount;
-    this.markAllDirty();
     return firstAbsIndex;
+  }
+
+  // Upload the candidate buffers before committing the ID maps, metadata
+  // and topology. A late upload failure may have replaced some GPU buffers.
+  private resizeAndUpload(
+    delta: number,
+    upload?: () => void,
+    restore?: Array<() => void>,
+  ): void {
+    this.count += delta;
+    this.markAllDirty();
+    if (!upload) return;
+    try {
+      upload();
+    } catch (error) {
+      this.count -= delta;
+      for (const revert of restore ?? []) revert();
+      this.markAllDirty();
+      try {
+        upload();
+      } catch (recovery) {
+        throw new AggregateError(
+          [error, recovery],
+          "Mesh upload and recovery failed",
+        );
+      }
+      throw error;
+    }
   }
 
   /**
@@ -336,7 +366,7 @@ export class ImpostorState {
    * via the same shift-down pass; for multi-slot ids (order > 1 bonds) the
    * whole block is evicted and tail entries shift to fill the gap.
    */
-  remove(id: number): void {
+  remove(id: number, upload?: () => void): void {
     const firstEditIndex = this.idToIndex.get(id);
     if (firstEditIndex === undefined) return;
 
@@ -346,14 +376,26 @@ export class ImpostorState {
     const totalAbs = this.frameOffset + this.count;
     const tailRenderSlots = totalAbs - tailSrcAbs;
 
+    const restore: Array<() => void> = [];
     if (tailRenderSlots > 0) {
-      for (const [, desc] of this.buffers) {
+      for (const [name, desc] of this.buffers) {
+        // Picking colors belong to absolute slots, so they stay in place.
+        if (name === "instancePickingColor") continue;
         const dstStart = firstAbsIndex * desc.stride;
         const srcStart = tailSrcAbs * desc.stride;
         const byteLen = tailRenderSlots * desc.stride;
+        if (upload) {
+          // Only the removed slots are lost. The shifted tail can slide back.
+          const removed = desc.data.slice(dstStart, srcStart);
+          restore.push(() => {
+            desc.data.copyWithin(srcStart, dstStart, dstStart + byteLen);
+            desc.data.set(removed, dstStart);
+          });
+        }
         desc.data.copyWithin(dstStart, srcStart, srcStart + byteLen);
       }
     }
+    this.resizeAndUpload(-subCount, upload, restore);
 
     this.idToIndex.delete(id);
     this.logicalToAllIndices.delete(id);
@@ -392,16 +434,7 @@ export class ImpostorState {
           oldAbs.map((a) => a - subCount),
         );
       }
-
-      // Picking colors encode absIndex — rewrite for the moved block.
-      const newAbsBase = this.frameOffset + newEditIdx;
-      for (let s = 0; s < otherSubCount; s++) {
-        this.writePickingColor(newEditIdx + s, newAbsBase + s);
-      }
     }
-
-    this.count -= subCount;
-    this.markAllDirty();
   }
 
   updateMulti(id: number, values: Map<string, Float32Array | number[]>): void {
@@ -568,18 +601,23 @@ export class MeshRegistry {
     return null;
   }
 
-  allocateAtom(id: number, data: Map<string, Float32Array | number[]>): number {
+  allocateAtom(
+    id: number,
+    data: Map<string, Float32Array | number[]>,
+    upload?: () => void,
+  ): number {
     if (!this.atoms) throw new Error("No atom layer registered");
-    return this.atoms.append(id, data);
+    return this.atoms.append(id, data, 1, upload);
   }
 
   allocateBond(
     id: number,
     data: Map<string, Float32Array | number[]>,
     subCount = 1,
+    upload?: () => void,
   ): number {
     if (!this.bonds) throw new Error("No bond layer registered");
-    return this.bonds.append(id, data, subCount);
+    return this.bonds.append(id, data, subCount, upload);
   }
 
   updateAtom(id: number, data: Map<string, Float32Array | number[]>): void {
@@ -590,12 +628,12 @@ export class MeshRegistry {
     if (this.bonds) this.bonds.updateMulti(id, data);
   }
 
-  freeAtom(id: number): void {
-    if (this.atoms) this.atoms.remove(id);
+  freeAtom(id: number, upload?: () => void): void {
+    if (this.atoms) this.atoms.remove(id, upload);
   }
 
-  freeBond(id: number): void {
-    if (this.bonds) this.bonds.remove(id);
+  freeBond(id: number, upload?: () => void): void {
+    if (this.bonds) this.bonds.remove(id, upload);
   }
 
   clear(): void {
@@ -825,8 +863,9 @@ export class SceneIndex {
   createAtom(
     meta: Omit<AtomMeta, "type">,
     buffers: Map<string, Float32Array | number[]>,
+    upload?: () => void,
   ): void {
-    this.meshRegistry.allocateAtom(meta.atomId, buffers);
+    this.meshRegistry.allocateAtom(meta.atomId, buffers, upload);
     this.metaRegistry.atoms.setEdit(meta.atomId, { type: "atom", ...meta });
     this.topology.addAtom(meta.atomId);
     this.markAllUnsaved();
@@ -836,25 +875,34 @@ export class SceneIndex {
     meta: Omit<BondMeta, "type">,
     buffers: Map<string, Float32Array | number[]>,
     subCount = 1,
+    upload?: () => void,
   ): void {
-    this.meshRegistry.allocateBond(meta.bondId, buffers, subCount);
+    this.meshRegistry.allocateBond(meta.bondId, buffers, subCount, upload);
     this.metaRegistry.bonds.setEdit(meta.bondId, { type: "bond", ...meta });
     this.topology.addBond(meta.bondId, meta.atomId1, meta.atomId2);
     this.markAllUnsaved();
   }
 
-  unregisterEditAtom(_baseMeshId: number, atomId: number): void {
+  unregisterEditAtom(
+    _baseMeshId: number,
+    atomId: number,
+    upload?: () => void,
+  ): void {
     // Ignore baseMeshId (we have global source)
+    this.meshRegistry.freeAtom(atomId, upload);
     this.metaRegistry.atoms.removeEdit(atomId);
     this.topology.removeAtom(atomId);
-    this.meshRegistry.freeAtom(atomId);
     this.markAllUnsaved();
   }
 
-  unregisterEditBond(_baseMeshId: number, bondId: number): void {
+  unregisterEditBond(
+    _baseMeshId: number,
+    bondId: number,
+    upload?: () => void,
+  ): void {
+    this.meshRegistry.freeBond(bondId, upload);
     this.metaRegistry.bonds.removeEdit(bondId);
     this.topology.removeBond(bondId);
-    this.meshRegistry.freeBond(bondId);
     this.markAllUnsaved();
   }
 

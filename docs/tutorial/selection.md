@@ -21,6 +21,13 @@ one mode active:
 The View mode is the safe fallback. Small embeds can enable only View and
 Select, preventing edit or manipulation commands from being entered at all.
 
+## Add a bonded atom or change a bond order
+
+In Edit mode (`3`), drag from an atom into empty space. Undo removes the bond
+and the new atom together. Redo restores both. If bond creation fails, Stage
+removes the new atom and keeps your selection and undo history. If Undo fails,
+Stage restores the edits it already reversed so you can retry.
+
 In Edit mode, choose a bond order from the right-click menu and drag from one
 atom to another. If the atoms are already bonded, dragging in either direction
 changes the existing bond’s order in one undoable step. Repeating the same
@@ -42,7 +49,9 @@ readings. Leaving Measure mode clears them.
 ## Try a restricted viewer
 
 Click the viewer, press `2`, then click an atom. Hold Shift to extend the
-selection and Ctrl/Cmd to toggle membership. Press `1` to return to camera
+selection with another atom, bond, or ribbon residue. Shift-clicking a selected
+item or empty space leaves the selection unchanged. Ctrl/Cmd-click toggles
+membership even when Shift is held. Press `1` to return to camera
 navigation; the selected identifiers remain selected.
 
 ```molvis {format="xyz" controls="view mode context-menu" modes="view select" mode="view"}
@@ -111,6 +120,38 @@ integer range stay exact as `BigInt`. Null cells give `null`. Reading an
 unknown name reports the name and the available scalar columns. Standard
 helpers such as `Math.abs` and `Number.isFinite` work in expressions.
 Browser globals such as `window.name` never supply missing values.
+
+## Filter atoms and preserve frame data
+
+**Delete Selected** and **Hide Selection** remove the selected atoms from the
+frame passed to later steps. **Hide Hydrogens** does the same for hydrogen
+atoms. The remaining atoms keep their IDs and properties. Bonds, angles,
+dihedrals and impropers survive only when all their atoms remain. An
+out-of-range atom index in a topology row raises an error.
+
+The simulation cell, volumetric grids, residue tables and frame metadata
+stay available even if no atoms remain. For example, you can hide all the
+atoms in a CUBE file and still display its density with **Isosurface**.
+
+## Select exact atom IDs
+
+For the methane above, `app.execute("select_atoms", { ids: [1, 3] })` selects
+two hydrogens. The `selection.select_atoms` RPC accepts the same list in
+`ids`. This replaces the previous atoms and clears selected bonds in one
+`selection-change` event. Repeated IDs count once and `[]` clears the selection.
+Use non-negative integer IDs from the current scene. If an ID is invalid or
+missing, the error identifies it and the previous selection stays intact.
+
+## Delete a selection
+
+In **Select** mode, press **Delete** or **Backspace** with the pointer over
+the canvas or the canvas focused. MolVis removes the selected atoms, all
+bonds attached to them, and any other selected bonds. To cut a bond and
+keep both atoms, select only the bond.
+
+The active selection clears. **Ctrl/Cmd+Z** restores the whole edit and
+**Ctrl/Cmd+Y** repeats it. The shortcut requires a viewer with **Edit**
+enabled.
 
 ## Checkpoint
 

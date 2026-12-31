@@ -23,6 +23,8 @@ export type FileFormat =
   | "gro"
   | "mol2"
   | "poscar"
+  | "prmtop"
+  | "inpcrd"
   | "trr"
   | "xtc";
 
@@ -265,6 +267,27 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     writable: true,
   },
   {
+    format: "prmtop",
+    label: "AMBER topology",
+    description: "Atoms and connectivity without coordinates (.prmtop, .parm7)",
+    extensions: ["prmtop", "parm7"],
+    payload: "text",
+    streaming: "eager-only",
+    ingest: "structure",
+    writable: false,
+  },
+  {
+    format: "inpcrd",
+    label: "AMBER restart",
+    description:
+      "ASCII coordinates and optional simulation box (.inpcrd, .rst7)",
+    extensions: ["inpcrd", "rst7"],
+    payload: "text",
+    streaming: "eager-only",
+    ingest: "structure",
+    writable: false,
+  },
+  {
     format: "trr",
     label: "GROMACS traj",
     description:
@@ -319,6 +342,13 @@ export const MREC_DIR_SUFFIX = ".mrec";
 
 /** File-name suffix of a packed mrec store (`*.mrec.zip`), including the dot. */
 export const MREC_ZIP_SUFFIX = ".mrec.zip";
+
+const GZIP_SUFFIX = ".gz";
+
+/** Gzip wraps a molecular file. Hosts must preserve its compressed bytes. */
+export function isGzipPath(filePath: string): boolean {
+  return filePath.trim().toLowerCase().endsWith(GZIP_SUFFIX);
+}
 
 /** Compound file-name suffix of a LAMMPS `dump local` topology overlay. */
 export const DUMP_LOCAL_SUFFIX = ".dump.local";
@@ -437,6 +467,8 @@ export function getAllAcceptExtensions(): string {
   // Scene geometry rather than a parsed format, for the same reason mrec is
   // listed here rather than in the registry.
   exts.push(STL_SUFFIX);
+  // Also covers canonical names without extensions, such as POSCAR.gz.
+  exts.push(GZIP_SUFFIX);
   return exts.join(",");
 }
 
@@ -509,6 +541,10 @@ export function sniffFormatFromTextHead(head: string): FileFormat | null {
  *  3. Lowercased extension match against the registry.
  */
 export function inferFormatFromFilename(filename: string): FileFormat | null {
+  if (isGzipPath(filename)) {
+    filename = filename.trim().slice(0, -GZIP_SUFFIX.length);
+  }
+
   // 1. Extension-less canonical names.
   const base = basenameOf(filename);
   if (base === "CHGCAR" || base.startsWith("CHGCAR_")) {
@@ -565,7 +601,15 @@ export function canStream(
   format: FileFormat,
 ): format is Exclude<
   FileFormat,
-  "cif" | "xsf" | "cube" | "chgcar" | "gro" | "mol2" | "poscar"
+  | "cif"
+  | "xsf"
+  | "cube"
+  | "chgcar"
+  | "gro"
+  | "mol2"
+  | "poscar"
+  | "prmtop"
+  | "inpcrd"
 > {
   return describeFormat(format).streaming !== "eager-only";
 }

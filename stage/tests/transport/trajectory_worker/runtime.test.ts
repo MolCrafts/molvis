@@ -467,13 +467,12 @@ describe("TrajectoryRuntime (workload channel)", () => {
     expect(firstErr?.name).toBe("CancellationError");
     expect(firstErr?.name).not.toBe("WorkloadCancelledError");
 
-    await waitFor(
-      () => worker.ofType("run").length === 2,
-      "both load-frame {type:'run'} envelopes",
-    );
-    expect(worker.ofType("cancel").length).toBe(1);
-
     const frame = await second;
+    // The first request was superseded before the ready handshake.
+    expect(worker.ofType("run").map(({ job }) => job)).toEqual([
+      { kind: "load-frame", frameId: 1 },
+    ]);
+    expect(worker.ofType("cancel")).toHaveLength(0);
     expect(frame.get("atoms").nRows).toBe(3);
     await runtime.close();
   });

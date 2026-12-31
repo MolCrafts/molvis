@@ -4,9 +4,11 @@ import "./setup_wasm";
 import { FileDataSource } from "../src/pipeline/data_source";
 import { MeshOverlayModifier } from "../src/pipeline/mesh_overlay";
 import { ModifierPipeline } from "../src/pipeline/pipeline";
+import { Session } from "../src/pipeline/session";
 import { SceneSession, type SceneSessionHost } from "../src/scene_session";
 import { System } from "../src/system";
 import { Trajectory } from "../src/system/trajectory";
+import { applyBackendState } from "../src/transport/state_sync";
 
 /** Host stub: enough for replaceScene without Babylon / artist. */
 function hostStub(): {
@@ -41,6 +43,29 @@ function oneOxygenFrame(): Frame {
   atoms.set("element", ["O"]);
   return frame;
 }
+
+describe("controller reconnect", () => {
+  it("keeps the session for follow-up RPCs and draws frames without a source row", async () => {
+    const { host, pipeline } = hostStub();
+    const scene = new SceneSession(host);
+    const session = new Session("session", "ws://x", () => {});
+    pipeline.setSession(session);
+    const app = {
+      modifierPipeline: pipeline,
+      setTrajectory: scene.replaceScene.bind(scene),
+      applyPipeline: host.applyPipeline,
+      world: { fit: () => {} },
+    } as never;
+    await applyBackendState(app, {
+      pipeline: [],
+      frames: [oneOxygenFrame()],
+      boxes: [undefined],
+    });
+    expect(pipeline.session()).toBe(session);
+    expect(pipeline.sources()).toHaveLength(1);
+    expect(pipeline.modifiers().map((m) => m.name)).toContain("Particles");
+  });
+});
 
 describe("SceneSession.replaceScene", () => {
   it("auto-attaches Particles on replaceScene (file load / set_trajectory)", async () => {

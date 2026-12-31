@@ -65,7 +65,8 @@ Files with identical metadata can still share a key, since fingerprinting
 doesn't read the contents or include the parent directory.
 
 To persist source bytes too, call `await OpfsBlobCache.set(key, file)`.
-A failed write rejects. On the first write the cache removes the new empty
-entry so `has(key)` returns `false` and worker-side `openSync(key)` returns
-`null`. A failed replacement leaves the previously committed bytes available,
-including a successfully stored empty blob.
+A failed write rejects. After a failed first write, `has(key)` returns
+`false` and worker-side `openSync(key)` returns `null` even if an empty
+file remains on disk. You can retry with the same key. A failed write
+leaves other writers' committed bytes available, including a successfully
+stored empty blob. The cache records empty commits with a separate marker.

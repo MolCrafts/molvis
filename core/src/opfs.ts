@@ -77,10 +77,16 @@ export async function getOpfsBucket(
   }
 }
 
+// OPFS creates an empty file before the first writable stream opens. Only
+// a committed empty blob needs a marker. "!" cannot occur in a safeKey.
+function emptyBlobMarker(filename: string): string {
+  return `!${filename}`;
+}
+
 /**
- * Best-effort `getFileHandle` returning `null` for both a missing bucket
- * and a missing file. Unexpected errors surface via the console so the
- * caller can stay terse.
+ * Best-effort `getFileHandle` returning `null` for a missing bucket, a
+ * missing file or an uncommitted blob. Unexpected errors surface via the
+ * console so the caller can stay terse.
  */
 export async function getFileIfExists(
   bucket: OpfsBucket,
@@ -89,7 +95,11 @@ export async function getFileIfExists(
   const dir = await getOpfsBucket(bucket);
   if (!dir) return null;
   try {
-    return await dir.getFileHandle(filename);
+    const handle = await dir.getFileHandle(filename);
+    if (bucket === "blob" && (await handle.getFile()).size === 0) {
+      await dir.getFileHandle(emptyBlobMarker(filename));
+    }
+    return handle;
   } catch (err) {
     if (!isNotFound(err)) {
       console.warn(
@@ -111,6 +121,12 @@ export async function removeEntryIfExists(
   const dir = await getOpfsBucket(bucket);
   if (!dir) return;
   try {
+    if (bucket === "blob") {
+      // Never leave a marker that could validate a later failed first write.
+      await dir.removeEntry(emptyBlobMarker(filename)).catch((err) => {
+        if (!isNotFound(err)) throw err;
+      });
+    }
     await dir.removeEntry(filename);
   } catch (err) {
     if (!isNotFound(err)) {
@@ -249,29 +265,31 @@ export const OpfsBlobCache = {
       throw new Error("OpfsBlobCache: OPFS unavailable");
     }
     const filename = safeKey(fingerprint);
-    // Only a confirmed miss permits cleanup. Aborting a replacement keeps
-    // the last committed file, which may itself be a valid empty blob.
-    const previous = await dir.getFileHandle(filename).catch((err) => {
-      if (!isNotFound(err)) throw err;
-      return null;
-    });
-    const handle =
-      previous ?? (await dir.getFileHandle(filename, { create: true }));
-    let writable: FileSystemWritableFileStream | undefined;
+    const handle = await dir.getFileHandle(filename, { create: true });
+    // For an empty replacement, reserve the marker while the old bytes
+    // are still intact. For a new empty blob, publish only after close.
+    const replacingBytes = blob.size === 0 && (await handle.getFile()).size > 0;
+    if (replacingBytes) {
+      await dir.getFileHandle(emptyBlobMarker(filename), { create: true });
+    }
+    const writable = await handle.createWritable();
     try {
-      writable = await handle.createWritable();
       // `FileSystemWritableFileStream` supports `pipeTo`, which overlaps
       // reads from the Blob with writes to OPFS for ~2× throughput on
       // multi-GB blobs versus a serial loop.
       await blob.stream().pipeTo(writable);
     } catch (err) {
       try {
-        await writable?.abort();
+        await writable.abort();
       } catch {
         // best-effort
       }
-      if (!previous) await removeEntryIfExists("blob", filename);
+      // Another writer may have committed to this filename in the meantime.
+      // OPFS abort discards just this stream's pending bytes.
       throw err;
+    }
+    if (blob.size === 0 && !replacingBytes) {
+      await dir.getFileHandle(emptyBlobMarker(filename), { create: true });
     }
   },
 

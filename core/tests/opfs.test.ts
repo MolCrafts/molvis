@@ -172,4 +172,18 @@ describe("OpfsBlobCache.set", () => {
     expect(await OpfsBlobCache.has("key")).toBe(true);
     expect((await OpfsBlobCache.openSync("key"))?.getSize()).toBe(0);
   });
+
+  it("forgets an empty replacement on eviction before a failed retry", async () => {
+    const dir = fakeStorage();
+    await OpfsBlobCache.set("key", new Blob(["data"]));
+    await OpfsBlobCache.set("key", new Blob());
+    expect(await cachedText("key")).toBe("");
+    await OpfsBlobCache.evict("key");
+    dir.fail = "close";
+    await expect(OpfsBlobCache.set("key", new Blob())).rejects.toThrow(
+      "close failed",
+    );
+    expect(await OpfsBlobCache.has("key")).toBe(false);
+    expect(await OpfsBlobCache.openSync("key")).toBeNull();
+  });
 });

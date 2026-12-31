@@ -119,6 +119,35 @@ describe("CompositeCommand", () => {
     });
   }
 
+  for (const outcome of ["undo", "rejection"]) {
+    it(`restores both steps of a repeated selection move on ${outcome}`, () => {
+      const graph = new MoleculeGraph();
+      const history = new CommandManager({ events: { emit: () => {} } });
+      graph.loadMoleculeData({
+        atoms: [{ element: "C", x: 0, y: 0 }],
+        bonds: [],
+      });
+      const before = graph.getMoleculeData();
+      const step = new MoveSelectionCommand(graph, [0], 1, 0);
+      if (outcome === "undo") {
+        history.execute(new CompositeCommand([step, step]));
+        expect(graph.getAtom(0).x).toBe(2);
+        expect(history.undo()).toBe(true);
+      } else {
+        const invalid = new AddBondCommand(graph, { i: 0, j: 1, order: 1 });
+        const edit = new CompositeCommand([step, step, invalid]);
+        expect(() => history.execute(edit)).toThrow(/out of range/);
+      }
+      expect(history.canUndo()).toBe(false);
+      expect(history.canRedo()).toBe(outcome === "undo");
+      expect(graph.getMoleculeData()).toStrictEqual(before);
+      if (outcome === "undo") {
+        expect(history.redo()).toBe(true);
+        expect(graph.getAtom(0).x).toBe(2);
+      }
+    });
+  }
+
   it("removes a new bond start if its second endpoint is invalid", () => {
     const graph = new MoleculeGraph();
     const history = new CommandManager({ events: { emit: () => {} } });

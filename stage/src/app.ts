@@ -1115,17 +1115,23 @@ export class MolvisApp implements App {
    * recompute only when a consumer is bound to this region (Hide/Color/…);
    * otherwise skip the expensive rebuild and just re-apply highlight.
    */
-  async writeLiveSelectionToActive(): Promise<void> {
+  async writeLiveSelectionToActive({
+    preserveLiveSelection = false,
+  }: {
+    preserveLiveSelection?: boolean;
+  } = {}): Promise<void> {
     const run = this._writeLiveInFlight.then(() =>
-      this.writeLiveSelectionToActiveBody(),
+      this.writeLiveSelectionToActiveBody(preserveLiveSelection),
     );
     this._writeLiveInFlight = run.catch(() => undefined);
     return run;
   }
 
-  private async writeLiveSelectionToActiveBody(): Promise<void> {
+  private async writeLiveSelectionToActiveBody(
+    preserveLiveSelection = false,
+  ): Promise<void> {
     if (this._world.sceneIndex.hasUnsavedChanges) {
-      await this.commitScene({ preserveLiveSelection: true });
+      await this.commitScene({ preserveLiveSelection });
     }
     const id = this.ensureEditableActiveSelection();
     const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
@@ -1162,7 +1168,7 @@ export class MolvisApp implements App {
     if (this.consumersOfSelection(id).length > 0) {
       await this.applyPipeline({
         changeKind: "full",
-        preserveLiveSelection: true,
+        preserveLiveSelection,
       });
     }
   }
@@ -1636,7 +1642,7 @@ export class MolvisApp implements App {
   }
 
   public async applyPipeline(options?: {
-    /** A live write owns the exact atom/bond sets during its own rebuild. */
+    /** Exact-ID writes keep their atom and bond sets through a rebuild. */
     preserveLiveSelection?: boolean;
     fullRebuild?: boolean;
     changeKind?: FrameChangeKind;

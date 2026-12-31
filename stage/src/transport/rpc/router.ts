@@ -1072,7 +1072,7 @@ export class RPCRouter {
     }
     // The reply is what Python unblocks on. Finish the manual region first,
     // then report the live set so `stage.selection` is not still empty.
-    await this.app.writeLiveSelectionToActive();
+    await this.app.writeLiveSelectionToActive({ preserveLiveSelection: true });
     const sm = this.app.world.selectionManager;
     return {
       success: true,

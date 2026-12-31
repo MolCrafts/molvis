@@ -5,11 +5,10 @@ import type { SketchComposer } from "@molcrafts/molvis-sketch";
 import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 import editorCss from "./sketch_editor.css?raw";
 import {
+  LinkedStage,
   type LinkSide,
   type LinkState,
-  SketchStageLink,
 } from "./sketch_stage_link";
-import type { StageCompanion, StageCompanionSnapshot } from "./stage_companion";
 
 /** Standalone editing chrome; Stage is imported only by a manual open action. */
 export class SketchEditor {
@@ -24,18 +23,23 @@ export class SketchEditor {
   private readonly status = document.createElement("p");
   private readonly footer = document.createElement("footer");
   private readonly retry = document.createElement("fluent-button");
-  private companion: StageCompanion | null = null;
-  private link: SketchStageLink | null = null;
-  private open = false;
-  private generation = 0;
+  private readonly stage: LinkedStage;
   private ratio = 66;
   private retrySource: LinkSide = "sketch";
-  private transition: Promise<void> = Promise.resolve();
-  private linkedReady = false;
-  private saved: { state: StageCompanionSnapshot; topology: string } | null =
-    null;
 
   constructor(private readonly composer: SketchComposer) {
+    this.stage = new LinkedStage(
+      this.stageHost,
+      {
+        read: () => this.composer.board.getMoleculeData(),
+        write: (data) => {
+          this.composer.board.updateMoleculeData(data);
+          this.composer.board.fitToView();
+        },
+        subscribe: (listener) => this.composer.board.subscribe(listener),
+      },
+      this.onLinkState,
+    );
     this.root.className = "msk-editor";
     this.root.dataset.open = "false";
     this.root.setAttribute("aria-label", "Molecule editor");
@@ -92,7 +96,7 @@ export class SketchEditor {
       ).href,
     );
     this.closeButton.addEventListener("click", () => {
-      void this.setOpen(false);
+      this.setOpen(false);
       this.toggle.focus();
     });
     header.append(title, this.closeButton, closeHint);
@@ -115,10 +119,7 @@ export class SketchEditor {
     header.append(retryHint);
     this.retry.hidden = true;
     this.retry.addEventListener("click", () => {
-      if (this.link) void this.link.syncFrom(this.retrySource);
-      else {
-        void this.setOpen(false).then(() => this.setOpen(true));
-      }
+      void this.stage.retry(this.retrySource);
     });
     footer.append(this.status);
     this.pane.append(header, this.stageHost, footer);
@@ -180,21 +181,18 @@ export class SketchEditor {
   }
 
   async destroy(): Promise<void> {
-    this.generation++;
     this.resize.disconnect();
-    const closed = this.setOpen(false);
+    const closed = this.stage.destroy();
     this.toggleHint.remove();
     this.toggle.remove();
     this.divider.remove();
     this.pane.remove();
     this.root.remove();
     await closed;
-    this.saved?.state.frame.free();
-    this.saved = null;
   }
 
   private readonly onToggle = (): void => {
-    void this.setOpen(!this.open);
+    this.setOpen(!this.stage.isOpen);
   };
   private readonly resize = new ResizeObserver(() => this.setRatio(this.ratio));
   private stacked(): boolean {
@@ -216,15 +214,14 @@ export class SketchEditor {
   }
 
   private refreshToggle(): void {
-    const label = this.open ? "Hide 3D structure" : "Show 3D structure";
+    const label = this.stage.isOpen ? "Hide 3D structure" : "Show 3D structure";
     this.toggleHint.textContent = label;
     this.toggle.setAttribute("aria-label", label);
-    this.toggle.toggleAttribute("pressed", this.open);
+    this.toggle.toggleAttribute("pressed", this.stage.isOpen);
   }
 
   private readonly onLinkState = (state: LinkState): void => {
-    if (!this.open) return;
-    this.linkedReady = state.kind === "ready";
+    if (!this.stage.isOpen) return;
     const failed = state.kind === "error";
     this.footer.replaceChildren(this.status);
     this.retry.hidden = !failed;
@@ -253,105 +250,15 @@ export class SketchEditor {
     }
   };
 
-  private setOpen(open: boolean): Promise<void> {
-    if (this.open === open) return this.transition;
-    this.open = open;
-    const generation = ++this.generation;
+  private setOpen(open: boolean): void {
+    void this.stage.setOpen(open);
     this.root.dataset.open = String(open);
     this.pane.hidden = !open;
     this.divider.hidden = !open;
     this.refreshToggle();
-    this.transition = this.transition
-      .then(async () => {
-        if (!open) {
-          const companion = this.companion;
-          const link = this.link;
-          this.companion = null;
-          this.link = null;
-          await link?.stop();
-          if (companion) {
-            try {
-              if (this.linkedReady) {
-                const state = await companion.capture();
-                const previous = this.saved;
-                this.saved = {
-                  state,
-                  topology: SketchStageLink.topologyOf(
-                    this.composer.board.getMoleculeData(),
-                  ),
-                };
-                previous?.state.frame.free();
-              }
-            } finally {
-              companion.destroy();
-            }
-          }
-          return;
-        }
-        if (!this.open || generation !== this.generation) return;
-        this.onLinkState({ kind: "syncing", target: "stage" });
-        this.status.textContent = "Opening 3D structure…";
-        this.retry.hidden = true;
-        this.linkedReady = false;
-        let companion: StageCompanion | null = null;
-        let saved: StageCompanionSnapshot | null = null;
-        try {
-          const { StageCompanion } = await import("./stage_companion");
-          if (!this.open || generation !== this.generation) return;
-          const drawing = this.composer.board.getMoleculeData();
-          if (this.saved?.topology === SketchStageLink.topologyOf(drawing)) {
-            saved = this.saved.state;
-          } else {
-            this.saved?.state.frame.free();
-          }
-          this.saved = null;
-          companion = new StageCompanion(
-            this.stageHost,
-            () => this.composer.board.getMoleculeData(),
-            saved,
-          );
-          await companion.start();
-          if (!this.open || generation !== this.generation) {
-            companion.destroy();
-            return;
-          }
-          this.companion = companion;
-          this.link = new SketchStageLink(
-            {
-              read: () => this.composer.board.getMoleculeData(),
-              write: (data) => {
-                this.composer.board.updateMoleculeData(data);
-                this.composer.board.fitToView();
-              },
-              subscribe: (listener) => this.composer.board.subscribe(listener),
-            },
-            companion,
-            (state) => {
-              if (generation === this.generation) this.onLinkState(state);
-            },
-          );
-          await this.link.start(saved ? drawing : undefined);
-        } catch (error) {
-          if (!companion) saved?.frame.free();
-          if (this.companion !== companion) companion?.destroy();
-          if (this.open && generation === this.generation) {
-            this.onLinkState({
-              kind: "error",
-              source: "sketch",
-              message: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-      })
-      .catch((error: unknown) => {
-        if (this.open && generation === this.generation) {
-          this.onLinkState({
-            kind: "error",
-            source: "sketch",
-            message: error instanceof Error ? error.message : String(error),
-          });
-        }
-      });
-    return this.transition;
+    if (open) {
+      this.onLinkState({ kind: "syncing", target: "stage" });
+      this.status.textContent = "Opening 3D structure…";
+    }
   }
 }

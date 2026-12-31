@@ -33,6 +33,20 @@ import { VsCodeLogger } from "./types";
 
 const DOCS_URL = "https://docs.molcrafts.org/molvis/interfaces/vscode/";
 
+/** Source commands also need the original URI of files with unknown formats. */
+function activeEditorUri(): vscode.Uri | undefined {
+  const editor = vscode.window.activeTextEditor;
+  if (editor) return editor.document.uri;
+  const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  if (
+    input instanceof vscode.TabInputCustom ||
+    input instanceof vscode.TabInputText
+  ) {
+    return input.uri;
+  }
+  return undefined;
+}
+
 let activePanelRegistry: InMemoryPanelRegistry | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -308,7 +322,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (item) sketchOutline.select(item);
     }),
     command("molvis.quickView", async (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       recordRecent(target);
       if (getDefaultViewer() === "page") {
         // `molvis.defaultViewer` = page: skip Quick look entirely rather
@@ -354,14 +368,14 @@ export function activate(context: vscode.ExtensionContext): void {
       await panelRegistry.forEachVisible((_panel, meta) => {
         if (!source && meta.sourceUri) source = meta.sourceUri;
       });
-      source = source ?? resolveActiveUri();
+      source = source ?? activeEditorUri();
       if (!source) return;
       if (isBinaryTrajectoryPath(source.fsPath)) return;
       if (mrecStoreRootPath(source.path)) return;
       await vscode.window.showTextDocument(source);
     }),
     command("molvis.quickViewSketch", async (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       recordRecent(target);
       await openSketchQuickViewPanel(
         context,
@@ -375,17 +389,16 @@ export function activate(context: vscode.ExtensionContext): void {
       );
     }),
     command("molvis.openStage", (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       recordRecent(target);
       openStage(target);
     }),
     command("molvis.openPage", (arg?: unknown) => {
-      // Same rule as Open Stage: whatever file is in front of the user comes
-      // along, so "open this in the Page" is one click either way.
-      const target =
+      const target = resolveActiveUri(
         uriFromFilesArg(arg) ??
-        (activeQuickView?.panel.active ? activeQuickView.uri : undefined) ??
-        resolveActiveUri();
+          (activeQuickView?.panel.active ? activeQuickView.uri : undefined),
+        activeEditorUri(),
+      );
       recordRecent(target);
       openPage(target);
     }),
@@ -409,7 +422,7 @@ export function activate(context: vscode.ExtensionContext): void {
         recordRecent(quick.uri);
         return;
       }
-      const uri = resolveActiveUri();
+      const uri = activeEditorUri();
       const viewColumn = vscode.window.tabGroups.activeTabGroup.viewColumn;
       await vscode.commands.executeCommand(
         "workbench.action.closeActiveEditor",
@@ -425,7 +438,7 @@ export function activate(context: vscode.ExtensionContext): void {
       openPage(uri, viewColumn);
     }),
     command("molvis.openSketch", (arg?: unknown) => {
-      const target = uriFromFilesArg(arg) ?? resolveActiveUri();
+      const target = resolveActiveUri(uriFromFilesArg(arg), activeEditorUri());
       const sketchUri =
         target && isSketchPath(target.fsPath) ? target : undefined;
       if (sketchUri) recordRecent(sketchUri);

@@ -460,6 +460,44 @@ describe("runAnalysisJob", () => {
     );
   });
 
+  const axes = ["x", "y", "z"];
+  for (const [column, axis] of axes.entries()) {
+    for (const [row, offset] of axes.entries()) {
+      if (row === column) continue;
+      it(`preserves triclinic shear of ${axis} along ${offset} and its periodic flag`, async () => {
+        // Crossing the sheared face cancels the 3 Å offset and leaves
+        // 1.05 Å. Without that image the pair is outside the 2 Å cutoff.
+        const h = Float64Array.of(10, 0, 0, 0, 10, 0, 0, 0, 10);
+        h[3 * row + column] = 3;
+        const frame = pairFrame(0);
+        const atoms = frame.get("atoms");
+        atoms.set(axis, Float64Array.of(0.5, 9.45));
+        atoms.set(offset, Float64Array.of(1, 4));
+        const params = { rMin: 0, rMax: 2, nBins: 20 };
+        try {
+          for (const periodic of [false, true]) {
+            const pbc: [boolean, boolean, boolean] = [true, true, false];
+            pbc[column] = periodic;
+            frame.box = new Box(Cell.matrix(h), new Float64Array(3), pbc);
+            const reference = computeRdf(frame, params);
+            const expected = new Float64Array(params.nBins);
+            if (periodic) expected[10] = 1;
+            expect(reference?.counts).toEqual(expected);
+
+            const job = await runAnalysisJob({
+              analysisId: RDF_ID,
+              params,
+              frames: [snapshotFrameForAnalysis(frame, 42)],
+            });
+            expect(asRdfPayload(job.payload).average.counts).toEqual(expected);
+          }
+        } finally {
+          frame.free();
+        }
+      });
+    }
+  }
+
   it("names the source frame when masses or periodic flags are malformed", async () => {
     for (const invalid of [
       { masses: Float64Array.of(1) },

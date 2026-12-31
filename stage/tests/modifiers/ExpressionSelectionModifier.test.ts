@@ -15,6 +15,9 @@ describe("ExpressionSelectionModifier", () => {
     "2. / (x + 1) === 1",
     "x\n / 2 === .5",
     "Math.abs(atom.x) / 2 === .5 && y < Math.PI",
+    "(Math.abs)(x) === 1",
+    "((Math.abs))(x - 1) < .5",
+    "(x < 0 ? Math.ceil : Math.floor)(x) === 1",
   ])("project parameters preserve the selected atoms for %s", (expression) => {
     const frame = new Frame();
     const atoms = new Block();
@@ -43,6 +46,10 @@ describe("ExpressionSelectionModifier", () => {
     "element('C')",
     "Math.PI() > 0",
     "Math.abs(x)()",
+    "(x)(2)",
+    "(Math.PI)(x)",
+    "(Math.abs(x))(2)",
+    "['C', 'O'].includes(element)()",
     "Math.unknown(x)",
     "x / /2",
     "atom.constructor()",

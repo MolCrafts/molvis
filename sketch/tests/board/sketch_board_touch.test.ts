@@ -162,6 +162,30 @@ describe("SketchBoard touch navigation", () => {
     expect(board.getState().canUndo).toBe(false);
   });
 
+  it.each([
+    ["touch", "color"],
+    ["touch", "label"],
+    ["mouse", "color"],
+    ["mouse", "label"],
+  ] as const)("finishes a %s drag across a host %s edit", (pointer, edit) => {
+    const { board, touch } = drawing();
+    board.setTool("select");
+    const before = board.getSketchDocument();
+    touch("Down", 1, 200, 150, pointer);
+    touch("Move", 1, 170, 150, pointer);
+    if (edit === "color") board.applyColorToSelection("#117733");
+    else board.updateAtomLabel(1, "OH");
+    const styled = board.getSketchDocument();
+    expect(styled).not.toEqual(before);
+    touch("Up", 1, 140, 150, pointer);
+
+    expect(board.getMoleculeData().atoms[0].x).toBeCloseTo(-2);
+    board.undo();
+    expect(board.getSketchDocument()).toEqual(styled);
+    board.undo();
+    expect(board.getSketchDocument()).toEqual(before);
+  });
+
   it("recovers from coincident touches in read-only preview", () => {
     const { board, touch, view } = drawing();
     board.setReadonly(true);

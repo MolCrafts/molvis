@@ -7,9 +7,9 @@ import {
   mountMolvis,
 } from "@molcrafts/molvis-stage";
 import {
+  extractMessage,
   getAllAcceptExtensions,
   isStlPath,
-  type LoadMode,
   sceneDropLoadMode,
 } from "@molcrafts/molvis-stage/io";
 import type React from "react";
@@ -36,9 +36,9 @@ import {
 import { useReportOperationStatus } from "@/hooks/useReportOperationStatus";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
 import { chooseFile } from "@/lib/choose-file";
+import { DropQueue } from "@/lib/drop-queue";
 import { readDropUris } from "@/lib/drop-uris";
 import { isReadonlySurface, useMountOpts } from "@/lib/mount-opts";
-import { type OpenTarget, resolveDropTarget } from "@/lib/mrec-open";
 import {
   bindLaunchQueue,
   fetchStructureFile,
@@ -64,6 +64,7 @@ interface MolvisWrapperProps {
   onDropUris?: (uris: string[]) => boolean;
 }
 
+type DirtyAction = "save" | "discard" | "cancel";
 type ResumeState = "idle" | "requested" | "failed";
 
 const START_COPY = {
@@ -134,26 +135,24 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   const pickBondMapping = useBondMappingPicker();
   const pickBondMappingRef = useRef(pickBondMapping);
   pickBondMappingRef.current = pickBondMapping;
-  /** Dirty working tree must be resolved before a replace-style drop. */
-  const [pendingDirtyDrop, setPendingDirtyDrop] = useState<OpenTarget | null>(
-    null,
-  );
-  const [queuedDropFile, setQueuedDropFile] = useState<OpenTarget | null>(null);
+  const [pendingDirtyDrop, setPendingDirtyDrop] = useState<{
+    name: string;
+    resolve: (action: DirtyAction) => void;
+  } | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
   const [viewerVisible, setViewerVisible] = useState(true);
   const [resumeState, setResumeState] = useState<ResumeState>("idle");
-  const { feedback, running, run: runOperation } = useViewerOperation();
+  const {
+    feedback,
+    running: starting,
+    run: runOperation,
+  } = useViewerOperation();
+  // The queue reports file failures together after Stage finishes sending
+  // progress. Startup and resume feedback still go straight to the overlay.
+  const { running: loading, run: runLoad } = useViewerOperation();
+  const running = starting || loading;
   const surface = useMountOpts().surface ?? "full";
   useReportOperationStatus(feedback);
-  const runningRef = useRef(running);
-  runningRef.current = running;
-  const viewerReadyRef = useRef(viewerReady);
-  viewerReadyRef.current = viewerReady;
-  const resumeStateRef = useRef(resumeState);
-  resumeStateRef.current = resumeState;
-  const viewerVisibleRef = useRef(viewerVisible);
-  viewerVisibleRef.current = viewerVisible;
-  const pendingDirtyModeRef = useRef<LoadMode>("replace");
   /** Deep-link / share-target / launch-queue processed once per mount. */
   const openIngressDoneRef = useRef(false);
 
@@ -167,92 +166,73 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     );
   }, []);
 
-  const loadDroppedFile = async (
-    file: OpenTarget,
-    mode: LoadMode,
-    copy: typeof DROP_COPY = DROP_COPY,
-  ) => {
-    const app = molvisRef.current;
-    if (!app) return;
-    await runOperation(
-      async () => {
-        // Throws with molrs parse detail on failure — keep that message.
-        const outcome = await loadFileSmart(
-          app,
-          file,
-          pickFormatRef.current,
-          mode,
-          pickBondMappingRef.current,
-        );
-        if (outcome === "cancelled") {
-          throw new DOMException("File loading cancelled", "AbortError");
-        }
-        return outcome;
-      },
-      {
-        ...copy,
-        error: `Could not open ${file.name}.`,
-        errorHint: "Check that the contents match the file format.",
-      },
-      { feedbackMode: "errors" },
-    );
-  };
-
-  // The mount effect below must not depend on loadDroppedFile: it is recreated
-  // every render, and listing it would tear down and rebuild the WebGL/WASM
-  // engine on each one. Same latest-value-in-a-ref pattern as pickFormatRef.
-  const loadDroppedFileRef = useRef(loadDroppedFile);
-  loadDroppedFileRef.current = loadDroppedFile;
-
-  const enqueueOrLoadFile = useCallback(
-    (file: OpenTarget, mode: LoadMode = "replace") => {
-      const app = molvisRef.current;
-      if (!app) {
-        setQueuedDropFile(file);
-        return;
-      }
-      if (
-        runningRef.current ||
-        !viewerReadyRef.current ||
-        resumeStateRef.current !== "idle" ||
-        !viewerVisibleRef.current
-      ) {
-        setQueuedDropFile(file);
-        reportStatus(
-          `${file.name} queued — it will load when the viewer is ready.`,
-          "info",
-        );
-        return;
-      }
-      // A mesh is added beside the scene, never in place of it, so there is
-      // nothing for the unsaved-edits prompt to protect — and answering it
-      // with "discard" would throw away edits the drop was never going to
-      // touch.
-      if (sceneHasUnsavedEdits(app) && !isStlPath(file.name)) {
-        pendingDirtyModeRef.current = mode;
-        setPendingDirtyDrop(file);
-      } else {
-        void loadDroppedFileRef.current(file, mode, DROP_COPY);
-      }
-    },
-    [],
+  const [queue] = useState(
+    () =>
+      new DropQueue(
+        async (file) => {
+          const app = molvisRef.current;
+          if (!app) return false;
+          // Mesh overlays never discard scene edits.
+          if (isStlPath(file.name) || !sceneHasUnsavedEdits(app)) return true;
+          const action = await new Promise<DirtyAction>((resolve) =>
+            setPendingDirtyDrop({ name: file.name, resolve }),
+          );
+          if (action === "cancel" || molvisRef.current !== app) return false;
+          if (action === "save") app.commitScene();
+          else app.discardScene();
+          return true;
+        },
+        () => {
+          const app = molvisRef.current;
+          return app ? sceneDropLoadMode(app.modifierPipeline) : "replace";
+        },
+        async (file, mode) => {
+          const app = molvisRef.current;
+          if (!app) return;
+          const result = await runLoad(
+            () =>
+              loadFileSmart(
+                app,
+                file,
+                pickFormatRef.current,
+                mode,
+                pickBondMappingRef.current,
+              ),
+            { ...DROP_COPY, error: `Could not open ${file.name}.` },
+            { feedbackMode: "errors" },
+          );
+          if (!result.ok && molvisRef.current === app) throw result.error;
+        },
+        (failures) => {
+          reportStatus(
+            `Could not open ${failures.map(({ name }) => name).join(", ")}.`,
+            "error",
+            undefined,
+            failures.length === 1
+              ? extractMessage(failures[0].error)
+              : failures
+                  .map(({ name, error }) => `${name}: ${extractMessage(error)}`)
+                  .join("\n"),
+            "Check that the contents match the file format.",
+          );
+        },
+        (name) =>
+          reportStatus(
+            `${name} queued — it will load when the viewer is ready.`,
+            "info",
+          ),
+      ),
   );
 
-  const enqueueOrLoadFileRef = useRef(enqueueOrLoadFile);
-  enqueueOrLoadFileRef.current = enqueueOrLoadFile;
-
-  const resolveDirtyDrop = async (action: "save" | "discard" | "cancel") => {
-    const file = pendingDirtyDrop;
+  const resolveDirtyDrop = (action: DirtyAction) => {
     setPendingDirtyDrop(null);
-    if (!file || action === "cancel") return;
-    const app = molvisRef.current;
-    if (!app) return;
-    if (action === "save") app.commitScene();
-    else app.discardScene();
-    await loadDroppedFile(file, pendingDirtyModeRef.current, DROP_COPY);
+    pendingDirtyDrop?.resolve(action);
   };
 
   useEffect(() => {
+    queue.setReady(
+      !running && viewerReady && viewerVisible && resumeState === "idle",
+    );
     if (running || !viewerReady || !viewerVisible) return;
     const app = molvisRef.current;
     if (!app) return;
@@ -276,26 +256,8 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
           return result.ok ? "idle" : "failed";
         });
       });
-      return;
     }
-    if (!queuedDropFile) return;
-    const file = queuedDropFile;
-    setQueuedDropFile(null);
-    const mode = sceneDropLoadMode(app.modifierPipeline);
-    if (sceneHasUnsavedEdits(app) && !isStlPath(file.name)) {
-      pendingDirtyModeRef.current = mode;
-      setPendingDirtyDrop(file);
-    } else {
-      void loadDroppedFileRef.current(file, mode, DROP_COPY);
-    }
-  }, [
-    queuedDropFile,
-    resumeState,
-    runOperation,
-    running,
-    viewerReady,
-    viewerVisible,
-  ]);
+  }, [queue, resumeState, runOperation, running, viewerReady, viewerVisible]);
 
   // Deep link (?pdb= / ?url=), share-target hand-off, File Handling API.
   useEffect(() => {
@@ -303,7 +265,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     openIngressDoneRef.current = true;
 
     const unbindLaunch = bindLaunchQueue((file) => {
-      enqueueOrLoadFile(file, "replace");
+      void queue.open(file);
     });
 
     void (async () => {
@@ -318,23 +280,14 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
         if (source.kind === "shared") {
           const file = await takeSharedStructureFile();
           if (file) {
-            enqueueOrLoadFile(file, "replace");
+            void queue.open(file);
           } else {
             reportStatus("No shared structure was found.", "info");
           }
         } else if (source.url) {
           reportStatus(`Downloading ${source.filename}…`, "info");
           const file = await fetchStructureFile(source.url, source.filename);
-          if (
-            !runningRef.current &&
-            viewerReadyRef.current &&
-            resumeStateRef.current === "idle" &&
-            viewerVisibleRef.current
-          ) {
-            void loadDroppedFileRef.current(file, "replace", DROP_COPY);
-          } else {
-            enqueueOrLoadFile(file, "replace");
-          }
+          void queue.open(file);
         }
       } catch (err) {
         reportOpenFailure(source?.filename ?? "the structure link", err);
@@ -346,7 +299,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     return () => {
       unbindLaunch();
     };
-  }, [viewerReady, enqueueOrLoadFile, reportOpenFailure]);
+  }, [viewerReady, queue, reportOpenFailure]);
 
   const handleOpenFromLink = useCallback(
     (request: OpenStructureRequest) => {
@@ -354,22 +307,13 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
         try {
           reportStatus(`Downloading ${request.filename}…`, "info");
           const file = await fetchStructureFile(request.url, request.filename);
-          if (
-            !runningRef.current &&
-            viewerReadyRef.current &&
-            resumeStateRef.current === "idle" &&
-            viewerVisibleRef.current
-          ) {
-            void loadDroppedFileRef.current(file, "replace", DROP_COPY);
-          } else {
-            enqueueOrLoadFile(file, "replace");
-          }
+          void queue.open(file);
         } catch (err) {
           reportOpenFailure(request.filename, err);
         }
       })();
     },
-    [enqueueOrLoadFile, reportOpenFailure],
+    [queue, reportOpenFailure],
   );
 
   useEffect(() => {
@@ -535,37 +479,8 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
       // drag would be loaded twice.
       const hostUris = readDropUris(e.dataTransfer);
       if (hostUris.length > 0 && onDropUrisRef.current?.(hostUris)) return;
-      // A dropped `*.mrec` folder resolves to its File handles (read lazily
-      // in the worker); anything else is the plain File. The item accessors
-      // run synchronously inside `resolveDropTarget` before it awaits.
-      const items = e.dataTransfer?.items;
-      const files = e.dataTransfer?.files;
-      const count = Math.max(items?.length ?? 0, files?.length ?? 0);
-      const jobs: Promise<OpenTarget | null>[] = [];
-      for (let i = 0; i < count; i++) {
-        jobs.push(resolveDropTarget(items?.[i], files?.[i]));
-      }
-      void (async () => {
-        try {
-          const targets = (await Promise.all(jobs)).filter(
-            (target): target is OpenTarget => target !== null,
-          );
-          for (const target of targets) {
-            const pipeline = molvisRef.current?.modifierPipeline;
-            enqueueOrLoadFileRef.current(
-              target,
-              pipeline ? sceneDropLoadMode(pipeline) : "replace",
-            );
-          }
-        } catch (error: unknown) {
-          reportStatus(
-            "Could not open the dropped files.",
-            "error",
-            undefined,
-            error instanceof Error ? error.message : String(error),
-          );
-        }
-      })();
+      if (e.dataTransfer)
+        void queue.drop(e.dataTransfer.files, e.dataTransfer.items);
     };
     if (!readonly) {
       container.addEventListener("dragover", handleDragOver);
@@ -573,6 +488,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     }
 
     return () => {
+      queue.setReady(false);
       if (hideStopTimer !== undefined) clearTimeout(hideStopTimer);
       container.removeEventListener("dragover", handleDragOver);
       container.removeEventListener("drop", handleDrop);
@@ -585,15 +501,13 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
       setViewerVisible(false);
       setResumeState("idle");
     };
-  }, [onMount, runOperation, surface]);
+  }, [onMount, queue, runOperation, surface]);
 
   useImperativeHandle(
     openFile,
     () => () =>
-      chooseFile(getAllAcceptExtensions(), (file) =>
-        enqueueOrLoadFile(file, "replace"),
-      ),
-    [enqueueOrLoadFile],
+      chooseFile(getAllAcceptExtensions(), (file) => void queue.open(file)),
+    [queue],
   );
   return (
     <>
@@ -609,10 +523,15 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
       />
       <UnsavedSceneDialog
         open={pendingDirtyDrop !== null}
+        title={
+          pendingDirtyDrop
+            ? `Unsaved edits before opening ${pendingDirtyDrop.name}`
+            : undefined
+        }
         busy={running}
-        onCancel={() => void resolveDirtyDrop("cancel")}
-        onSave={() => void resolveDirtyDrop("save")}
-        onDiscard={() => void resolveDirtyDrop("discard")}
+        onCancel={() => resolveDirtyDrop("cancel")}
+        onSave={() => resolveDirtyDrop("save")}
+        onDiscard={() => resolveDirtyDrop("discard")}
       />
     </>
   );

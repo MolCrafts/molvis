@@ -107,4 +107,29 @@ describe("ComputePropertyModifier", () => {
     expect(mod.validate(frame, context).valid).toBe(false);
     expect(() => mod.apply(frame, context)).toThrow(name);
   });
+
+  test.each([
+    "xu",
+    "yu",
+    "zu",
+  ])("protects %s when it supplies an atom coordinate", (name) => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("xu", Float64Array.of(1, 2));
+    atoms.set("yu", Float64Array.of(3, 4));
+    atoms.set("zu", Float64Array.of(5, 6));
+    frame.set("atoms", atoms);
+    const context = createDefaultContext(frame, {} as MolvisApp);
+    const mod = new ComputePropertyModifier();
+    mod.setExpression("x + y + z");
+
+    mod.setOutputColumn(`${name}_sum`);
+    expect(mod.validate(frame, context).valid).toBe(true);
+    const out = mod.apply(frame, context);
+    expect([...out.get("atoms").view(`${name}_sum`)]).toEqual([9, 12]);
+
+    mod.setOutputColumn(` ${name} `);
+    expect(() => mod.apply(frame, context)).toThrow(name);
+    expect(mod.validate(frame, context).valid).toBe(false);
+  });
 });

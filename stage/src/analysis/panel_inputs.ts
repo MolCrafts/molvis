@@ -94,9 +94,23 @@ export class VoronoiLabelError extends AnalysisUnsupportedError {
   }
 }
 
+/** Assign dense labels by exact key, including all 64 bits of a molecule ID. */
+function denseLabels(values: ArrayLike<string | number | bigint>): Int32Array {
+  const ids = new Map<string | number | bigint, number>();
+  return Int32Array.from(values, (key) => {
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(key, id);
+    }
+    return id;
+  });
+}
+
 /**
  * Use exactly the requested label column, or try element, mol_id, then type
- * when omitted. Strings receive zero-based ids in first-seen order.
+ * when omitted. Strings and columns with IDs wider than a non-negative i32
+ * receive zero-based labels in first-seen order.
  */
 export function atomLabels(frame: Frame, preferred?: string): Int32Array {
   const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
@@ -114,27 +128,16 @@ export function atomLabels(frame: Frame, preferred?: string): Int32Array {
     }
     const dtype = atoms.dtype(column);
     if (dtype === DType.String) {
-      const values = atoms.copy(column) as string[];
-      const ids = new Map<string, number>();
-      const out = new Int32Array(n);
-      for (let i = 0; i < n; i++) {
-        const key = String(values[i]);
-        let id = ids.get(key);
-        if (id === undefined) {
-          id = ids.size;
-          ids.set(key, id);
-        }
-        out[i] = id;
+      return denseLabels(atoms.copy(column) as string[]);
+    }
+    if (dtype === DType.Uint || dtype === DType.U32) {
+      const values = atoms.copy(column) as BigUint64Array | Uint32Array;
+      // Remap the whole column so a generated label cannot collide with a
+      // smaller ID that would otherwise pass through unchanged.
+      if (values.some((value) => value > 0x7fff_ffff)) {
+        return denseLabels(values);
       }
-      return out;
-    }
-    if (dtype === DType.Uint) {
-      return Int32Array.from(atoms.copy(column) as BigUint64Array, (v) =>
-        toRowIndex(v),
-      );
-    }
-    if (dtype === DType.U32) {
-      return Int32Array.from(atoms.copy(column) as Uint32Array);
+      return Int32Array.from<number | bigint>(values, Number);
     }
     if (dtype === DType.Int) {
       const labels = atoms.copy(column) as Int32Array;

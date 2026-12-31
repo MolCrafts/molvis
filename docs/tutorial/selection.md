@@ -43,6 +43,18 @@ H -0.629  0.629 -0.629
 H  0.629 -0.629 -0.629
 ```
 
+## Copy or download measurements
+
+In the web app, switch to **Measure** and click two atoms for a distance,
+a third for an angle, and a fourth for a dihedral. In **Measurements**, choose
+the distance and angle units, then use **Copy CSV** or **Download CSV**
+(`measurements.csv`). Both actions are disabled while the table is empty.
+
+The CSV follows the table order. Each row contains the type, a quoted list
+of atom indices in click order, the numeric value at the displayed precision,
+and its unit (Å, nm, pm, ° or rad). Export before starting a new set of
+measurements or leaving Measure mode.
+
 ## Selection is data for later operations
 
 Selection by itself does not remove or recolor atoms. It supplies a target to

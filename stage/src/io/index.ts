@@ -449,28 +449,39 @@ async function installPrimaryTrajectory(
   dispose: () => void,
   filename: string,
   pickBondMapping?: PickBondMapping,
+  signal?: AbortSignal,
 ): Promise<void> {
   disposeInFlightStream(app);
   streamInFlightCleanups.set(app, dispose);
-  let mapping: BondColumnMapping | null = null;
+  // The worker can finish opening before frame zero or the picker settles.
+  // Let abort release the reader even if either promise is still pending.
+  let onAbort: (() => void) | undefined;
+  const aborted =
+    signal &&
+    new Promise<never>((_, reject) => {
+      onAbort = () => reject(new CancellationError(-1));
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  const wait = <T>(pending: Promise<T>) =>
+    aborted ? Promise.race([pending, aborted]) : pending;
+  let mapping: BondColumnMapping | null;
   try {
-    if (trajectory.indexedLength > 0) {
-      const frame = await trajectory.frame(0);
-      // A newer open can release this reader during either await.
-      if (streamInFlightCleanups.get(app) !== dispose)
-        throw new CancellationError(-1);
-      mapping = await maybePromptBondMapping(
-        app,
-        frame,
-        filename,
-        pickBondMapping,
-      );
-      if (streamInFlightCleanups.get(app) !== dispose)
-        throw new CancellationError(-1);
-    }
+    if (signal?.aborted) throw new CancellationError(-1);
+    // An empty index must fail here, before SceneSession replaces the source.
+    const frame = await wait(trajectory.frame(0));
+    // A newer open can release this reader during either await.
+    if (signal?.aborted || streamInFlightCleanups.get(app) !== dispose)
+      throw new CancellationError(-1);
+    mapping = await wait(
+      maybePromptBondMapping(app, frame, filename, pickBondMapping),
+    );
+    if (signal?.aborted || streamInFlightCleanups.get(app) !== dispose)
+      throw new CancellationError(-1);
   } catch (error) {
     if (streamInFlightCleanups.get(app) === dispose) disposeInFlightStream(app);
     throw error;
+  } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
   streamInFlightCleanups.delete(app);
 
@@ -987,7 +998,7 @@ export interface LoadFileStreamOptions {
   onProgress?: IndexProgressCallback;
   /** Bytes per indexer chunk. Default 8 MiB. */
   chunkSize?: number;
-  /** Abort the blocking index pass. The worker drops at the next chunk. */
+  /** Abort indexing or preparation of the first frame before replacement. */
   signal?: AbortSignal;
   /** Sidecar cache key. Hosts that already indexed near the data pass this. */
   fingerprint?: string;
@@ -1223,6 +1234,7 @@ async function openFileStream(
     streamDispose,
     filename,
     pickBondMapping,
+    options.signal,
   );
   return { runtime };
 }

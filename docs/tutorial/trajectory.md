@@ -51,6 +51,26 @@ with more than 2³² frames. MolVis stores only explicit box overrides. Otherwis
 to make it active. Replacing a frame without a box override makes
 `currentBox` read the replacement's cell.
 
+## Draw atom paths
+
+Once indexing finishes, add **Generate trajectory lines** under **Visualization**.
+Choose a selection and set **Max atoms** to limit the number of paths. Without
+a selection, the step traces the first atoms up to that limit. For concatenated
+files, MolVis pairs each atom ID with its `source_id`. If those identities are
+unique, reordering rows keeps the same paths even at the limit. If a chosen
+identity occurs more than once within a source, the step follows row positions.
+If only the topology supplies `source_id`, MolVis matches unique atom IDs to
+that topology on each frame. For coordinate files without IDs, MolVis uses
+the paired topology's ID alignment when available and otherwise follows row
+positions.
+
+**Frame stride** controls which frames MolVis reads, including on streamed files.
+For example, stride 2 over six frames samples indices 0, 2, 4 and 5. The final
+frame is always included. Seeking reuses the paths while the trajectory, atoms
+and stride stay the same. If a sampled frame cannot be read or lacks a tracked
+atom or its coordinates, MolVis reports its index and clears the paths. Removing
+the step also clears the paths.
+
 ## Playback is repeated seeking
 
 Playback advances indices on a clock. `Space` toggles playback; Left and Right

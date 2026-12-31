@@ -434,7 +434,7 @@ function mergeAtomTopologyAndTrajectory(
  * Overlaying xyz by row leaves bonds (row indices into the data file)
  * pointing at the wrong atoms — the topology looks exploded.
  */
-class AtomIdAlignment {
+export class AtomIdAlignment {
   private constructor(private readonly srcOfDest: Int32Array | null) {}
 
   /**
@@ -504,6 +504,11 @@ class AtomIdAlignment {
     const align = new AtomIdAlignment(identity ? null : srcOfDest);
     cacheAlignment(cacheKey, n, align);
     return align;
+  }
+
+  /** Look up a single coordinate row without permuting the entire block. */
+  sourceRow(topologyRow: number): number {
+    return this.srcOfDest?.[topologyRow] ?? topologyRow;
   }
 
   apply(block: Block): Block {

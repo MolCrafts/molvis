@@ -381,6 +381,21 @@ Built-in commands:
 | `add_modifier`, `remove_modifier`, `reorder_modifier` | Pipeline edits. |
 | `add_overlay`, `remove_overlay` | Overlay lifecycle. |
 
+### Arrow overlays
+
+Pass `type: "arrow2d"` or `type: "arrow3d"` to `add_overlay` with `from` and
+`to` in world coordinates. Each endpoint must contain three finite numbers.
+Coincident endpoints draw nothing. For either arrow, `color` accepts
+case-insensitive `#RGB` or `#RRGGBB`, so `#f44` and `#FF4444` are equivalent.
+
+- For `arrow2d`, use a positive `strokeWidth` and a non-negative `headSize`
+  multiplier.
+- For `arrow3d`, use positive `shaftRadius` and `headRadius` values.
+  Both `headRatio` and `opacity` range from 0 to 1 inclusive.
+
+Invalid values throw before the scene changes. Calling `update(patch)` on
+the returned arrow preserves its visibility, including when hidden.
+
 ### Registering a new command
 
 Annotate a class with `@command(name)`:

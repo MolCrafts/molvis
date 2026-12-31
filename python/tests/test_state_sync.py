@@ -373,3 +373,135 @@ def test_websocket_matches_nonwaiting_replies_and_drops_disconnected_requests(
     scene._transport = page
     assert page.reload(scene) == ["scene.apply_state", "scene.set_frame_labels"]
     assert np.frombuffer(page.calls[-1]["buffers"][0]).tolist() == [1]
+
+
+@pytest.mark.parametrize("producer, draw", [("Delta", "Echo"), ("Charlie", "Delta")])
+def test_reload_surface_params_follow_the_rebuilt_producer(producer, draw):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [
+        {"id": "Alpha", "name": "Session", "category": "Session"},
+        {"id": "Bravo", "name": "Source", "category": "Data Source"},
+        {"id": "Delta", "name": "Molecular surface"},
+        {"id": "Echo", "name": "Draw surface", "source_owner_id": "Delta"},
+        {"id": "Charlie", "name": "Particles"},
+    ]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    page.replies["pipeline.set_params"] = {
+        "result": {"params": {"producerId": "Delta", "opacity": 0.4}}
+    }
+    scene.get_modifier("Draw surface").set_params(opacity=0.4)
+
+    # Rebuilding in pipeline order can give the old producer ID to the draw.
+    rows[2]["id"] = rows[3]["source_owner_id"] = producer
+    rows[3]["id"] = draw
+    rows[4]["id"] = "Charlie" if producer == "Delta" else "Echo"
+    for _ in range(2):
+        page.reload(scene)
+        updates = [
+            c["params"] for c in page.calls if c["method"] == "pipeline.set_params"
+        ]
+        assert updates == [
+            {"id": draw, "params": {"producerId": producer, "opacity": 0.4}}
+        ]
+
+
+@pytest.mark.parametrize("remove", ["Atom Colors", "Slice", "refused"])
+def test_reload_atom_colors_follow_modifier_removal(remove):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [{"id": "Alpha", "name": "Atom Colors"}, {"id": "Bravo", "name": "Slice"}]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    page.replies["view.color_atoms"] = {"result": {"id": "Alpha", "colored": 1}}
+    scene.color_atoms([0], "#112233")
+    scene.list_modifiers()
+    if remove == "refused":
+        page.replies["pipeline.remove_modifier"] = {"error": {"message": "refused"}}
+        with pytest.raises(MolvisRPCError, match="refused"):
+            scene.remove_modifier("Alpha")
+    else:
+        removed = rows.pop(0 if remove == "Atom Colors" else 1)
+        page.replies["pipeline.remove_modifier"] = {
+            "result": {"removed_ids": [removed["id"]]}
+        }
+        scene.remove_modifier(removed["id"])
+
+    page.reload(scene)
+    colors = [c["params"] for c in page.calls if c["method"] == "view.color_atoms"]
+    if remove == "Atom Colors":
+        assert colors == []
+    else:
+        assert colors == [{"indices": [0], "color": "#112233", "reset": False}]
+
+
+@pytest.mark.parametrize(
+    "indices, color, reset, expected",
+    [
+        ([1], None, False, {}),
+        ([], None, True, {}),
+        ([2], "#445566", True, {2: "#445566"}),
+        ([2], "#445566", False, {1: "#ABCDEF", 2: "#445566"}),
+    ],
+)
+def test_reload_atom_colors_and_params_share_one_table(indices, color, reset, expected):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [{"id": "Alpha", "name": "Atom Colors"}]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    page.replies["view.color_atoms"] = {"result": {"id": "Alpha", "colored": 1}}
+    scene.color_atoms([0], "#112233")
+    accepted = {"colors": [[1, "#ABCDEF"]]}
+    page.replies["pipeline.set_params"] = {"result": {"params": accepted}}
+    scene.get_modifier("Atom Colors").set_params(**accepted)
+    page.replies["view.color_atoms"] = {
+        "result": {"id": "Alpha", "colored": len(expected)}
+    }
+    scene.color_atoms(indices, color, reset=reset)
+
+    # Both RPCs write the same AtomColorModifier. Compare the visible result
+    # regardless of which RPCs the controller uses to restore the table.
+    page.reload(scene)
+    colors = {}
+    for call in page.calls:
+        params = call["params"]
+        if call["method"] == "pipeline.set_params":
+            colors = dict(params["params"]["colors"])
+        elif call["method"] == "view.color_atoms":
+            if params.get("reset"):
+                colors.clear()
+            for index in params["indices"]:
+                if params["color"] is None:
+                    colors.pop(index, None)
+                else:
+                    colors[index] = params["color"]
+    assert colors == expected
+
+
+def test_reload_after_failed_apply_keeps_the_confirmed_pipeline(caplog):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [
+        {"id": "Alpha", "name": "Session", "category": "Session"},
+        {"id": "Delta", "name": "Transparent"},
+    ]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    page.replies["pipeline.set_params"] = {"result": {"params": {"opacity": 0.5}}}
+    scene.get_modifier("Transparent").set_params(opacity=0.5)
+    scene.set_background("#112233")
+
+    # The page rejected the snapshot and only has its live session.
+    page.replies["scene.apply_state"] = {"error": {"message": "refused"}}
+    rows.pop()
+    assert page.reload(scene)[-1] == "view.set_background"
+    assert "refused" in caplog.text
+
+    del page.replies["scene.apply_state"]
+    rows.append({"id": "Charlie", "name": "Transparent"})
+    page.reload(scene)
+    assert "Transparent" in [m["name"] for m in page.calls[0]["params"]["pipeline"]]
+    updates = [c["params"] for c in page.calls if c["method"] == "pipeline.set_params"]
+    assert updates == [{"id": "Charlie", "params": {"opacity": 0.5}}]

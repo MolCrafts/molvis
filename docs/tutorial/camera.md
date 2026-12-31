@@ -20,6 +20,16 @@ None of these operations changes atomic coordinates. If you export the
 structure after orbiting, its coordinates are identical. A screenshot changes
 because screenshots capture the camera view.
 
+## Keyframe camera paths
+
+Between keyframes, the camera follows a great-circle arc around its target.
+For example, two views on opposite sides of a molecule at a distance of 10 Å
+produce a half-turn that stays 10 Å from the target. The up vector selects
+the plane of that half-turn. Add an intermediate view to choose a different
+route. The target and camera distance change linearly between keys. If either
+key places the camera at its target, the camera moves in a straight line for
+that segment.
+
 ## Why `F` matters
 
 Fit is more than a convenient zoom shortcut. MolVis computes bounds from the

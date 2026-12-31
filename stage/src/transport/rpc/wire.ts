@@ -31,6 +31,7 @@ import {
   type MetaValue,
   type NumericColumn,
 } from "@molcrafts/molvis-core/molrs";
+import { BOX_ZERO_EPS } from "../../io/box_presence";
 
 // ---------------------------------------------------------------------------
 //  Types
@@ -378,7 +379,7 @@ export function decodeFrame(
     }
 
     if (wire.box != null) {
-      frame.box = decodeBox(wire.box, buffers);
+      frame.box = decodeFrameBox(wire.box, buffers);
     }
 
     if (wire.meta !== undefined) {
@@ -482,6 +483,15 @@ export function decodeBox(
   payload: unknown,
   buffers: readonly DataView[] = [],
 ): Box {
+  const box = decodeFrameBox(payload, buffers);
+  if (!box) throw new WireError("box.h", "cell has a zero-length edge");
+  return box;
+}
+
+function decodeFrameBox(
+  payload: unknown,
+  buffers: readonly DataView[],
+): Box | undefined {
   const wire = asRecord(payload, "box", "box payload");
   const h = resolveCarrier("box.h", "f64", wire.h, buffers) as Float64Array;
   const origin = resolveCarrier(
@@ -515,7 +525,16 @@ export function decodeBox(
     );
   }
 
-  return new Box(Cell.matrix(h), origin, pbc as [boolean, boolean, boolean]);
+  // Lattice vectors are columns of row-major h. Check before constructing
+  // the box because MolRS rejects a matrix with a zero-length edge.
+  for (let i = 0; i < 3; i++) {
+    if (Math.hypot(h[i], h[i + 3], h[i + 6]) <= BOX_ZERO_EPS) return undefined;
+  }
+  try {
+    return new Box(Cell.matrix(h), origin, pbc as [boolean, boolean, boolean]);
+  } catch (error) {
+    throw new WireError("box.h", messageOf(error));
+  }
 }
 
 // ---------------------------------------------------------------------------

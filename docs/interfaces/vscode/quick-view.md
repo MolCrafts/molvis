@@ -46,9 +46,15 @@ Choose **Quick look** (3D) to stream the collection from 16 MiB onward.
 | Stage | 3D editor tab | Longer 3D session |
 | Sketch | 2D editor tab | Longer 2D session |
 
-Sketch Quick look loads V2000 MOL/SDF connection tables when possible; other
-formats open an empty sketch board without failing the host handshake. For
-a longer 2D session, use **Open Sketch**.
+Sketch Quick look reads the first V2000 MOL/SDF connection table. It keeps
+the drawing’s x and y coordinates, formal charges (including `M  CHG`),
+single, double and triple bonds, and up/down wedges on single bonds.
+
+A malformed bond, a self-bond, a duplicate or an unsupported bond type
+or stereo code leaves the board empty and reports the problem in VS Code.
+For example, aromatic bonds need explicit single and double orders. Other
+formats open an empty board. A failed replacement clears the previous
+drawing and its outline.
 
 ## Save semantics
 

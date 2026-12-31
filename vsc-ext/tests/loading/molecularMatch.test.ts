@@ -1,3 +1,4 @@
+import { matchesGlob } from "node:path";
 import * as assert from "assert";
 import {
   isBinaryTrajectoryPath,
@@ -103,8 +104,7 @@ suite("molecularMatch / scan cost", () => {
       assert.ok(glob.includes(name), `missing ${name}: ${glob}`);
     }
     assert.ok(glob.includes("*.dump.local"));
-    // A path separator cannot ride in the alternation; the mrec store root is
-    // found by its own pattern.
+    assert.ok(matchesGlob("runs/growth.mrec", glob));
     assert.ok(!glob.includes("/zarr.json"));
   });
 

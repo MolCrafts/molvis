@@ -1,7 +1,8 @@
 import {
   type AbstractMesh,
+  type Mesh,
+  Observable,
   type PointerInfo,
-  Vector2,
   Vector3,
 } from "@babylonjs/core";
 import "../setup_wasm";
@@ -9,63 +10,27 @@ import { Conformer, type Frame, SmilesIr } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it, rstest } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
 import type { Command } from "../../src/commands/base";
+import { CommandManager } from "../../src/commands/manager";
 import { AtomSource, BondSource } from "../../src/entity_source";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
+import { BaseMode } from "../../src/mode/base";
 import { EditMode } from "../../src/mode/edit";
 import type { SceneHit } from "../../src/mode/types";
+import { SceneIndex } from "../../src/scene_index";
+import { SelectionManager } from "../../src/selection_manager";
 import { Topology } from "../../src/system/topology";
 
-rstest.mock("../../src/mode/base", () => {
-  return {
-    ModeType: { Edit: "edit" },
-    BaseMode: class {
-      _pointer_down_xy = new Vector2();
-      _pointer_up_xy = new Vector2();
-      constructor(
-        _name: string,
-        readonly app: EditFixture,
-      ) {}
-      get world() {
-        return this.app.world;
-      }
-      get _is_dragging() {
-        return (
-          this._pointer_up_xy.subtract(this._pointer_down_xy).length() > 0.2
-        );
-      }
-      get_pointer_xy() {
-        return new Vector2(
-          this.world.scene.pointerX,
-          this.world.scene.pointerY,
-        );
-      }
-      async _on_pointer_down() {
-        this._pointer_down_xy = this.get_pointer_xy();
-      }
-      async _on_pointer_up() {
-        this._pointer_up_xy = this.get_pointer_xy();
-      }
-      async _on_pointer_move() {}
-      async pickHit() {
-        if (this.app.hit instanceof Error) throw this.app.hit;
-        return this.app.hit;
-      }
-      projectPointerOnScreenPlane() {
-        return this.app.projected.clone();
-      }
-      isPointerOnWorkbenchChrome() {
-        return false;
-      }
-      isPointerNearCanvasSideEdge() {
-        return false;
-      }
-      start() {}
-      finish() {}
-    },
-  };
-});
+// Keep real gesture and history handlers, without scheduling browser hover picks.
+rstest
+  .spyOn(BaseMode.prototype, "_on_pointer_move")
+  .mockResolvedValue(undefined);
+rstest.mock("../../src/mode/placement_position", () => ({
+  resolvePointerSpacePosition: () => new Vector3(1.5, 0, 0),
+}));
 rstest.mock("../../src/ui/menus/controller", () => ({
-  ContextMenuController: class {},
+  ContextMenuController: class {
+    dispose() {}
+  },
 }));
 rstest.mock("../../src/mode/preview_impostor", () => ({
   PreviewManager: class {
@@ -85,7 +50,10 @@ rstest.mock("../../src/mode/preview_impostor", () => ({
 /** Camera, picker, preview renderer and artist are fakes. */
 class EditFixture {
   readonly events = new EventEmitter<MolvisEventMap>();
-  readonly canvas = {};
+  readonly canvas = {
+    ownerDocument: new EventTarget(),
+    getBoundingClientRect: () => ({ left: 0, right: 800 }),
+  };
   readonly commands: Command<unknown>[] = [];
   readonly previews: string[] = [];
   readonly changes: Array<{
@@ -95,12 +63,16 @@ class EditFixture {
     atomId2?: number;
   }> = [];
   hit: SceneHit | Error | null = null;
-  projected = new Vector3(1.5, 0, 0);
+  pickAtPointer() {
+    if (this.hit instanceof Error) throw this.hit;
+    return this.hit;
+  }
   detached = 0;
   attached = 0;
   readonly atoms = new AtomSource();
   world = {
     scene: {
+      onPointerObservable: new Observable(),
       pointerX: 100,
       pointerY: 100,
       getEngine: () => ({ getRenderingCanvas: () => this.canvas }),
@@ -390,5 +362,161 @@ describe("EditMode pointer gestures", () => {
     await fixture.mode._on_pointer_up(fixture.pointer(160, 120));
     expect(fixture.detached).toBe(0);
     expect(fixture.commands).toEqual([]);
+  });
+
+  it("keeps the ethanol scene and history intact across failed bonded-atom drags, undo and redo", async () => {
+    const fixture = new EditFixture();
+    const history = new CommandManager(fixture as unknown as MolvisApp);
+    fixture.commandManager = history;
+    const events: unknown[] = [];
+    fixture.events.on("history-change", (event) => events.push(event));
+
+    const index = new SceneIndex();
+    const selection = new SelectionManager(index);
+    Object.assign(fixture.world, {
+      sceneIndex: index,
+      selectionManager: selection,
+    });
+    const ir = SmilesIr.parse("CCO");
+    const graph = ir.toFrame();
+    const conformer = new Conformer(false, 1);
+    const frame = conformer.generate(graph);
+    conformer.free();
+    graph.free();
+    ir.free();
+    const mesh = { uniqueId: 8 } as Mesh;
+    const bonds = { uniqueId: 9 } as Mesh;
+    index.registerAtomFrame({
+      frame,
+      mesh,
+      block: frame.get("atoms"),
+      buffers: new Map(),
+    });
+    index.registerBondFrame({
+      frame,
+      mesh: bonds,
+      block: frame.get("bonds"),
+      buffers: new Map(),
+    });
+    index.promoteFrameToEditPool();
+    selection.apply({ type: "replace", atoms: [0, 1], bonds: [0] });
+
+    let failBond = false;
+    let failDelete = false;
+    Object.assign(fixture.artist, {
+      async drawAtom(
+        position: Vector3,
+        { atomId, element }: { atomId: number; element: string },
+      ) {
+        index.createAtom({ atomId, element, position }, new Map());
+        return { atomId, meshId: mesh.uniqueId };
+      },
+      async drawBond(
+        start: Vector3,
+        end: Vector3,
+        options: {
+          atomId1: number;
+          atomId2: number;
+          bondId: number;
+          order: number;
+        },
+      ) {
+        if (failBond) throw new Error("bond failed");
+        const { atomId1, atomId2, bondId, order } = options;
+        index.createBond(
+          {
+            atomId1,
+            atomId2,
+            bondId,
+            bondType: order,
+            bondNumber: order,
+            start,
+            end,
+          },
+          new Map(),
+        );
+        return { bondId, meshId: bonds.uniqueId };
+      },
+      deleteAtom(meshId: number, atomId: number) {
+        if (failDelete) throw new Error("delete failed");
+        index.unregisterEditAtom(meshId, atomId);
+      },
+      deleteBond: index.unregisterEditBond.bind(index),
+    });
+
+    const drag = async () => {
+      fixture.hit = {
+        type: "atom",
+        mesh,
+        thinInstanceIndex: 0,
+        metadata: index.metaRegistry.atoms.getMeta(0)!,
+      };
+      await fixture.mode._on_pointer_down(fixture.pointer(100, 100));
+      fixture.hit = null;
+      await fixture.mode._on_pointer_move(fixture.pointer(160, 120));
+      await fixture.mode._on_pointer_up(fixture.pointer(160, 120));
+    };
+    const snapshot = () => {
+      const { atoms, bonds } = index.metaRegistry;
+      return {
+        atoms: Array.from(atoms.getAllIds(), (id) => atoms.getMeta(id)),
+        bonds: Array.from(bonds.getAllIds(), (id) => bonds.getMeta(id)),
+        counts: [index.topology.vcount(), index.topology.ecount()],
+        neighbors: Array.from(atoms.getAllIds(), (id) =>
+          index.topology.neighbors(id),
+        ),
+        selection: selection.getState(),
+        dirty: index.hasUnsavedChanges,
+      };
+    };
+
+    try {
+      const original = snapshot();
+      await drag();
+      const edited = snapshot();
+      expect(edited.counts).toEqual([4, 3]);
+      expect(edited.dirty).toBe(true);
+      expect(index.topology.endpoints(2)).toEqual([0, 3]);
+      expect(edited.selection).toEqual(original.selection);
+
+      failDelete = true;
+      await expect(history.undo()).rejects.toThrow("delete failed");
+      expect(snapshot()).toEqual(edited);
+      expect(events).toHaveLength(1);
+
+      failDelete = false;
+      await fixture.mode._on_press_ctrl_z();
+      expect(snapshot()).toEqual(original);
+      failBond = true;
+      await expect(drag()).rejects.toThrow("bond failed");
+      expect(fixture.attached).toBe(2);
+      expect(snapshot()).toEqual(original);
+      expect(history.canUndo()).toBe(false);
+      expect(history.canRedo()).toBe(true);
+      await expect(history.redo()).rejects.toThrow("bond failed");
+      expect(snapshot()).toEqual(original);
+      expect(events).toHaveLength(2);
+
+      failBond = false;
+      await fixture.mode._on_press_ctrl_y();
+      expect(snapshot()).toEqual(edited);
+      failBond = true;
+      await expect(drag()).rejects.toThrow("bond failed");
+      expect(snapshot()).toEqual(edited);
+      expect(events).toEqual([
+        { canUndo: true, canRedo: false },
+        { canUndo: false, canRedo: true },
+        { canUndo: true, canRedo: false },
+      ]);
+
+      // A separate deletion of a frame bond leaves only a tombstone.
+      index.unregisterEditBond(bonds.uniqueId, 1);
+      await fixture.mode._on_press_ctrl_z();
+      expect(index.topology.ecount()).toBe(1);
+      expect(index.hasUnsavedChanges).toBe(true);
+    } finally {
+      index.clear();
+      frame.free();
+    }
   });
 });

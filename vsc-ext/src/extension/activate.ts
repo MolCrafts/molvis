@@ -21,6 +21,7 @@ import { MolvisEditorProvider } from "./panels/editorProvider";
 import { MolvisFilesViewProvider, uriFromFilesArg } from "./panels/filesView";
 import { createHotReloadWatcher } from "./panels/hotReload";
 import { sendLoadedFile, sendToWebview } from "./panels/messaging";
+import type { OutlineTreeItem } from "./panels/outlineModel";
 import { openPagePanel } from "./panels/pagePanel";
 import { InMemoryPanelRegistry } from "./panels/panelRegistry";
 import {
@@ -30,10 +31,7 @@ import {
 import { openSketchPanel } from "./panels/sketchPanel";
 import { openSketchQuickViewPanel } from "./panels/sketchQuickViewPanel";
 import { openStagePanel } from "./panels/stagePanel";
-import {
-  type OutlineTreeItem,
-  StructureOutlineProvider,
-} from "./panels/structureOutline";
+import { StructureOutlineProvider } from "./panels/structureOutline";
 import { VsCodeLogger } from "./types";
 
 const DOCS_URL = "https://docs.molcrafts.org/molvis/interfaces/vscode/";
@@ -92,24 +90,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const stageOutline = new StructureOutlineProvider(
     "molvis.stageOutline.select",
-    (selection, source) => {
-      // The publisher first: a Quick look outline must select in that Quick
-      // look, not in whichever Stage tab happens to be open.
-      const target = source ?? activeStage?.webview;
-      if (!target) return;
-      sendToWebview(target, { type: "selectAtoms", ...selection });
-    },
     "molvis.hasStageOutline",
   );
   const sketchOutline = new StructureOutlineProvider(
     "molvis.sketchOutline.select",
-    (selection) => {
-      if (!activeSketch) return;
-      sendToWebview(activeSketch.webview, {
-        type: "selectAtoms",
-        ...selection,
-      });
-    },
     "molvis.hasSketchOutline",
   );
 
@@ -163,15 +147,12 @@ export function activate(context: vscode.ExtensionContext): void {
       logger,
       fileLoader,
       uri,
-      {
-        onStructureOutline: (payload) => stageOutline.setOutline(payload),
-      },
+      stageOutline,
     );
     activeStage = panel;
     panel.onDidDispose(() => {
       if (activeStage === panel) {
         activeStage = undefined;
-        stageOutline.clear();
       }
     });
     return panel;
@@ -239,15 +220,12 @@ export function activate(context: vscode.ExtensionContext): void {
       logger,
       sketchLoader,
       uri,
-      {
-        onStructureOutline: (payload) => sketchOutline.setOutline(payload),
-      },
+      sketchOutline,
     );
     activeSketch = panel;
     panel.onDidDispose(() => {
       if (activeSketch === panel) {
         activeSketch = undefined;
-        sketchOutline.clear();
       }
     });
     return panel;
@@ -332,10 +310,7 @@ export function activate(context: vscode.ExtensionContext): void {
         logger,
         fileLoader,
         target,
-        {
-          onStructureOutline: (payload, webview) =>
-            stageOutline.setOutline(payload, webview),
-        },
+        stageOutline,
       );
       const { panel } = quickLook;
       const trackAsQuickView = () => {
@@ -379,9 +354,7 @@ export function activate(context: vscode.ExtensionContext): void {
         logger,
         sketchLoader,
         target,
-        {
-          onStructureOutline: (payload) => sketchOutline.setOutline(payload),
-        },
+        sketchOutline,
       );
     }),
     command("molvis.openStage", (arg?: unknown) => {

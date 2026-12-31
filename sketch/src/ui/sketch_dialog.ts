@@ -1,7 +1,10 @@
 import type { Button } from "@fluentui/web-components/button/class.js";
 import type { Dialog } from "@fluentui/web-components/dialog/class.js";
+import type { TextInput } from "@fluentui/web-components/text-input/class.js";
+import { createNativeErrorBar } from "@molcrafts/ui/native-error";
+import type { SmilesDialog } from "./smiles_commands";
 
-/** Both Sketch property sheets live in the composer's themed subtree. */
+/** Sketch property sheets live in the composer's themed subtree. */
 export function sketchDialog(host: HTMLElement, name: string) {
   const dialog = document.createElement("fluent-dialog") as Dialog;
   dialog.setAttribute("aria-label", name);
@@ -48,4 +51,56 @@ export function sketchField(name: string, input: HTMLElement) {
     field.append(input);
   } else field.append(label, input);
   return field;
+}
+
+export function showSmilesDialog(host: HTMLElement, options: SmilesDialog) {
+  const { dialog, body, action } = sketchDialog(
+    host,
+    "insert" in options ? "Insert SMILES" : "Copy SMILES",
+  );
+  const input = document.createElement("fluent-text-input") as TextInput;
+  input.spellcheck = false;
+  input.autocapitalize = "off";
+  input.setAttribute("autofocus", "");
+  const failure = document.createElement("div");
+  const report = (sentence: string, error: unknown) =>
+    failure.replaceChildren(
+      createNativeErrorBar({
+        sentence,
+        detail: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  if ("insert" in options) {
+    const submit = () => {
+      try {
+        options.insert(input.value);
+        dialog.hide();
+      } catch (error) {
+        report("Could not insert SMILES.", error);
+        input.focus();
+      }
+    };
+    action("Insert", submit, true);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        submit();
+      }
+    });
+  } else {
+    report(
+      options.text
+        ? "Select and copy the SMILES manually."
+        : "Could not write SMILES.",
+      options.error,
+    );
+    input.readOnly = true;
+    input.value = options.text ?? "";
+    if (options.text)
+      dialog.addEventListener("toggle", () => input.select(), { once: true });
+  }
+  if ("insert" in options || options.text)
+    body.append(sketchField("SMILES", input));
+  body.append(failure);
+  dialog.show();
 }

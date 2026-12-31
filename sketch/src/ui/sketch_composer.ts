@@ -48,7 +48,8 @@ import {
 } from "./command_menu";
 import { BRACKET_CHOICES, renderFigureProperties } from "./figure_properties";
 import { showSketchExport } from "./image_export_dialog";
-import { sketchDialog } from "./sketch_dialog";
+import { showSmilesDialog, sketchDialog } from "./sketch_dialog";
+import { smilesCommands } from "./smiles_commands";
 import { composerStyles } from "./styles";
 import { toolIcon } from "./tool_icons";
 import {
@@ -468,6 +469,16 @@ export class SketchComposer {
     addCommand(more.list, "Clean up structure", () =>
       this.board.cleanUpStructure(),
     );
+    const smiles = smilesCommands(
+      this.board,
+      (options) => {
+        if (this.container && !this.board.getState().disabled)
+          showSmilesDialog(this.root, options);
+      },
+      navigator.clipboard,
+    );
+    for (const [label, run] of Object.entries(smiles))
+      addCommand(more.list, label, run);
     for (const [label, icon, shortcut, run] of [
       ["Undo", "undo", `${getModifierName()}+Z`, () => this.board.undo()],
       ["Redo", "redo", `${getModifierName()}+Shift+Z`, () => this.board.redo()],
@@ -1383,7 +1394,7 @@ export class SketchComposer {
           ? state.canUndo
           : name === "Redo"
             ? state.canRedo
-            : name === "Clean up structure"
+            : name === "Clean up structure" || name === "Copy SMILES"
               ? state.atomCount > 0
               : [
                     "Clear",

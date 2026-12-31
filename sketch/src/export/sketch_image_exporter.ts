@@ -354,7 +354,7 @@ function resolveLayout(
   };
 }
 
-function moleculeBounds(
+export function moleculeBounds(
   data: MoleculeData,
   annotations: readonly SketchAnnotation[],
 ): {

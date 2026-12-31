@@ -52,6 +52,19 @@ screenshots. Sketch also exports SVG and saves editable
 continue editing. In Python,
 `Sketch.document()` and `Sketch.load_document()` use the same format.
 
+## Insert and copy SMILES in Sketch
+
+Open **More sketch commands** and choose **Insert SMILES…**. Paste a string
+such as `CCO` or `c1ccccc1` and choose **Insert**. Sketch places the new
+structure beside the drawing. One **Undo** removes the insertion.
+
+Choose **Copy SMILES** from the same menu to copy all molecules, including
+their bond orders and charges. A dot separates disconnected components.
+Sketch cannot insert quadruple bonds or copy formal charges outside −9 to +9.
+If clipboard access is blocked, copy the selected text from the dialog.
+SMILES here omits stereochemistry and drawing details such as coordinates,
+labels and colors.
+
 ## Tutorial complete
 
 You now have a layered model:

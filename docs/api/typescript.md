@@ -436,6 +436,7 @@ app.pipeline.setEnabled(id, false);
 | `SteinhardtOrderModifier` | Structure identification | Writes `steinhardt_q{l}`; optional scene color. |
 | `SolidLiquidModifier` | Structure identification | Writes `solid_liquid` / `solid_liquid_n_bonds`; optional color. |
 | `DisplacementVectorsModifier` | Analysis | Displacement.X/Y/Z vs reference frame. |
+| `ClusterModifier` | Analysis | Writes cluster IDs to `cluster_{slot}` for atoms in its selection scope. |
 | `BondColumnRemapModifier` | Modification | Maps dump-local endpoint columns to `atomi`/`atomj`. Loader-attached, not in the Add menu. |
 | `MeshOverlayModifier` | Visualization | Imported STL. Not a data source; not user-addable (`loadMeshOverlay`). |
 | `ComputeBondsModifier` | Visualization | Create bonds (perceive topology). |
@@ -446,6 +447,18 @@ app.pipeline.setEnabled(id, false);
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
+
+### Clustering a selection
+
+`computeClusters(frame, { mode: "bonds", selectedIndices: [0, 2] })` uses
+zero-based atom rows. In both `bonds` and `cutoff` modes, unselected atoms
+cannot connect clusters. For a chain 0–1–2, selecting just the ends gives
+`clusterIdx` of `[0, -1, 1]`. In cutoff mode, `minClusterSize` counts only
+selected atoms in each connected component.
+
+Omit `selectedIndices` to include all rows. Duplicate and invalid indices
+are ignored. An empty array gives zero clusters and `-1` for every row.
+`ClusterModifier` applies the same rules to its `selectionScopeId`.
 
 ### `ModifierRegistry`
 

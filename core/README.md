@@ -22,6 +22,22 @@ import {
 
 Do **not** import `@molcrafts/molwasm` from sketch, stage, or page.
 
+### Worker cancellation
+
+`WorkloadHost` from `@molcrafts/molvis-core/workload` returns a ticket from
+`submit()` immediately. Call `host.cancel(ticket.id)` even while the worker
+is starting. Repeated calls and unknown or finished IDs are ignored.
+
+- With `cancelMode: "reject"`, cancellation rejects both pending ticket
+  promises with `WorkloadCancelledError`. Before dispatch, the job stays
+  local and its transfer buffers remain usable. After dispatch, cancellation
+  asks the worker to stop at its next checkpoint. An early result keeps its
+  value.
+- With the default `"resolve-partial"`, the worker still receives the job
+  and its buffers. A cancellation during startup reaches the worker before
+  the job starts, so it can return a partial result at its first checkpoint.
+  The worker's terminal reply settles `completion`.
+
 ### Worker failures
 
 `WorkloadHost` from `@molcrafts/molvis-core/workload` terminates its worker on

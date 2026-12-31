@@ -60,6 +60,8 @@ import {
   type FragmentTemplate,
   getFragmentTemplate,
 } from "../geometry/fragment_templates";
+import { MoleculeLayout } from "../geometry/molecule_layout";
+import { centroid, sub } from "../geometry/plane";
 import { buildRingTemplate, type RingKind } from "../geometry/ring_template";
 import {
   type BondTarget,
@@ -936,9 +938,25 @@ export class SketchBoard {
   /** Apply an external edit as one undoable document change. */
   updateMoleculeData(data: MoleculeData): void {
     if (this.readonlyMode || this.disabled) return;
-    this.executeCommand(new ReplaceMoleculeCommand(this.graph, data));
-    this.clearSelection();
-    this.cancelTransientGesture();
+    this.history.execute(new ReplaceMoleculeCommand(this.graph, data));
+    this.resetAfterDocumentChange();
+  }
+
+  /** Lay out all atoms around their current centroid in one undo step. */
+  cleanUpStructure(): void {
+    if (this.disabled || this.readonlyMode || this.graph.atomCount() === 0)
+      return;
+    const { atoms, bonds } = this.getMoleculeData();
+    const points = new MoleculeLayout().compute(atoms.length, bonds);
+    const offset = sub(centroid(atoms), centroid(points));
+    this.updateMoleculeData({
+      atoms: atoms.map((atom, index) => ({
+        ...atom,
+        x: points[index].x + offset.x,
+        y: points[index].y + offset.y,
+      })),
+      bonds,
+    });
   }
 
   /** Sorted atom indices in the current selection. */

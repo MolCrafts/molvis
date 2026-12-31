@@ -99,6 +99,12 @@ const png = await board.toPng({
   segments, while shorter drags are ignored.
 - Drag selected atoms or bonds with the select tool. Drag empty canvas for a
   marquee selection.
+- Choose **More sketch commands → Clean up structure** or call
+  `board.cleanUpStructure()` to redraw the whole structure around its current
+  atom centroid. Chains and regular rings use the default bond length.
+  Labels, colors and wedges are preserved, and artwork stays in place.
+  Undo restores the original positions in one step.
+  The command does nothing on a disabled or read-only board or without atoms.
 - Attach 3–8 membered rings to empty canvas, atoms, or bonds.
 - Color is an independent override, not a drawing tool. Enable it while using
   Atom, Bond, Chain, Ring, Charge, or Stereo to color affected content; disable

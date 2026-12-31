@@ -210,6 +210,7 @@ export class SketchBoard {
   private readonlyMode = false;
   private selectedAtoms = new Set<number>();
   private selectedBonds = new Set<number>();
+  private selectionRevision = 0;
   private annotations: readonly SketchAnnotation[] = [];
   private readonly selectedAnnotations = new Set<number>();
   private annotationTemplate: SketchAnnotation = DEFAULT_TEXT_ANNOTATION;
@@ -237,10 +238,9 @@ export class SketchBoard {
     pan: Point;
   } | null = null;
   private touchTap: Point | null = null;
-  private selectionBeforeTouch: {
-    atoms: number[];
-    bonds: number[];
-    annotations: number[];
+  private touchSelection: {
+    before: { atoms: number[]; bonds: number[]; annotations: number[] };
+    provisionalRevision: number;
   } | null = null;
   private pointerDoc: Point | null = null;
   private hover: BoardHit = { kind: "none" };
@@ -1463,14 +1463,14 @@ export class SketchBoard {
       return;
     }
 
-    // Selection changes immediately for drag feedback. A pinch must undo it.
-    if (e.pointerType === "touch") {
-      this.selectionBeforeTouch = {
-        atoms: [...this.selectedAtoms],
-        bonds: [...this.selectedBonds],
-        annotations: [...this.selectedAnnotations],
-      };
-    }
+    const before =
+      e.pointerType === "touch"
+        ? {
+            atoms: [...this.selectedAtoms],
+            bonds: [...this.selectedBonds],
+            annotations: [...this.selectedAnnotations],
+          }
+        : null;
     if (hit.kind === "none") {
       this.capturePointer(e);
       this.marqueeGesture = { start: doc, current: doc };
@@ -1512,6 +1512,13 @@ export class SketchBoard {
         };
       }
     }
+    // Record the provisional selection before a host listener can replace it.
+    if (before) {
+      this.touchSelection = {
+        before,
+        provisionalRevision: this.selectionRevision,
+      };
+    }
     this.emitState();
     this.markDirty();
   }
@@ -1519,11 +1526,12 @@ export class SketchBoard {
   private startPinch(e: PointerEvent): void {
     this.capturePointer(e);
     // Keep both captures, but discard the unfinished single-pointer edit.
-    const selection = this.selectionBeforeTouch;
+    const touch = this.touchSelection;
     this.clearPointerGesture();
     this.updatePinch();
     this.updateCursor();
-    if (selection) {
+    if (touch && touch.provisionalRevision === this.selectionRevision) {
+      const selection = touch.before;
       this.clearSelection();
       for (const i of selection.atoms) this.selectedAtoms.add(i);
       for (const i of selection.bonds) this.selectedBonds.add(i);
@@ -1637,7 +1645,7 @@ export class SketchBoard {
     }
     e.preventDefault();
     this.releasePointer(e.pointerId);
-    this.selectionBeforeTouch = null;
+    this.touchSelection = null;
     if (this.touchTap) {
       const tap = this.touchTap;
       this.touchTap = null;
@@ -1912,13 +1920,13 @@ export class SketchBoard {
   private invalidateTouchSelection(): void {
     // Deletion and reordering can remap both drag and saved selection indices.
     // Keep the touch captured so a second finger can still start a pinch.
-    if (this.selectionBeforeTouch) this.clearPointerGesture();
+    if (this.touchSelection) this.clearPointerGesture();
   }
 
   private clearPointerGesture(): void {
     this.activePointerId = null;
     this.touchTap = null;
-    this.selectionBeforeTouch = null;
+    this.touchSelection = null;
     this.bondGesture = null;
     this.marqueeGesture = null;
     this.annotationGesture = null;
@@ -1943,6 +1951,8 @@ export class SketchBoard {
   }
 
   private clearSelection(): void {
+    // A replacement owns the selection even if it reselects the same indices.
+    this.selectionRevision++;
     this.selectedAtoms.clear();
     this.selectedBonds.clear();
     this.selectedAnnotations.clear();

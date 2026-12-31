@@ -11,6 +11,53 @@ import {
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("edit commands", () => {
+  it("AddAtomCommand captures an implicit count exposed by a getter", () => {
+    const graph = new MoleculeGraph();
+    let count = 2;
+    class Oxygen {
+      element = "O";
+      x = 0;
+      y = 0;
+      get hydrogens() {
+        return count;
+      }
+    }
+    const command = new AddAtomCommand(graph, new Oxygen());
+    command.do();
+    expect(graph.getAtom(0).hydrogens).toBe(2);
+    command.undo();
+    count = 1;
+    command.do();
+    expect(graph.getAtom(0).hydrogens).toBe(2);
+  });
+
+  it("AddBondCommand captures a bond order exposed by a getter", () => {
+    const graph = new MoleculeGraph();
+    graph.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: 0, hydrogens: 4 },
+        { element: "O", x: 1, y: 0, hydrogens: 2 },
+      ],
+      bonds: [],
+    });
+    let order = 2;
+    class Bond {
+      i = 0;
+      j = 1;
+      get order() {
+        return order;
+      }
+    }
+    const command = new AddBondCommand(graph, new Bond());
+    const counts = () => graph.getMoleculeData().atoms.map((a) => a.hydrogens);
+    command.do();
+    expect(counts()).toEqual([2, 0]);
+    command.undo();
+    order = 1;
+    command.do();
+    expect(counts()).toEqual([2, 0]);
+  });
+
   it("redoes each hydrogen change when a caller reuses a bond object", async () => {
     const graph = new MoleculeGraph();
     graph.loadMoleculeData({

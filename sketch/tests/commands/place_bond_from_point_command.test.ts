@@ -2,6 +2,35 @@ import { expect, it } from "@rstest/core";
 import { PlaceBondFromPointCommand } from "../../src/commands/place_bond_from_point_command";
 import { MoleculeGraph } from "../../src/molecule_graph";
 
+it("PlaceBondFromPointCommand keeps a snap index exposed by a getter", () => {
+  const graph = new MoleculeGraph();
+  graph.loadMoleculeData({
+    atoms: [{ element: "O", x: 1, y: 0, hydrogens: 2 }],
+    bonds: [],
+  });
+  class Target {
+    x = 1;
+    y = 0;
+    get existingIndex() {
+      return 0;
+    }
+  }
+  new PlaceBondFromPointCommand(
+    graph,
+    0,
+    0,
+    1,
+    0,
+    1,
+    "C",
+    1,
+    undefined,
+    new Target(),
+  ).do();
+  expect(graph.atomCount()).toBe(2);
+  expect(graph.getAtom(0).hydrogens).toBe(1);
+});
+
 it("PlaceBondFromPointCommand redoes the hydrogen change on the original snap target", () => {
   const graph = new MoleculeGraph();
   graph.loadMoleculeData({

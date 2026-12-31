@@ -4,6 +4,43 @@ import { getFragmentTemplate } from "../../src/geometry/fragment_templates";
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("PlaceFragmentCommand", () => {
+  it("keeps implicit counts exposed by getters inside a fragment", () => {
+    const graph = new MoleculeGraph();
+    class Hydroxyl {
+      element = "O";
+      x = 0;
+      y = 0;
+      get hydrogens() {
+        return 1;
+      }
+    }
+    const template = {
+      ...getFragmentTemplate("oh")!,
+      data: { atoms: [new Hydroxyl()], bonds: [] },
+    };
+    new PlaceFragmentCommand(graph, template, { x: 0, y: 0 }).do();
+    expect(graph.getAtom(0).hydrogens).toBe(1);
+  });
+
+  it("captures a fragment attachment index exposed by a getter", () => {
+    const graph = new MoleculeGraph();
+    graph.loadMoleculeData({
+      atoms: [{ element: "C", x: 0, y: 0, hydrogens: 4 }],
+      bonds: [],
+    });
+    class Options {
+      x = 0;
+      y = 0;
+      get targetAtom() {
+        return 0;
+      }
+    }
+    const template = getFragmentTemplate("oh")!;
+    new PlaceFragmentCommand(graph, template, new Options()).do();
+    expect(graph.getAtom(0).hydrogens).toBe(3);
+    expect(graph.findBondIndex(0, 1)).not.toBeNull();
+  });
+
   it("redoes the original attachment and fragment hydrogen counts", () => {
     const graph = new MoleculeGraph();
     graph.loadMoleculeData({

@@ -11,12 +11,16 @@ function fakeStorage(beforeClose?: () => void) {
   const files = new Map<string, Blob>();
   const dir = {
     fail: "" as "" | "open" | "write" | "close",
+    maxFiles: Infinity,
     async getDirectoryHandle() {
       return dir;
     },
     async getFileHandle(name: string, { create = false } = {}) {
       if (!files.has(name)) {
         if (!create) throw new DOMException(name, "NotFoundError");
+        if (files.size >= dir.maxFiles) {
+          throw new DOMException("storage full", "QuotaExceededError");
+        }
         files.set(name, new Blob());
       }
       return {
@@ -135,6 +139,36 @@ describe("OpfsBlobCache.set", () => {
     });
   }
 
+  for (const maxFiles of [1, 2]) {
+    it(`preserves the last successful overlapping commit with a ${maxFiles}-file quota`, async () => {
+      const dir = fakeStorage();
+      dir.maxFiles = maxFiles;
+      const first = OpfsBlobCache.set("key", new Blob(["trajectory"]));
+      // Let the empty writer start now, but finish after the bytes commit.
+      const empty = new Blob();
+      rs.spyOn(empty, "stream").mockImplementation(
+        () =>
+          new ReadableStream({
+            async start(controller) {
+              await first;
+              controller.close();
+            },
+          }),
+      );
+      const [, replacement] = await Promise.allSettled([
+        first,
+        OpfsBlobCache.set("key", empty),
+      ]);
+      await first;
+      const expected = replacement.status === "fulfilled" ? "" : "trajectory";
+      expect(await cachedText("key")).toBe(expected);
+      expect(await OpfsBlobCache.has("key")).toBe(true);
+      expect((await OpfsBlobCache.openSync("key"))?.getSize()).toBe(
+        expected.length,
+      );
+    });
+  }
+
   for (const phase of ["open", "write", "close"] as const) {
     it(`leaves a miss after the first ${phase} failure and allows retry`, async () => {
       const dir = fakeStorage();
@@ -185,5 +219,32 @@ describe("OpfsBlobCache.set", () => {
     );
     expect(await OpfsBlobCache.has("key")).toBe(false);
     expect(await OpfsBlobCache.openSync("key")).toBeNull();
+  });
+
+  it("does not resurrect an empty entry after overlapping eviction and a failed retry", async () => {
+    let eviction: Promise<void> | undefined;
+    const dir = fakeStorage(() => {
+      eviction = OpfsBlobCache.evict("key");
+    });
+    // Dispatch file lookups on the next task, allowing eviction to finish
+    // between closing the data stream and publishing any additional files.
+    const lookup = dir.getFileHandle;
+    dir.getFileHandle = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return lookup(...args);
+    };
+    await OpfsBlobCache.set("key", new Blob());
+    await eviction;
+
+    // Either operation may win. A failed retry must leave that result intact.
+    const wasPresent = await OpfsBlobCache.has("key");
+    dir.fail = "open";
+    await expect(OpfsBlobCache.set("key", new Blob(["retry"]))).rejects.toThrow(
+      "open failed",
+    );
+    expect(await OpfsBlobCache.has("key")).toBe(wasPresent);
+    expect((await OpfsBlobCache.openSync("key"))?.getSize()).toBe(
+      wasPresent ? 0 : undefined,
+    );
   });
 });

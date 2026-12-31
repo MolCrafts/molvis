@@ -330,6 +330,9 @@ export class MolvisViewerElement extends HTMLElement {
     }
     if (name === "mode" && this.mounted) {
       const mode = newValue?.trim() || "view";
+      if (mode !== "view" && this.getAttribute("engine")?.trim() === "shared") {
+        return;
+      }
       this.mounted.app.setMode(mode);
       return;
     }

@@ -57,4 +57,11 @@ Listen for `molvis:ready` before reading `element.app`; listen for
 `molvis:error` to surface fetch, format, or configuration failures. Removing the
 element aborts pending fetches and destroys its app.
 
+Use `<molvis-viewer engine="shared" src="/structures/aspirin.sdf"></molvis-viewer>`
+to share one WebGL context across previews. Omit `controls`, `modes`, and
+`mode`. Shared viewers have no panels and keep camera navigation in View.
+Changing `mode` or calling `element.app.setMode()` after load cannot switch to
+Select, Edit, Manipulate, or Measure. For those modes, use the default
+`engine="own"` and include them alongside `view` in `modes`.
+
 Continue with [Lifecycle](lifecycle.md).

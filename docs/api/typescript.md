@@ -427,6 +427,8 @@ app.pipeline.setEnabled(id, false);
 | `ComputePropertyModifier` | Modification | Expression → per-atom float column. |
 | `FreezePropertyModifier` | Modification | Freeze a column across frames. |
 | `EditTypesModifier` | Modification | Set element/type on selection. |
+| `CenterOfMassModifier` | Analysis | Marks each cluster's center of mass. |
+| `RadiusOfGyrationModifier` | Analysis | Draws a sphere with the cluster's radius of gyration around its center. |
 
 | `HideSelectionModifier` | Modification | Drops selected atoms from the render. |
 | `DeleteSelectedModifier` | Modification | Removes selected atoms from the frame. |
@@ -442,6 +444,13 @@ app.pipeline.setEnabled(id, false);
 | `DrawBondModifier` | Visualization | **Bonds** visual element (user-addable). |
 | `DrawBoxModifier` | Visualization | **Simulation cell** (user-addable). |
 | `HideSelectionModifier` | Selection | Hide atoms in the current selection. |
+
+Both cluster modifiers use `computeClusterMaskProperties(frame, mask, params)`
+from `@molcrafts/molvis-stage`. Pass one cluster ID per atom in an `Int32Array`.
+Negative IDs are ignored. Each cluster uses minimum images relative to its
+first atom along periodic axes. Weights come from `params.masses`, the
+`mass` column, or unit masses, in that order. A cluster with zero total mass
+uses its geometric center.
 
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use

@@ -108,6 +108,17 @@ When you already have a molrs `Frame`, call `app.renderFrame(frame)` after
 `start()`. For a navigable single-frame trajectory, use
 `await app.setTrajectory(frameToTrajectory(frame))`.
 
+### Save and reopen a Stage project
+
+`await serializeProject(app)` returns a project with the committed sources,
+pipeline and view. It also saves the zero-based trajectory index (`frameIndex`)
+and the **Wrap PBC** setting (`wrapEnabled`). Reopen it with
+`await hydrateProject(app, project)`.
+
+Older projects default to frame 0 with wrapping off. If the index is not an
+integer within the restored trajectory or the wrap setting is not a boolean,
+Stage warns with the invalid value and resets just that setting to its default.
+
 ### Geometry, material and complete looks
 
 Representation controls geometry. Material controls surface shading. Coloring,

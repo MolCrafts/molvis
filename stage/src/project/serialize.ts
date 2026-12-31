@@ -55,6 +55,8 @@ export async function serializeProject(
   app: MolvisApp,
   options?: { title?: string },
 ): Promise<MolvisProject> {
+  const frameIndex = app.system.trajectory.currentIndex;
+  const wrapEnabled = app.modifierPipeline.wrapEnabled;
   const entries = app.modifierPipeline.getEntries();
   const pipeline: ProjectPipelineEntry[] = [];
 
@@ -111,6 +113,8 @@ export async function serializeProject(
     version: 2,
     createdAt: new Date().toISOString(),
     title: options?.title,
+    frameIndex,
+    wrapEnabled,
     view: {
       camera,
       projection: getCameraProjection(app),

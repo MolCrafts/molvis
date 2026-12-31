@@ -102,6 +102,52 @@ describe("SketchBoard draw verbs", () => {
   });
 });
 
+describe("SketchBoard benzene tool", () => {
+  for (const side of [-1, 1]) {
+    it(`fuses on a ${side < 0 ? "double" : "single"} bond as one edit`, () => {
+      const board = new SketchBoard();
+      board.setRingTemplate(6, "benzene");
+      board.placeRingAt(0, 0);
+      const original = board.getMoleculeData();
+      board.placeRingAt(side * Math.sqrt(3), 0);
+      const fused = board.getMoleculeData();
+      expect(fused.atoms.map((a) => a.element)).toEqual(Array(10).fill("C"));
+      expect(fused.bonds).toHaveLength(11);
+      expect(fused.bonds.filter((b) => b.order === 2)).toHaveLength(5);
+      for (const index of fused.atoms.keys()) {
+        const bonds = fused.bonds.filter((b) => b.i === index || b.j === index);
+        expect(bonds.filter((b) => b.order === 2)).toHaveLength(1);
+        expect(bonds.reduce((sum, b) => sum + b.order, 0)).toBeLessThanOrEqual(
+          4,
+        );
+      }
+      board.undo();
+      expect(board.getMoleculeData()).toEqual(original);
+      board.redo();
+      expect(board.getMoleculeData()).toEqual(fused);
+    });
+  }
+
+  it("leaves the drawing and redo history intact when two singles cannot fit", () => {
+    const board = new SketchBoard();
+    board.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: -1 },
+        { element: "N", x: 0, y: -2 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 3 }],
+    });
+    const before = board.getSketchDocument();
+    board.drawAtom({ element: "O", x: 3, y: 0 });
+    board.undo();
+    board.placeRingAt(0, 0);
+    expect(board.getSketchDocument()).toEqual(before);
+    expect(board.getState()).toMatchObject({ canUndo: false, canRedo: true });
+    board.redo();
+    expect(board.getMoleculeData().atoms[2].element).toBe("O");
+  });
+});
+
 describe("SketchBoard.cleanUpStructure", () => {
   it("regularizes the whole drawing around its atom centroid in one undo step", () => {
     const board = new SketchBoard();

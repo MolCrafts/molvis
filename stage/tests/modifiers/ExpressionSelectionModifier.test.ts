@@ -68,6 +68,47 @@ describe("ExpressionSelectionModifier", () => {
     expect(restored.selectionName).toBe("site");
   });
 
+  test("a vector and a large identifier use the same row as the coordinates", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", Float64Array.of(1, 2));
+    atoms.set("y", Float64Array.of(3, 4));
+    atoms.set("z", Float64Array.of(5, 6));
+    atoms.set("element", ["H", "C"]);
+    atoms.set("id", BigUint64Array.of(9007199254740992n, 9007199254740993n));
+    atoms.set("force.xyz", Float64Array.of(1, 0, 0, 0, 2, 0), [2, 3]);
+    frame.set("atoms", atoms);
+    const context = createDefaultContext(frame, mockApp);
+    const modifier = new ExpressionSelectionModifier(
+      "force",
+      "atom['force.xyz'][1] === x && y + z === 10 && element === 'C' && atom.id === 9007199254740993n",
+    );
+    modifier.apply(frame, context);
+    expect(context.currentSelection.getIndices()).toEqual([1]);
+  });
+
+  test("reads integer columns and file IDs independently of row IDs without species", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("id", BigUint64Array.of(18n, 42n));
+    atoms.set("group", Int32Array.of(1, -1));
+    frame.set("atoms", atoms);
+    const context = createDefaultContext(frame, mockApp);
+    const modifier = new ExpressionSelectionModifier(
+      "group",
+      "atom.id === 42 && atom.group < 0 && id === 1 && index === id",
+    );
+    modifier.apply(frame, context);
+    expect(context.currentSelection.getIndices()).toEqual([1]);
+    modifier.expression = "atom.group > 1";
+    modifier.apply(frame, context);
+    expect(context.currentSelection.isEmpty()).toBe(true);
+    modifier.expression = "atom.unknown === 0";
+    expect(() => modifier.apply(frame, context)).toThrow(/unknown/);
+    modifier.expression = "elment == 'C'";
+    expect(() => modifier.apply(frame, context)).toThrow(/elment/);
+  });
+
   test("Should support selection by element", () => {
     // Setup Frame
     const frame = new Frame();

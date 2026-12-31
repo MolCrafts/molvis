@@ -180,10 +180,11 @@ export function createPluginAPI(
               isVisible: tb.isVisible,
               opensDialog,
               onClick: (a) => {
-                void fn(a, args as A);
+                const result = fn(a, args as A);
                 if (opensDialog) {
                   openPluginDialog(opensDialog);
                 }
+                return result;
               },
             }),
           );

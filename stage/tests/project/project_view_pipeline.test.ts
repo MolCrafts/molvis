@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ArcRotateCamera, NullEngine, Scene, Vector3 } from "@babylonjs/core";
 import { afterEach, describe, expect, it, rstest } from "@rstest/core";
 import "../setup_wasm";
@@ -12,19 +13,26 @@ import { COLOR_OVERRIDE_R } from "../../src/color_override_keys";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
 import { viewAtomCoords } from "../../src/io/atom_coords";
 import { loadTextTrajectory, readFrames } from "../../src/io/reader";
+import { AffineTransformationModifier } from "../../src/modifiers/AffineTransformationModifier";
 import { AssignColorModifier } from "../../src/modifiers/AssignColorModifier";
 import { CenterOfMassModifier } from "../../src/modifiers/CenterOfMassModifier";
 import { ClusterModifier } from "../../src/modifiers/ClusterModifier";
 import { ColorByPropertyModifier } from "../../src/modifiers/ColorByPropertyModifier";
+import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
+import { EditTypesModifier } from "../../src/modifiers/EditTypesModifier";
 import { ExpandSelectionModifier } from "../../src/modifiers/ExpandSelectionModifier";
 import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
+import { FreezePropertyModifier } from "../../src/modifiers/FreezePropertyModifier";
 import { RadiusOfGyrationModifier } from "../../src/modifiers/RadiusOfGyrationModifier";
+import { ReplicateModifier } from "../../src/modifiers/ReplicateModifier";
 import { SelectModifier } from "../../src/modifiers/SelectModifier";
 import { SelectOverlappingModifier } from "../../src/modifiers/SelectOverlappingModifier";
 import { SelectTypeModifier } from "../../src/modifiers/SelectTypeModifier";
+import { SliceModifier } from "../../src/modifiers/SliceModifier";
 import { SolidLiquidModifier } from "../../src/modifiers/SolidLiquidModifier";
 import { SteinhardtOrderModifier } from "../../src/modifiers/SteinhardtOrderModifier";
 import { TrajectoryLinesModifier } from "../../src/modifiers/TrajectoryLinesModifier";
+import { UnwrapTrajectoriesModifier } from "../../src/modifiers/UnwrapTrajectoriesModifier";
 import { VectorFieldModifier } from "../../src/modifiers/VectorFieldModifier";
 import {
   FileDataSource,
@@ -33,10 +41,14 @@ import {
 import { DrawAtomModifier } from "../../src/pipeline/draw_atom";
 import { IsosurfaceModifier } from "../../src/pipeline/isosurface";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
+import { createDefaultContext } from "../../src/pipeline/types";
 import { VolumeCloudModifier } from "../../src/pipeline/volume_cloud";
 import { hydrateProject } from "../../src/project/hydrate";
 import { carriesProjectParams } from "../../src/project/params";
-import { serializeProject } from "../../src/project/serialize";
+import {
+  serializeProject,
+  serializeProjectJson,
+} from "../../src/project/serialize";
 import { SceneSession } from "../../src/scene_session";
 import { System } from "../../src/system";
 import { Trajectory } from "../../src/system/trajectory";
@@ -550,6 +562,107 @@ describe("project selections", () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/Missing plugin.*Future step/);
     expect(warnings[0].match(/Missing plugin/g)).toHaveLength(1);
+  });
+});
+
+describe("project modification steps", () => {
+  it("reopens the silicon CIF with all seven steps and computes the saved 2 × 3 × 4 supercell", async () => {
+    const filename = "si_cod_9011998.cif";
+    const [cell] = readFrames(
+      readFileSync(
+        new URL("../fixtures/si_cod_9011998.cif", import.meta.url),
+        "utf8",
+      ),
+      filename,
+    );
+    const saved = fakeApp();
+    const slice = new SliceModifier();
+    slice.apply(cell, createDefaultContext(cell, saved.app));
+    slice.normal = [0, 1, 0];
+    slice.offset = 0.25;
+    slice.slabThickness = 0.75;
+    slice.isSlab = true;
+    slice.invert = true;
+    const affine = new AffineTransformationModifier();
+    affine.setMatrix([1, 0.5, 0, 0, 2, 0, 0, 0, 1]);
+    affine.setTranslation([-1, 2, 3]);
+    affine.setTransformCell(false);
+    const replicate = new ReplicateModifier();
+    replicate.setCounts(2, 3, 4);
+    replicate.setAdjustBox(false);
+    const compute = new ComputePropertyModifier();
+    compute.setExpression("Math.sqrt(x*x + y*y + z*z)");
+    compute.setOutputColumn("radius");
+    const freeze = new FreezePropertyModifier();
+    freeze.setColumn("radius");
+    const edit = new EditTypesModifier();
+    edit.setElement(null);
+    edit.setTypeValue("Si1");
+    const unwrap = new UnwrapTrajectoriesModifier();
+    unwrap.setMoleculeAware(false);
+    saved.modifierPipeline.addSource(new MemoryDataSource(cell, { filename }));
+    const modifiers = [slice, affine, replicate, compute, freeze, edit, unwrap];
+    for (const modifier of modifiers) {
+      saved.modifierPipeline.addModifier(modifier);
+    }
+
+    const { app, modifierPipeline: pipeline } = fakeApp();
+    await hydrateProject(
+      app,
+      JSON.parse(await serializeProjectJson(saved.app)),
+    );
+    const output = await pipeline.compute(0, app);
+    const steps = pipeline.modifiers();
+    expect(steps).toMatchObject([
+      {
+        normal: [0, 1, 0],
+        offset: 0.25,
+        slabThickness: 0.75,
+        isSlab: true,
+        invert: true,
+      },
+      {
+        matrix: [1, 0.5, 0, 0, 2, 0, 0, 0, 1],
+        translation: [-1, 2, 3],
+        transformCell: false,
+      },
+      { nx: 2, ny: 3, nz: 4, adjustBox: false },
+      { expression: "Math.sqrt(x*x + y*y + z*z)", outputColumn: "radius" },
+      { column: "radius" },
+      { element: null, typeValue: "Si1" },
+      { moleculeAware: false },
+    ]);
+    expect(
+      (steps[0] as SliceModifier).visibilityMask?.filter(Boolean),
+    ).toHaveLength(6);
+    const atoms = output.get("atoms");
+    expect(atoms.nRows).toBe(8 * 2 * 3 * 4);
+    expect((atoms.view("radius") as Float64Array)[0]).toBeCloseTo(
+      Math.sqrt(14),
+    );
+    expect((atoms.copy("type") as string[])[0]).toBe("Si1");
+  });
+
+  it("uses the default counts and centers a slice for entries without params", async () => {
+    const { app, modifierPipeline } = fakeApp();
+    await hydrateProject(
+      app,
+      emptyProject(
+        ["Slice", "Replicate"].map((type) => ({
+          type,
+          id: type,
+          enabled: true,
+          selection_scope_id: null,
+          source_owner_id: null,
+        })),
+      ),
+    );
+    const added = modifierPipeline.modifiers();
+    const frame = argonFrame();
+    frame.get("atoms").set("x", new Float64Array([7]));
+    await added[0].apply(frame, createDefaultContext(frame, app));
+    expect(added[0]).toMatchObject({ offset: 7, slabThickness: 0 });
+    expect(added[1]).toMatchObject({ nx: 1, ny: 1, nz: 1, adjustBox: true });
   });
 });
 

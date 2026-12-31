@@ -293,6 +293,30 @@ describe("decodeBox", () => {
     );
   });
 
+  it.each([
+    0, 1, 2,
+  ])("omits a frame box with a zero-length edge on axis %i", (axis) => {
+    const h = new Float64Array([10, 0, 0, 0, 10, 0, 0, 0, 10]);
+    const box = { h, origin: new Float64Array(3), pbc: [true, true, true] };
+    h[4 * axis] = 0;
+    box.pbc[axis] = false;
+    expect(() => decodeBox(box)).toThrow(/box\.h/);
+    const frame = decodeFrame({ blocks: {}, box });
+    expect(frame.box).toBeUndefined();
+    frame.free();
+  });
+
+  it("keeps a rotated frame box with no zero-length edge", () => {
+    const box = {
+      h: new Float64Array([0, 0, 10, 10, 0, 0, 0, 10, 0]),
+      origin: new Float64Array(3),
+      pbc: [true, true, true],
+    };
+    const frame = decodeFrame({ blocks: {}, box });
+    expect(frame.box).toBeDefined();
+    frame.free();
+  });
+
   it("rejects a 3x3 sent as nested arrays instead of a flat Float64Array", () => {
     expect(() =>
       decodeBox({

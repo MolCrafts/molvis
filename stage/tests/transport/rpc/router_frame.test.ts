@@ -430,6 +430,54 @@ describe("scene.set_trajectory", () => {
   });
 });
 
+describe("trajectory normalization errors", () => {
+  const coord = { dtype: "f64", data: new Float64Array([0.5]) };
+  const cases = [
+    ...["element", "species", "symbol"].map((name) => ({
+      label: `unknown symbol in ${name}`,
+      columns: { [name]: { dtype: "string", data: ["Xx"] } },
+      path: `atoms.${name}`,
+    })),
+    {
+      label: "mixed scaled and real coordinates",
+      columns: { xs: coord, yu: coord, zu: coord },
+      path: expect.stringMatching(/^atoms(\.|$)/),
+    },
+    {
+      label: "scaled coordinates without a box",
+      columns: { xsu: coord, ysu: coord, zsu: coord },
+      path: expect.stringMatching(/^(atoms|box)(\.|$)/),
+    },
+  ];
+
+  for (const method of ["scene.set_trajectory", "scene.apply_state"]) {
+    for (const { label, columns, path } of cases) {
+      it(`${method} locates ${label} in the second frame`, async () => {
+        const { router, snapshots, state } = fakeApp();
+        const { payload, buffers } = withBuffers(WATER);
+        const bad = { blocks: { atoms: { columns } } };
+        const free = rstest.spyOn(Frame.prototype, "free");
+        try {
+          const response = await router.execute(
+            request(method, { frames: [payload, bad] }),
+            buffers,
+          );
+          expect(snapshots).toHaveLength(0);
+          expect(state.trajectory).toBeUndefined();
+          expect(free).toHaveBeenCalledTimes(2);
+          expect(response.content.error).toMatchObject({
+            code: -32602,
+            message: expect.stringContaining(`${method} frames[1]`),
+            data: { path },
+          });
+        } finally {
+          free.mockRestore();
+        }
+      });
+    }
+  }
+});
+
 describe("scene.apply_state", () => {
   it("replays the same coordinates, elements and cells as set_trajectory", async () => {
     const { router, state, snapshots } = fakeApp();

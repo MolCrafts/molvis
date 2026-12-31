@@ -447,6 +447,14 @@ Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
 
+`ComputePropertyModifier` writes a float column named `Compute` by default.
+Use `setExpression("x * x + y * y + z * z")` and `setOutputColumn("r2")`
+to compute squared distances from the origin, even without species.
+`validate` and `apply` reject invalid syntax and output names `x`, `y`, `z`,
+`id`, or `element`. If evaluation throws or returns anything other than a
+number or boolean, `apply` reports the expression, first failing atom
+(zero-based row), and cause. The input stays unchanged.
+
 ### `ModifierRegistry`
 
 ```typescript

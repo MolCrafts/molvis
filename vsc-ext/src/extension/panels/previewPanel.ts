@@ -12,7 +12,7 @@ import {
   handleRangeMessage,
   handleSaveFile,
   onWebviewMessage,
-  sendLoadedFile,
+  restorePanelFile,
   sendToWebview,
 } from "./messaging";
 
@@ -81,15 +81,12 @@ export async function openQuickViewPanel(
     getPageHtml(panel.webview, context.extensionUri, { surface });
   panel.webview.html = getHtml();
 
-  const reloadPreview = targetUri
-    ? async () => {
-        await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-      }
-    : undefined;
+  const restore = () =>
+    restorePanelFile(panel.webview, targetUri, fileLoader, logger);
 
   panelRegistry.register(panel, {
     getHtml,
-    reload: reloadPreview,
+    reload: targetUri ? restore : undefined,
     sourceUri: targetUri,
   });
 
@@ -99,9 +96,7 @@ export async function openQuickViewPanel(
       switch (message.type) {
         case "ready":
           sendToWebview(panel.webview, createInitMessage(surface));
-          if (targetUri) {
-            await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-          }
+          await restore();
           break;
         case "saveFile":
           await handleSaveFile(message.data, message.suggestedName, logger);

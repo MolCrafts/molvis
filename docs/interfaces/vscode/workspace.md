@@ -53,4 +53,10 @@ atoms/bonds (Sketch). Click a node to select those atoms on that tab.
 | Open Structure… | Pick a file; Stage or Sketch by format |
 | Reload View | Rebuild the active Stage or Sketch tab |
 
+In a split editor, **Save** and **Reload View** affect only the active MolVis
+tab. Other visible tabs keep their edits and camera positions. If you open
+another file in the same Stage or Sketch tab, **Reload View** reads the most
+recently opened file. Neither command changes a document when another editor
+is active.
+
 Continue with [configuration](configuration.md).

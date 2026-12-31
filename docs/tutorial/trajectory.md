@@ -11,17 +11,17 @@ control or the arrow keys to change the active index.
 
 ```molvis {format="xyz" controls="view trajectory"}
 3
-name="water frame 0" Connct="[0,1,0,2]"
+name=water_frame_0 Connct="[0,1,0,2]"
 O  0.0000  0.0000  0.0000
 H  0.9572  0.0000  0.0000
 H -0.2390  0.9266  0.0000
 3
-name="water frame 1" Connct="[0,1,0,2]"
+name=water_frame_1 Connct="[0,1,0,2]"
 O  0.0000  0.0000  0.0800
 H  0.9300  0.0900 -0.0200
 H -0.1800  0.9000  0.0800
 3
-name="water frame 2" Connct="[0,1,0,2]"
+name=water_frame_2 Connct="[0,1,0,2]"
 O  0.0000  0.0000 -0.0600
 H  0.9000 -0.1000  0.0600
 H -0.3000  0.8800 -0.0200
@@ -49,6 +49,21 @@ stays the same: a frame count, a current index, and a way to seek.
 Playback advances indices on a clock. `Space` toggles playback; Left and Right
 step one frame. Rendering can skip work when only coordinates changed, while a
 topology change requires a fuller scene rebuild.
+
+## Save playback as a video
+
+In the web app, open **Fullscreen** and use the **Camera Trajectory** panel.
+Set the export frames per second, then choose **First**, **Last**, and **Step**
+under **Trajectory frames**. Use the frame numbers shown on the timeline.
+For the water example, set First to 1, Last to 3, and Step to 2 to record
+frames 1 and 3.
+Choose **Export trajectory** to download `molvis-trajectory.webm`.
+
+The browser must support WebM canvas recording. The panel offers trajectory
+export once at least two frames are indexed. Recording runs in real time, so
+slow frame loads can extend the video. Keep the tab visible. **Cancel recording**
+or leaving fullscreen discards the recording. MolVis returns to the frame you
+were viewing when recording started.
 
 ## Checkpoint
 

@@ -416,12 +416,48 @@ class EditMode extends BaseMode {
     }
 
     if (isLeft && this.startAtom) {
-      const startPos = this.getAtomPosition(
-        this.startAtom,
-        this.startAtomIndex,
-      );
-      const xyz = this.projectPointerOnScreenPlane(startPos);
-      if (!xyz) {
+      try {
+        const startPos = this.getAtomPosition(
+          this.startAtom,
+          this.startAtomIndex,
+        );
+        const xyz = this.projectPointerOnScreenPlane(startPos);
+        if (!xyz) return;
+
+        // A release can land on a different atom than the last move.
+        const hit = await this.pickHit();
+        if (!this.startAtom) return;
+        const index = this.world.sceneIndex;
+        const startMeta = index.getMeta(
+          this.startAtom.uniqueId,
+          this.startAtomIndex !== -1 ? this.startAtomIndex : undefined,
+        );
+        if (startMeta?.type === "atom" && hit?.type === "atom") {
+          this.connectAtoms(startMeta.atomId, startPos, hit);
+        } else if (startMeta?.type === "atom" && this._is_dragging) {
+          const atomName = makeId("atom");
+          const atomId = this.app.world.sceneIndex.getNextAtomId();
+
+          // 1. Prepare Atom Command
+          const atomCmd = new DrawAtomCommand(this.app, xyz, {
+            element: this.element,
+            name: atomName,
+            atomId,
+          });
+
+          // 2. Prepare Bond Command
+          const bondCmd = new DrawBondCommand(this.app, startPos, xyz, {
+            order: this.bondOrder,
+            atomId1: startMeta.atomId,
+            atomId2: atomId, // Use semantic ID
+          });
+
+          // 3. Execute Composite (working tree only — commitScene is Ctrl+S)
+          void this.app.commandManager.execute(
+            new CompositeCommand(this.app, [atomCmd, bondCmd]),
+          );
+        }
+      } finally {
         this.world.camera.attachControl(
           this.world.scene.getEngine().getRenderingCanvas(),
           true,
@@ -430,51 +466,7 @@ class EditMode extends BaseMode {
         this.startAtom = null;
         this.startAtomIndex = -1;
         this.clickedAtom = null;
-        return;
       }
-
-      // A release can land on a different atom than the last move.
-      const hit = await this.pickHit();
-      if (!this.startAtom) return;
-      const index = this.world.sceneIndex;
-      const startMeta = index.getMeta(
-        this.startAtom.uniqueId,
-        this.startAtomIndex !== -1 ? this.startAtomIndex : undefined,
-      );
-      if (startMeta?.type === "atom" && hit?.type === "atom") {
-        this.connectAtoms(startMeta.atomId, startPos, hit);
-      } else if (startMeta?.type === "atom" && this._is_dragging) {
-        const atomName = makeId("atom");
-        const atomId = this.app.world.sceneIndex.getNextAtomId();
-
-        // 1. Prepare Atom Command
-        const atomCmd = new DrawAtomCommand(this.app, xyz, {
-          element: this.element,
-          name: atomName,
-          atomId,
-        });
-
-        // 2. Prepare Bond Command
-        const bondCmd = new DrawBondCommand(this.app, startPos, xyz, {
-          order: this.bondOrder,
-          atomId1: startMeta.atomId,
-          atomId2: atomId, // Use semantic ID
-        });
-
-        // 3. Execute Composite (working tree only — commitScene is Ctrl+S)
-        void this.app.commandManager.execute(
-          new CompositeCommand(this.app, [atomCmd, bondCmd]),
-        );
-      }
-
-      this.world.camera.attachControl(
-        this.world.scene.getEngine().getRenderingCanvas(),
-        true,
-      );
-      this.previews.clear();
-      this.startAtom = null;
-      this.startAtomIndex = -1;
-      this.clickedAtom = null;
       return;
     }
 

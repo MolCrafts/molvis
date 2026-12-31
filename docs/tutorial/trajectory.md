@@ -51,6 +51,12 @@ with more than 2³² frames. MolVis stores only explicit box overrides. Otherwis
 to make it active. Replacing a frame without a box override makes
 `currentBox` read the replacement's cell.
 
+You can open gzip files such as `protein.pdb.gz`, `water.xyz.gz`,
+`run.dump.gz`, and `run.dcd.gz` directly in the browser app. Keep the
+original extension before `.gz` so MolVis can choose the reader. MolVis
+decompresses the whole file before opening it. For trajectories of 512 MiB
+or more after expansion, unpack the file first so MolVis can stream it.
+
 ## Playback is repeated seeking
 
 Playback advances indices on a clock. `Space` toggles playback; Left and Right

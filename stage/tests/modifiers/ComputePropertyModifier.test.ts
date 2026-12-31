@@ -6,6 +6,25 @@ import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModi
 import { createDefaultContext } from "../../src/pipeline/types";
 
 describe("ComputePropertyModifier", () => {
+  test("project formulas allow signed arithmetic but reject updates to shared Math functions", () => {
+    const frame = new Frame();
+    const ctx = createDefaultContext(frame, {} as MolvisApp);
+    const mod = new ComputePropertyModifier();
+    // Only validate. Evaluating an accepted update would change Math for other steps.
+    const accepts = (expression: string) => {
+      mod.fromProjectParams({ expression });
+      expect(mod.expression).toBe(expression);
+      return mod.validate(frame, ctx).valid;
+    };
+    expect(accepts("x + +Math.abs(y)")).toBe(true);
+    expect(accepts("x - -Math.sqrt(z)")).toBe(true);
+    expect(
+      ["++Math.abs", "Math.abs++", "--Math.sqrt", "Math.sqrt--"].filter(
+        accepts,
+      ),
+    ).toEqual([]);
+  });
+
   test("keeps imported formulas editable without running arbitrary JavaScript on open", () => {
     const frame = new Frame();
     const atoms = new Block();

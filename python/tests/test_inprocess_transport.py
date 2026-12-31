@@ -263,18 +263,19 @@ def test_draw_bond_refuses_unawaited_frame_until_reset(bond_scene, reset) -> Non
     assert inv.calls[-1] == ("scene.draw_bond", {"atomi": 2, "atomj": 3})
 
 
+@pytest.mark.parametrize("reset", ["clear", "new_frame"])
 @pytest.mark.parametrize("i, j", [(1, 2), (2, 1), (0, 3), (3, 0)])
-def test_draw_bond_after_lost_clear_reply(bond_scene, i, j) -> None:
+def test_draw_bond_after_lost_clear_reply(bond_scene, i, j, reset) -> None:
     stage, frame, inv = bond_scene
     inv.handlers["scene.draw_frame"] = lambda params: {"atomIds": [0, 1]}
     stage.draw_frame(frame, wait=True)
 
     def clear_and_lose_reply(params):
-        raise TimeoutError("No response from frontend for 'scene.clear'")
+        raise TimeoutError(f"No response from frontend for 'scene.{reset}'")
 
-    inv.handlers["scene.clear"] = clear_and_lose_reply
+    inv.handlers[f"scene.{reset}"] = clear_and_lose_reply
     with pytest.raises(TimeoutError):
-        stage.clear(wait=True)
+        getattr(stage, reset)(wait=True)
 
     # The viewer applied the clear and reuses IDs starting at zero.
     for x in range(3):

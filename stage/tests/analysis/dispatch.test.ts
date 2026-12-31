@@ -9,6 +9,22 @@ import { readFrames } from "../../src/io/reader";
 import { Trajectory } from "../../src/system/trajectory";
 
 describe("Voronoi domain analysis", () => {
+  for (const label_by of ["mol_id", "type"]) {
+    it(`reports the missing ${label_by} and available element on an XYZ frame without a cell`, async () => {
+      const definition = getAnalysisDefinition(VORONOI_DOMAIN_ANALYSIS_ID);
+      if (!definition) throw new Error("Missing Voronoi domain analysis");
+      const [frame] = readFrames("2\nH2\nH 0 0 0\nH 0 0 0.74\n", "h2.xyz");
+      const trajectory = new Trajectory([frame]);
+      try {
+        await expect(
+          runAnalysis({ definition, params: { label_by }, trajectory }),
+        ).rejects.toThrow(new RegExp(`${label_by}.*element`));
+      } finally {
+        trajectory.dispose();
+      }
+    });
+  }
+
   it("surfaces the missing label error when no frame succeeds and keeps valid frames", async () => {
     const definition = getAnalysisDefinition(VORONOI_DOMAIN_ANALYSIS_ID);
     if (!definition) throw new Error("Missing Voronoi domain analysis");

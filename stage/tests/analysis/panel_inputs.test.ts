@@ -22,6 +22,23 @@ describe("Voronoi atom labels", () => {
     }
   });
 
+  for (const high of [2n ** 32n + 4n, 2n ** 53n + 4n]) {
+    it(`distinguishes mol_id 4, ${high} and ${high + 1n} even with element present`, () => {
+      const frame = new Frame();
+      try {
+        const atoms = frame.createBlock("atoms");
+        atoms.set("element", ["C", "C", "C", "C", "C"]);
+        atoms.set("mol_id", toDomainUint([4n, high, 4n, high, high + 1n]));
+        const labels = atomLabels(frame, "mol_id");
+        expect(labels[0]).toBe(labels[2]);
+        expect(labels[1]).toBe(labels[3]);
+        expect(new Set(labels).size).toBe(3);
+      } finally {
+        frame.free();
+      }
+    });
+  }
+
   it("lists only the available label columns when a choice is missing", () => {
     const frame = new Frame();
     try {

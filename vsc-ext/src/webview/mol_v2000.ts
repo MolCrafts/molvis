@@ -25,16 +25,23 @@ function integerFields(
   kind: "counts" | "bond" = "bond",
 ): string[] {
   const row = line.trimEnd();
-  // A compact row can also start with two padded-looking endpoints. Every
-  // subsequent bond field must fit its column without splitting a number.
+  // Compact bonds like "100 10 2" align both endpoints by chance. Use
+  // the order column too, including a blank where the order is missing.
+  const fixed =
+    kind === "counts"
+      ? /^(?: {2}\d| \d\d|\d{3}| {3}){2}(?= |$|\d{3})/.test(row)
+      : /^(?: {2}\d| \d\d|\d{3}| {3}){3}/.test(row);
+  if (!fixed) return row.trimStart().split(/\s+/);
+
+  // A malformed tail cannot change the layout of the preceding columns.
+  // Read full-width codes in place so each gets its own range check.
   if (
-    /^(?: {2}\d| \d\d|\d{3}| {3}){2}(?= |$|\d{3})/.test(row) &&
-    (kind === "counts" || /^(?: {3}| {2}\d| [-\d]\d)+$/.test(row.slice(6)))
+    kind === "bond" &&
+    !/^(?: {3}| {2}\d| [-\d]\d|\d{3}){0,4}$/.test(row.slice(9))
   ) {
-    return (row.match(/.{1,3}/g) ?? []).map((field) => field.trim());
+    return [];
   }
-  // Some writers omit padding entirely.
-  return line.trim().split(/\s+/);
+  return (row.match(/.{1,3}/g) ?? []).map((field) => field.trim());
 }
 
 function readAtom(line: string): MolAtom2D | null {

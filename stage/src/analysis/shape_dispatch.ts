@@ -71,62 +71,91 @@ function wasmClass(name: string): WasmClass {
   return ctor as WasmClass;
 }
 
-function numbers(value: number | boolean | string): number[] {
-  return String(value)
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0)
-    .map((part) => {
-      const parsed = Number(part);
-      if (!Number.isFinite(parsed)) {
-        throw new Error(`"${part}" is not a number`);
-      }
-      return parsed;
-    });
+const UINT32_MAX = 0xffff_ffff;
+
+function numericValue(
+  spec: AnalysisParamSpec,
+  value: number | boolean | string,
+): number {
+  const parsed = Number(value);
+  if (
+    (typeof value === "string" && !value.trim()) ||
+    !Number.isFinite(parsed)
+  ) {
+    throw new Error(`${spec.key}: "${value}" is not a finite number`);
+  }
+  if (spec.min !== undefined && parsed < spec.min) {
+    throw new Error(`${spec.key}: minimum is ${spec.min}, got ${parsed}`);
+  }
+  if (spec.max !== undefined && parsed > spec.max) {
+    throw new Error(`${spec.key}: maximum is ${spec.max}, got ${parsed}`);
+  }
+  if (
+    (spec.kind === "int" || spec.kind === "intList") &&
+    !Number.isInteger(parsed)
+  ) {
+    throw new Error(`${spec.key}: "${value}" is not an integer`);
+  }
+  if (spec.kind === "intList" && (parsed < 0 || parsed > UINT32_MAX)) {
+    throw new Error(
+      `${spec.key}: expected an integer from 0 to ${UINT32_MAX}, got ${parsed}`,
+    );
+  }
+  return parsed;
 }
 
+/** Defer typed arrays and WASM handles until every parameter has passed. */
 function coerce(
   spec: AnalysisParamSpec,
   raw: number | boolean | string | undefined,
-): unknown {
+) {
   const value = raw ?? spec.default;
   switch (spec.kind) {
-    case "int": {
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed)) {
-        throw new Error(`${spec.key}: "${String(value)}" is not an integer`);
-      }
-      return Math.trunc(parsed);
-    }
-    case "float": {
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed)) {
-        throw new Error(`${spec.key}: "${String(value)}" is not a number`);
-      }
-      return parsed;
-    }
+    case "int":
+    case "float":
+      return numericValue(spec, value);
     case "bool":
       return value === true || value === "true";
-    case "select":
-      return String(value);
+    case "select": {
+      const choice = String(value);
+      if (spec.options && !spec.options.includes(choice)) {
+        throw new Error(
+          `${spec.key}: expected one of ${spec.options.join(", ")}, got "${choice}"`,
+        );
+      }
+      return choice;
+    }
     case "intList":
-      return new Uint32Array(numbers(value));
     case "floatList":
-      return new Float64Array(numbers(value));
     case "textList":
-      return String(value)
+    case "axis": {
+      const parts = String(value)
         .split(",")
         .map((part) => part.trim())
         .filter((part) => part.length > 0);
-    case "axis": {
-      const parts = numbers(value);
+      if (!spec.optional && parts.length === 0) {
+        throw new Error(`${spec.key}: at least one value is required`);
+      }
+      if (spec.kind === "textList") return parts;
+      const numbers = parts.map((part) => numericValue(spec, part));
+      if (spec.kind === "intList") return () => new Uint32Array(numbers);
+      if (spec.kind === "floatList") return () => new Float64Array(numbers);
       if (parts.length !== 3) {
         throw new Error(
           `${spec.key}: "${String(value)}" is not "min, max, bins"`,
         );
       }
+      const [min, max, bins] = numbers;
+      if (max <= min) {
+        throw new Error(`${spec.key}: max must be greater than min`);
+      }
+      if (!Number.isInteger(bins) || bins < 1 || bins > UINT32_MAX) {
+        throw new Error(
+          `${spec.key}: bins must be an integer from 1 to ${UINT32_MAX}`,
+        );
+      }
       // The constructor that takes it consumes the handle.
-      return new molrs.Axis(parts[0], parts[1], Math.trunc(parts[2]));
+      return () => new molrs.Axis(min, max, bins);
     }
   }
 }
@@ -136,8 +165,14 @@ export function resolveParams(
   definition: AnalysisDefinition,
   params: AnalysisParamValues,
 ): ResolvedParams {
+  const checked = definition.params.map((spec) =>
+    coerce(spec, params[spec.key]),
+  );
   return Object.fromEntries(
-    definition.params.map((spec) => [spec.key, coerce(spec, params[spec.key])]),
+    definition.params.map(({ key }, i) => {
+      const value = checked[i];
+      return [key, typeof value === "function" ? value() : value];
+    }),
   );
 }
 

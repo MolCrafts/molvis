@@ -18,6 +18,11 @@ a `.mol` / `.sdf` file to open Sketch. The view title bar has **Open
 Structure…** (picker, routed by format) and **Refresh**. Right-click a row for
 Quick look.
 
+**Recent** follows files and folders you rename or move in VS Code. Entries
+keep their order. If two entries end up at the same path, only the more
+recent one remains. Deleting a file or folder in VS Code removes its entries
+from **Recent**.
+
 Empty workspace: **Open Structure…** from the welcome.
 
 ## Open Stage

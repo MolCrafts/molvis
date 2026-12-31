@@ -35,7 +35,8 @@ async function fetchPdb(
   query: string,
   fetchImpl: typeof fetch,
 ): Promise<Frame> {
-  const id = normalizePdbId(query);
+  // normalizePdbId uppercases first, which can turn non-ASCII input into a valid ID.
+  const id = /^[A-Za-z0-9]+$/.test(query) ? normalizePdbId(query) : null;
   if (!id) throw new Error("Enter a four-character PDB ID such as 1CRN");
   return readStructure(
     await fetchStructureFile(rcsbPdbUrl(id), `${id}.pdb`, fetchImpl),
@@ -63,16 +64,16 @@ async function fetchUrl(
 
 // UniProt's six- and ten-character accessions, optionally with an isoform.
 const UNIPROT_ACCESSION =
-  /^(?:[OPQ]\d[A-Z0-9]{3}\d|[A-NR-Z]\d(?:[A-Z][A-Z0-9]{2}\d){1,2})(?:-[1-9]\d*)?$/;
+  /^(?:[OPQ]\d[A-Z0-9]{3}\d|[A-NR-Z]\d(?:[A-Z][A-Z0-9]{2}\d){1,2})(?:-[1-9]\d*)?$/i;
 
 async function fetchAlphaFold(
   query: string,
   fetchImpl: typeof fetch,
 ): Promise<Frame> {
-  const id = query.toUpperCase();
-  if (!UNIPROT_ACCESSION.test(id)) {
+  if (!UNIPROT_ACCESSION.test(query)) {
     throw new Error("Enter a UniProt accession such as P69905");
   }
+  const id = query.toUpperCase();
   const response = await fetchImpl(
     `https://alphafold.ebi.ac.uk/api/prediction/${id}`,
     {

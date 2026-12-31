@@ -43,6 +43,7 @@ import json
 import sys
 import webbrowser
 from collections.abc import Callable, Sequence
+from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
@@ -72,14 +73,37 @@ _READERS: dict[str, Callable[[Path], Frame]] = {
     ".gro": mp.io.read_gro,
     ".mol2": mp.io.read_mol2,
     ".xsf": mp.io.read_xsf,
+    ".cif": mp.io.read_cif,
+    ".mmcif": mp.io.read_cif,
+    ".sdf": mp.io.read_sdf,
+    ".mol": mp.io.read_sdf,
+    ".poscar": mp.io.read_poscar,
+    ".contcar": mp.io.read_poscar,
+    ".vasp": mp.io.read_poscar,
+    ".cube": mp.io.read_cube,
+    ".cub": mp.io.read_cube,
+    ".chgcar": mp.io.read_chgcar,
 }
+
+_VASP_NAMES = ("POSCAR", "CONTCAR", "CHGCAR")
 
 # LAMMPS data carries no atom_style on disk, so it is dispatched separately
 # with the caller-supplied ``--atom-style``.
 _LAMMPS_DATA_EXT = frozenset({".data", ".lmp", ".lammps", ".lammpsdata"})
+_STRUCTURE_EXTENSIONS = " ".join(sorted({*_READERS, *_LAMMPS_DATA_EXT}))
+_VASP_HELP = f"Also accepts {' '.join(_VASP_NAMES)} and their _suffix variants."
 
 # Trajectory formats → an iterable molrs lazy reader.
+_BINARY_TRAJECTORIES = {
+    ".dcd": mp.io.dcd.DcdReader,
+    ".trr": mp.io.trr.TrrReader,
+    ".xtc": mp.io.xtc.XtcReader,
+}
+_MISSING_ELEMENTS = (
+    "trajectory lacks element information. Use molvis stage to view its coordinates"
+)
 _TRAJECTORY_READERS: dict[str, Callable[[Path], object]] = {
+    **_BINARY_TRAJECTORIES,
     ".lammpstrj": mp.io.lammps.LammpsDumpReader,
     ".dump": mp.io.lammps.LammpsDumpReader,
     ".xyz": mp.io.xyz.XyzReader,
@@ -108,6 +132,7 @@ _TRAJECTORY_STREAM_THRESHOLD = 64
 def _supported_extensions() -> str:
     """Space-joined list of every extension ``open`` understands."""
     exts = {*_READERS, *_LAMMPS_DATA_EXT, *_TRAJECTORY_READERS, *_MREC_SUFFIXES}
+    exts.add(".stl")
     return " ".join(sorted(exts))
 
 
@@ -116,9 +141,35 @@ def _is_mrec_store(path: Path) -> bool:
     return path.name.lower().endswith(_MREC_DIR_SUFFIX)
 
 
+def _file_errors(load: Callable[..., Any]) -> Callable[..., Any]:
+    """Give every CLI reader failure a filename and a single diagnostic line."""
+
+    @wraps(load)
+    def checked(path: Path, *args: Any, **kwargs: Any) -> Any:
+        try:
+            if path.stat().st_size == 0:
+                raise ValueError("empty file")
+            return load(path, *args, **kwargs)
+        except Exception as exc:
+            detail = " ".join(str(exc).splitlines())
+            raise ValueError(f"failed to read {path.name}: {detail}") from exc
+
+    return checked
+
+
+def _vasp_extension(path: Path) -> str:
+    name = path.name.partition("_")[0]
+    return "." + name.lower() if name in _VASP_NAMES else ""
+
+
+@_file_errors
 def _load_single_frame(path: Path, atom_style: str) -> Frame:
     """Read ``path`` as a single static frame."""
     ext = path.suffix.lower()
+    if not ext:
+        ext = _vasp_extension(path)
+    if ext in _BINARY_TRAJECTORIES:
+        raise ValueError(_MISSING_ELEMENTS)
     if ext in _LAMMPS_DATA_EXT:
         return mp.io.read_lammps_data(path, atom_style)
     reader = _READERS.get(ext)
@@ -130,6 +181,7 @@ def _load_single_frame(path: Path, atom_style: str) -> Frame:
     return reader(path)
 
 
+@_file_errors
 def _load_trajectory(path: Path) -> list[Frame]:
     """Read ``path`` as a multi-frame trajectory."""
     ext = path.suffix.lower()
@@ -141,6 +193,24 @@ def _load_trajectory(path: Path) -> list[Frame]:
             f"trajectory formats: {supported}"
         )
     reader = reader_factory(path)
+    count = len(reader)
+    if count == 0:
+        raise ValueError("no complete trajectory frames")
+    if ext == ".dcd":
+        # MolRS indexes only complete frames. Check the DCD header's NSET
+        # against that index so a torn last frame isn't silently discarded.
+        with path.open("rb") as source:
+            header = source.read(12)
+        # The first record marker is the 84-byte control block length.
+        byteorder = "little" if int.from_bytes(header[:4], "little") == 84 else "big"
+        declared = int.from_bytes(header[8:12], byteorder, signed=True)
+        if declared > count:
+            raise ValueError(
+                f"truncated DCD: expected {declared} frames, found {count}"
+            )
+    if ext == ".trr" and path.stat().st_size % 4:
+        # A partial next header can otherwise look like EOF to the reader.
+        raise ValueError("truncated TRR: incomplete XDR word")
     return list(reader)
 
 
@@ -288,12 +358,15 @@ def _cmd_open(args: argparse.Namespace) -> int:
         in (
             ".lammpstrj",
             ".dump",
+            *_BINARY_TRAJECTORIES,
         )
     )
     steps: list[int] | None = None
     overlay: object | None = None
     try:
         if is_stl:
+            if path.stat().st_size == 0:
+                raise ValueError(f"{path.name}: empty file")
             payload = None
         elif is_mrec:
             payload, steps, overlay = _load_mrec_trajectory(path, args.every)
@@ -469,6 +542,21 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
     """Handle ``molvis sketch <file | SMILES>``."""
     source: str = args.molecule
     path = Path(source).expanduser()
+    # Reject unsupported or empty files before waiting for a browser.
+    try:
+        if path.is_file():
+            ext = path.suffix.lower() or _vasp_extension(path)
+            if ext in _BINARY_TRAJECTORIES:
+                raise ValueError(_MISSING_ELEMENTS)
+            if ext not in _READERS and ext not in _LAMMPS_DATA_EXT:
+                raise ValueError(
+                    f"unsupported file type. Supported: {_STRUCTURE_EXTENSIONS}"
+                )
+            if path.stat().st_size == 0:
+                raise ValueError("empty file")
+    except (OSError, ValueError) as exc:
+        print(f"molvis: {path.name}: {exc}", file=sys.stderr)
+        return 1
     output: str | None = args.output
     preview: bool = getattr(args, "preview", False)
     if preview:
@@ -745,6 +833,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "without opening a tab; no display is needed. Reads the "
             "file with molpy and pushes it through the stage (draw_frame, "
             "set_trajectory, or add_mesh). "
+            f"{_VASP_HELP} DCD, TRR and XTC open as trajectories without -t. "
             f"Supported: {_supported_extensions()}"
         ),
     )
@@ -762,6 +851,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "board in the browser and block until the tab closes or Ctrl+C. "
             "With --output, render in headless Chromium, write one PNG or SVG "
             "and exit. In Python the same board is mv.Sketch."
+            f" {_VASP_HELP} Supported: {_STRUCTURE_EXTENSIONS}"
         ),
     )
     sketch_p.add_argument(
@@ -812,6 +902,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "with same_scale, the magnification. Prints a JSON report. The spec "
             "format is documented in molvis.render. Needs the "
             "molcrafts-molvis[headless] extra."
+            f" {_VASP_HELP} Panel structures: {_STRUCTURE_EXTENSIONS}"
         ),
     )
     render_p.add_argument("spec", type=Path, metavar="SPEC", help="the JSON spec")
@@ -829,6 +920,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Open a structure or trajectory in the 3D stage. "
             "`open` is an alias of `molvis stage` and still works. "
+            f"{_VASP_HELP} "
             f"Supported: {_supported_extensions()}"
         ),
     )

@@ -1,13 +1,185 @@
-"""Unit tests for molvis.cli mrec load helpers."""
+"""Structure and trajectory input for the MolVis command line."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import molpy as mp
 import pytest
 from molvis import cli
 from molvis.cli import _load_mrec_trajectory, _mrec_stride_indices
+
+_POSCAR = """Salt
+1
+4 0 0
+0 4 0
+0 0 4
+Na Cl
+1 1
+Direct
+0 0 0
+0.5 0.5 0.5
+"""
+_CHGCAR = _POSCAR + "\n2 2 2\n1 2 3 4 5 6 7 8\n"
+_CUBE = """Density
+Two atoms
+2 0 0 0
+2 1 0 0
+2 0 1 0
+2 0 0 1
+8 0 0 0 0
+1 0 1 0 0
+1 2 3 4 5 6 7 8
+"""
+
+
+@pytest.fixture
+def stage(monkeypatch):
+    scene = Mock()
+    monkeypatch.setattr(cli.mv, "WebSocketTransport", Mock())
+    monkeypatch.setattr(cli.mv, "Molvis", Mock(return_value=scene))
+    return scene
+
+
+@pytest.mark.parametrize(
+    ("name", "contents"),
+    [
+        ("salt.poscar", _POSCAR),
+        ("POSCAR", _POSCAR),
+        ("CONTCAR", _POSCAR),
+        ("CONTCAR_relaxed", _POSCAR),
+        ("salt.contcar", _POSCAR),
+        ("salt.vasp", _POSCAR),
+        ("salt.chgcar", _CHGCAR),
+        ("CHGCAR", _CHGCAR),
+        ("CHGCAR_sum", _CHGCAR),
+        ("density.CUBE", _CUBE),
+        ("density.cub", _CUBE),
+    ],
+)
+def test_stage_structure(tmp_path, stage, name, contents):
+    path = tmp_path / name
+    path.write_text(contents)
+    assert cli.main(["stage", str(path), "--no-browser"]) == 0
+    (frame,) = stage.set_trajectory.call_args.args[0]
+    assert frame["atoms"].n_rows == 2
+    if contents == _CUBE:
+        assert frame["atoms"]["atomic_number"].tolist() == [8, 1]
+        assert frame["grid"].n_rows == 8
+    else:
+        assert frame["atoms"]["element"].tolist() == ["Na", "Cl"]
+        assert frame["atoms"]["x"].tolist() == [0, 2]
+        if contents == _CHGCAR:
+            assert frame["grid"].n_rows == 8
+
+
+@pytest.mark.parametrize("suffix", [".cif", ".mmcif", ".sdf", ".mol"])
+def test_stage_first_record(tmp_path, stage, suffix):
+    path = tmp_path / ("salt" + suffix)
+    crystal = mp.builder.Lattice.rocksalt(5.64, "Na", "Cl").crystal((1, 1, 1))
+    if suffix in (".cif", ".mmcif"):
+        mp.io.write_cif(path, crystal)
+    else:
+        mp.io.write_sdf(path, crystal)
+        path.write_bytes(path.read_bytes() * 2)
+    assert cli.main(["stage", str(path), "--no-browser"]) == 0
+    (frame,) = stage.set_trajectory.call_args.args[0]
+    assert frame["atoms"].n_rows == 8
+
+
+@pytest.fixture(
+    params=[
+        ("dcd", mp.io.dcd.DcdWriter),
+        ("trr", mp.io.trr.TrrWriter),
+        ("xtc", mp.io.xtc.XtcWriter),
+    ],
+    ids=["dcd", "trr", "xtc"],
+)
+def trajectory(tmp_path, request):
+    fmt, writer = request.param
+    path = tmp_path / f"run.{fmt}"
+    with writer(path) as stream:
+        for x in (0.0, 2.0):
+            stream.write(
+                mp.Frame({"atoms": {"x": [x, 1.0], "y": [0.0, 0.0], "z": [1.0, 2.0]}})
+            )
+    return path
+
+
+def test_stage_binary_trajectory_without_flag(stage, trajectory):
+    assert cli.main(["stage", str(trajectory), "--no-browser"]) == 0
+    frames = stage.set_trajectory.call_args.args[0]
+    assert [frame["atoms"].n_rows for frame in frames] == [2, 2]
+    assert [frame["atoms"]["x"][0] for frame in frames] == pytest.approx([0, 2])
+    assert "element" not in frames[0]["atoms"]
+
+
+def test_sketch_explains_missing_elements(trajectory, monkeypatch, capsys):
+    board = Mock()
+    monkeypatch.setattr(cli.mv, "Sketch", board)
+    assert cli.main(["sketch", str(trajectory), "--no-browser"]) == 1
+    (line,) = capsys.readouterr().err.splitlines()
+    assert trajectory.name in line and "element" in line
+    board.assert_not_called()
+
+
+def test_sketch_loads_poscar(tmp_path, monkeypatch):
+    path = tmp_path / "POSCAR"
+    path.write_text(_POSCAR)
+    board = Mock()
+    monkeypatch.setattr(cli.mv, "Sketch", Mock(return_value=board))
+    assert cli.main(["sketch", str(path), "--no-browser"]) == 0
+    (frame,) = board.load_molecule.call_args.args
+    assert frame["atoms"]["element"].tolist() == ["Na", "Cl"]
+
+
+def test_render_reads_panel_structure(tmp_path, stage):
+    path = tmp_path / "density.cube"
+    path.write_text(_CUBE)
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps({"panels": [{"structure": path.name, "output": "out.png"}]})
+    )
+    stage.capture.return_value.png = b"PNG"
+    stage.capture.return_value.crop = None
+    stage.camera.get_pose.return_value.radius = 5.0
+    assert cli.main(["render", str(spec)]) == 0
+    (frame,) = stage.set_trajectory.call_args.args[0]
+    assert frame["atoms"].n_rows == 2
+
+
+@pytest.mark.parametrize("cut", [1, 8])
+def test_truncated_second_frame(stage, trajectory, capsys, cut):
+    trajectory.write_bytes(trajectory.read_bytes()[:-cut])
+    assert cli.main(["stage", str(trajectory), "--no-browser"]) == 1
+    output = capsys.readouterr()
+    (line,) = (output.out + output.err).splitlines()
+    assert trajectory.name in line
+    stage.set_trajectory.assert_not_called()
+
+
+def test_truncated_trr_header(stage, tmp_path, capsys):
+    path = tmp_path / "partial.trr"
+    path.write_bytes(b"\x00\x00\x07\xc9")
+    assert cli.main(["stage", str(path), "--no-browser"]) == 1
+    (line,) = capsys.readouterr().out.splitlines()
+    assert path.name in line
+    stage.set_trajectory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "name", ["unknown.what", "empty.cif", "empty.trr", "empty.dump"]
+)
+def test_bad_input_names_file_once(stage, tmp_path, name, capsys):
+    path = tmp_path / name
+    path.write_text("unknown" if name == "unknown.what" else "")
+    assert cli.main(["stage", str(path), "--no-browser"]) == 1
+    output = capsys.readouterr()
+    (line,) = (output.out + output.err).splitlines()
+    assert name in line
+    stage.set_trajectory.assert_not_called()
 
 
 def test_stride_keeps_last_frame() -> None:

@@ -590,7 +590,9 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     const applyOrder = executionOrder(this.modifiers());
 
     for (const modifier of applyOrder) {
-      if (!modifier.enabled) continue;
+      // Earlier steps can yield while the user removes a later step or
+      // clears the list. A replacement can already have the same id.
+      if (!modifier.enabled || !this.entries.includes(modifier)) continue;
 
       if (modifier.selectionScopeId !== null) {
         const scopedMask = context.selectionCache.get(
@@ -600,6 +602,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
           // The scope produced no mask this pass (disabled, or refused by
           // its own validate). Running on whatever selection the previous
           // modifier left would act on the wrong atoms — usually all of them.
+          modifier.cleanup?.(app);
           logger.warn(
             `Modifier ${modifier.name} skipped: its selection scope ${modifier.selectionScopeId} produced no selection`,
           );

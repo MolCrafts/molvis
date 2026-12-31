@@ -58,10 +58,9 @@ export class VectorFieldModifier extends BaseModifier {
     super(
       id ?? "vector-field",
       VectorFieldModifier.NAME,
-      new Set([
-        ModifierCapability.ConsumesSelection,
-        ModifierCapability.TransformsData,
-      ]),
+      // Read the finished frame after selection-based edits. Re-enabling
+      // must recompute the arrows even if the frame changed while hidden.
+      new Set([ModifierCapability.ConsumesSelection]),
     );
     this._cfg = {
       xCol: config?.xCol ?? "x",
@@ -203,16 +202,6 @@ export class VectorFieldModifier extends BaseModifier {
   applyVisibility(app: MolvisApp, visible: boolean): void {
     if (!visible) this._pending = null;
     if (!this._overlayId) return;
-    // A disabled or invalid selection producer skips apply altogether.
-    if (
-      visible &&
-      !this._pending &&
-      this.selectionScopeId !== null &&
-      app.selectionSet?.has(this.selectionScopeId) === false
-    ) {
-      this.cleanup(app);
-      return;
-    }
     const overlay = app.overlayManager.get(this._overlayId);
     if (overlay) overlay.visible = visible;
   }

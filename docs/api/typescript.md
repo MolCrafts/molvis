@@ -408,6 +408,13 @@ app.pipeline.move(id, newIndex);
 app.pipeline.setEnabled(id, false);
 ```
 
+Scoped modifiers read `context.currentSelection`. Hide and Delete remap
+downstream scopes to the surviving rows with
+`SelectionMask.remapCache(context.selectionCache, indexMap, newCount)`,
+where `indexMap` maps old rows to new rows and marks removed rows with −1.
+If the scoped producer supplies no mask, the pipeline skips `apply` and calls
+the modifier's optional `cleanup(app)` to clear previous output.
+
 ### Built-in modifiers
 
 | Class | Category | What it does |

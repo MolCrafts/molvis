@@ -130,6 +130,45 @@ describe("PluginManager", () => {
     });
   }
 
+  for (const [label, reason] of [
+    ["an empty Error", new Error()],
+    ["an empty string", ""],
+    ["a record without a prototype", Object.create(null)],
+    ["a plain message", "Missing trajectory"],
+  ] as const) {
+    it(`cleans up and reports activation failure for ${label}`, async () => {
+      const deactivate = rstest.fn();
+      rstest.mocked(loadPluginModule).mockResolvedValueOnce({
+        id: manifest.id,
+        activate(api) {
+          contribute(api, "Failed");
+          if (reason instanceof Error) throw reason;
+          return Promise.reject(reason);
+        },
+        deactivate,
+      });
+
+      const [result] = await Promise.allSettled([manager.install(source)]);
+      const [state] = manager.list();
+      expect({
+        status: state.status,
+        command: commands.has(command),
+        panels: listBottomPanels().length,
+        toolbar: toolbarActionStore.list().length,
+        deactivations: deactivate.mock.calls.length,
+      }).toEqual({
+        status: "error",
+        command: false,
+        panels: 0,
+        toolbar: 0,
+        deactivations: 1,
+      });
+      expect(result.status).toBe("fulfilled");
+      expect(state.error).toMatch(/\S/);
+      if (label === "a plain message") expect(state.error).toBe(reason);
+    });
+  }
+
   for (const action of ["disable", "uninstall", "reload", "reinstall"]) {
     it(`ignores late registrations and completion after ${action}`, async () => {
       const started = deferred();
@@ -236,6 +275,36 @@ describe("PluginManager", () => {
     expect(releasePluginModuleGraph).not.toHaveBeenCalled();
     expect(commands.execute(command, app, {})).toBe("Replacement");
   });
+
+  for (const action of ["disable", "uninstall", "reload"]) {
+    it(`keeps chunks available through async deactivate on ${action}`, async () => {
+      const events: string[] = [];
+      rstest.mocked(releasePluginModuleGraph).mockImplementationOnce(() => {
+        events.push("revoke chunks");
+      });
+      rstest.mocked(loadPluginModule).mockResolvedValueOnce({
+        id: manifest.id,
+        activate() {},
+        async deactivate() {
+          await Promise.resolve();
+          // A relative import here still needs the rewritten chunk URL.
+          events.push("load cleanup chunk");
+        },
+      });
+      await manager.install(source);
+      if (action === "disable") await manager.setEnabled(source, false);
+      else if (action === "uninstall") await manager.uninstall(source);
+      else {
+        rstest.mocked(loadPluginModule).mockResolvedValueOnce({
+          id: manifest.id,
+          activate() {},
+        });
+        await manager.reload(source);
+      }
+      expect(events).toEqual(["load cleanup chunk", "revoke chunks"]);
+      expect(releasePluginModuleGraph).toHaveBeenCalledTimes(1);
+    });
+  }
 
   it("disposes once across overlapping reloads even if the old hook rejects", async () => {
     const started = deferred();

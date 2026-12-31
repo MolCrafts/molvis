@@ -73,6 +73,17 @@ any earlier loads. The first file in an empty scene starts it. Subsequent files
 add to the scene. **Cancel** in the unsaved edits dialog skips only the named
 file. If a file fails, the app continues and lists failed files on the canvas.
 
+## Run a command in the web app
+
+Open **Search** or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS).
+Type a command name, then click it or press **Enter**. Selecting an enabled
+command closes the palette immediately. Disabled commands leave it open.
+
+If **Save scene**, **Undo**, **Redo**, or a plugin command fails, the viewer
+shows one dismissible alert with the command name and error details, even
+if the command finishes after the palette closes. Plugin authors should
+return the command’s promise so MolVis can report asynchronous failures.
+
 ## Respond to state
 
 ```typescript

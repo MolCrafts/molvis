@@ -44,7 +44,7 @@ describe("camera pose control", () => {
   });
 
   it.each([
-    1, -1, 2, -2,
+    1, -1, 2, -2, 3, -3, 5, -5, 10, -10, 11, -11, 1e6, -1e6,
   ])("rejects a view along Babylon's inherited up scaled by %d", (scale) => {
     const up = [63, 65, 77];
     camera.upVector = Vector3.FromArray(up);

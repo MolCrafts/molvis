@@ -203,3 +203,6 @@ umbrella/src/**/*.js
 **/.rsdoctor/
 
 /page/test-results/
+
+# Tack: worktrees, ledgers and evidence of its runs.
+.tack/

@@ -68,6 +68,56 @@ describe("fetchStructureFile", () => {
     expect(await file.text()).toBe(cif);
   });
 
+  for (const link of [
+    "https://files.rcsb.org/download/4v9d.pdb",
+    "https://files.rcsb.org/download/4V9D.pdb#model-1",
+    "https://files.rcsb.org/download/4V9D.pdb?download=1",
+  ]) {
+    it(`retries a direct RCSB PDB link on 404: ${link}`, async () => {
+      for (const source of [
+        resolveOpenInput(link)!,
+        parseStructureSourceFromParams(new URLSearchParams({ url: link }))!,
+      ]) {
+        const requests: string[] = [];
+        const file = await fetchStructureFile(
+          source.url!,
+          source.filename,
+          async (input) => {
+            const url = new URL(String(input));
+            requests.push(url.origin + url.pathname.toLowerCase());
+            return requests.length === 1
+              ? new Response(null, { status: 404 })
+              : new Response("data_4V9D\n");
+          },
+        );
+        expect(requests).toEqual([
+          "https://files.rcsb.org/download/4v9d.pdb",
+          "https://files.rcsb.org/download/4v9d.cif",
+        ]);
+        expect(file.name.toUpperCase()).toBe("4V9D.CIF");
+      }
+    });
+  }
+
+  it("limits direct link retries to RCSB entry PDB downloads and HTTP 404", async () => {
+    for (const [link, status] of [
+      ["https://files.rcsb.org/download/4v9d.pdb", 500],
+      ["https://files.rcsb.org/download/4v9d.cif", 404],
+      ["https://files.rcsb.org/other/4v9d.pdb", 404],
+      ["https://files.rcsb.org.example/download/4v9d.pdb", 404],
+    ] as const) {
+      const { url, filename } = resolveOpenInput(link)!;
+      let count = 0;
+      await expect(
+        fetchStructureFile(url, filename, async () => {
+          count++;
+          return new Response(null, { status });
+        }),
+      ).rejects.toThrow(`HTTP ${status}`);
+      expect(count).toBe(1);
+    }
+  });
+
   it("downloads an ordinary PDB only once from Open structure", async () => {
     const { url, filename } = resolveOpenInput("1crn")!;
     const requests: string[] = [];

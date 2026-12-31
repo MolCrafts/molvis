@@ -630,6 +630,73 @@ describe("runAnalysisJob", () => {
     }
   });
 
+  it("keeps source frame numbers when an ambiguous ID interrupts MSD", async () => {
+    const id = 18446744073709551615n;
+    const result = await runAnalysisJob({
+      analysisId: MSD_ID,
+      params: { selection: { kind: "indices", indices: [1] } },
+      frames: [
+        { ...pairSnapshot(3, 2), ids: BigUint64Array.of(id - 1n, id) },
+        { ...pairSnapshot(7, 8), ids: BigUint64Array.of(id, id) },
+        { ...pairSnapshot(11, 5), ids: BigUint64Array.of(id, id - 1n) },
+      ],
+    });
+    expect(result.framesVisited).toEqual([3, 7, 11]);
+    expect(asMsdSeries(result.payload).means).toEqual([0, 4]);
+    expect(result.payload).toMatchObject({
+      frameIndices: [3, 11],
+      trackedSelection: { referenceFrameIndex: 3, keys: [id] },
+      failures: [
+        {
+          frameIndex: 7,
+          error: expect.objectContaining({
+            message: expect.stringMatching(
+              /ambiguous.*18446744073709551615.*frame 7/i,
+            ),
+          }),
+        },
+      ],
+    });
+  });
+
+  it("explains an ambiguous reference when no MSD series can be produced", async () => {
+    const error = await jobRejection(
+      MSD_ID,
+      { selection: { kind: "indices", indices: [1] } },
+      [
+        { ...pairSnapshot(4, 2), ids: BigUint64Array.of(5n, 5n) },
+        { ...pairSnapshot(9, 3), ids: BigUint64Array.of(5n, 6n) },
+      ],
+    );
+    expect(String(error)).toMatch(/ambiguous.*5.*reference frame 4/i);
+  });
+
+  it("reports an ambiguous RDF group B in the source numbering", async () => {
+    const result = await runAnalysisJob({
+      analysisId: RDF_ID,
+      params: {
+        ...RDF_PARAMS,
+        groupBSelection: { kind: "indices", indices: [1] },
+      },
+      frames: [
+        { ...pairSnapshot(2, 2), ids: BigUint64Array.of(1n, 2n) },
+        { ...pairSnapshot(8, 3), ids: BigUint64Array.of(2n, 2n) },
+      ],
+    });
+    expect(result.payload).toMatchObject({
+      perFrame: [{ frameIndex: 2 }],
+      trackedGroupB: { referenceFrameIndex: 2 },
+      failures: [
+        {
+          frameIndex: 8,
+          error: expect.objectContaining({
+            message: expect.stringMatching(/group B.*ambiguous.*2.*frame 8/i),
+          }),
+        },
+      ],
+    });
+  });
+
   it("runs coordinate-only MSD for nonchemical species labels", async () => {
     const result = await runAnalysisJob({
       analysisId: MSD_ID,
@@ -779,11 +846,23 @@ describe("runAnalysisJob", () => {
       frameIndex: number;
     }> = [];
 
+    const ids = BigUint64Array.from({ length: LATTICE_ATOM_COUNT }, (_, i) =>
+      BigInt(i),
+    );
+    const duplicate = ids.slice();
+    duplicate[1] = duplicate[0];
     const result = await runAnalysisJob(
       {
         analysisId: CLUSTER_ID,
-        params: { cutoff: LATTICE_CUTOFF, min_cluster_size: 1 },
-        frames: [latticeSnapshot(2), latticeSnapshot(5)],
+        params: {
+          cutoff: LATTICE_CUTOFF,
+          min_cluster_size: 1,
+          selection: { kind: "indices", indices: [0] },
+        },
+        frames: [
+          { ...latticeSnapshot(2), ids },
+          { ...latticeSnapshot(5), ids: duplicate },
+        ],
       },
       (progress) => {
         if (progress.kind !== "frame") return;
@@ -800,5 +879,16 @@ describe("runAnalysisJob", () => {
       { completed: 2, total: 2, frameIndex: 5 },
     ]);
     expect(result.framesVisited).toEqual([2, 5]);
+    const payload = asShapeResult(result.payload);
+    expect(payload.frameIndices).toEqual([2]);
+    expect(
+      asClusterFrames(payload.value).map((item) => item.frameIndex),
+    ).toEqual([2]);
+    expect(payload.failures).toEqual([
+      {
+        frameIndex: 5,
+        message: expect.stringMatching(/ambiguous.*0.*frame 5/i),
+      },
+    ]);
   }, 60_000);
 });

@@ -389,7 +389,8 @@ export async function snapshotFramesForAnalysis(
   )) {
     // Borrowed, not taken: snapshot the frame and leave it to the trajectory.
     const frame = await trajectory.frame(frameIndex);
-    snapshots.push(snapshotFrameForAnalysis(frame, frameIndex));
+    const sourceIndex = trajectory.sourceIndex?.(frameIndex) ?? frameIndex;
+    snapshots.push(snapshotFrameForAnalysis(frame, sourceIndex));
   }
   return snapshots;
 }

@@ -1,11 +1,12 @@
 import { EventEmitter } from "@molcrafts/molvis-core/events";
-import type { MolvisEventMap } from "@molcrafts/molvis-stage";
+import type { MolvisEventMap, Trajectory } from "@molcrafts/molvis-stage";
 import { expect, it } from "@rstest/core";
 import { TimelinePlayback } from "../../../src/components/viewer/timeline-playback";
 
 function timeline(currentIndex: number) {
   const events = new EventEmitter<MolvisEventMap>();
   const trajectory = { currentIndex };
+  const system = { trajectory };
   const requests: {
     index: number;
     finish: (actual?: number) => void;
@@ -13,14 +14,18 @@ function timeline(currentIndex: number) {
   }[] = [];
   const app = {
     events,
-    system: { trajectory },
+    system,
     seekFrame: (index: number) =>
       new Promise<void>((resolve, reject) => {
+        const source = system.trajectory;
         requests.push({
           index,
           finish(actual = index) {
-            trajectory.currentIndex = actual;
-            events.emit("frame-change", actual);
+            // Stage discards a read superseded by setTrajectory.
+            if (source === system.trajectory) {
+              source.currentIndex = actual;
+              events.emit("frame-change", actual);
+            }
             resolve();
           },
           fail: reject,
@@ -36,7 +41,16 @@ function timeline(currentIndex: number) {
     (frame) => frames.push(frame),
     (value) => playing.push(value),
   );
-  return { playback, requests, trajectory, events, frames, playing, errors };
+  return {
+    playback,
+    requests,
+    trajectory,
+    system,
+    events,
+    frames,
+    playing,
+    errors,
+  };
 }
 
 it("restores the actual index on failure, reports the requested frame and lets the user retry", async () => {
@@ -147,4 +161,48 @@ it("discards queued work, events and late completions when the app is replaced o
   next.requests[0].finish(2);
   await seek;
   expect(next.frames).toEqual([3, 4]);
+});
+
+it("shows a replacement trajectory immediately and never seeks it with the previous file's queued controls", async () => {
+  const { playback, requests, system, events, frames, errors } = timeline(0);
+  const drain = playback.goToFrame(1);
+  void playback.goToFrame(2);
+
+  // Replacing a multi-frame file keeps the same app and timeline mounted.
+  system.trajectory = { currentIndex: 0 };
+  events.emit("trajectory-change", system.trajectory as Trajectory);
+  events.emit("frame-change", 0);
+  const atReplacement = frames.at(-1);
+  requests[0].finish();
+  await Promise.resolve();
+  requests[1]?.finish();
+  await drain;
+  expect({
+    atReplacement,
+    requested: requests.map((request) => request.index),
+    active: system.trajectory.currentIndex,
+    displayed: frames.at(-1),
+    errors,
+  }).toEqual({
+    atReplacement: 0,
+    requested: [1],
+    active: 0,
+    displayed: 0,
+    errors: [],
+  });
+});
+
+it("keeps the newest queued control when the same trajectory grows", async () => {
+  const { playback, requests, trajectory, events, frames } = timeline(0);
+  const drain = playback.goToFrame(1);
+  void playback.goToFrame(2);
+  events.emit("trajectory-change", trajectory as Trajectory);
+  expect(frames.at(-1)).toBe(2);
+  requests[0].finish();
+  await Promise.resolve();
+  expect(requests[1].index).toBe(2);
+  requests[1].finish();
+  await drain;
+  expect(trajectory.currentIndex).toBe(2);
+  expect(frames.at(-1)).toBe(2);
 });

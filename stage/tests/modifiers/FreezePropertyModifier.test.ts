@@ -10,6 +10,7 @@ import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
 import { loadTextTrajectory } from "../../src/io/reader";
+import { AffineTransformationModifier } from "../../src/modifiers/AffineTransformationModifier";
 import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
 import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
 import { FreezePropertyModifier } from "../../src/modifiers/FreezePropertyModifier";
@@ -177,10 +178,16 @@ describe("FreezePropertyModifier", () => {
         modifierPipeline: pipeline,
       } as MolvisApp;
       pipeline.addSource(new FileDataSource(trajectory));
-      const compute = new ComputePropertyModifier();
-      compute.setExpression("x + 1");
-      compute.setOutputColumn(column);
-      pipeline.addModifier(compute);
+      if (column === "x") {
+        const affine = new AffineTransformationModifier();
+        affine.setTranslation([1, 0, 0]);
+        pipeline.addModifier(affine);
+      } else {
+        const compute = new ComputePropertyModifier();
+        compute.setExpression("x + 1");
+        compute.setOutputColumn(column);
+        pipeline.addModifier(compute);
+      }
       const freeze = new FreezePropertyModifier();
       freeze.setColumn(column);
       pipeline.addModifier(freeze);

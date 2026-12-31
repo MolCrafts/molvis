@@ -14,6 +14,25 @@ pip install molcrafts-molvis
 
 ## Quick start
 
+### From the command line
+
+```bash
+molvis stage POSCAR
+molvis stage run.xtc
+molvis sketch ligand.sdf
+```
+
+`molvis stage`, `molvis sketch` and the structure paths in a `molvis render`
+JSON spec accept CIF (`.cif`, `.mmcif`), SDF (`.sdf`, `.mol`), VASP
+(`.poscar`, `.contcar`, `.vasp`, `.chgcar`) and Gaussian cube (`.cube`, `.cub`).
+They open the first structure. VASP files can also be named `POSCAR`,
+`CONTCAR` or `CHGCAR`, including names such as `CHGCAR_sum`.
+
+Stage plays `.dcd`, `.trr` and `.xtc` trajectories automatically. Atoms without
+element labels use the generic atom style. For multi-frame `.xyz` and
+`.extxyz` files, use `-t` to read all frames. Each command lists its accepted
+formats in `--help`.
+
 ### Plain Python script
 
 ```python

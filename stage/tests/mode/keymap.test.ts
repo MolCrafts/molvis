@@ -52,6 +52,7 @@ class KeyboardFixture {
     shiftKey = false,
     target: object = this.canvas,
     primary = true,
+    path?: object[],
   ) {
     const event = Object.assign(new Event("keydown", { cancelable: true }), {
       key,
@@ -59,6 +60,7 @@ class KeyboardFixture {
       metaKey: primary && isMac,
       shiftKey,
     });
+    if (path) Object.assign(event, { composedPath: () => path });
     Object.defineProperty(event, "target", { value: target });
     this.canvas.ownerDocument.dispatchEvent(event);
     return event.defaultPrevented;
@@ -123,6 +125,56 @@ describe("Stage history shortcuts", () => {
     expect(fixture.keydown("Z", true, fixture.canvas, false)).toBe(false);
     expect(undo).not.toHaveBeenCalled();
     expect(redo).not.toHaveBeenCalled();
+  });
+
+  it("routes history to a focused canvas in a shadow root without hover", () => {
+    const fixture = new KeyboardFixture();
+    const { canvas, commandManager } = fixture;
+    const root = { activeElement: canvas as object };
+    const host = { shadowRoot: root };
+    // Notebook keydowns reach the document retargeted to the mount host.
+    Object.assign(canvas.ownerDocument, { activeElement: host });
+    let hovered = false;
+    Object.assign(canvas, {
+      getRootNode: () => root,
+      matches: (selector: string) =>
+        (selector.includes(":hover") && hovered) ||
+        (selector.includes(":focus") && root.activeElement === canvas),
+    });
+    new ViewMode(fixture.app);
+    const undo = rstest.fn();
+    const redo = rstest.fn();
+    commandManager.execute({ do: redo, undo });
+    redo.mockClear();
+
+    const shortcuts = (origin: object) => {
+      root.activeElement = origin;
+      const path = [origin, root, host, canvas.ownerDocument];
+      return [
+        fixture.keydown("z", false, host, true, path),
+        fixture.keydown("Z", true, host, true, path),
+        fixture.keydown("Z", false, host, true, path),
+        fixture.keydown("Y", false, host, true, path),
+      ];
+    };
+
+    const ignored = [false, false, false, false];
+    expect(shortcuts({ tagName: "BUTTON" })).toEqual(ignored);
+    hovered = true;
+    for (const field of [
+      { tagName: "INPUT" },
+      { tagName: "TEXTAREA" },
+      { tagName: "DIV", isContentEditable: true },
+    ]) {
+      expect(shortcuts(field)).toEqual(ignored);
+    }
+    expect(undo).not.toHaveBeenCalled();
+    expect(redo).not.toHaveBeenCalled();
+
+    hovered = false;
+    expect(shortcuts(canvas)).toEqual([true, true, true, true]);
+    expect(undo).toHaveBeenCalledTimes(2);
+    expect(redo).toHaveBeenCalledTimes(2);
   });
 
   it("leaves empty history unchanged without reporting an error", () => {

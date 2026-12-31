@@ -4,12 +4,29 @@
  */
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { buildTrajectoryLines } from "../algo/trajectory_lines";
+import { trajectoryLineFrames } from "../algo/trajectory_lines";
+import {
+  resolveTrackedAtomIndices,
+  resolveTrackedAtomSelection,
+  type TrackedAtomSelection,
+} from "../analysis/trajectory_runner";
+import type { MolvisApp } from "../app";
 import { viewAtomCoords } from "../io/atom_coords";
-import { LineSystemOverlay } from "../overlays/line_system";
+import { toIoError } from "../io/load_error";
+import {
+  LineSystemOverlay,
+  type LineSystemProps,
+} from "../overlays/line_system";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
-import { logger } from "../utils/logger";
+import type { Trajectory } from "../system/trajectory";
+
+interface CachedPaths {
+  trajectory: Trajectory;
+  key: string;
+  lines: Promise<LineSystemProps["lines"]>;
+  drawnStyle?: string;
+}
 
 export class TrajectoryLinesModifier extends BaseModifier {
   static readonly NAME = "Generate trajectory lines";
@@ -20,12 +37,14 @@ export class TrajectoryLinesModifier extends BaseModifier {
   private _color = "#ffaa44";
   private _opacity = 0.9;
   private _overlayId: string | null = null;
+  private _app: MolvisApp | null = null;
+  private _paths?: CachedPaths;
 
   constructor(id = "trajectory-lines-default") {
     super(
       id,
       TrajectoryLinesModifier.NAME,
-      new Set([ModifierCapability.Draws]),
+      new Set([ModifierCapability.Draws, ModifierCapability.ConsumesSelection]),
     );
   }
 
@@ -62,107 +81,147 @@ export class TrajectoryLinesModifier extends BaseModifier {
   }
 
   getCacheKey(): string {
-    return `${super.getCacheKey()}:${this._onlySelection}:${this._maxAtoms}:${this._frameStride}:${this._color}`;
+    return `${super.getCacheKey()}:${this._onlySelection}:${this._maxAtoms}:${this._frameStride}:${this._color}:${this._opacity}`;
   }
 
-  apply(input: Frame, context: PipelineContext): Frame {
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!this.enabled) return input;
-
-    const traj = context.app?.system?.trajectory;
-    if (!traj || typeof traj.length !== "number" || traj.length < 2) {
-      logger.warn("Generate trajectory lines: need trajectory with ≥2 frames");
+    const { app, currentSelection } = context;
+    const trajectory = app?.system?.trajectory;
+    const length = trajectory?.length;
+    const count = input.has("atoms") ? input.get("atoms").nRows : 0;
+    if (!trajectory || typeof length !== "number" || length < 2 || !count) {
+      this.onRemoved();
       return input;
     }
 
-    if (!input.has("atoms")) return input;
-    const atoms = input.get("atoms");
-    const n = atoms.nRows;
-
-    let atomIndices: number[];
-    if (this._onlySelection) {
-      atomIndices = context.currentSelection.getIndices().filter((i) => i < n);
-      if (atomIndices.length === 0) {
-        // Fall back to first maxAtoms atoms if nothing selected
-        atomIndices = Array.from(
-          { length: Math.min(n, this._maxAtoms) },
-          (_, i) => i,
-        );
-      }
-    } else {
-      atomIndices = Array.from({ length: n }, (_, i) => i);
-    }
-    if (atomIndices.length > this._maxAtoms) {
-      atomIndices = atomIndices.slice(0, this._maxAtoms);
-    }
-
-    const frames: Array<{
-      x: ArrayLike<number>;
-      y: ArrayLike<number>;
-      z: ArrayLike<number>;
-    }> = [];
-    const len = traj.length;
-    for (let f = 0; f < len; f++) {
-      let fr: Frame | null = null;
-      try {
-        fr = traj.get(f) ?? null;
-      } catch {
-        fr = null;
-      }
-      if (!fr) continue;
-      if (!fr.has("atoms")) continue;
-      const atomsBlock = fr.get("atoms");
-      const coords = viewAtomCoords(atomsBlock);
-      if (!coords?.x || !coords.y || !coords.z) continue;
-      frames.push({ x: coords.x, y: coords.y, z: coords.z });
-    }
-
-    const trajLines = buildTrajectoryLines(
-      frames,
-      atomIndices,
-      this._frameStride,
+    const selected =
+      this._onlySelection &&
+      (currentSelection.size < count || !currentSelection.isAll())
+        ? currentSelection
+            .getIndices()
+            .filter((i) => i < count)
+            .slice(0, this._maxAtoms)
+        : [];
+    const indices = selected.length
+      ? selected
+      : Array.from({ length: Math.min(count, this._maxAtoms) }, (_, i) => i);
+    const tracked = resolveTrackedAtomSelection(
+      input,
+      { kind: "indices", indices },
+      context.frameIndex,
     );
-    const lines = trajLines.map((tl) => {
-      const poly: Array<{ x: number; y: number; z: number }> = [];
-      for (let i = 0; i < tl.path.length; i += 3) {
-        poly.push({ x: tl.path[i], y: tl.path[i + 1], z: tl.path[i + 2] });
-      }
-      return poly;
-    });
+    // Order within the selection can change when a dump reorders its rows.
+    const atoms = tracked.keys ? [...tracked.keys].sort() : tracked.indices;
+    const key = `${trajectory.revision}:${length}:${this._frameStride}:${tracked.mode}:${atoms.join(",")}`;
+    let paths = this._paths;
+    if (paths?.trajectory !== trajectory || paths.key !== key) {
+      paths = {
+        trajectory,
+        key,
+        lines: this.readLines(
+          trajectory,
+          length,
+          tracked,
+          () => this._paths === paths,
+        ),
+      };
+      this._paths = paths;
+    }
 
-    const app = context.app;
-    const overlayId = this._overlayId;
-    const color = this._color;
-    const opacity = this._opacity;
-
+    let lines: LineSystemProps["lines"];
+    try {
+      lines = await paths.lines;
+    } catch (error) {
+      if (this._paths !== paths) return input;
+      this.onRemoved();
+      throw error;
+    }
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
-        const existing = app.overlayManager.get(overlayId) as LineSystemOverlay;
-        existing.update({ lines, color, opacity, name: "TrajectoryLines" });
+      if (this._paths !== paths || !this.enabled) return;
+      const existing =
+        this._overlayId &&
+        (app.overlayManager.get(this._overlayId) as
+          | LineSystemOverlay
+          | undefined);
+      const style = `${this._color}:${this._opacity}`;
+      if (existing && paths.drawnStyle === style) return;
+      const props = {
+        lines,
+        color: this._color,
+        opacity: this._opacity,
+        name: "TrajectoryLines",
+      };
+      if (existing) {
+        existing.update(props);
         app.events.emit("overlay-changed", { overlay: existing });
       } else {
-        const overlay = LineSystemOverlay.create(app.scene, {
-          lines,
-          color,
-          opacity,
-          name: "TrajectoryLines",
-        });
+        const overlay = LineSystemOverlay.create(app.scene, props);
+        this._app = app;
         this._overlayId = overlay.id;
         app.overlayManager.add(overlay);
         app.events.emit("overlay-added", { overlay });
       }
+      paths.drawnStyle = style;
     });
-
     return input;
   }
 
-  cleanup(app: { overlayManager: { remove(id: string): void } }): void {
-    if (this._overlayId) {
-      app.overlayManager.remove(this._overlayId);
-      this._overlayId = null;
+  private async readLines(
+    trajectory: Trajectory,
+    length: number,
+    tracked: TrackedAtomSelection,
+    isCurrent: () => boolean,
+  ): Promise<LineSystemProps["lines"]> {
+    const lines: LineSystemProps["lines"] = tracked.indices.map(() => []);
+    for (const index of trajectoryLineFrames(length, this._frameStride)) {
+      try {
+        const frame = await trajectory.frame(index);
+        if (!isCurrent()) return [];
+        if (!frame.has("atoms")) throw new Error("missing atoms block");
+        let rows = tracked.indices;
+        if (tracked.mode === "id-column") {
+          const resolved = resolveTrackedAtomIndices(frame, tracked);
+          if (!resolved.ok)
+            throw new Error(`missing atom ID ${resolved.missing[0]}`);
+          rows = resolved.indices;
+        }
+        const coords = viewAtomCoords(frame.get("atoms"));
+        if (!coords) throw new Error("missing atom coordinates");
+        // Copy only chosen points before the next read can invalidate WASM views.
+        for (const [i, row] of rows.entries()) {
+          if (row >= coords.x.length)
+            throw new Error(`missing atom row ${row}`);
+          const x = coords.x[row];
+          const y = coords.y[row];
+          const z = coords.z[row];
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))
+            throw new Error(`invalid coordinates for atom row ${row}`);
+          lines[i].push({ x, y, z });
+        }
+      } catch (error) {
+        throw toIoError(error, `${this.name} frame ${index}`);
+      }
     }
+    return lines;
   }
 
-  applyVisibility(app: import("../app").MolvisApp, visible: boolean): void {
+  cleanup(
+    app: { overlayManager: { remove(id: string): void } } | null = this._app,
+  ): void {
+    this._paths = undefined;
+    if (this._overlayId) {
+      app?.overlayManager.remove(this._overlayId);
+      this._overlayId = null;
+    }
+    this._app = null;
+  }
+
+  onRemoved(): void {
+    this.cleanup();
+  }
+
+  applyVisibility(app: MolvisApp, visible: boolean): void {
     if (!this._overlayId) return;
     const o = app.overlayManager.get(this._overlayId);
     if (o) o.visible = visible;

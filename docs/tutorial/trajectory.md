@@ -44,6 +44,20 @@ sources may expose random-access readers so MolVis loads or decodes the requeste
 frame without retaining every expanded frame in memory. The timeline contract
 stays the same: a frame count, a current index, and a way to seek.
 
+## Draw atom paths
+
+Once indexing finishes, add **Generate trajectory lines** under **Visualization**.
+Choose a selection and set **Max atoms** to limit the number of paths. Without
+a selection, the step traces the first atoms up to that limit. It follows atom
+IDs across reordered frames and uses row positions for files without IDs.
+
+**Frame stride** controls which frames MolVis reads, including on streamed files.
+For example, stride 2 over six frames samples indices 0, 2, 4 and 5. The final
+frame is always included. Seeking reuses the paths while the trajectory, atoms
+and stride stay the same. If a sampled frame cannot be read or lacks a tracked
+atom or its coordinates, MolVis reports its index and clears the paths. Removing
+the step also clears the paths.
+
 ## Playback is repeated seeking
 
 Playback advances indices on a clock. `Space` toggles playback; Left and Right

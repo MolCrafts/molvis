@@ -65,6 +65,7 @@ export class Trajectory {
   private _knownLength: number | null;
   private _indexComplete: boolean;
   private _providerOverrides = new Map<number, Frame>();
+  private _revision = 0;
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
     // Copy, never alias: `dropOldestFrame` and `addFrame` mutate these arrays,
@@ -201,9 +202,11 @@ export class Trajectory {
       if (replacement) return replacement;
       this._asyncCache.set(index, frame);
       if (this._asyncCache.size > this._asyncCacheLimit) {
-        const oldest = this._asyncCache.keys().next().value as
-          | number
-          | undefined;
+        // A whole-trajectory walk must leave currentFrame and currentBox
+        // available for synchronous reads at the playhead.
+        const keys = this._asyncCache.keys();
+        let oldest = keys.next().value;
+        if (oldest === this._currentIndex) oldest = keys.next().value;
         if (oldest !== undefined) {
           // Evict the oldest entry from the LRU but do NOT call
           // `frame.free()`. The wasm-bindgen `FinalizationRegistry`
@@ -316,6 +319,11 @@ export class Trajectory {
     return this._currentIndex;
   }
 
+  /** Content changes within the retained window, independent of seeks and LRU churn. */
+  get revision(): number {
+    return this._revision;
+  }
+
   /**
    * Known final frame count, or `null` while a file index is still
    * being discovered. Never increments as frames are scanned — use
@@ -405,6 +413,7 @@ export class Trajectory {
    * Add a frame to the trajectory.
    */
   addFrame(frame: Frame, box?: Box): void {
+    this._revision++;
     this._frames.push(frame);
     this._boxes.push(box);
     this._indexedLength = this._provider
@@ -436,6 +445,7 @@ export class Trajectory {
    */
   dropOldestFrame(): boolean {
     if (this._provider || this._frames.length === 0) return false;
+    this._revision++;
     this._frames.splice(0, 1);
     this._boxes.splice(0, 1);
     this._indexedLength = this._frames.length;
@@ -562,6 +572,7 @@ export class Trajectory {
     if (index < 0 || index >= this._indexedLength) {
       return false;
     }
+    this._revision++;
 
     if (this._asyncProvider) {
       // Edits survive LRU eviction and invalidate the provider's section ids.

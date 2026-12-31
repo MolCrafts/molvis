@@ -1,0 +1,213 @@
+import "../setup_wasm";
+import { NullEngine, Scene, VertexBuffer } from "@babylonjs/core";
+import { toDomainUint } from "@molcrafts/molvis-core";
+import { Frame } from "@molcrafts/molvis-core/molrs";
+import { afterEach, describe, expect, it } from "@rstest/core";
+import type { MolvisApp } from "../../src/app";
+import { loadTextTrajectory } from "../../src/io/reader";
+import { TrajectoryLinesModifier } from "../../src/modifiers/TrajectoryLinesModifier";
+import { OverlayManager } from "../../src/overlays/overlay_manager";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
+import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
+import { Trajectory } from "../../src/system/trajectory";
+import {
+  encodeFrame,
+  rehydrateFrame,
+} from "../../src/transport/trajectory_worker/frame_codec";
+
+function frame(xs: number[], ids?: number[]): Frame {
+  const result = new Frame();
+  const atoms = result.createBlock("atoms");
+  if (ids) atoms.set("id", toDomainUint(ids));
+  atoms.set("x", Float64Array.from(xs));
+  atoms.set("y", new Float64Array(xs.length));
+  atoms.set("z", new Float64Array(xs.length));
+  return result;
+}
+
+const engines: NullEngine[] = [];
+afterEach(() => {
+  for (const engine of engines.splice(0)) engine.dispose();
+});
+
+function setup(trajectory: Trajectory) {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const system = { trajectory };
+  const overlayManager = new OverlayManager(scene);
+  const app = {
+    scene,
+    system,
+    overlayManager,
+    events: { emit() {} },
+  } as unknown as MolvisApp;
+  const modifier = new TrajectoryLinesModifier();
+  const pipeline = new ModifierPipeline();
+  pipeline.addModifier(modifier);
+  async function draw(input: Frame, selection?: SelectionMask) {
+    const context = createDefaultContext(
+      input,
+      app,
+      system.trajectory.currentIndex,
+    );
+    if (selection) context.currentSelection = selection;
+    expect(await modifier.apply(input, context)).toBe(input);
+    for (const effect of context.postRenderEffects) effect();
+  }
+  function positions() {
+    expect(scene.meshes).toHaveLength(1);
+    return Array.from(
+      scene.meshes[0].getVerticesData(VertexBuffer.PositionKind)!,
+    );
+  }
+  return {
+    app,
+    system,
+    overlayManager,
+    scene,
+    modifier,
+    pipeline,
+    draw,
+    positions,
+  };
+}
+
+describe("Generate trajectory lines", () => {
+  it("draws 19 ordered points from a 36-frame async XYZ, reuses them on seek and removes the overlay", async () => {
+    const xyz = Array.from(
+      { length: 36 },
+      (_, i) => `2\nframe ${i}\nH 0 0 0\nHe ${i} ${i + 1} 2\n`,
+    ).join("");
+    const source = loadTextTrajectory(xyz, "motion.xyz");
+    const reads: number[] = [];
+    const trajectory = Trajectory.fromAsyncProvider({
+      length: source.trajectory.requireCompleteLength("motion.xyz"),
+      get: async (index) => {
+        reads.push(index);
+        return rehydrateFrame(
+          encodeFrame(await source.trajectory.frame(index), index),
+        );
+      },
+    });
+    try {
+      const { modifier, pipeline, overlayManager, scene, draw, positions } =
+        setup(trajectory);
+      modifier.setFrameStride(2);
+      const selected = SelectionMask.fromIndices(2, [1]);
+      await draw(await trajectory.frame(0), selected);
+      const samples = [...Array.from({ length: 18 }, (_, i) => i * 2), 35];
+      expect(reads).toEqual(samples);
+      expect(positions()).toEqual(samples.flatMap((i) => [i, i + 1, 2]));
+      const mesh = scene.meshes[0];
+      expect(trajectory.currentFrame.get("atoms").nRows).toBe(2);
+      trajectory.seek(34);
+      await draw(trajectory.currentFrame, selected);
+      expect(reads).toEqual(samples);
+      expect(scene.meshes[0]).toBe(mesh);
+      modifier.setOpacity(0.5);
+      await draw(trajectory.currentFrame, selected);
+      expect(scene.meshes[0].material?.alpha).toBe(0.5);
+      expect(reads).toEqual(samples);
+      pipeline.removeEntry(modifier.id);
+      expect(overlayManager.size).toBe(0);
+      expect(scene.meshes).toHaveLength(0);
+    } finally {
+      trajectory.dispose();
+      source.dispose();
+    }
+  });
+
+  it("follows IDs across reordered rows and recomputes on selection, stride and frame edits", async () => {
+    const input = frame([1, 10], [7, 42]);
+    const other = frame([20, 2], [42, 7]);
+    const trajectory = new Trajectory([input, other, frame([3, 30], [7, 42])]);
+    const { draw, positions, modifier } = setup(trajectory);
+    const first = SelectionMask.fromIndices(2, [0]);
+    const second = SelectionMask.fromIndices(2, [1]);
+    await draw(input, second);
+    expect(positions()).toEqual([10, 0, 0, 20, 0, 0, 30, 0, 0]);
+    await draw(other, second);
+    expect(positions()).toEqual([1, 0, 0, 2, 0, 0, 3, 0, 0]);
+    modifier.setFrameStride(2);
+    await draw(input, first);
+    expect(positions()).toEqual([1, 0, 0, 3, 0, 0]);
+    trajectory.replaceFrame(2, frame([9, 30], [7, 42]));
+    await draw(input, first);
+    expect(positions()).toEqual([1, 0, 0, 9, 0, 0]);
+  });
+
+  it("reports the failing frame, clears stale paths and can retry", async () => {
+    const input = frame([1]);
+    const { system, draw, overlayManager } = setup(
+      new Trajectory([input, frame([2])]),
+    );
+    await draw(input);
+    let failed = false;
+    system.trajectory = Trajectory.fromAsyncProvider({
+      length: 3,
+      async get(index) {
+        if (index === 1 && !failed) {
+          failed = true;
+          throw new Error("truncated record");
+        }
+        return frame([index]);
+      },
+    });
+    await expect(draw(input)).rejects.toThrow(/frame 1.*truncated record/);
+    expect(overlayManager.size).toBe(0);
+    await draw(input);
+    expect(overlayManager.size).toBe(1);
+  });
+
+  it("rejects missing IDs, rows and coordinates without bridging the gap", async () => {
+    const input = frame([1, 2], [7, 42]);
+    const { draw, system, overlayManager } = setup(
+      new Trajectory([input, frame([3, 4], [7, 99]), input]),
+    );
+    await expect(draw(input)).rejects.toThrow(/frame 1.*42/);
+    const noIds = frame([1, 2]);
+    system.trajectory = new Trajectory([noIds, frame([3]), noIds]);
+    await expect(draw(noIds)).rejects.toThrow(/frame 1.*atom/);
+    system.trajectory = new Trajectory([noIds, new Frame(), noIds]);
+    await expect(draw(noIds)).rejects.toThrow(/frame 1.*atoms/);
+    system.trajectory = new Trajectory([noIds, frame([3, NaN]), noIds]);
+    await expect(draw(noIds)).rejects.toThrow(/frame 1.*coordinates/);
+    expect(overlayManager.size).toBe(0);
+  });
+
+  it("stops a pending scan when removed", async () => {
+    const reads: number[] = [];
+    const input = frame([1]);
+    const trajectory = Trajectory.fromAsyncProvider({
+      length: 20,
+      async get(index) {
+        reads.push(index);
+        return frame([index]);
+      },
+    });
+    const { draw, pipeline, modifier, overlayManager } = setup(trajectory);
+    const pending = draw(input);
+    pipeline.removeEntry(modifier.id);
+    await pending;
+    expect(reads).toEqual([0]);
+    expect(overlayManager.size).toBe(0);
+  });
+
+  it("draws nothing for a single frame or a step removed before rendering", async () => {
+    const input = frame([1]);
+    const { app, system, modifier, pipeline, draw, overlayManager } = setup(
+      new Trajectory([input, frame([2])]),
+    );
+    await draw(input);
+    system.trajectory = new Trajectory([input]);
+    await draw(input);
+    expect(overlayManager.size).toBe(0);
+    system.trajectory.addFrame(frame([2]));
+    const context = createDefaultContext(input, app);
+    await modifier.apply(input, context);
+    pipeline.removeEntry(modifier.id);
+    for (const effect of context.postRenderEffects) effect();
+    expect(overlayManager.size).toBe(0);
+  });
+});

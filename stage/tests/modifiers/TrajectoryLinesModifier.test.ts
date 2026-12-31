@@ -170,6 +170,30 @@ describe("Generate trajectory lines", () => {
     expect(positions()).toEqual([40, 0, 0, 41, 0, 0, 42, 0, 0]);
   });
 
+  it.each([
+    "inferred",
+    "explicit",
+  ])("tracks %s IDs when only the topology supplies source_id", async (mode) => {
+    const topology = extendFrames([frame([0], [2]), frame([0], [1])]);
+    const trajectory = Trajectory.fromAsyncProvider({
+      length: 2,
+      async get(i) {
+        if (mode === "inferred") return frame([10 + i, 20 + i]);
+        return i === 0 ? frame([10, 20], [1, 2]) : frame([21, 11], [2, 1]);
+      },
+    });
+    const { pipeline, draw, positions, overlayManager } = setup(trajectory);
+    pipeline.addSource(new FileDataSource(new Trajectory([topology])));
+    pipeline.addSource(new FileDataSource(trajectory));
+    const input = await pipeline.composeHead(0);
+    const selection = SelectionMask.fromIndices(2, [0]);
+    await draw(input, selection);
+    expect(positions()).toEqual([20, 0, 0, 21, 0, 0]);
+    trajectory.replaceFrame(1, frame([31, 11], [3, 1]));
+    await expect(draw(input, selection)).rejects.toThrow(/frame 1/);
+    expect(overlayManager.size).toBe(0);
+  });
+
   it("keeps a capped selection across row reordering until the selected IDs change", async () => {
     const reads: number[] = [];
     const trajectory = Trajectory.fromAsyncProvider({

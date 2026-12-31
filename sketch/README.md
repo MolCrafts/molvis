@@ -122,6 +122,15 @@ board.undo(); // Keep the rotation and undo the flip.
 A non-finite angle throws before editing. Full turns, fewer than two atoms,
 and disabled or read-only boards leave history unchanged.
 
+`CompositeCommand` groups synchronous edits to the molecule and artwork into
+one history entry. Undo runs the children in reverse order. If an edit or
+redo fails, Sketch undoes the completed steps. If undo fails, Sketch reapplies
+the steps it already reversed. In either case the history stays in place.
+Each child must leave its own state unchanged if it throws. After successful
+recovery the original error reaches the caller. If recovery also fails,
+`AggregateError.errors` lists the original error first, followed by the
+recovery errors. The drawing may then be only partly restored.
+
 SVG and PNG exports are fitted to the molecule and omit editor-only selection,
 hover, marquee, and gesture feedback:
 

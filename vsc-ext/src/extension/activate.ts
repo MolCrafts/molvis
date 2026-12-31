@@ -1,3 +1,7 @@
+import {
+  STREAMING_FILE_THRESHOLD_BYTES,
+  TRAJECTORY_WHOLE_FILE_CAP_BYTES,
+} from "@molcrafts/molvis-stage/io/formats";
 import * as vscode from "vscode";
 import type { PageSurface } from "../protocol";
 import {
@@ -11,6 +15,7 @@ import { isBinaryTrajectoryPath, isSketchPath } from "./loading/molecularMatch";
 import { pickMolecularUri } from "./loading/openStructure";
 import { getDisplayName, mrecStoreRootPath } from "./loading/pathUtils";
 import { RecentFilesStore } from "./loading/recentFiles";
+import { SketchFileLoader } from "./loading/sketchFileLoader";
 import { MolvisBinaryEditorProvider } from "./panels/binaryEditorProvider";
 import { MolvisEditorProvider } from "./panels/editorProvider";
 import { MolvisFilesViewProvider, uriFromFilesArg } from "./panels/filesView";
@@ -40,6 +45,11 @@ export function activate(context: vscode.ExtensionContext): void {
   activePanelRegistry = panelRegistry;
   const logger = new VsCodeLogger();
   const fileLoader = new MolecularFileLoader();
+  const sketchLoader = new SketchFileLoader(
+    vscode.workspace.fs,
+    STREAMING_FILE_THRESHOLD_BYTES,
+    TRAJECTORY_WHOLE_FILE_CAP_BYTES,
+  );
   const recentFiles = new RecentFilesStore(context.globalState);
   const files = new MolvisFilesViewProvider(recentFiles);
 
@@ -215,7 +225,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const openSketch = (uri?: vscode.Uri): vscode.WebviewPanel => {
     if (activeSketch) {
       if (uri) {
-        void sendLoadedFile(activeSketch.webview, uri, fileLoader, logger);
+        void sendLoadedFile(activeSketch.webview, uri, sketchLoader, logger);
       }
       activeSketch.reveal(
         activeSketch.viewColumn ?? vscode.ViewColumn.One,
@@ -227,7 +237,7 @@ export function activate(context: vscode.ExtensionContext): void {
       context,
       panelRegistry,
       logger,
-      fileLoader,
+      sketchLoader,
       uri,
       {
         onStructureOutline: (payload) => sketchOutline.setOutline(payload),
@@ -259,7 +269,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const loadIntoSketch = async (uri: vscode.Uri): Promise<void> => {
     recordRecent(uri);
     if (activeSketch) {
-      await sendLoadedFile(activeSketch.webview, uri, fileLoader, logger);
+      await sendLoadedFile(activeSketch.webview, uri, sketchLoader, logger);
       activeSketch.reveal(
         activeSketch.viewColumn ?? vscode.ViewColumn.One,
         false,
@@ -367,7 +377,7 @@ export function activate(context: vscode.ExtensionContext): void {
         context,
         panelRegistry,
         logger,
-        fileLoader,
+        sketchLoader,
         target,
         {
           onStructureOutline: (payload) => sketchOutline.setOutline(payload),

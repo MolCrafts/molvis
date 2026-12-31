@@ -688,3 +688,80 @@ describe("WorkloadHost onHostCall", () => {
     host.dispose();
   });
 });
+
+describe("WorkloadHost terminal cleanup", () => {
+  for (const failure of ["timeout", "worker error"]) {
+    it(`releases the worker on ${failure} with a pending partial cancellation`, async () => {
+      rstest.useFakeTimers();
+      try {
+        const fake = new ManualFakeWorker();
+        const terminate = rstest.spyOn(fake, "terminate");
+        const host = new WorkloadHost({
+          name: "startup",
+          createWorker: () => fake as unknown as Worker,
+          readyTimeoutMs: 20,
+        });
+        const partial = host.submit(1);
+        const waiting = host.submit(2, { cancelMode: "reject" });
+        host.cancel(partial.id);
+        expect(terminate).not.toHaveBeenCalled();
+
+        if (failure === "timeout") {
+          await rstest.advanceTimersByTimeAsync(20);
+        } else {
+          fake.onerror?.({ message: "boot failed" } as ErrorEvent);
+        }
+        const reason = failure === "timeout" ? /20ms/ : /boot failed/;
+        await expect(host.whenReady()).rejects.toThrow(reason);
+        for (const ticket of [partial, waiting]) {
+          await expect(ticket.result).rejects.toThrow(reason);
+          await expect(ticket.completion).rejects.toThrow(reason);
+        }
+        const atFailure = terminate.mock.calls.length;
+        fake.emit({ type: "ready" });
+        host.cancel(partial.id);
+        host.dispose();
+        host.dispose();
+        await flush();
+        expect(fake.posted).toEqual([]);
+        expect({
+          atFailure,
+          afterDispose: terminate.mock.calls.length,
+        }).toEqual({
+          atFailure: 1,
+          afterDispose: 1,
+        });
+      } finally {
+        rstest.useRealTimers();
+      }
+    });
+  }
+
+  it("drops new host calls and pending success and error replies after disposal", async () => {
+    const fake = new ManualFakeWorker();
+    // Count attempts even though the fake silently drops posts after terminate.
+    const post = rstest.spyOn(fake, "postMessage");
+    const calls: unknown[] = [];
+    const host = new WorkloadHost({
+      name: "reader",
+      createWorker: () => fake as unknown as Worker,
+      onHostCall: async (call) => {
+        calls.push(call);
+        if (call === "missing") throw new Error("missing range");
+        const bytes = new ArrayBuffer(4);
+        return { result: bytes, transfer: [bytes] };
+      },
+    });
+    fake.emit({ type: "ready" });
+    fake.emit({ type: "host-call", callId: 1, call: "read" });
+    fake.emit({ type: "host-call", callId: 2, call: "missing" });
+    // Both handlers have run, but dispatchHostCall has yet to resume.
+    host.dispose();
+    fake.emit({ type: "host-call", callId: 3, call: "late" });
+    await flush();
+    expect({ calls, posts: post.mock.calls.length }).toEqual({
+      calls: ["read", "missing"],
+      posts: 0,
+    });
+  });
+});

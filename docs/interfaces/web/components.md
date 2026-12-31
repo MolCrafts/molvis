@@ -79,7 +79,9 @@ viewer.setAttribute("background", "#203040FF");
 ```
 
 The same rules apply as on first load. The mode must be enabled in `modes`
-(only `view` by default and on shared viewers). Use a
+(only `view` by default and on shared viewers). If the host changes
+`enabledModes` through `app.setConfig()`, the requested mode must also be
+enabled in the app's current configuration. Use a
 [representation preset](../../tutorial/representations.md) and a six- or
 eight-digit hex background with an optional `#`. Removing `mode` restores
 `view`, removing `representation` restores `ball-and-stick`, and clearing

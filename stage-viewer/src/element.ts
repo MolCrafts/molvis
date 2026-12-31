@@ -1,7 +1,7 @@
 import type { Engine } from "@babylonjs/core";
 import { productHeader } from "@molcrafts/molvis-core/native-chrome";
 import { observeNativeTheme } from "@molcrafts/molvis-core/native-theme";
-import type { Molvis } from "@molcrafts/molvis-stage";
+import type { ModeType, Molvis } from "@molcrafts/molvis-stage";
 import { createNativeErrorBar } from "@molcrafts/ui/native-error";
 
 export const MOLVIS_VIEWER_CONTROLS = [
@@ -356,7 +356,13 @@ export class MolvisViewerElement extends HTMLElement {
       name === "representation" ? ++this.generation : this.generation;
     try {
       if (name === "mode") {
-        mounted.app.setMode(parseViewerInteraction(this).mode);
+        const { mode } = parseViewerInteraction(this);
+        if (
+          mounted.app.modeManager?.isModeEnabled(mode as ModeType) === false
+        ) {
+          throw new Error(`Mode "${mode}" is disabled by the mounted app.`);
+        }
+        mounted.app.setMode(mode);
       } else if (name === "representation") {
         await mounted.app.applyVisualPreset(parseRepresentation(value));
       } else {

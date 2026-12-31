@@ -7,7 +7,7 @@ import {
 } from "../src/opfs";
 
 // OPFS creates an empty entry immediately but publishes writes only on close.
-function fakeStorage() {
+function fakeStorage(beforeClose?: () => void) {
   const files = new Map<string, Blob>();
   const dir = {
     fail: "" as "" | "open" | "write" | "close",
@@ -35,6 +35,7 @@ function fakeStorage() {
               chunks.push(chunk);
             },
             close() {
+              beforeClose?.();
               if (dir.fail === "close") throw new Error("close failed");
               files.set(name, new Blob(chunks));
             },
@@ -92,6 +93,48 @@ describe("OPFS source identity", () => {
 });
 
 describe("OpfsBlobCache.set", () => {
+  it("leaves a miss even if OPFS refuses to remove the failed first write", async () => {
+    const dir = fakeStorage();
+    const remove = dir.removeEntry;
+    dir.removeEntry = async () => {
+      throw new DOMException("entry in use", "InvalidModificationError");
+    };
+    dir.fail = "open";
+    await expect(OpfsBlobCache.set("key", new Blob(["data"]))).rejects.toThrow(
+      "open failed",
+    );
+
+    dir.removeEntry = remove;
+    dir.fail = "";
+    expect([
+      await OpfsBlobCache.has("key"),
+      await OpfsBlobCache.openSync("key"),
+    ]).toEqual([false, null]);
+    await OpfsBlobCache.set("key", new Blob(["retry"]));
+    expect(await OpfsBlobCache.has("key")).toBe(true);
+    expect(await cachedText("key")).toBe("retry");
+  });
+
+  for (const data of ["trajectory", ""]) {
+    it(`keeps the ${data.length}-byte commit when an overlapping write fails`, async () => {
+      let closes = 0;
+      fakeStorage(() => {
+        if (++closes === 2) throw new Error("close failed");
+      });
+      const blob = new Blob([data]);
+      const results = await Promise.allSettled([
+        OpfsBlobCache.set("key", blob),
+        OpfsBlobCache.set("key", blob),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([
+        "fulfilled",
+        "rejected",
+      ]);
+      expect(await OpfsBlobCache.has("key")).toBe(true);
+      expect(await cachedText("key")).toBe(data);
+    });
+  }
+
   for (const phase of ["open", "write", "close"] as const) {
     it(`leaves a miss after the first ${phase} failure and allows retry`, async () => {
       const dir = fakeStorage();

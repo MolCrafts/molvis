@@ -8,6 +8,7 @@ import {
 import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { MoleculeData } from "../types";
+import { AddBondCommand } from "./edit_commands";
 
 /**
  * Place a complete bond gesture that starts on empty paper.
@@ -72,12 +73,12 @@ export class PlaceBondFromPointCommand extends SketchCommand {
         ...(this.color ? { color: this.color } : {}),
       });
     if (end !== start && this.graph.findBondIndex(start, end) === null) {
-      this.graph.addBondInternal({
+      new AddBondCommand(this.graph, {
         i: start,
         j: end,
         order: this.order,
         ...(this.color ? { color: this.color } : {}),
-      });
+      }).do();
     }
   }
 

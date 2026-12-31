@@ -2,7 +2,8 @@ import { buildRingTemplate, type RingKind } from "../geometry/ring_template";
 import { DEFAULT_BOND_LENGTH, findAtom, SNAP_RADIUS } from "../geometry/snap";
 import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
-import type { Bond2D, MoleculeData } from "../types";
+import type { Atom2D, Bond2D, MoleculeData } from "../types";
+import { AddBondCommand, adjustBondHydrogens } from "./edit_commands";
 
 export class PlaceRingCommand extends SketchCommand {
   private before: MoleculeData | null = null;
@@ -71,12 +72,12 @@ export class PlaceRingCommand extends SketchCommand {
         }
         return;
       }
-      this.graph.addBondInternal({
+      new AddBondCommand(this.graph, {
         i,
         j,
         order,
         ...(this.color ? { color: this.color } : {}),
-      });
+      }).do();
     });
   }
 
@@ -89,8 +90,7 @@ export class PlaceRingCommand extends SketchCommand {
 }
 
 export class CycleBondOrderCommand extends SketchCommand {
-  private prevOrder = 1;
-  private prevStereo: "none" | "up" | "down" | undefined;
+  private change?: SetBondOrderCommand;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -100,30 +100,23 @@ export class CycleBondOrderCommand extends SketchCommand {
   }
 
   do(): void {
-    const b = this.graph.getBond(this.bondIndex);
-    this.prevOrder = b.order;
-    this.prevStereo = b.stereo;
-    const next = b.order >= 3 ? 1 : b.order + 1;
-    this.graph.setBondInternal(this.bondIndex, {
-      ...b,
-      order: next,
-      stereo: next === 1 ? b.stereo : "none",
-    });
+    const { order } = this.graph.getBond(this.bondIndex);
+    this.change = new SetBondOrderCommand(
+      this.graph,
+      this.bondIndex,
+      order === 1 ? 2 : order === 2 ? 3 : 1,
+    );
+    this.change.do();
   }
 
   undo(): void {
-    const b = this.graph.getBond(this.bondIndex);
-    this.graph.setBondInternal(this.bondIndex, {
-      ...b,
-      order: this.prevOrder,
-      stereo: this.prevStereo,
-    });
+    this.change?.undo();
   }
 }
 
 /** Replace one atom's element symbol without changing its topology. */
 export class SetAtomElementCommand extends SketchCommand {
-  private previous = "";
+  private previous?: Atom2D;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -135,26 +128,25 @@ export class SetAtomElementCommand extends SketchCommand {
 
   do(): void {
     const atom = this.graph.getAtom(this.atomIndex);
-    this.previous = atom.element;
+    this.previous = atom;
+    if (this.element === atom.element) return;
     this.graph.setAtomInternal(this.atomIndex, {
       ...atom,
       element: this.element,
+      hydrogens: undefined,
     });
   }
 
   undo(): void {
-    const atom = this.graph.getAtom(this.atomIndex);
-    this.graph.setAtomInternal(this.atomIndex, {
-      ...atom,
-      element: this.previous,
-    });
+    if (this.previous)
+      this.graph.setAtomInternal(this.atomIndex, this.previous);
   }
 }
 
 /** Set an existing bond to the active order, clearing invalid stereo. */
 export class SetBondOrderCommand extends SketchCommand {
-  private previousOrder = 1;
-  private previousStereo: "none" | "up" | "down" | undefined;
+  private previous?: Bond2D;
+  private restoreHydrogens?: () => void;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -166,22 +158,23 @@ export class SetBondOrderCommand extends SketchCommand {
 
   do(): void {
     const bond = this.graph.getBond(this.bondIndex);
-    this.previousOrder = bond.order;
-    this.previousStereo = bond.stereo;
+    this.previous = bond;
     this.graph.setBondInternal(this.bondIndex, {
       ...bond,
       order: this.order,
       stereo: this.order === 1 ? bond.stereo : "none",
     });
+    this.restoreHydrogens = adjustBondHydrogens(
+      this.graph,
+      bond,
+      bond.order - this.order,
+    );
   }
 
   undo(): void {
-    const bond = this.graph.getBond(this.bondIndex);
-    this.graph.setBondInternal(this.bondIndex, {
-      ...bond,
-      order: this.previousOrder,
-      stereo: this.previousStereo,
-    });
+    if (!this.previous) return;
+    this.graph.setBondInternal(this.bondIndex, this.previous);
+    this.restoreHydrogens?.();
   }
 }
 

@@ -1,4 +1,5 @@
 import { CommandManager } from "@molcrafts/molvis-core/command";
+import { SmilesIr } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import {
   AddAtomCommand,
@@ -10,6 +11,67 @@ import {
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("edit commands", () => {
+  it("exports the edited counts after bonding imported methanol to methane", async () => {
+    const graph = new MoleculeGraph();
+    const smiles = SmilesIr.parse("[CH3][OH].[CH4]");
+    const frame = smiles.toFrame();
+    try {
+      graph.fromFrame(frame);
+    } finally {
+      frame.free();
+      smiles.free();
+    }
+    const counts = () => graph.getMoleculeData().atoms.map((a) => a.hydrogens);
+    expect(counts()).toEqual([3, 1, 4]);
+    const history = new CommandManager({ events: { emit: () => {} } });
+    await history.execute(new AddBondCommand(graph, { i: 1, j: 2, order: 1 }));
+    expect(counts()).toEqual([3, 0, 3]);
+    const edited = graph.toFrame();
+    try {
+      const column = edited.get("atoms").copy("h_count") as BigUint64Array;
+      expect(Array.from(column)).toEqual([3n, 0n, 3n]);
+    } finally {
+      edited.free();
+    }
+    await history.execute(new RemoveBondCommand(graph, 1));
+    expect(counts()).toEqual([3, 1, 4]);
+    await history.undo();
+    expect(counts()).toEqual([3, 0, 3]);
+    await history.redo();
+    expect(counts()).toEqual([3, 1, 4]);
+  });
+
+  it("undoes a clamped double bond exactly and skips untracked atoms", async () => {
+    const graph = new MoleculeGraph();
+    const before = {
+      atoms: [
+        { element: "N", x: 0, y: 0, hydrogens: 1 },
+        { element: "C", x: 1, y: 0, hydrogens: 3 },
+        { element: "O", x: 2, y: 0 },
+      ],
+      bonds: [{ i: 1, j: 2, order: 1 }],
+    };
+    graph.loadMoleculeData(before);
+    const history = new CommandManager({ events: { emit: () => {} } });
+    const counts = () => graph.getMoleculeData().atoms.map((a) => a.hydrogens);
+    await history.execute(new AddBondCommand(graph, { i: 0, j: 1, order: 2 }));
+    expect(counts()).toEqual([0, 1, undefined]);
+    expect(() =>
+      new AddBondCommand(graph, { i: 1, j: 0, order: 1 }).do(),
+    ).toThrow(/duplicate bond/);
+    expect(counts()).toEqual([0, 1, undefined]);
+    await history.undo();
+    expect(graph.getMoleculeData()).toEqual(before);
+    await history.redo();
+    expect(counts()).toEqual([0, 1, undefined]);
+    await history.execute(new RemoveAtomCommand(graph, 1));
+    expect(counts()).toEqual([2, undefined]);
+    await history.undo();
+    expect(counts()).toEqual([0, 1, undefined]);
+    await history.redo();
+    expect(counts()).toEqual([2, undefined]);
+  });
+
   it("external edits capture their input and keep undo/redo reversible", async () => {
     const graph = new MoleculeGraph();
     const history = new CommandManager({ events: { emit: () => {} } });

@@ -79,6 +79,15 @@ board.loadMoleculeData(data);
 const frame = board.toFrame();
 ```
 
+Sketch tracks implicit hydrogens on atoms with an `Atom2D.hydrogens` count,
+including labels such as OH and NH₂ imported from a Frame. Drawing or
+strengthening a bond subtracts the increase in bond order from each tracked
+end, down to zero. Weakening or erasing a bond gives those hydrogens back.
+Changing an element clears its count. Sketch leaves atoms without a count
+untracked and writes the updated counts to `atoms.h_count` on export.
+Frames use zero for both untracked and depleted counts, so only positive
+counts start tracking on Frame import. Sketch documents preserve the distinction.
+
 SVG and PNG exports are fitted to the molecule and omit editor-only selection,
 hover, marquee, and gesture feedback:
 

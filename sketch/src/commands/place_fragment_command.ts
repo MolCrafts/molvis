@@ -1,6 +1,6 @@
 import type { FragmentTemplate } from "../geometry/fragment_templates";
 import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
-import type { MoleculeGraph } from "../molecule_graph";
+import { type MoleculeGraph, withHydrogenDelta } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { Atom2D, MoleculeData } from "../types";
 
@@ -85,6 +85,7 @@ export class PlaceFragmentCommand extends SketchCommand {
       const atom = data.atoms[i];
       const placed: Atom2D = {
         element: atom.element,
+        hydrogens: atom.hydrogens,
         x: atom.x + dx,
         y: atom.y + dy,
         ...(atom.charge !== undefined ? { charge: atom.charge } : {}),
@@ -97,6 +98,9 @@ export class PlaceFragmentCommand extends SketchCommand {
       indexMap[i] = this.graph.addAtomInternal(placed);
     }
 
+    // Copied counts already include the template's bonds. Only an existing
+    // target gains new bonds, either to the root or to its merged neighbors.
+    let attachmentOrder = 0;
     if (targetAtom !== undefined && attachMode === "bond") {
       const rootNew = indexMap[rootIndex];
       if (this.graph.findBondIndex(targetAtom, rootNew) === null) {
@@ -106,6 +110,7 @@ export class PlaceFragmentCommand extends SketchCommand {
           order: 1,
           ...(color ? { color } : {}),
         });
+        attachmentOrder = 1;
       }
     }
 
@@ -125,6 +130,14 @@ export class PlaceFragmentCommand extends SketchCommand {
             ? { color: bond.color }
             : {}),
       });
+      if (i === mergeTarget || j === mergeTarget) attachmentOrder += bond.order;
+    }
+    if (targetAtom !== undefined && attachmentOrder > 0) {
+      const target = this.graph.getAtom(targetAtom);
+      this.graph.setAtomInternal(
+        targetAtom,
+        withHydrogenDelta(target, -attachmentOrder),
+      );
     }
   }
 

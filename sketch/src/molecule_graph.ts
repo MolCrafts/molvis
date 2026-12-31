@@ -8,6 +8,12 @@ import { MoleculeLayout } from "./geometry/molecule_layout";
 import { normalizeSketchColor } from "./style/custom_color";
 import type { Atom2D, Bond2D, MoleculeData, TopologyAtom } from "./types";
 
+/** Only atoms with a supplied count participate, including at zero. */
+export function withHydrogenDelta(atom: Atom2D, delta: number): Atom2D {
+  if (atom.hydrogens === undefined) return atom;
+  return { ...atom, hydrogens: Math.max(0, atom.hydrogens + delta) };
+}
+
 function cloneAtom(a: Atom2D): Atom2D {
   return {
     element: a.element,
@@ -307,17 +313,22 @@ export class MoleculeGraph {
     if (index < 0 || index >= this.atoms.length) {
       throw new Error(`removeAtom: index ${index} out of range`);
     }
-    const [removed] = this.atoms.splice(index, 1);
     this.bonds = this.bonds
-      .filter((b) => b.i !== index && b.j !== index)
+      .filter((b) => {
+        if (b.i !== index && b.j !== index) return true;
+        const neighbor = b.i === index ? b.j : b.i;
+        this.atoms[neighbor] = withHydrogenDelta(this.atoms[neighbor], b.order);
+        return false;
+      })
       .map((b) => ({
         ...b,
         i: b.i > index ? b.i - 1 : b.i,
         j: b.j > index ? b.j - 1 : b.j,
       }));
-    return removed;
+    return this.atoms.splice(index, 1)[0];
   }
 
+  /** Insert existing connectivity as-is. Use AddBondCommand for a new bond. */
   addBondInternal(bond: Bond2D): number {
     this.validateBond(bond, this.atoms.length, this.bonds);
     this.bonds.push(cloneBond(bond));

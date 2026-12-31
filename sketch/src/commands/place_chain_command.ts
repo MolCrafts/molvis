@@ -2,6 +2,7 @@ import { buildChainPoints } from "../geometry/chain_builder";
 import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { MoleculeData } from "../types";
+import { AddBondCommand } from "./edit_commands";
 
 const CHAIN_POINT_EPSILON = 1e-8;
 
@@ -122,12 +123,12 @@ function placeChainPoints(
       previous !== atomIndex &&
       graph.findBondIndex(previous, atomIndex) === null
     ) {
-      graph.addBondInternal({
+      new AddBondCommand(graph, {
         i: previous,
         j: atomIndex,
         order: 1,
         ...(color ? { color } : {}),
-      });
+      }).do();
     }
     previous = atomIndex;
   }

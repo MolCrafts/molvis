@@ -4,6 +4,36 @@ import { getFragmentTemplate } from "../../src/geometry/fragment_templates";
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("PlaceFragmentCommand", () => {
+  it("keeps copied counts and consumes only the attachment at an existing atom", () => {
+    const graph = new MoleculeGraph();
+    graph.loadMoleculeData({
+      atoms: [{ element: "C", x: 0, y: 0, hydrogens: 4 }],
+      bonds: [],
+    });
+    const data = {
+      atoms: [
+        { element: "C", x: 0, y: 0, hydrogens: 2 },
+        { element: "O", x: 1, y: 0, hydrogens: 1 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 1 }],
+    };
+    const template = { ...getFragmentTemplate("oh")!, data, rootIndex: 0 };
+    const counts = () => graph.getMoleculeData().atoms.map((a) => a.hydrogens);
+    const free = new PlaceFragmentCommand(graph, template, { x: 3, y: 0 });
+    free.do();
+    expect(counts()).toEqual([4, 2, 1]);
+    free.undo();
+    const attach = new PlaceFragmentCommand(graph, template, {
+      x: 0,
+      y: 0,
+      targetAtom: 0,
+    });
+    attach.do();
+    expect(counts()).toEqual([3, 2, 1]);
+    attach.undo();
+    expect(counts()).toEqual([4]);
+  });
+
   it("places OH free at the given point", () => {
     const graph = new MoleculeGraph();
     const template = getFragmentTemplate("oh")!;
@@ -41,7 +71,7 @@ describe("PlaceFragmentCommand", () => {
   it("merge-attaches phenyl so root carbon is not duplicated", () => {
     const graph = new MoleculeGraph();
     graph.loadMoleculeData({
-      atoms: [{ element: "C", x: 0, y: 0 }],
+      atoms: [{ element: "C", x: 0, y: 0, hydrogens: 4 }],
       bonds: [],
     });
     const template = getFragmentTemplate("phenyl")!;
@@ -53,6 +83,7 @@ describe("PlaceFragmentCommand", () => {
     const data = graph.getMoleculeData();
     // 1 existing + 5 new ring carbons
     expect(data.atoms).toHaveLength(6);
+    expect(data.atoms[0].hydrogens).toBe(1);
     expect(data.bonds.length).toBeGreaterThanOrEqual(6);
   });
 });

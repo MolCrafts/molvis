@@ -572,10 +572,17 @@ export class MolvisApp implements App {
    * when structure appears for the first time, and rebuilds the GPU scene.
    */
   public async commitScene(): Promise<void> {
+    if (this.commitSceneToHead()) {
+      await this.applyPipeline({ changeKind: "full" });
+    }
+  }
+
+  /** Commit edits and remap live IDs. Return whether the scene needs a rebuild. */
+  private commitSceneToHead(): boolean {
     // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
     // frame's box); the committed frame inherits it from `sourceFrame`.
     const sourceFrame = this._system.frame;
-    if (!sourceFrame) return;
+    if (!sourceFrame) return false;
     const built = materializeFrameFromScene(this._world.sceneIndex, {
       sourceFrame,
     });
@@ -646,10 +653,9 @@ export class MolvisApp implements App {
         // A cell drawn or placed into a scene that had none.
         attachSimulationCell(this._modifierPipeline, saved, primary);
       }
-      // Rebuild GPU from HEAD so impostor pick IDs + frameOffset match the
-      // committed frame.
-      await this.applyPipeline({ changeKind: "full" });
+      return true;
     }
+    return false;
   }
 
   /**
@@ -1091,22 +1097,24 @@ export class MolvisApp implements App {
    * Write the current live SelectionManager set into the active manual
    * SelectModifier so the list / selectionSet / highlight stay one truth.
    *
-   * Always patches `_lastSelectionSet` immediately (UI list). Full pipeline
-   * recompute only when a consumer is bound to this region (Hide/Color/…);
-   * otherwise skip the expensive rebuild and just re-apply highlight.
+   * Rebuild only for committed edits or consumers bound to this region.
    */
   async writeLiveSelectionToActive(): Promise<void> {
-    const run = this._writeLiveInFlight.then(() =>
-      this.writeLiveSelectionToActiveBody(),
-    );
+    const run = this._writeLiveInFlight.then(async () => {
+      // A full rebuild projects the active region back onto the canvas.
+      // Store the remapped selection (even an empty one) before that happens.
+      const needsRebuild =
+        this._world.sceneIndex.hasUnsavedChanges && this.commitSceneToHead();
+      const id = this.updateActiveManualSelection();
+      if (needsRebuild || (id && this.consumersOfSelection(id).length > 0)) {
+        await this.applyPipeline({ changeKind: "full" });
+      }
+    });
     this._writeLiveInFlight = run.catch(() => undefined);
     return run;
   }
 
-  private async writeLiveSelectionToActiveBody(): Promise<void> {
-    if (this._world.sceneIndex.hasUnsavedChanges) {
-      await this.commitScene();
-    }
+  private updateActiveManualSelection(): string | undefined {
     const id = this.ensureEditableActiveSelection();
     const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
     if (!(mod instanceof SelectModifier) || !mod.isManual) {
@@ -1134,14 +1142,7 @@ export class MolvisApp implements App {
     this._lastSelectionSet.set(id, SelectionMask.fromIndices(nrows, atoms));
     // Always notify — same active id still means content changed.
     this.events.emit("active-selection-change", { id });
-
-    // Only re-run the pipeline when a consumer (Hide/Color/…) depends on this
-    // region. Canvas pick already updated SelectionManager + highlighter —
-    // do not invalidateAndRebuild here (discards originals while cyan is still
-    // on the GPU and locks the tint in).
-    if (this.consumersOfSelection(id).length > 0) {
-      await this.applyPipeline({ changeKind: "full" });
-    }
+    return id;
   }
 
   /** Empty the active region's content; keep the list row + active id. */

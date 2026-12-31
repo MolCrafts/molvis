@@ -21,6 +21,13 @@ one mode active:
 The View mode is the safe fallback. Small embeds can enable only View and
 Select, preventing edit or manipulation commands from being entered at all.
 
+## Add a bonded atom or change a bond order
+
+In Edit mode (`3`), drag from an atom into empty space. Undo removes the bond
+and the new atom together. Redo restores both. If bond creation fails, Stage
+removes the new atom and keeps your selection and undo history. If Undo fails,
+Stage restores the edits it already reversed so you can retry.
+
 In Edit mode, choose a bond order from the right-click menu and drag from one
 atom to another. If the atoms are already bonded, dragging in either direction
 changes the existing bond’s order in one undoable step. Repeating the same

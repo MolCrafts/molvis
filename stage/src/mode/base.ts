@@ -441,11 +441,11 @@ abstract class BaseMode {
       console.error("[Molvis] commitScene failed:", err);
     });
   }
-  _on_press_ctrl_z(): void {
-    void this.applyHistory("undo");
+  _on_press_ctrl_z(): Promise<void> {
+    return this.applyHistory("undo");
   }
-  _on_press_ctrl_y(): void {
-    void this.applyHistory("redo");
+  _on_press_ctrl_y(): Promise<void> {
+    return this.applyHistory("redo");
   }
 
   private async applyHistory(action: "undo" | "redo"): Promise<void> {

@@ -245,6 +245,16 @@ def _panel(
     )
 
 
+def _output_identity(path: Path) -> Path | tuple[int, int]:
+    """Hard links share a file identity even when their resolved paths differ."""
+    resolved = path.resolve()
+    try:
+        stat = resolved.stat()
+    except FileNotFoundError:
+        return resolved
+    return stat.st_dev, stat.st_ino
+
+
 def load_spec(path: Path) -> RenderSpec:
     """Read and check a render spec; paths in it resolve against its folder.
 
@@ -296,7 +306,7 @@ def load_spec(path: Path) -> RenderSpec:
             for k, p in enumerate(panels)
         ),
     )
-    outputs: dict[Path, int] = {}
+    outputs: dict[Path | tuple[int, int], int] = {}
     for k, panel in enumerate(spec.panels):
         try:
             is_file = panel.structure.is_file()
@@ -305,15 +315,15 @@ def load_spec(path: Path) -> RenderSpec:
         if not is_file:
             raise _fail(f"panels[{k}].structure", f"not a file: {panel.structure}")
         try:
-            output = panel.output.resolve()
+            identity = _output_identity(panel.output)
         except (OSError, RuntimeError, ValueError) as exc:
             raise _fail(f"panels[{k}].output", str(exc)) from exc
-        if output in outputs:
+        if identity in outputs:
             raise _fail(
                 f"panels[{k}].output",
-                f"duplicates panels[{outputs[output]}].output: {output}",
+                f"duplicates panels[{outputs[identity]}].output: {panel.output}",
             )
-        outputs[output] = k
+        outputs[identity] = k
     return spec
 
 
@@ -341,7 +351,12 @@ def _value_colors(
 
 def _check_atoms(spec: RenderSpec, frames: list[Any]) -> None:
     for k, (panel, frame) in enumerate(zip(spec.panels, frames, strict=True)):
-        n_atoms = frame["atoms"].n_rows
+        try:
+            n_atoms = frame["atoms"].n_rows
+        except KeyError as exc:
+            raise _fail(
+                f"panels[{k}].structure", f"{panel.structure} has no atoms block"
+            ) from exc
         named = [i for _, indices in panel.colors for i in indices]
         named += list(panel.anchors)
         if named and max(named) >= n_atoms:

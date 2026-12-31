@@ -54,6 +54,17 @@ The loader constructs a trajectory/data source, attaches the default drawing
 modifiers, and runs the pipeline. Use `Uint8Array` for binary formats and the
 Zarr helpers for directory-backed trajectories.
 
+## Download a structure in Edit mode
+
+In **Edit → Download**, choose **PDB** and enter a four-character ID such as
+`1CRN`, or choose **AlphaFold DB** and enter a UniProt accession such as
+`P69905`. **URL** accepts an HTTP or HTTPS link to a supported text structure
+file, such as `water.xyz` or `protein.cif`. The server must allow browser access.
+**PubChem** accepts a compound name or CID.
+
+Press **Enter** or the download button. MolVis uses the first model for
+placement. Click the canvas to place copies and press **Esc** to finish.
+
 ## Respond to state
 
 ```typescript

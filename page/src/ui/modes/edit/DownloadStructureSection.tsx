@@ -11,13 +11,13 @@ import {
 } from "@fluentui/react-components";
 import { ArrowDownloadRegular, SpinnerIosRegular } from "@fluentui/react-icons";
 import type { Frame } from "@molcrafts/molvis-stage";
-import { fetchPubChem3DFrame } from "@molcrafts/molvis-stage/io";
 
 import type React from "react";
 import { useEffect, useState } from "react";
 
 import { useReportOperationStatus } from "@/hooks/useReportOperationStatus";
 import { useViewerOperation } from "@/hooks/useViewerOperation";
+import { downloadStructure, SOURCES } from "./download-structure";
 
 const useStyles = makeStyles({
   select: {
@@ -60,77 +60,6 @@ const useStyles = makeStyles({
   download: { height: "14px", width: "14px" },
 });
 
-type Source =
-  | "pubchem"
-  | "pdb"
-  | "pdb-ihm"
-  | "swiss-model"
-  | "alphafold"
-  | "model-archive"
-  | "url";
-
-interface SourceOption {
-  value: Source;
-  label: string;
-  /** Placeholder shown in the identifier input. */
-  placeholder: string;
-  /** Human label for the identifier (shown left of input). */
-  idLabel: string;
-  enabled: boolean;
-}
-
-const SOURCES: SourceOption[] = [
-  {
-    value: "pubchem",
-    label: "PubChem",
-    placeholder: "aspirin or 2244",
-    idLabel: "Name/CID",
-    enabled: true,
-  },
-  {
-    value: "pdb",
-    label: "PDB",
-    placeholder: "1tqn",
-    idLabel: "PDB Id",
-    enabled: false,
-  },
-  {
-    value: "pdb-ihm",
-    label: "PDB-IHM",
-    placeholder: "",
-    idLabel: "PDB-IHM Id",
-    enabled: false,
-  },
-  {
-    value: "swiss-model",
-    label: "SWISS-MODEL",
-    placeholder: "",
-    idLabel: "UniProt Id",
-    enabled: false,
-  },
-  {
-    value: "alphafold",
-    label: "AlphaFold DB",
-    placeholder: "",
-    idLabel: "UniProt Id",
-    enabled: false,
-  },
-  {
-    value: "model-archive",
-    label: "Model Archive",
-    placeholder: "",
-    idLabel: "Ma Id",
-    enabled: false,
-  },
-  {
-    value: "url",
-    label: "URL",
-    placeholder: "https://…",
-    idLabel: "URL",
-    enabled: false,
-  },
-];
-
 interface DownloadStructureSectionProps {
   /** Called with a 3D {@link Frame} when the source already provides
    * coordinates (e.g. PubChem 3D SDF). The parent places it as-is
@@ -165,7 +94,7 @@ export const DownloadStructureSection: React.FC<
 }) => {
   const styles = useStyles();
 
-  const [source, setSource] = useState<Source>("pubchem");
+  const [source, setSource] = useState("pubchem");
   const [query, setQuery] = useState<string>("");
   const {
     feedback,
@@ -189,17 +118,7 @@ export const DownloadStructureSection: React.FC<
 
   const handleDownload = async () => {
     await runDownload(
-      async () => {
-        if (!query.trim()) {
-          throw new Error(`Enter a ${current.idLabel}`);
-        }
-        if (source === "pubchem") {
-          const frame = await fetchPubChem3DFrame(query);
-          onFrameFetched(frame);
-        } else {
-          throw new Error(`${current.label} is not implemented yet`);
-        }
-      },
+      () => downloadStructure(current, query, onFrameFetched),
       DOWNLOAD_COPY,
       { successDurationMs: 2400 },
     );
@@ -224,7 +143,7 @@ export const DownloadStructureSection: React.FC<
             value={source}
             disabled={busy}
             onChange={(_, { value: v }) => {
-              setSource(v as Source);
+              setSource(v);
               resetDownload();
             }}
             className={styles.select}
@@ -232,9 +151,9 @@ export const DownloadStructureSection: React.FC<
             title="Structure source"
           >
             {SOURCES.map((s) => (
-              <option key={s.value} value={s.value} disabled={!s.enabled}>
+              <option key={s.value} value={s.value} disabled={!s.fetchFrame}>
                 {s.label}{" "}
-                {!s.enabled && <span className={styles.text}>(soon)</span>}
+                {!s.fetchFrame && <span className={styles.text}>(soon)</span>}
               </option>
             ))}
           </Select>

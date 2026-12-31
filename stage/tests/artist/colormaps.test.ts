@@ -2,8 +2,16 @@ import { describe, expect, it } from "@rstest/core";
 import { getColorMap, listContinuousColorMaps } from "../../src/artist/palette";
 
 describe("sampleColormap", () => {
-  it("only keeps viridis as the internal continuous ramp", () => {
-    expect(listContinuousColorMaps()).toEqual(["viridis"]);
+  it("provides sequential and diverging ramps for numeric properties", () => {
+    const names = listContinuousColorMaps();
+    expect(names).toContain("viridis");
+    expect(names).toContain("grayscale");
+    expect(names).toContain("blue-white-red");
+    expect(getColorMap("grayscale").sample(0.25)).toEqual([0.25, 0.25, 0.25]);
+    const diverging = getColorMap("blue-white-red");
+    expect(diverging.sample(0)).toEqual([0, 0, 1]);
+    expect(diverging.sample(0.5)).toEqual([1, 1, 1]);
+    expect(diverging.sample(1)).toEqual([1, 0, 0]);
   });
 
   it("should return values in [0,1] at t=0", () => {

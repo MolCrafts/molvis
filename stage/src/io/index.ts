@@ -35,6 +35,13 @@ import {
 } from "../transport/trajectory_worker";
 import { fingerprintFile } from "./cache";
 import {
+  describeFormat,
+  isGzipPath,
+  TRAJECTORY_WHOLE_FILE_CAP_BYTES,
+  wholeFileTrajectoryReason,
+} from "./formats";
+import { toIoError } from "./load_error";
+import {
   mrecStoreGroups,
   openMrecTrajectory,
   readMrecFrameSection,
@@ -45,6 +52,7 @@ import {
   type FileFormat,
   loadBinaryTrajectory,
   loadTextTrajectory,
+  resolveFormat,
 } from "./reader";
 import { BlobRangeSource, type TrajectorySource } from "./sources";
 import { parseStl } from "./stl";
@@ -75,6 +83,7 @@ export {
   MOLIDX_VERSION,
   OpfsIndexCache,
 } from "./cache";
+export { isGzipPath } from "./formats";
 export {
   FileTreeMrecStoreHost,
   MapMrecStoreHost,
@@ -162,6 +171,7 @@ export {
  * - `Uint8Array` — raw bytes for a binary-format file. DCD, TRR, and XTC
  *   declare `payload: "binary"`; `loadFileContent` dispatches them to
  *   `loadBinaryTrajectory`.
+ * - `Uint8Array` — compressed bytes for any `.gz` file, including text.
  * - `Record<string, Uint8Array | string>` — an mrec store as
  *   `filePath → bytes` pairs (base64 `string` values still accepted).
  *
@@ -695,6 +705,98 @@ function seconds(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
+/** RFC 1952 magic, DEFLATE method and zero reserved flag bits. A header
+ * pattern can occur inside a member, so these are only candidate ends. */
+function* gzipMemberEnds(bytes: Uint8Array): Generator<number> {
+  for (
+    let i = bytes.indexOf(0x1f, 1);
+    i !== -1;
+    i = bytes.indexOf(0x1f, i + 1)
+  ) {
+    if (
+      bytes[i + 1] === 0x8b &&
+      bytes[i + 2] === 8 &&
+      (bytes[i + 3] & 0xe0) === 0
+    ) {
+      yield i;
+    }
+  }
+  yield bytes.length;
+}
+
+/** DecompressionStream validates one gzip member, including its trailer.
+ * Join verified bytes before UTF-8 decoding or parsing binary records. */
+async function gzipBody(
+  bytes: Uint8Array,
+  format: FileFormat,
+): Promise<Response | Blob> {
+  const archive = new Blob([bytes as BlobPart]);
+  const trajectory = describeFormat(format).ingest === "trajectory";
+  const members: Blob[] = [];
+  let start = 0;
+  let verifiedSize = 0;
+  for (const end of gzipMemberEnds(bytes)) {
+    let output = archive
+      .slice(start, end)
+      .stream()
+      .pipeThrough(new DecompressionStream("gzip"));
+    // Enforce the whole-file limit across all members as bytes arrive.
+    let size = verifiedSize;
+    if (trajectory) {
+      output = output.pipeThrough(
+        new TransformStream({
+          transform(chunk, controller) {
+            size += chunk.byteLength;
+            if (size >= TRAJECTORY_WHOLE_FILE_CAP_BYTES) {
+              throw new Error(wholeFileTrajectoryReason(format, size));
+            }
+            controller.enqueue(chunk);
+          },
+        }),
+      );
+    }
+    const body = new Response(output);
+    // Keep the single-member path free of intermediate expanded copies.
+    if (start === 0 && end === archive.size) return body;
+    try {
+      members.push(await body.blob());
+      start = end;
+      verifiedSize = size;
+    } catch (error) {
+      // A false header truncated this candidate. Retry from the same start.
+      if (end === archive.size || size >= TRAJECTORY_WHOLE_FILE_CAP_BYTES) {
+        throw error;
+      }
+    }
+  }
+  return new Blob(members);
+}
+
+/** Drain through the gzip trailer before a reader can replace the scene. */
+async function decompressGzip(
+  content: string | Uint8Array,
+  filename: string,
+  format: FileFormat,
+): Promise<string | Uint8Array> {
+  if (typeof content === "string") {
+    throw new Error(`Expected gzip bytes for ${filename}, received text.`);
+  }
+  try {
+    const body = await gzipBody(content, format);
+    return describeFormat(format).payload === "binary"
+      ? new Uint8Array(await body.arrayBuffer())
+      : await body.text();
+  } catch (error) {
+    // Some runtimes reject a failed integrity check with an empty TypeError.
+    if (error instanceof TypeError && !error.message) {
+      throw new Error(`Invalid or truncated gzip file ${filename}`, {
+        cause: error,
+      });
+    }
+    throw toIoError(error, `Cannot decompress gzip file ${filename}`);
+  }
+}
+
 /**
  * Data-file ingress for `@molcrafts/molvis-stage`. Dispatches on payload
  * shape (`string` → text format, `Uint8Array` → binary DCD/TRR/XTC,
@@ -719,6 +821,10 @@ export async function loadFileContent(
     const report = new LoadReport(app, filename, content.length);
     report.parsing(format);
     try {
+      if (isGzipPath(filename)) {
+        format = resolveFormat(filename, format);
+        content = await decompressGzip(content, filename, format);
+      }
       const bundle =
         typeof content === "string"
           ? loadTextTrajectory(content, filename, format)

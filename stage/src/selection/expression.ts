@@ -7,6 +7,8 @@ import type { SceneIndex } from "../scene_index";
 type ExpressionEvaluator = (...args: unknown[]) => boolean;
 type EvaluatorFactory = (this: object) => ExpressionEvaluator;
 
+export class SelectionExpressionError extends SyntaxError {}
+
 // Only standard expression helpers may resolve outside the frame. Host
 // globals such as window.name must never substitute for missing columns.
 // Store names so optional constructors such as Float16Array are only
@@ -57,15 +59,51 @@ let cached:
 function columnReader(atoms: Block, name: string) {
   const values = atoms.copy(name);
   const valid = atoms.validity(name);
+  const count = atoms.nRows;
+  const vector = atoms.shape(name).length > 1;
   return (row: number) => {
+    if (row >= count) return undefined;
     if (valid?.[row] === 0) return null;
     if ("real" in values)
       return { real: values.real[row], imag: values.imag[row] };
+    if (vector) {
+      const width = values.length / count;
+      return values.slice(row * width, (row + 1) * width);
+    }
     const value = values[row];
     if (typeof value !== "bigint") return value;
     const number = Number(value);
     return Number.isSafeInteger(number) ? number : value;
   };
+}
+
+/** One handler per selection. Copy only columns the expression actually reads. */
+class AtomColumns {
+  private readonly readers = new Map<string, ReturnType<typeof columnReader>>();
+
+  constructor(private readonly block: Block | null) {}
+
+  get(
+    atom: { row: number; attributes?: Record<string, unknown> },
+    key: string | symbol,
+  ): unknown {
+    if (typeof key === "symbol") return undefined;
+    if (atom.attributes && Object.hasOwn(atom.attributes, key)) {
+      // Undo can leave an undefined attribute, restoring frame lookup.
+      const value = atom.attributes[key];
+      if (value !== undefined) return value;
+    }
+
+    let read = this.readers.get(key);
+    if (!read) {
+      if (!this.block?.has(key)) {
+        throw new ReferenceError(`Unknown atom column "${key}"`);
+      }
+      read = columnReader(this.block, key);
+      this.readers.set(key, read);
+    }
+    return read(atom.row);
+  }
 }
 
 export class ExpressionSelector {
@@ -108,30 +146,55 @@ export class ExpressionSelector {
 
   /**
    * Select atoms based on a boolean expression from SceneIndex.
-   * returns logical atom ids.
+   * Return logical atom ids. A single successful evaluation, even false,
+   * means the expression was usable on this scene.
    */
-  static select(sceneIndex: SceneIndex, expression: string): number[] {
+  static select(
+    sceneIndex: SceneIndex,
+    expression: string,
+    onAllErrors: "ignore" | "throw" = "ignore",
+  ): number[] {
     const matchingAtomIds: number[] = [];
     const evaluator = ExpressionSelector.compile(expression);
 
     const atomSource = sceneIndex.metaRegistry.atoms;
+    const columns = new AtomColumns(atomSource.frameBlock);
+    let evaluated = false;
+    let firstFailure: { error: unknown } | undefined;
 
     for (const atomId of atomSource.getAllIds()) {
       const meta = atomSource.getMeta(atomId);
       if (!meta) continue;
 
-      const { x, y, z } = meta.position;
-      const element = meta.element;
-      const index = atomId;
-      const atomProxy = { ...meta };
-
+      // Only extra attributes (e.g. an edited charge) override frame data.
+      // Scene identity, position and display species are separate variables.
+      const {
+        type: _type,
+        atomId: _id,
+        position,
+        element,
+        ...attributes
+      } = meta;
+      const { x, y, z } = position;
+      const atom = new Proxy({ row: atomId, attributes }, columns);
       try {
-        if (evaluator(atomProxy, x, y, z, element, atomId, index)) {
+        if (evaluator(atom, x, y, z, element, atomId, atomId)) {
           matchingAtomIds.push(atomId);
         }
-      } catch (_e) {
-        // Ignore errors
+        evaluated = true;
+      } catch (error) {
+        // Direct selections reject unknown names even after a match.
+        if (onAllErrors === "ignore" && error instanceof ReferenceError) {
+          throw error;
+        }
+        firstFailure ??= { error };
       }
+    }
+    if (onAllErrors === "throw" && !evaluated && firstFailure) {
+      const { error } = firstFailure;
+      throw new SelectionExpressionError(
+        error instanceof Error ? error.message : String(error),
+      );
     }
     return matchingAtomIds;
   }
@@ -147,23 +210,24 @@ export class ExpressionSelector {
     const names = atoms.keys().filter((key) => atoms.shape(key).length === 1);
     const coords = resolveAtomCoordColumns(atoms);
     let row = 0;
+    const readers = new AtomColumns(atoms);
+    const current = {
+      get row() {
+        return row;
+      },
+    };
     const fields: Record<string, unknown> = Object.create(null);
     for (const name of names) {
-      let read: ReturnType<typeof columnReader> | undefined;
       Object.defineProperty(fields, name, {
         enumerable: true,
-        get: () => {
-          read ??= columnReader(atoms, name);
-          return read(row);
-        },
+        get: () => readers.get(current, name),
       });
     }
     const columns = new Proxy(fields, {
       get(target, key) {
-        if (typeof key === "string" && !Object.hasOwn(target, key)) {
-          throw new ReferenceError(`Unknown atom column "${key}"`);
-        }
-        return Reflect.get(target, key);
+        if (Object.hasOwn(target, key)) return Reflect.get(target, key);
+        // Vector columns require explicit atom or columns access.
+        return readers.get(current, key);
       },
     });
     // Legacy atom aliases take precedence. The raw columns remain available
@@ -172,19 +236,25 @@ export class ExpressionSelector {
     let symbols: string[] | undefined;
     const atom = Object.create(columns, {
       atomId: { enumerable: true, get: () => row },
-      x: { enumerable: true, get: () => fields[coords?.x ?? "x"] },
-      y: { enumerable: true, get: () => fields[coords?.y ?? "y"] },
-      z: { enumerable: true, get: () => fields[coords?.z ?? "z"] },
+      x: { enumerable: true, get: () => columns[coords?.x ?? "x"] },
+      y: { enumerable: true, get: () => columns[coords?.y ?? "y"] },
+      z: { enumerable: true, get: () => columns[coords?.z ?? "z"] },
       element: {
         enumerable: true,
         get() {
-          if (!hasAtomicNumber) return fields.element;
+          if (!hasAtomicNumber) return columns.element;
           symbols ??= new AtomSpecies(atoms).symbols();
           return symbols[row];
         },
       },
     });
     const scope = new Proxy(atom, {
+      get(target, key) {
+        if (typeof key === "string" && !(key in target)) {
+          throw new ReferenceError(`Unknown scalar atom column "${key}"`);
+        }
+        return Reflect.get(target, key);
+      },
       has(target, key) {
         // Claim unknown names so the column lookup reports them instead of
         // continuing into the global scope of the browser or Node.
@@ -322,7 +392,7 @@ export class ExpressionSelector {
         `) as EvaluatorFactory;
         cached = { expression, scoped, factory };
       } catch {
-        throw new SyntaxError(`Invalid expression: ${expression}`);
+        throw new SelectionExpressionError(`Invalid expression: ${expression}`);
       }
     }
     return cached.factory.call(fields ?? {});

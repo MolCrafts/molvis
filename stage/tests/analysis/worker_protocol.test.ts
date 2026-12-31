@@ -78,6 +78,29 @@ function triclinicCell(): Box {
 }
 
 describe("snapshotFrameForAnalysis", () => {
+  it("transfers a copy of the mass column and leaves the source frame intact", () => {
+    const frame = makeFrame(orthoCell());
+    const masses = [15.999, 1.008, 1.008, 12.011];
+    frame.get("atoms").set("mass", Float64Array.from(masses));
+    const snapshot = snapshotFrameForAnalysis(frame, 7);
+    const transfer = analysisJobTransferList({
+      analysisId: "shape.inertia_tensor",
+      params: {},
+      frames: [snapshot],
+    });
+    const posted = structuredClone(snapshot, { transfer });
+    expect(snapshot.masses?.byteLength).toBe(0);
+    expect(posted.masses).toEqual(Float64Array.from(masses));
+    expect(Array.from(frame.get("atoms").copy("mass") as Float64Array)).toEqual(
+      masses,
+    );
+    expect(snapshotFrameForAnalysis(frame, 7).boxPbc).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
   it("captures coordinates, elements, ids, and the cell", () => {
     const snapshot = snapshotFrameForAnalysis(makeFrame(orthoCell()), 7);
 
@@ -124,6 +147,8 @@ describe("snapshotFrameForAnalysis", () => {
 
     expect(snapshot.boxLengths).toBeUndefined();
     expect(snapshot.boxOrigin).toBeUndefined();
+    expect(snapshot.boxPbc).toBeUndefined();
+    expect(snapshot.masses).toBeUndefined();
     expect(snapshot.x.length).toBe(4);
   });
 
@@ -385,6 +410,33 @@ describe("TestSnapshotFramesForAnalysis", () => {
 });
 
 describe("analysisJobTransferList", () => {
+  it("transfers both triangles of a sheared cell in row order", () => {
+    const h = Float64Array.of(10, 1, -2, 3, 12, 4, -5, 6, 14);
+    const frame = makeFrame(
+      new Box(Cell.matrix(h), Float64Array.from(BOX_ORIGIN), [
+        true,
+        false,
+        true,
+      ]),
+    );
+    try {
+      const snapshot = snapshotFrameForAnalysis(frame, 42);
+      const transfer = analysisJobTransferList({
+        analysisId: "density.radial_distribution",
+        params: {},
+        frames: [snapshot],
+      });
+      const posted = structuredClone(snapshot, { transfer });
+      expect(snapshot.boxLowerTilts?.byteLength).toBe(0);
+      expect(posted.boxLengths).toEqual(Float64Array.from(BOX_LENGTHS));
+      expect(posted.boxTilts).toEqual(Float64Array.of(1, -2, 4));
+      expect(posted.boxLowerTilts).toEqual(Float64Array.of(3, -5, 6));
+      expect(posted.boxPbc).toEqual([true, false, true]);
+    } finally {
+      frame.free();
+    }
+  });
+
   it("covers every buffer exactly once", () => {
     // Hand-built snapshots (not `snapshotFrameForAnalysis`) so this case fails
     // on the transfer list alone. Every array gets its own buffer, so a shared

@@ -13,7 +13,13 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { builtinModes } from "@/components/viewer/mode-items";
 import { PanelEmpty } from "@/components/viewer/PanelEmpty";
-import { cacheGroups, clearGroups } from "@/lib/molvis-storage";
+import {
+  cacheGroups,
+  clearGroups,
+  describeGroups,
+  storageFailureReason,
+} from "@/lib/molvis-storage";
+import { formatStatusLine, reportStatus } from "@/lib/status-report";
 import { openBottomPanel } from "../contributions/bottom_panel_host";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
@@ -135,9 +141,23 @@ const useStyles = makeStyles({
 async function clearCache(app: Molvis | null): Promise<void> {
   try {
     const groups = cacheGroups();
-    const before = await Promise.all(groups.map((g) => g.describe()));
-    await clearGroups(groups);
-    const emptied = before.filter((d) => d !== "empty");
+    const before = await describeGroups(groups);
+    const failures = await clearGroups(groups);
+    if (failures.length) {
+      app?.events.emit("status-message", {
+        text: "Could not clear all caches.",
+        detail: failures
+          .map(({ group, reason }) => formatStatusLine(group.label, reason))
+          .join("\n"),
+        type: "error",
+      });
+      return;
+    }
+    const emptied = before
+      .filter(({ detail }) => detail !== "empty")
+      .map(({ group, detail }) =>
+        detail === "unreadable" ? group.label : detail,
+      );
     app?.events.emit("status-message", {
       text:
         emptied.length === 0
@@ -148,7 +168,7 @@ async function clearCache(app: Molvis | null): Promise<void> {
   } catch (err) {
     app?.events.emit("status-message", {
       text: "Could not clear the cache.",
-      detail: err instanceof Error ? err.message : String(err),
+      detail: storageFailureReason(err),
       type: "error",
     });
   }
@@ -177,7 +197,7 @@ interface PaletteItem {
   detail?: string;
   shortcut?: string;
   category: string;
-  run: () => void;
+  run: () => unknown;
 }
 
 function scoreMatch(query: string, label: string, detail?: string): number {
@@ -231,9 +251,7 @@ function buildPaletteItems(
       label: action.label,
       detail: action.id,
       category: "Command",
-      run: () => {
-        if (app) action.onClick(app);
-      },
+      run: () => app && action.onClick(app),
     });
   }
 
@@ -329,9 +347,7 @@ function buildPaletteItems(
         label: "Clear cache",
         detail: "Cached files plus plugin caches (Python cells, scripts)",
         category: "Session",
-        run: () => {
-          void clearCache(app);
-        },
+        run: () => clearCache(app),
       },
       {
         id: "builtin:reset",
@@ -460,19 +476,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [active]);
 
   const runItem = useCallback(
-    (item: PaletteItem) => {
+    async (item: PaletteItem) => {
       if (item.disabled) return;
       onOpenChange(false);
       setRecent((ids) =>
         [item.id, ...ids.filter((id) => id !== item.id)].slice(0, 5),
       );
       try {
-        item.run();
+        await item.run();
       } catch (err) {
-        console.error("[command-palette]", err);
+        const text = `Could not run “${item.label}”.`;
+        const detail = storageFailureReason(err);
+        if (app)
+          app.events.emit("status-message", { text, detail, type: "error" });
+        else reportStatus(text, "error", undefined, detail);
       }
     },
-    [onOpenChange],
+    [app, onOpenChange],
   );
 
   useEffect(() => {

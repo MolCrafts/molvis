@@ -31,12 +31,11 @@ const useStyles = makeStyles({
 
 export interface ColorScaleLegendProps {
   colorMap: string;
+  reverse?: boolean;
   label: string;
   min?: number;
   max?: number;
 }
-
-const SAMPLE_POSITIONS = [0, 0.2, 0.4, 0.6, 0.8, 1] as const;
 
 function formatBound(value: number | undefined): string {
   if (value === undefined || !Number.isFinite(value)) return "auto";
@@ -49,19 +48,19 @@ function formatBound(value: number | undefined): string {
  */
 export const ColorScaleLegend: React.FC<ColorScaleLegendProps> = ({
   colorMap,
+  reverse = false,
   label,
   min,
   max,
 }) => {
   const styles = useStyles();
 
-  const scale = getColorMap(colorMap);
-  const gradient = `linear-gradient(to right, ${SAMPLE_POSITIONS.map(
-    (position) => {
-      const [red, green, blue] = scale.sample(position);
-      return `color(srgb-linear ${red} ${green} ${blue}) ${position * 100}%`;
-    },
-  ).join(", ")})`;
+  // ColorMap.sample interpolates evenly spaced stops in linear RGB.
+  const stops = getColorMap(colorMap).colors.map(
+    ([red, green, blue]) => `color(srgb-linear ${red} ${green} ${blue})`,
+  );
+  const direction = reverse ? "left" : "right";
+  const gradient = `linear-gradient(to ${direction} in srgb-linear, ${stops.join(", ")})`;
   const minLabel = formatBound(min);
   const maxLabel = formatBound(max);
 
@@ -69,7 +68,7 @@ export const ColorScaleLegend: React.FC<ColorScaleLegendProps> = ({
     <figure
       className={styles.figure}
       role="img"
-      aria-label={`${label}: ${colorMap} scale from ${minLabel} to ${maxLabel}`}
+      aria-label={`${label}: ${reverse ? "reversed " : ""}${colorMap} scale from ${minLabel} to ${maxLabel}`}
     >
       <div className={styles.content} style={{ backgroundImage: gradient }} />
       <figcaption className={styles.figcaption}>

@@ -3,9 +3,8 @@ import type { Box } from "@molcrafts/molvis-core/molrs";
 /**
  * Tilt magnitude (Å) at or below which a cell counts as orthorhombic.
  *
- * Shared by the analysis wire (`worker_protocol` omits tilts under this
- * threshold) and every reader that must recover LAMMPS `lx ly lz` from a
- * molrs Box.
+ * Applies to the restricted LAMMPS representation. Analysis snapshots
+ * preserve all entries of the cell matrix directly.
  */
 export const CELL_TILT_EPS = 1e-9;
 

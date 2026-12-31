@@ -39,6 +39,7 @@ import {
   CycleBondOrderCommand,
   MoveSelectionCommand,
   PlaceRingCommand,
+  RingValenceError,
   SetAtomElementCommand,
   SetBondOrderCommand,
   SetBondStereoCommand,
@@ -51,6 +52,10 @@ import {
 } from "../commands/place_chain_command";
 import { PlaceFragmentCommand } from "../commands/place_fragment_command";
 import { PlaceTerminalBondCommand } from "../commands/place_terminal_bond_command";
+import {
+  type SelectionTransform,
+  TransformSelectionCommand,
+} from "../commands/transform_selection_command";
 import {
   moleculeBounds,
   type SketchExportOptions,
@@ -703,6 +708,30 @@ export class SketchBoard {
     );
   }
 
+  /** Rotate selected atoms and bond ends clockwise about their centroid. */
+  rotateSelection(degrees: number): void {
+    if (!Number.isFinite(degrees))
+      throw new Error("Selection rotation angle must be finite");
+    const angle = degrees % 360;
+    if (angle !== 0) this.transformSelection((-angle * Math.PI) / 180);
+  }
+
+  /** Mirror left to right or top to bottom, preserving drawn stereochemistry. */
+  flipSelection(direction: "horizontal" | "vertical"): void {
+    if (direction !== "horizontal" && direction !== "vertical")
+      throw new Error("Flip direction must be horizontal or vertical");
+    this.transformSelection(direction);
+  }
+
+  private transformSelection(transform: SelectionTransform): void {
+    if (this.disabled || this.readonlyMode) return;
+    const atoms = this.atomsIncludingBondEndpoints();
+    if (atoms.length < 2) return;
+    this.executeCommand(
+      new TransformSelectionCommand(this.graph, atoms, transform),
+    );
+  }
+
   /** Delete selected chemistry and annotations as one undo step. */
   deleteSelection(): void {
     if (this.disabled || this.readonlyMode) return;
@@ -884,19 +913,7 @@ export class SketchBoard {
    * Size is always derived from DEFAULT_BOND_LENGTH (RDKit-style), not a free radius.
    */
   placeRingAt(cx: number, cy: number): void {
-    this.executeCommand(
-      new PlaceRingCommand(
-        this.graph,
-        this.ringSize,
-        cx,
-        cy,
-        DEFAULT_BOND_LENGTH,
-        this.ringKind,
-        -Math.PI / 2,
-        false,
-        this.activeColor(),
-      ),
-    );
+    this.placeRing(cx, cy, DEFAULT_BOND_LENGTH, -Math.PI / 2, false);
   }
 
   /**
@@ -2319,6 +2336,33 @@ export class SketchBoard {
     this.placeFragmentAt(doc.x, doc.y);
   }
 
+  private placeRing(
+    cx: number,
+    cy: number,
+    length: number,
+    firstAngle: number,
+    clockwise: boolean,
+  ): void {
+    try {
+      this.executeCommand(
+        new PlaceRingCommand(
+          this.graph,
+          this.ringSize,
+          cx,
+          cy,
+          length,
+          this.ringKind,
+          firstAngle,
+          clockwise,
+          this.activeColor(),
+        ),
+      );
+    } catch (error) {
+      // A rejected click leaves both history stacks and the drawing intact.
+      if (!(error instanceof RingValenceError)) throw error;
+    }
+  }
+
   private placeRingForHit(hit: BoardHit, doc: Point): void {
     if (hit.kind === "atom") {
       const data = this.graph.getMoleculeData();
@@ -2329,19 +2373,7 @@ export class SketchBoard {
       const cx = anchor.x + away.x * radius;
       const cy = anchor.y + away.y * radius;
       const anchorAngle = Math.atan2(anchor.y - cy, anchor.x - cx);
-      this.executeCommand(
-        new PlaceRingCommand(
-          this.graph,
-          this.ringSize,
-          cx,
-          cy,
-          DEFAULT_BOND_LENGTH,
-          this.ringKind,
-          anchorAngle,
-          false,
-          this.activeColor(),
-        ),
-      );
+      this.placeRing(cx, cy, DEFAULT_BOND_LENGTH, anchorAngle, false);
       return;
     }
 
@@ -2401,18 +2433,12 @@ export class SketchBoard {
         candidates[1].clearance > candidates[0].clearance
           ? candidates[1]
           : candidates[0];
-      this.executeCommand(
-        new PlaceRingCommand(
-          this.graph,
-          this.ringSize,
-          placement.cx,
-          placement.cy,
-          length,
-          this.ringKind,
-          placement.firstAngle,
-          placement.clockwise,
-          this.activeColor(),
-        ),
+      this.placeRing(
+        placement.cx,
+        placement.cy,
+        length,
+        placement.firstAngle,
+        placement.clockwise,
       );
       return;
     }

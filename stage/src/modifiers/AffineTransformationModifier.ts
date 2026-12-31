@@ -9,6 +9,11 @@ import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  type ProjectParamsCarrier,
+  readNumberTuple,
+} from "../project/params";
 import { logger } from "../utils/logger";
 
 export type AffineMatrix3 = [
@@ -25,7 +30,10 @@ export type AffineMatrix3 = [
 
 const IDENTITY: AffineMatrix3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
-export class AffineTransformationModifier extends BaseModifier {
+export class AffineTransformationModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Affine transformation";
 
   private _matrix: AffineMatrix3 = [...IDENTITY];
@@ -70,6 +78,21 @@ export class AffineTransformationModifier extends BaseModifier {
   setUniformScale(s: number): void {
     const f = Number.isFinite(s) && s !== 0 ? s : 1;
     this._matrix = [f, 0, 0, 0, f, 0, 0, 0, f];
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      matrix: [...this._matrix],
+      translation: [...this._translation],
+      transformCell: this._transformCell,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this._matrix = readNumberTuple(params.matrix, this._matrix);
+    this._translation = readNumberTuple(params.translation, this._translation);
+    if (typeof params.transformCell === "boolean")
+      this.setTransformCell(params.transformCell);
   }
 
   getCacheKey(): string {

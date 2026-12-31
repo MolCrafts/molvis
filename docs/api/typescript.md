@@ -150,6 +150,19 @@ per finite `position: [x, y, z]`. Each point can override the overlay’s
 markers while keeping visibility, or pass an empty array to draw none.
 Call `overlay.dispose()` to release the shared sphere and material.
 
+### Structure optimization
+
+`await runOptimize(app, { potential: "uff" })` relaxes the committed structure
+and stages the result as one undoable edit. For UFF and MMFF, bond detection
+and neighbor searches respect each periodic axis of the source orthorhombic
+cell. For example, a slab periodic in x and y has no image contacts across z.
+Soft springs use minimum-image distances along those same periodic axes for
+bonds, angles and nonbonded repulsion.
+The native UFF energy can still miss nonbonded interactions between neighbors
+on opposite faces when their unwrapped separation exceeds the cutoff. Missing
+cells and placeholders (any edge ≤ 1 Å) use free boundaries. Optimization
+rejects triclinic cells.
+
 ### Geometry, material and complete looks
 
 Representation controls geometry. Material controls surface shading. Coloring,
@@ -211,6 +224,23 @@ second atom/bond representation.
 | `fit(): void` | Fit the camera to the current scene (empty → home pose). |
 | `setConfig(config: Partial<MolvisConfig>): void` | Apply a config delta. |
 | `save(): Promise<void>` | Trigger export. In the browser this downloads; in VSCode it writes through the extension host. |
+
+### Select by expression over JSON-RPC
+
+Send `selection.select_by_expression` with parameters such as
+`{"expression": "element === 'O'", "op": "add"}` to add oxygen atoms to the
+live selection. The operation defaults to `replace` and also accepts `add`,
+`remove`, and `toggle`. After writing the active manual region, Stage replies
+with `success: true` and the full live `atom_ids` and `bond_ids`. Replacing
+with no matches, including on an empty scene, returns two empty lists.
+
+An unknown operation, invalid syntax, or an expression that throws for every
+atom returns JSON-RPC error `-32602` and leaves the selection unchanged.
+If at least one evaluation completes, Stage skips the atoms that threw.
+
+Direct calls to `selectionManager.selectByExpression(expression, op)` keep
+skipping evaluation errors by default. Pass `"throw"` as the third argument
+to receive the first error when every atom fails, as the RPC does.
 
 ### Pipeline
 
@@ -407,6 +437,22 @@ const lazy = Trajectory.fromProvider(provider);
 Prefer `loadFileContent` / `loadFileStream` for ordinary product loads so the
 pipeline head stays a proper data source.
 
+### Worker analyses
+
+`snapshotFrameForAnalysis(frame, frameIndex)` copies the optional atom
+`mass` column into `masses` and the cell's x/y/z periodic flags into
+`boxPbc`. For example, a slab with `[true, true, false]` has no periodic
+images across z, even in a tilted cell. Snapshots preserve all six shear
+directions using `boxTilts` for the upper triangle of the cell matrix and
+`boxLowerTilts` for the lower triangle. Inertia uses unit masses when
+`mass` is absent. A snapshot with a cell but no flags defaults to periodic
+on all axes.
+
+`runAnalysisOnWorker` transfers the snapshot buffers, including `masses`.
+Create a fresh snapshot for each job. The source frame remains usable.
+If supplied, `masses` must have one value per atom and `boxPbc` must contain
+three booleans. Errors identify the source frame by `frameIndex`.
+
 ### Pair distribution and coordination number
 
 The `RDF_ANALYSIS_ID` worker result (`RdfTrajectoryResult`) contains an
@@ -442,6 +488,15 @@ records one failure with its source frame number. For the runner's selection,
 `AnalysisRunOptions.missingTrackedAtoms: "throw"` stops at the first such frame.
 RDF group B reports its own per-frame failures. MSD frame numbers identify
 the frames that contributed to the series.
+
+### Trajectory RDF
+
+For a `RDF_ANALYSIS_ID` worker job, omit `params.rMax` to use the smallest
+usable cutoff estimated across the selected frames. This keeps the radial
+bins aligned as the cell changes. For example, cubic cells of 20, 18 and
+22 Å normally share an 8.1 Å cutoff. The result averages g(r) per bin and
+sums raw pair counts across frames. Pass `rMax` in Å to skip the estimation
+pass or when no usable estimate exceeds `rMin`.
 
 ## Commands
 
@@ -571,6 +626,16 @@ The first frame with coordinates supplies defaults only for unset distances.
 The plane passes through the atom bounds' center by default, and the slab
 width defaults to 10% of the bounds' diagonal rounded up to a whole Å.
 
+### Selection expressions
+
+`app.world.selectionManager.selectByExpression(expr)` evaluates the live
+scene, including edits. `new ExpressionSelectionModifier(id, expr)` and
+`new SelectModifier(id, expr)` evaluate their input frame. All three accept
+[atom columns](../tutorial/selection.md#select-by-atom-columns) such as
+`atom.charge < 0 && atom.res_name === 'HOH'`. An unknown variable or missing
+column throws on access, before the selection changes. A valid expression
+with no matches produces an empty set in replace mode.
+
 ### Built-in modifiers
 
 | Class | Category | What it does |
@@ -616,6 +681,13 @@ first atom along periodic axes. Weights come from `params.masses`, the
 `mass` column, or unit masses, in that order. A cluster with zero total mass
 uses its geometric center.
 
+`await displacement.apply(frame, context)` on a `DisplacementVectorsModifier`
+loads the trajectory frame selected by `setReferenceFrame(index)` (default 0).
+In a pipeline, `composeHead(index)` supplies the reference from enabled sources.
+The returned columns follow current atom order, matched by `id` or by row when
+both frames lack IDs. An unavailable or incompatible reference rejects the
+operation with the reference index and reason.
+
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
@@ -626,6 +698,34 @@ each side of the current frame (default 1, zero passes through). Use
 asynchronously. An incompatible or unreadable frame raises an error with
 its zero-based index. See [Smooth trajectory](../tutorial/pipeline.md#smooth-trajectory)
 for atom matching and endpoint behavior.
+
+### `FreezePropertyModifier`
+
+Freeze a column from a zero-based trajectory frame. The default reference
+is frame 0, even if playback starts elsewhere.
+
+```typescript
+const freeze = new FreezePropertyModifier();
+freeze.setColumn("charge");
+freeze.setReferenceFrame(10);
+app.modifierPipeline.addModifier(freeze);
+```
+
+In a pipeline, Freeze reads the reference after the preceding transforms.
+For example, place Compute property before Freeze to keep a calculated column.
+Nulls follow the same atom IDs as values. The frozen column also retains
+its declared precision and reference target.
+
+When calling `await freeze.apply(frame, context)` directly, the modifier reads
+the reference through `context.app.system.trajectory.frame(index)` without moving
+the playhead. It copies the column once. Changing the column, reference index or
+trajectory resets the snapshot. Call `clearFreeze()` to reread an edited
+reference. Without a trajectory, the first supplied frame serves as frame 0.
+
+If both frames have atom `id` columns, current atoms may be in any order or
+form a subset of the reference. Duplicate IDs and IDs missing from the
+reference are errors. Otherwise rows must match in count and order. A missing
+reference column or an index outside the indexed trajectory is an error.
 
 ### Clustering a selection
 
@@ -662,6 +762,54 @@ Automatic grid channels, isovalues, negative-lobe visibility and solid-liquid
 thresholds stay `null` in the project even after a frame has been drawn.
 Invalid fields leave the corresponding settings unchanged. Older entries
 without parameters open with the modifier defaults.
+
+### Color by Property
+
+Set `ColorByPropertyModifier.colorMap` to any name returned by
+`listContinuousColorMaps()`. The default is `viridis`. Unknown names, categorical
+palettes and element lookups throw and leave the previous choice in place.
+
+```typescript
+import { ColorByPropertyModifier } from "@molcrafts/molvis-stage";
+
+const color = new ColorByPropertyModifier();
+color.columnName = "charge";
+color.range = { min: -1, max: 1 };
+color.colorMap = "blue-white-red";
+color.reverse = true; // red at −1, white at zero, blue at +1
+```
+
+With `range = null`, the ramp spans the finite values in each frame, including
+unsigned 32-bit properties. Call `color.inspect(frame)` to read `color.detectedRange`
+(`null` if there are no finite values). NaN and infinities appear gray.
+Strings and numeric columns with `categorical = true` use the categorical theme.
+The output preserves other blocks, the simulation cell and frame metadata.
+
+### Modification settings in projects
+
+`serializeProjectJson(app)` saves the following fields through each step's
+`toProjectParams()`. When you call `hydrateProject(app, JSON.parse(json))`,
+`fromProjectParams(params)` restores them before the pipeline runs.
+
+| Step | Saved fields |
+|---|---|
+| Slice | `normal`, `offset`, `invert`, `isSlab`, `slabThickness` |
+| Affine transformation | `matrix` (nine row-major numbers), `translation`, `transformCell` |
+| Replicate | `nx`, `ny`, `nz`, `adjustBox` |
+| Compute property | `expression`, `outputColumn` |
+| Freeze property | `column` |
+| Edit types | `element`, `typeValue` (use `null` to leave either unchanged on the atoms) |
+| Unwrap trajectories | `moleculeAware` |
+
+Missing or malformed fields keep the step's current settings. An older project
+without parameters opens with defaults. Slice fits only missing dimensions to
+the first frame with atoms. Freeze property takes a fresh snapshot and Unwrap
+trajectories starts a new history.
+
+Compute property preserves the expression text. On open, use numeric formulas
+such as `Math.sqrt(x*x + y*y + z*z)`, atom fields, and element comparisons.
+The pipeline reports a validation error and skips expressions that require
+other JavaScript.
 
 ### `ModifierRegistry`
 
@@ -733,6 +881,19 @@ the current source available. If a stream or mrec open fails or is cancelled,
 `length-changed` reports the current trajectory's indexed frame count, total
 length (possibly `null`), and indexing status again.
 
+For gzip input, keep the `.gz` suffix and pass compressed bytes to
+`loadFileContent` even for text formats. `inferFormatFromFilename` uses the
+inner filename, so `run.lammpstrj.gz` resolves to `lammps-dump`. Pass the
+format explicitly if the filename only ends in `.gz`.
+
+```typescript
+await loadFileContent(app, new Uint8Array(await file.arrayBuffer()), file.name);
+```
+
+Gzip requires the platform's `DecompressionStream`. Use whole-file loading
+for compressed input. The trajectory size limit applies to the expanded bytes.
+An invalid gzip archive raises an error naming the file and leaves the scene intact.
+
 ### Large trajectories
 
 ```typescript
@@ -773,6 +934,12 @@ Both bounds are zero-based and inclusive. Invalid ranges and nonpositive or
 fractional strides reject before reading. Pass `signal: controller.signal` to
 cancel between frames. A failed read or write rejects with the original
 frame index and returns no partial file.
+
+With `loadTextTrajectory` and `loadBinaryTrajectory`, you can keep a `Frame`
+while reading other steps, even after it leaves the reader cache. Get a fresh
+`frame.get("atoms")` for each read. Once the scene has switched trajectories
+and all consumers have finished, call the returned `dispose()`. Repeated calls
+are safe. Further reads from the disposed reader throw an error.
 
 ### mrec stores
 
@@ -875,6 +1042,16 @@ Blocks use molpy / molrs names. Format readers normalize aliases on the way in.
 | `bonds` | `atomi`, `atomj`, `type`, `order` |
 | `angles` | `atomi`, `atomj`, `atomk`, `type` |
 | `dihedrals` | `atomi`, `atomj`, `atomk`, `atoml`, `type` |
+
+In **Compute → Domain analysis** (`locality.voronoi_domain_analysis`),
+**Label cells by** (`label_by`) selects `element` (default), `mol_id`, or `type`.
+A missing column fails that frame and the error lists the available label
+columns. If no frame succeeds, `runAnalysis` reports the label error.
+
+Stage's `atomLabels(frame, preferred)` requires the named column. Omitting
+`preferred` tries `element`, `mol_id`, then `type`. Labels must be non-negative
+integers or strings. Each distinct string gets an ID starting at zero in
+first-seen order.
 
 ## Constants
 

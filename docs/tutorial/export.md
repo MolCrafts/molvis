@@ -17,6 +17,29 @@ A screenshot changes when you orbit. An XYZ export does not. Hiding atoms with a
 pipeline modifier can affect both because those atoms are no longer in the
 rendered/output working frame.
 
+## Export a 3D model
+
+In TypeScript, import `exportFrameToGLB` from
+`@molcrafts/molvis-stage/export-gltf`. Call
+`await exportFrameToGLB(frame, engine, { styleManager: app.styleManager })`
+to get a binary glTF model with the current radii, visibility, colours and
+single or multiple bond strokes. Bonds use the theme colour or take each
+half's colour from its endpoint. Per-atom colour overrides take precedence.
+
+Periodic bonds use the minimum image unless the bond specifies a lattice
+image. A crossing bond appears at both ends, each joined to the corresponding
+image across the boundary. Atom positions stay as given in the frame. The
+model contains spheres and cylinders and omits screen labels and lighting
+effects.
+
+## Reopen an editable project
+
+Save a MolVis project to keep the settings of Slice, Affine transformation,
+Replicate, Compute property, Freeze property, Edit types and Unwrap trajectories.
+For example, a 2 × 2 × 2 supercell reopens with eight copies and the slice plane
+stays where you placed it. The project keeps the column chosen for Freeze
+property and takes a fresh snapshot when the step runs again.
+
 ## A reproducible export checklist
 
 Before exporting, record or verify:
@@ -38,6 +61,18 @@ Before exporting, record or verify:
   file is the center of the workflow.
 
 ## Export a Sketch figure
+
+Choose **Open Sketch document** to start from a V2000 MOL or SDF file.
+Sketch keeps planar coordinates and lays out 3D structures in 2D. If an
+SDF contains several records, Sketch opens the first and tells you that
+others were skipped. **Undo** restores the previous drawing, including
+its labels and artwork.
+
+To orient a structure before export, use **Select** to drag a box around
+the atoms or select bonds. In **More sketch commands**, choose **Rotate
+selection…** to enter a clockwise angle in degrees, or flip the group
+horizontally or vertically. Flips swap up and down wedges within the group
+to preserve the drawn stereochemistry. Each transform takes one undo step.
 
 Use the molecular tools in the left rail to draw the structure, and the
 figure tools for labels, colored panels and repeat brackets. Drag a shape

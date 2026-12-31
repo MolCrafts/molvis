@@ -106,6 +106,31 @@ untracked and writes the updated counts to `atoms.h_count` on export.
 Frames use zero for both untracked and depleted counts, so only positive
 counts start tracking on Frame import. Sketch documents preserve the distinction.
 
+Use `board.rotateSelection(degrees)` for a clockwise rotation (negative for
+counterclockwise) and `board.flipSelection("horizontal")` or
+`board.flipSelection("vertical")` to mirror left to right or top to bottom.
+The centre is the centroid of the selected atoms and both ends of selected
+bonds, counting each atom once. For example, to turn a three-atom group:
+
+```ts
+board.replaceSelectedAtoms([0, 1, 2]);
+board.rotateSelection(30);
+board.flipSelection("horizontal");
+board.undo(); // Keep the rotation and undo the flip.
+```
+
+A non-finite angle throws before editing. Full turns, fewer than two atoms,
+and disabled or read-only boards leave history unchanged.
+
+`CompositeCommand` groups synchronous edits to the molecule and artwork into
+one history entry. Undo runs the children in reverse order. If an edit or
+redo fails, Sketch undoes the completed steps. If undo fails, Sketch reapplies
+the steps it already reversed. In either case the history stays in place.
+Each child must leave its own state unchanged if it throws. After successful
+recovery the original error reaches the caller. If recovery also fails,
+`AggregateError.errors` lists the original error first, followed by the
+recovery errors. The drawing may then be only partly restored.
+
 SVG and PNG exports are fitted to the molecule and omit editor-only selection,
 hover, marquee, and gesture feedback:
 
@@ -137,7 +162,15 @@ const png = await board.toPng({
   a selected copy down and to the right. Repeated pastes step farther along.
   Ctrl/Cmd+D duplicates the selection without changing the clipboard.
   Each cut, paste or duplicate takes one undo step.
-- Attach 3–8 membered rings to empty canvas, atoms, or bonds.
+- In **More sketch commands**, rotate the selection by 90° in either
+  direction, choose **Rotate selection…** for another angle, or flip it
+  horizontally or vertically. A flip swaps up and down wedges only where
+  both endpoints move with the group. Figure objects stay in place.
+- Attach 3–8 membered rings to empty canvas, atoms, or bonds. Click a bond
+  with **Benzene** to share it with the new ring. Sketch keeps existing bond
+  orders and adds as many alternating double bonds as fit. On shared carbons,
+  new bonds replace implicit hydrogens as needed. If even single bonds would
+  take a carbon above valence four, the drawing and undo history stay unchanged.
 - Color is an independent override, not a drawing tool. Enable it while using
   Atom, Bond, Chain, Ring, Charge, or Stereo to color affected content; disable
   it to use element and theme defaults. A current selection can be recolored or

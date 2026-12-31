@@ -116,6 +116,11 @@ so load unwrapped coordinates for MSD. If the sampling interval is large,
 try a smaller stride. Without a cell, MSD uses the supplied positions and
 cannot check for wrapping.
 
+In **Color by property**, choose a numeric column and select a **Color map**.
+**Reverse color map** swaps the endpoint colors while keeping the range fixed.
+The legend follows both settings. String and categorical properties use the
+categorical theme instead.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
@@ -224,6 +229,21 @@ or `VectorFieldOverlay.create` / `update`. Zero hides all arrows and one picks
 the middle valid row. The overlay reports `drawnCount` and `totalCount`
 (all position/vector pairs before filtering). The modifier logs a warning
 with both counts when they differ.
+
+## Displacement vectors
+
+Choose **Add → Analysis → Displacement vectors** and set
+**Reference frame index** (zero-based, default 0). Each vector points from
+the reference position to the current position in Å. MolVis uses the minimum
+image along periodic cell directions, including in tilted cells.
+Choose **Add Vector field (Displacement.\*)** to draw the arrows.
+
+MolVis composes the reference from the same enabled sources as the current
+frame, before applying modifiers. Disabling a source excludes it from both.
+MolVis matches atoms by unique `id` and keeps the current row order. If both
+frames lack IDs, their rows must be in the same order. If the reference
+cannot be read, coordinates are missing, atom counts differ, or IDs cannot
+be matched one-to-one, the step reports an error and produces no vectors.
 
 ## A prediction exercise
 

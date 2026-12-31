@@ -4,6 +4,11 @@ import { viewAtomCoords } from "../io/atom_coords";
 import { hasPresentBox } from "../io/box_presence";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
+import {
+  type ProjectParams,
+  type ProjectParamsCarrier,
+  readNumberTuple,
+} from "../project/params";
 import { type BoundingBox, calculateBoundingBox } from "../utils/bbox";
 import { logger } from "../utils/logger";
 
@@ -68,8 +73,11 @@ function millerNormal(box: Box, indices: Triple): Vector3 {
  * The Artist reads these properties to update the GPU state.
  * Does NOT mutate the input Frame or touch the scene directly.
  */
-export class SliceModifier extends BaseModifier {
-  // Defaults
+export class SliceModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
+  // Missing dimensions are fitted independently to the first frame with atoms.
   private _offset?: number;
   private _normal: Triple = [1, 0, 0];
   private _millerIndices: Triple | null = null;
@@ -141,6 +149,40 @@ export class SliceModifier extends BaseModifier {
     return this._slabThickness ?? 5;
   }
 
+  toProjectParams(): ProjectParams {
+    return {
+      offset: this._offset,
+      normal: this.normal,
+      ...(this._millerIndices && { millerIndices: this.millerIndices }),
+      invert: this._invert,
+      isSlab: this._isSlab,
+      slabThickness: this._slabThickness,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const { offset, normal, invert, isSlab, slabThickness } = params;
+    if (typeof offset === "number" && Number.isFinite(offset))
+      this.offset = offset;
+    const direction = readNumberTuple(normal, this._normal);
+    if (direction.some((v) => v !== 0)) this.normal = direction;
+    if (params.millerIndices === null) {
+      this.millerIndices = null;
+    } else {
+      const indices = readNumberTuple<Triple>(params.millerIndices, [0, 0, 0]);
+      if (indices.some((v) => v !== 0)) this.millerIndices = indices;
+    }
+    if (typeof invert === "boolean") this.invert = invert;
+    if (typeof isSlab === "boolean") this.isSlab = isSlab;
+    if (
+      typeof slabThickness === "number" &&
+      Number.isFinite(slabThickness) &&
+      slabThickness >= 0
+    ) {
+      this.slabThickness = slabThickness;
+    }
+  }
+
   /**
    * Cache key includes parameters
    */
@@ -171,14 +213,17 @@ export class SliceModifier extends BaseModifier {
     return undefined;
   }
 
-  validate(input: Frame, _context: PipelineContext): ValidationResult {
+  validate(input: Frame, context: PipelineContext): ValidationResult {
+    if (context.isReference) return { valid: true };
     this.sliceCell(input)?.free();
     return this.skipReason
       ? { valid: false, errors: [this.skipReason] }
       : { valid: true };
   }
 
-  apply(input: Frame, _context: PipelineContext): Frame {
+  apply(input: Frame, context: PipelineContext): Frame {
+    // The mask, bounds and guides belong only to the displayed frame.
+    if (context.isReference) return input;
     this.clearSlice();
     const box = this.sliceCell(input);
     let n: Vector3;

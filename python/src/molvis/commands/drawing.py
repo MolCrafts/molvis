@@ -129,8 +129,6 @@ class DrawingCommandsMixin:
             {"name": name, "clear": clear},
             wait_for_response=wait,
         )
-        if clear:
-            self._clear_mirror()
         if wait:
             self.list_modifiers()
         return self
@@ -335,7 +333,6 @@ class DrawingCommandsMixin:
         frontend ACK.
         """
         self.send_cmd(FrontendCommands.CLEAR.method, {}, wait_for_response=wait)
-        self._clear_mirror()
         return self
 
     def color_atoms(

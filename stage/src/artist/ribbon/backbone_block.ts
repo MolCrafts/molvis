@@ -6,19 +6,30 @@
  * format, matching the same pattern used for volumetric grids.
  */
 
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import {
   type ChainTrace,
   parsePdbBackbone,
   type Residue,
   type SecondaryStructureType,
 } from "./pdb_backbone";
+import { baseChainId } from "./secondary_structure";
 
 export const RESIDUES_BLOCK = "residues";
 
 export interface RibbonPiece extends ChainTrace {
   /** Unique spline ID. The inherited chainId is the original atom chain. */
   pieceId: string;
+}
+
+/** Match ribbon picks to atom rows without merging unnamed chains with a real A. */
+export function readRibbonChainIds(atoms: Block): string[] {
+  const chains = atoms.copy("chain") as string[];
+  const unnamed = chains.some((id) => id.trim() === "A") ? "" : "A";
+  for (let i = 0; i < chains.length; i++) {
+    chains[i] = chains[i].trim() || unnamed;
+  }
+  return chains;
 }
 
 /**
@@ -132,8 +143,7 @@ export function readBackboneBlock(frame: Frame): RibbonPiece[] {
     if (!piece) {
       // Older blocks only encoded breaks in the spline ID. New blocks
       // preserve literal mmCIF IDs even when they end in e.g. "__brk1".
-      const chainId =
-        sourceChainIds?.[i] ?? pieceId.replace(/__brk[1-9]\d*$/, "");
+      const chainId = sourceChainIds?.[i] ?? baseChainId(pieceId);
       piece = { chainId, pieceId, residues: [] };
       pieces.set(pieceId, piece);
     }

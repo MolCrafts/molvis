@@ -2,8 +2,8 @@ import * as vscode from "vscode";
 import type { StructureOutlinePayload } from "../../protocol";
 import { createInitMessage } from "../configuration";
 import { resolveActiveUri } from "../loading/activeUri";
-import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
+import type { SketchFileLoader } from "../loading/sketchFileLoader";
 import type { Logger, PanelRegistry } from "../types";
 import { withErrorHandler } from "./errorBoundary";
 import { getSketchHtml } from "./html";
@@ -23,7 +23,7 @@ export async function openSketchQuickViewPanel(
   context: vscode.ExtensionContext,
   panelRegistry: PanelRegistry,
   logger: Logger,
-  fileLoader: MolecularFileLoader,
+  fileLoader: SketchFileLoader,
   uri?: vscode.Uri,
   options?: {
     onStructureOutline?: (outline: StructureOutlinePayload | null) => void;

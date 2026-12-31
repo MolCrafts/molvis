@@ -12,7 +12,7 @@ from typing import Any
 import molpy as mp
 import numpy as np
 import pytest
-from molvis import Molvis
+from molvis import InProcessTransport, Molvis
 from molvis.commands.catalog import FrontendCommands, rpc_method_names
 from molvis.wire import BUFFER_REF_MARKER
 
@@ -149,32 +149,33 @@ def test_accepts_the_same_structures_set_trajectory_does() -> None:
 class TestReconnectMirror:
     """Streamed frames stay out of the mirror — see `append_frame`'s note."""
 
-    def test_streaming_does_not_grow_the_mirror(self) -> None:
+    @pytest.fixture
+    def scene(self) -> Molvis:
+        # Exercise send_cmd and its confirmation path, including streamed frames.
+        return Molvis(transport=InProcessTransport(lambda method, params: {}))
+
+    def test_streaming_does_not_grow_the_mirror(self, scene: Molvis) -> None:
         # Mirroring a live run would hold every frame in Python memory and
         # re-serialize all of them on each page reload.
-        scene = Molvis(name="mirror-nogrow")
-        _wire_send_cmd(scene)
-
         for _ in range(1000):
             scene.append_frame(_frame())
 
         assert scene._mirror_trajectory is None
 
-    def test_streaming_does_not_disturb_a_mirrored_trajectory(self) -> None:
+    def test_streaming_does_not_disturb_a_mirrored_trajectory(
+        self, scene: Molvis
+    ) -> None:
         # A scene loaded with set_trajectory and then streamed into still
         # re-syncs the loaded trajectory.
-        scene = Molvis(name="mirror-keep")
-        _wire_send_cmd(scene)
-
-        scene.set_trajectory([_frame(), _frame()])
+        scene.set_trajectory([_frame(), _frame()], wait=True)
         scene.append_frame(_frame())
 
         assert len(scene._mirror_trajectory or []) == 2
 
-    def test_state_sync_snapshot_still_builds_after_streaming(self) -> None:
-        scene = Molvis(name="mirror-payload")
-        _wire_send_cmd(scene)
-        scene.set_trajectory([_frame()])
+    def test_state_sync_snapshot_still_builds_after_streaming(
+        self, scene: Molvis
+    ) -> None:
+        scene.set_trajectory([_frame()], wait=True)
         scene.append_frame(_frame())
 
         payload, buffers = scene._build_state_payload()

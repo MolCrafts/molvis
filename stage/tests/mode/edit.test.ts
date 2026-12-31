@@ -4,13 +4,16 @@ import {
   Vector2,
   Vector3,
 } from "@babylonjs/core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import "../setup_wasm";
+import { Conformer, type Frame, SmilesIr } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it, rstest } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
 import type { Command } from "../../src/commands/base";
+import { AtomSource, BondSource } from "../../src/entity_source";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
 import { EditMode } from "../../src/mode/edit";
 import type { SceneHit } from "../../src/mode/types";
+import { Topology } from "../../src/system/topology";
 
 rstest.mock("../../src/mode/base", () => {
   return {
@@ -78,7 +81,7 @@ rstest.mock("../../src/mode/preview_impostor", () => ({
   },
 }));
 
-/** Only EditMode runs; camera, picker, preview renderer and artist are fakes. */
+/** Camera, picker, preview renderer and artist are fakes. */
 class EditFixture {
   readonly events = new EventEmitter<MolvisEventMap>();
   readonly canvas = {};
@@ -94,6 +97,7 @@ class EditFixture {
   projected = new Vector3(1.5, 0, 0);
   detached = 0;
   attached = 0;
+  readonly atoms = new AtomSource();
   world = {
     scene: {
       pointerX: 100,
@@ -109,14 +113,18 @@ class EditFixture {
       },
     },
     sceneIndex: {
+      topology: new Topology(),
+      metaRegistry: { bonds: new BondSource() },
+      meshRegistry: { getBondState: () => ({ mesh: { uniqueId: 2 } }) },
       getNextAtomId: () => 42,
       getNextBondId: () => 5,
-      getMeta: (meshId: number) => ({
-        type: "atom",
-        atomId: meshId === 8 ? 41 : 43,
-        element: "C",
-        position: { x: meshId === 8 ? 0 : 2, y: 0, z: 0 },
-      }),
+      getMeta: (meshId: number, index = 0) =>
+        this.atoms.getMeta(index) ?? {
+          type: "atom",
+          atomId: meshId === 8 ? 41 : 43,
+          element: "C",
+          position: { x: meshId === 8 ? 0 : 2, y: 0, z: 0 },
+        },
     },
   };
   artist = {
@@ -125,21 +133,43 @@ class EditFixture {
       return { atomId: options.atomId, meshId: 1 };
     },
     drawBond: async (
-      _start: Vector3,
-      _end: Vector3,
-      options: { atomId1: number; atomId2: number },
+      start: Vector3,
+      end: Vector3,
+      options: {
+        bondId: number;
+        atomId1: number;
+        atomId2: number;
+        bondType?: number;
+        bondNumber?: number;
+        order?: number;
+      },
     ) => {
+      const { topology, metaRegistry } = this.world.sceneIndex;
+      const { bondId, atomId1, atomId2, order = 1 } = options;
+      topology.addBond(bondId, atomId1, atomId2);
+      metaRegistry.bonds.setEdit(bondId, {
+        type: "bond",
+        bondId,
+        atomId1,
+        atomId2,
+        start,
+        end,
+        bondType: options.bondType ?? order,
+        bondNumber: options.bondNumber ?? order,
+      });
       this.changes.push({
         kind: "bond",
         atomId1: options.atomId1,
         atomId2: options.atomId2,
       });
-      return { bondId: 5, meshId: 2 };
+      return { bondId, meshId: 2 };
     },
     deleteAtom: () => {
       this.changes.pop();
     },
-    deleteBond: () => {
+    deleteBond: (_mesh: number, id: number) => {
+      this.world.sceneIndex.topology.removeBond(id);
+      this.world.sceneIndex.metaRegistry.bonds.removeEdit(id);
       this.changes.pop();
     },
   };
@@ -243,10 +273,81 @@ describe("EditMode pointer gestures", () => {
     fixture.hit = fixture.atom(9);
     await fixture.mode._on_pointer_move(fixture.pointer(160, 120));
     await fixture.mode._on_pointer_up(fixture.pointer(160, 120));
+    expect(fixture.commands).toHaveLength(1);
     await fixture.commands[0].do();
+    expect(fixture.world.sceneIndex.topology.ecount()).toBe(1);
     expect(fixture.changes).toEqual([
       { kind: "bond", atomId1: 41, atomId2: 43 },
     ]);
+  });
+
+  it("keeps ethane bond 0 in both directions and undoes a double bond in one step", async () => {
+    const fixture = new EditFixture();
+    const ir = SmilesIr.parse("CC");
+    const sketch = ir.toFrame();
+    const conformer = new Conformer(true, 42);
+    const frame = conformer.generate(sketch);
+    conformer.free();
+    sketch.free();
+    ir.free();
+    try {
+      const {
+        topology,
+        metaRegistry: { bonds },
+      } = fixture.world.sceneIndex;
+      fixture.atoms.setFrame(frame);
+      bonds.setFrame(frame);
+      const original = bonds.getMeta(0)!;
+      topology.addBond(0, original.atomId1, original.atomId2);
+      const mesh = { uniqueId: 8 } as AbstractMesh;
+      const drag = async (from: number, to: number) => {
+        fixture.hit = {
+          type: "atom",
+          mesh,
+          thinInstanceIndex: from,
+          metadata: fixture.atoms.getMeta(from)!,
+        };
+        await fixture.mode._on_pointer_down(fixture.pointer(100, 100));
+        fixture.hit = {
+          type: "atom",
+          mesh,
+          thinInstanceIndex: to,
+          metadata: fixture.atoms.getMeta(to)!,
+        };
+        await fixture.mode._on_pointer_move(fixture.pointer(160, 120));
+        await fixture.mode._on_pointer_up(fixture.pointer(160, 120));
+      };
+      await drag(0, 1);
+      expect(fixture.commands).toHaveLength(0);
+      fixture.mode.bondOrder = 2;
+      await drag(1, 0);
+      expect(fixture.commands).toHaveLength(1);
+      const command = fixture.commands[0];
+      await command.do();
+      expect(topology.ecount()).toBe(1);
+      expect(bonds.getMeta(0)).toMatchObject({
+        bondId: 0,
+        bondType: 2,
+        bondNumber: 2,
+      });
+      await drag(0, 1);
+      expect(fixture.commands).toHaveLength(1);
+      await command.undo();
+      expect(bonds.getMeta(0)).toMatchObject(original);
+      expect(topology.ecount()).toBe(1);
+    } finally {
+      frame.free();
+    }
+  });
+
+  it("does nothing when released back on the starting atom", async () => {
+    const fixture = new EditFixture();
+    fixture.hit = fixture.atom(8);
+    await fixture.mode._on_pointer_down(fixture.pointer(100, 100));
+    await fixture.mode._on_pointer_move(fixture.pointer(104, 100));
+    await fixture.mode._on_pointer_up(fixture.pointer(104, 100));
+    expect(fixture.commands).toHaveLength(0);
+    expect(fixture.attached).toBe(1);
   });
 
   it("allows orbiting with a molecule stamp armed without placing a copy", async () => {

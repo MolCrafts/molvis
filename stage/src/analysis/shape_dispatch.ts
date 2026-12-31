@@ -77,6 +77,9 @@ function numericValue(
   spec: AnalysisParamSpec,
   value: number | boolean | string,
 ): number {
+  if (spec.kind === "int" && typeof value === "boolean") {
+    throw new Error(`${spec.key}: "${value}" is not an integer`);
+  }
   const parsed = Number(value);
   if (
     (typeof value === "string" && !value.trim()) ||

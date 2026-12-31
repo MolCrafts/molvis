@@ -100,28 +100,47 @@ export class ExpressionSelector {
   /**
    * Project files and RPC parameters are untrusted. The interactive compiler
    * accepts JavaScript, so check every token before compiling an imported
-   * predicate. Only expose the frame fields and Math, never arbitrary property
-   * access, globals, assignments or statements.
+   * predicate. Allow frame fields, Math and array membership, never arbitrary
+   * property access, globals, assignments or statements.
    */
   static isPortable(value: unknown): value is string {
     if (typeof value !== "string") return false;
     if (!value.trim()) return true;
-    // Sticky matching rejects gaps. A slash must divide a value, never
-    // open a regular expression or a comment.
+    // Sticky matching rejects gaps. An array literal can only end in a
+    // membership test, so brackets cannot introduce property access.
     const token = new RegExp(
       [
         /(?:x|y|z|element|id|index|true|false|atom\.(?:x|y|z|element|atomId))\b/
           .source,
         /Math\.(\w+)\b/.source,
         /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|'[\w +.-]*'|"[\w +.-]*"/.source,
-        /(?<=[\w)])[ \t]*\/(?![*/])/.source,
-        /\s+|[!=]==?|[<>]=?|&&|\|\||[!%*(),?:]|\+(?!\+)|-(?!-)/.source,
+        /\s+|\)/.source,
+        /(\[|\]\s*\.\s*includes\s*\(|\/(?![*/])|[!=]==?|[<>]=?|&&|\|\||[!%*(,?:]|\+(?!\+)|-(?!-))/
+          .source,
       ].join("|"),
       "y",
     );
+    let previous: "operator" | "value" | "function" = "operator";
     while (token.lastIndex < value.length) {
       const match = token.exec(value);
-      if (!match || (match[1] && !Object.hasOwn(Math, match[1]))) return false;
+      if (!match) return false;
+      const [text, mathName, operator] = match;
+      if (!text.trim()) continue;
+      if (mathName) {
+        if (!Object.hasOwn(Math, mathName)) return false;
+        previous =
+          typeof Math[mathName as keyof Math] === "function"
+            ? "function"
+            : "value";
+        continue;
+      }
+      // Only a Math function may be called after a name. A closing
+      // parenthesis yields a value too, even when it ends a call.
+      if (operator === "(" && previous === "value") return false;
+      if (operator === "[" && previous !== "operator") return false;
+      // Division requires a left operand. Never admit a regexp literal.
+      if (operator === "/" && previous !== "value") return false;
+      previous = operator ? "operator" : "value";
     }
     try {
       ExpressionSelector.compile(value);

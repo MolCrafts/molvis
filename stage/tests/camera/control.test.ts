@@ -44,11 +44,31 @@ describe("camera pose control", () => {
   });
 
   it.each([
+    1, -1,
+  ])("rejects a view along the inherited up direction with sign %d", (sign) => {
+    const target = [0, 0, 0];
+    const up = [18, 19, 22];
+    const before = lookAtCamera(camera, { position: [1, 0, 0], target, up });
+    const position = up.map((value) => sign * value);
+    expect(() => lookAtCamera(camera, { position, target })).toThrow("up");
+    expect(readCameraPose(camera)).toEqual(before);
+    const nearby = lookAtCamera(camera, {
+      position: [18 * sign, 19 * sign, 23 * sign],
+      target,
+    });
+    expect(nearby.up).toEqual(before.up);
+    expect(Object.values(nearby).flat().every(Number.isFinite)).toBe(true);
+  });
+
+  it.each([
     { position: [63, 65, 77], up: [63, 65, 77.01] },
     { position: [63, 65, 77], up: [-63, -65, -77.01] },
     { position: [1e-160, 0, 0], up },
     { position: [1e-200, 0, 0], up },
     { position: [1e160, 0, 0], up },
+    { position: [1e-155, 2e-154, 0], up },
+    { position: [-1e-155, 0, 2e-154], up: [0, 0, 1] },
+    { position: [1e-153, 2e-154, 0], up },
   ])("returns a finite pose for $position with noncollinear $up", ({
     position,
     up,
@@ -65,6 +85,18 @@ describe("camera pose control", () => {
     expect(
       Vector3.FromArray(pose.target).equalsWithEpsilon(Vector3.Zero(), 1e-6),
     ).toBe(true);
+  });
+
+  it.each([
+    1, -1,
+  ])("replaces a complete spherical pose across distant targets with sign %d", (sign) => {
+    const orbit = { alpha: 0, beta: 1, radius: 1e307 };
+    setCameraPose(camera, { ...orbit, target: [sign * 1e308, 0, 0] });
+    const target = [-sign * 1e308, 0, 0];
+    const next = setCameraPose(camera, { ...orbit, target });
+    expect(next).toMatchObject({ ...orbit, target });
+    expect(next.position.every(Number.isFinite)).toBe(true);
+    expect(next.position[0]).toBeGreaterThan(target[0]);
   });
 
   it.each([

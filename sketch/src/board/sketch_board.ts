@@ -51,6 +51,7 @@ import {
 import { PlaceFragmentCommand } from "../commands/place_fragment_command";
 import { PlaceTerminalBondCommand } from "../commands/place_terminal_bond_command";
 import {
+  moleculeBounds,
   type SketchExportOptions,
   SketchImageExporter,
 } from "../export/sketch_image_exporter";
@@ -73,6 +74,7 @@ import {
 } from "../geometry/snap";
 import { MoleculeGraph } from "../molecule_graph";
 import type { SketchCommand } from "../sketch_command";
+import { parseSmiles, writeSmiles } from "../smiles";
 import { atomLabelWidth } from "../style/atom_label";
 import {
   DEFAULT_CUSTOM_COLOR,
@@ -957,6 +959,34 @@ export class SketchBoard {
       })),
       bonds,
     });
+  }
+
+  /** Append a laid-out molecule beside the drawing as one undoable edit. */
+  insertSmiles(text: string): void {
+    if (this.readonlyMode || this.disabled) return;
+    const fragment = parseSmiles(text);
+    if (!this.hasContent()) {
+      this.updateMoleculeData(fragment);
+      return;
+    }
+    const drawing = this.getMoleculeData();
+    const bounds = moleculeBounds(drawing, this.annotations);
+    // MoleculeLayout starts at x = 0 and centres each component on y = 0.
+    const dx = bounds.maxX + 2 * DEFAULT_BOND_LENGTH;
+    const dy = (bounds.minY + bounds.maxY) / 2;
+    const offset = drawing.atoms.length;
+    for (const atom of fragment.atoms) {
+      drawing.atoms.push({ ...atom, x: atom.x + dx, y: atom.y + dy });
+    }
+    for (const { i, j, order } of fragment.bonds) {
+      drawing.bonds.push({ i: i + offset, j: j + offset, order });
+    }
+    this.updateMoleculeData(drawing);
+  }
+
+  /** SMILES for all drawn components, or an empty string for no atoms. */
+  toSmiles(): string {
+    return writeSmiles(this.getMoleculeData());
   }
 
   /** Sorted atom indices in the current selection. */

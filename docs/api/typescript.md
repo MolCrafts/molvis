@@ -308,6 +308,13 @@ array type is the column's dtype (`block.dtype(name)`):
 | `BigUint64Array` | `u64` | identifiers and endpoints (`id`, `type_id`, `atomi`) |
 | `string[]` | `string` | string columns (`element`, `res_name`) |
 
+Use `toDomainUint(values)` from `@molcrafts/molvis-core` to pack identifiers
+into a new `BigUint64Array`. An array-like input can mix nonnegative safe
+integer numbers and bigints from `0n` through `18446744073709551615n` inclusive.
+Pass IDs above `Number.MAX_SAFE_INTEGER` as bigints to preserve every digit.
+Negative values, fractions, nonfinite or unsafe numbers, and bigints above
+the limit cause a `RangeError`.
+
 Getters come in two flavors:
 
 | Getter | Returns |

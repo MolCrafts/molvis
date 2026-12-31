@@ -65,11 +65,23 @@ function setOrbit(
   const up = lookAt?.up && scaledDirection(lookAt.up);
   const unitUp = up?.normalizeToNew() ?? camera.upVector;
   const horizontal = Vector3.Cross(direction, unitUp).length();
+  const minNormal = Number.MIN_VALUE / Number.EPSILON;
   if (lookAt) {
     if (unitUp.lengthSquared() === 0) {
       throw new CameraPoseError("up must be nonzero");
     }
-    if (horizontal <= Number.EPSILON) {
+    // A caller can set camera.upVector directly. Match Babylon's unscaled
+    // normalization too, since scaling first can round differently.
+    const squared = offset.lengthSquared();
+    const direct =
+      !up && Number.isFinite(squared) && squared >= minNormal
+        ? offset.normalizeToNew()
+        : undefined;
+    if (
+      horizontal <= Number.EPSILON ||
+      direct?.equals(unitUp) ||
+      direct?.negateInPlace().equals(unitUp)
+    ) {
       throw new CameraPoseError(
         "up must not be parallel to the view direction",
       );
@@ -82,8 +94,7 @@ function setOrbit(
   const horizontalSquared = (distance * horizontal) ** 2;
   const rescale =
     distance > 0 &&
-    (!Number.isFinite(distance * distance) ||
-      horizontalSquared < Number.MIN_VALUE / Number.EPSILON);
+    (!Number.isFinite(distance * distance) || horizontalSquared < minNormal);
   camera.setTarget(target, false, false, true);
   if (rescale) {
     const center = camera.target.clone();

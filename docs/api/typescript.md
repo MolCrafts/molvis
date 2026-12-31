@@ -616,6 +616,13 @@ first atom along periodic axes. Weights come from `params.masses`, the
 `mass` column, or unit masses, in that order. A cluster with zero total mass
 uses its geometric center.
 
+`await displacement.apply(frame, context)` on a `DisplacementVectorsModifier`
+loads the trajectory frame selected by `setReferenceFrame(index)` (default 0).
+In a pipeline, `composeHead(index)` supplies the reference from enabled sources.
+The returned columns follow current atom order, matched by `id` or by row when
+both frames lack IDs. An unavailable or incompatible reference rejects the
+operation with the reference index and reason.
+
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.

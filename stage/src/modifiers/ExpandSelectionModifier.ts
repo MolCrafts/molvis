@@ -4,6 +4,7 @@ import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
+import { type ProjectParams, readEnum, readNumber } from "../project/params";
 
 export type ExpandSelectionMode = "cutoff" | "bonds" | "both";
 
@@ -47,6 +48,16 @@ export class ExpandSelectionModifier extends BaseModifier {
 
   set cutoff(value: number) {
     this._cutoff = value;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { mode: this.mode, cutoff: this.cutoff };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this.mode = readEnum(params.mode, ["cutoff", "bonds", "both"], this.mode);
+    const cutoff = readNumber(params.cutoff, this.cutoff);
+    if (cutoff > 0) this.cutoff = cutoff;
   }
 
   getCacheKey(): string {

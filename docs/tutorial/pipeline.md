@@ -163,6 +163,21 @@ toward the arrow limit. An empty selection or a frame missing any configured
 column clears the arrows. The eye control hides them, and removing the step
 removes its overlay.
 
+## Reopening a project
+
+Projects saved with `serializeProject` keep Expression select formulas and
+labels, manual atom and bond picks and their mode, Select type filters,
+Expand settings and the Select overlapping cutoff. Cluster keeps its slot,
+connectivity mode, cutoff and scene colouring. When `hydrateProject` reopens
+the project, a scoped step such as Assign color follows the same selection,
+even if its pipeline ID changes.
+
+Use atom fields such as `element`, `id`, `index`, `x`, `y` and `z` in saved
+expressions, for example `element === 'O' && Math.abs(x) < 1`. Imported
+expressions support comparisons, arithmetic, logic and Math functions.
+Invalid settings keep their defaults. If a modifier type is unavailable,
+MolVis skips it and lists all skipped types in one `status-message` warning.
+
 ## A prediction exercise
 
 Imagine selecting `element O`, assigning those atoms red, then hiding the same

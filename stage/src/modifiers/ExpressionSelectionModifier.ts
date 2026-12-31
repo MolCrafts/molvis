@@ -2,12 +2,16 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
+import type { ProjectParams } from "../project/params";
 import { ExpressionSelector } from "../selection/expression";
 
 /**
  * Modifier that selects atoms based on a boolean expression.
  */
 export class ExpressionSelectionModifier extends BaseModifier {
+  static readonly NAME = "Expression Select";
+  readonly projectType = ExpressionSelectionModifier.NAME;
+
   constructor(
     id: string,
     public expression: string,
@@ -23,6 +27,15 @@ export class ExpressionSelectionModifier extends BaseModifier {
   /** Display name: user-set selectionName or NATO ID (e.g. "Alpha"). */
   get name(): string {
     return this.selectionName || this.id;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { expression: this.expression, selectionName: this.selectionName };
+  }
+
+  fromProjectParams({ expression, selectionName }: ProjectParams): void {
+    if (ExpressionSelector.isPortable(expression)) this.expression = expression;
+    if (typeof selectionName === "string") this.selectionName = selectionName;
   }
 
   validate(_input: Frame, _context: PipelineContext): ValidationResult {

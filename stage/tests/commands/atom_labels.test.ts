@@ -376,3 +376,40 @@ it("keeps sparse unwrapped labels with the bond and restores only placed skeleta
   await app.commandManager.undo();
   expect(text()).toEqual(["O"]);
 });
+
+it.each([
+  ["", false],
+  ["x y", false],
+  ["y z", false],
+  ["x z", false],
+  ["x y zu", false],
+  ["xu yu", false],
+  ["x y z", true],
+  ["xu yu zu", true],
+  ["x y xu yu zu", true],
+] as const)("set_atom_labels playback requires a complete coordinate triplet in '%s'", async (columns, valid) => {
+  const { app, text } = view;
+  const first = molecule();
+  first.get("atoms").set("tag", ["a", "b", "c"]);
+  await app.artist.drawAtoms(first);
+  await app.execute("set_atom_labels", { mode: "all", template: "{tag}" });
+  expect(text()).toEqual(["a", "b", "c"]);
+
+  const next = new Frame();
+  const atoms = next.createBlock("atoms");
+  atoms.set("element", ["C", "O", "H"]);
+  atoms.set("tag", ["d", "e", "f"]);
+  for (const name of columns.split(" ").filter(Boolean)) {
+    atoms.set(name, Float64Array.of(1, 2, 3));
+  }
+  if (valid) {
+    await advance(first, next);
+    expect(text()).toEqual(["d", "e", "f"]);
+  } else {
+    const error = await advance(first, next).catch(String);
+    expect({ error, labels: text() }).toEqual({
+      error: expect.stringMatching(/column|coordinate/i),
+      labels: ["a", "b", "c"],
+    });
+  }
+});

@@ -22,12 +22,12 @@ export function listFilesTreeDirectory(
   for (const [name, type] of entries) {
     const rel = dirRel ? `${dirRel}/${name}` : name;
     if ((type & FILE_TYPE_DIRECTORY) !== 0) {
+      if (IGNORED_DIRECTORY_NAMES.has(name) || ignores.ignores(rel, true)) {
+        continue;
+      }
       if (mrecStoreRootPath(name)) {
         files.push(name);
-      } else if (
-        !IGNORED_DIRECTORY_NAMES.has(name) &&
-        !ignores.ignores(rel, true)
-      ) {
+      } else {
         dirs.push(name);
       }
     } else if (isMolecularPath(name) && !ignores.ignores(rel, false)) {

@@ -191,6 +191,47 @@ Ar 24 0 0
     expect(modifierPipeline.wrapEnabled).toBe(false);
   });
 
+  it.each([
+    0, 1, 2,
+  ])("reopens a running scene with a structure matching frame %i of a variable-size trajectory", async (index) => {
+    const { app, modifierPipeline } = fakeApp();
+    app.applyPipeline = () =>
+      modifierPipeline.composeHead(app.system.trajectory.currentIndex);
+    const session = new SceneSession({
+      artist: app.artist,
+      commandManager: app.commandManager,
+      system: app.system,
+      pipeline: modifierPipeline,
+      setFrameIndex() {},
+      clearLastRenderedFrame() {},
+      renderActiveTrajectoryFrame: async () => {},
+      applyPipeline: app.applyPipeline,
+      isRunning: () => true,
+    });
+    app.addDataSource = (ds) => session.addDataSource(ds);
+
+    // A one-atom structure can be added at the active one-atom frame.
+    const xyz = [0, 1, 2]
+      .map((i) =>
+        i === index
+          ? '1\nLattice="10 0 0 0 10 0 0 0 10" pbc="T T T"\nAr 13 0 0\n'
+          : "2\nother frame\nAr 1 0 0\nAr 2 0 0\n",
+      )
+      .join("");
+    app.system.trajectory = new Trajectory(readFrames(xyz, "varying.xyz"));
+    modifierPipeline.addSource(new FileDataSource(app.system.trajectory));
+    modifierPipeline.setWrapEnabled(true);
+    await app.system.seekFrame(index);
+    await app.addDataSource(new MemoryDataSource(argonFrame()));
+    const project = await serializeProject(app);
+
+    await hydrateProject(app, project);
+    expect(app.system.trajectory.currentIndex).toBe(index);
+    expect(modifierPipeline.wrapEnabled).toBe(true);
+    const frame = await modifierPipeline.composeHead(index);
+    expect(viewAtomCoords(frame.get("atoms"))?.x[0]).toBeCloseTo(3);
+  });
+
   it("resets both settings silently when opening an older document", async () => {
     const app = await argonTrajectory();
     const { pipeline, view } = await serializeProject(app);

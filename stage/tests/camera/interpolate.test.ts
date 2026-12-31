@@ -1,3 +1,4 @@
+import { Vector3 } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
 import {
   catmullRomVec3,
@@ -146,6 +147,38 @@ describe("interpolatePose", () => {
       expect(z).toBeCloseTo(0, 10);
     }
   });
+
+  for (const [label, up, height] of [
+    ["above the target", [0, 0, 1], 10],
+    ["below the target", [0, 0, 1], -10],
+    ["with Y up", [0, 1, 0], 10],
+    ["on the equator", [0, 0, 1], 0],
+  ] as const) {
+    it(`keeps the screen horizontal axis continuous ${label}`, () => {
+      const pose = (x: number, side: number): CameraPose => ({
+        position: up[2] ? [x, side, height] : [x, height, side],
+        target: [0, 0, 0],
+        up,
+      });
+      // First segment of a three-key path, with the first neighbor clamped.
+      const a = pose(10, 0);
+      const b = pose(-10, 0);
+      const neighbors = { beforeA: a, afterB: pose(0, 10) };
+      const horizontal = (t: number) => {
+        const sample = interpolatePose(a, b, t, neighbors);
+        const view = new Vector3(...sample.target).subtractFromFloats(
+          ...sample.position,
+        );
+        return Vector3.Cross(
+          view,
+          new Vector3(...(sample.up ?? up)),
+        ).normalize();
+      };
+      const before = horizontal(0.5 - 1e-6);
+      expect(Vector3.Dot(before, horizontal(0.5 + 1e-6))).toBeCloseTo(1, 5);
+      expect(Vector3.Dot(before, horizontal(0.5))).toBeCloseTo(1, 5);
+    });
+  }
 
   it("changes radius monotonically around a moving target", () => {
     const end: CameraPose = { position: [2, 24, 6], target: [2, 4, 6], fov: 1 };

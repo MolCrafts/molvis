@@ -127,6 +127,40 @@ describe("Edit > Download > Structure source", () => {
     expect(counts).toEqual([3]);
   });
 
+  // Unicode uppercasing can expand ß into SS or turn dotless ı into I.
+  // Neither character belongs to a PDB ID or UniProt accession.
+  for (const [value, valid, malformed] of [
+    ["pdb", "1ssi", ["1ßi", "1ssı"]],
+    ["alphafold", "q9y6i3", ["q9y6ı3"]],
+    ["alphafold", "p0ss01", ["p0ß01"]],
+  ] as const) {
+    for (const input of [valid, ...malformed]) {
+      it(`checks the original ${value} identifier "${input}" before case conversion`, async () => {
+        const counts: number[] = [];
+        const model = "https://example.test/model.pdb";
+        const result = downloadStructure(
+          source(value),
+          input,
+          (frame) => {
+            counts.push(frame.get("atoms").nRows);
+            frame.free();
+          },
+          async (url) =>
+            value === "alphafold" && String(url) !== model
+              ? Response.json([{ pdbUrl: model }])
+              : new Response(PDB),
+        );
+        if (input === valid) {
+          await result;
+          expect(counts).toEqual([3]);
+        } else {
+          await expect(result).rejects.toThrow(input);
+          expect(counts).toEqual([]);
+        }
+      });
+    }
+  }
+
   for (const [value, input] of [
     ["pdb", "abcd"],
     ["alphafold", "123456"],

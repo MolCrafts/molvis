@@ -5,10 +5,14 @@ import { readAtomTypeKeys } from "../atom_type";
 import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import type { ProjectParams, ProjectParamsCarrier } from "../project/params";
 import { DType } from "../utils/dtype";
 
 /** Set element and/or type for the current selection. */
-export class EditTypesModifier extends BaseModifier {
+export class EditTypesModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Edit types";
 
   private _element: string | null = "C";
@@ -38,6 +42,19 @@ export class EditTypesModifier extends BaseModifier {
 
   setTypeValue(v: string | null): void {
     this._typeValue = v?.trim() ? v.trim() : null;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { element: this._element, typeValue: this._typeValue };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    if (params.element === null || typeof params.element === "string") {
+      this.setElement(params.element);
+    }
+    if (params.typeValue === null || typeof params.typeValue === "string") {
+      this.setTypeValue(params.typeValue);
+    }
   }
 
   getCacheKey(): string {

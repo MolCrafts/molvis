@@ -1,6 +1,8 @@
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { DType } from "../utils/dtype";
+import { VORONOI_DOMAIN_ANALYSIS_ID } from "./analysis_ids";
+import { AnalysisUnsupportedError } from "./trajectory_runner";
 
 /**
  * Derive the scene-supplied inputs a `panelInput` requirement names.
@@ -86,40 +88,72 @@ export function dihedralQuads(frame: Frame): Uint32Array {
 /** Canonical columns a Voronoi domain label may be interned from. */
 const LABEL_COLUMNS = ["element", "mol_id", "type"];
 
+export class VoronoiLabelError extends AnalysisUnsupportedError {
+  constructor(reason: string) {
+    super(VORONOI_DOMAIN_ANALYSIS_ID, reason);
+  }
+}
+
+/** Assign dense labels by exact key, including all 64 bits of a molecule ID. */
+function denseLabels(values: ArrayLike<string | number | bigint>): Int32Array {
+  const ids = new Map<string | number | bigint, number>();
+  return Int32Array.from(values, (key) => {
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(key, id);
+    }
+    return id;
+  });
+}
+
 /**
- * Integer labels for Voronoi domain analysis, one per atom. String columns are
- * interned to dense ids; numeric columns pass through.
+ * Use exactly the requested label column, or try element, mol_id, then type
+ * when omitted. Strings and columns with IDs wider than a non-negative i32
+ * receive zero-based labels in first-seen order.
  */
 export function atomLabels(frame: Frame, preferred?: string): Int32Array {
   const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
   const n = atoms?.nRows ?? 0;
-  if (!atoms || n === 0) return new Int32Array(0);
+  if (n === 0 && preferred === undefined) return new Int32Array(0);
 
-  const candidates = preferred ? [preferred, ...LABEL_COLUMNS] : LABEL_COLUMNS;
+  const candidates = preferred === undefined ? LABEL_COLUMNS : [preferred];
   for (const column of candidates) {
-    if (!atoms.has(column)) continue;
-    const dtype = atoms.dtype(column);
-    if (dtype === DType.String) {
-      const values = atoms.copy(column) as string[];
-      const ids = new Map<string, number>();
-      const out = new Int32Array(n);
-      for (let i = 0; i < n; i++) {
-        const key = String(values[i]);
-        let id = ids.get(key);
-        if (id === undefined) {
-          id = ids.size;
-          ids.set(key, id);
-        }
-        out[i] = id;
-      }
-      return out;
-    }
-    if (dtype === DType.Uint) {
-      return Int32Array.from(atoms.copy(column) as BigUint64Array, (v) =>
-        toRowIndex(v),
+    if (!atoms?.has(column)) {
+      if (preferred === undefined) continue;
+      const available = LABEL_COLUMNS.filter((name) => atoms?.has(name));
+      throw new VoronoiLabelError(
+        `missing atom column "${column}". Available label columns: ${available.join(", ") || "none"}`,
       );
     }
-    if (dtype === DType.Int) return atoms.copy(column) as Int32Array;
+    const dtype = atoms.dtype(column);
+    if (dtype === DType.String) {
+      return denseLabels(atoms.copy(column) as string[]);
+    }
+    if (dtype === DType.Uint || dtype === DType.U32) {
+      const values = atoms.copy(column) as BigUint64Array | Uint32Array;
+      // Remap the whole column so a generated label cannot collide with a
+      // smaller ID that would otherwise pass through unchanged.
+      if (values.some((value) => value > 0x7fff_ffff)) {
+        return denseLabels(values);
+      }
+      return Int32Array.from<number | bigint>(values, Number);
+    }
+    if (dtype === DType.Int) {
+      const labels = atoms.copy(column) as Int32Array;
+      const row = labels.findIndex((value) => value < 0);
+      if (row !== -1) {
+        throw new VoronoiLabelError(
+          `atom column "${column}" has negative label ${labels[row]} at row ${row}`,
+        );
+      }
+      return labels;
+    }
+    if (preferred !== undefined) {
+      throw new VoronoiLabelError(
+        `atom column "${column}" has dtype ${dtype}. Labels must be strings or non-negative integers`,
+      );
+    }
   }
   throw new Error(
     `Voronoi domain analysis needs one of ${LABEL_COLUMNS.join(", ")} on the atoms block`,

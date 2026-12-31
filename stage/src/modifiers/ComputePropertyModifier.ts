@@ -5,15 +5,38 @@ import { extractMessage } from "../io/load_error";
 import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
+import type { ProjectParams, ProjectParamsCarrier } from "../project/params";
 import { ExpressionSelector } from "../selection/expression";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
 
+// ExpressionSelector compiles JavaScript. Opening a project may run a formula
+// immediately, so admit only numeric operators, atom inputs, element literals
+// and Math members. Leave syntax checking to the existing compiler.
+function isProjectFormula(expression: string): boolean {
+  // JavaScript reads these adjacent signs as updates or shift assignments,
+  // even though each part separately matches an allowed arithmetic or comparison token.
+  if (/\+\+|--|<<=|>>=/.test(expression)) return false;
+
+  // Sticky matching ensures that an unknown token cannot be skipped.
+  const token =
+    /\s+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?:[xyz]|id|index|element|atom\.(?:[xyz]|atomId|element))\b|Math\.(\w+)|"[A-Za-z0-9*]+"|'[A-Za-z0-9*]+'|[!=]==?|[()+*%,?:!-]|\/(?![*/])|[<>]=?|&&|\|\|/y;
+  while (token.lastIndex < expression.length) {
+    const match = token.exec(expression);
+    if (!match || (match[1] && !Object.hasOwn(Math, match[1]))) return false;
+  }
+  return true;
+}
+
 /** Evaluate an expression per atom and write a float column. */
-export class ComputePropertyModifier extends BaseModifier {
+export class ComputePropertyModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Compute property";
 
   private _expression = "0";
+  private _blockedFormula = false;
   private _outputColumn = "Compute";
 
   constructor(id = "compute-property-default") {
@@ -32,12 +55,27 @@ export class ComputePropertyModifier extends BaseModifier {
   }
 
   setExpression(expr: string): void {
+    if (expr === this._expression) return;
     this._expression = expr;
+    this._blockedFormula = false;
   }
 
   setOutputColumn(name: string): void {
     const t = name.trim();
     if (t) this._outputColumn = t;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { expression: this._expression, outputColumn: this._outputColumn };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    if (typeof params.expression === "string") {
+      this._expression = params.expression;
+      this._blockedFormula = !isProjectFormula(params.expression);
+    }
+    if (typeof params.outputColumn === "string")
+      this.setOutputColumn(params.outputColumn);
   }
 
   getCacheKey(): string {
@@ -60,6 +98,14 @@ export class ComputePropertyModifier extends BaseModifier {
   }
 
   validate(input: Frame, _context: PipelineContext): ValidationResult {
+    if (this._blockedFormula) {
+      return {
+        valid: false,
+        errors: [
+          "Compute property: unsupported project expression. Use arithmetic, atom fields and Math functions.",
+        ],
+      };
+    }
     try {
       this.compile(input);
       return { valid: true };
@@ -69,6 +115,7 @@ export class ComputePropertyModifier extends BaseModifier {
   }
 
   apply(input: Frame, _context: PipelineContext): Frame {
+    if (this._blockedFormula) return input;
     const evaluate = this.compile(input);
     if (!input.has("atoms")) return input;
     const atoms = input.get("atoms");

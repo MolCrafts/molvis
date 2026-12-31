@@ -9,10 +9,14 @@ import { AtomColumnCarrier } from "../atom_columns";
 import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import type { ProjectParams, ProjectParamsCarrier } from "../project/params";
 import type { Trajectory } from "../system/trajectory";
 
 /** Restore a reference atom column in the current frame's atom order. */
-export class FreezePropertyModifier extends BaseModifier {
+export class FreezePropertyModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Freeze property";
 
   private _column = "";
@@ -55,6 +59,20 @@ export class FreezePropertyModifier extends BaseModifier {
 
   clearFreeze(): void {
     this._frozen = undefined;
+  }
+
+  toProjectParams(): ProjectParams {
+    const params: ProjectParams = { column: this._column };
+    if (this._referenceFrame !== 0) params.referenceFrame = this._referenceFrame;
+    return params;
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    if (typeof params.column === "string") this.setColumn(params.column);
+    const index = params.referenceFrame;
+    if (typeof index === "number" && Number.isSafeInteger(index) && index >= 0) {
+      this.setReferenceFrame(index);
+    }
   }
 
   getCacheKey(): string {

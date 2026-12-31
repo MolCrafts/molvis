@@ -252,6 +252,8 @@ describe("FreezePropertyModifier", () => {
     expect(await mod.apply(reference, context(reference))).toBe(reference);
     mod.setColumn(" x ");
     expect(x(await mod.apply(reference, context(reference)))).toEqual([1, 2]);
+    mod.fromProjectParams({ column: null });
+    expect(mod.toProjectParams()).toEqual({ column: "x" });
     reference.get("atoms").set("x", Float64Array.of(5, 6));
     for (const values of [[3, 4, 5], []]) {
       const other = frame(values);
@@ -280,6 +282,10 @@ describe("FreezePropertyModifier", () => {
     const key = mod.getCacheKey();
     mod.setReferenceFrame(1);
     expect(mod.referenceFrame).toBe(1);
+    const restored = new FreezePropertyModifier();
+    restored.fromProjectParams(mod.toProjectParams());
+    expect(restored.column).toBe("x");
+    expect(restored.referenceFrame).toBe(1);
     expect(mod.getCacheKey()).not.toBe(key);
     const ctx = context(current, trajectory, 0);
     expect(x(await mod.apply(current, ctx))).toEqual([10, 20]);

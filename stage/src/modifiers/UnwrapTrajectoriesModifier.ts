@@ -18,9 +18,13 @@ import {
 } from "../coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import type { ProjectParams, ProjectParamsCarrier } from "../project/params";
 import { logger } from "../utils/logger";
 
-export class UnwrapTrajectoriesModifier extends BaseModifier {
+export class UnwrapTrajectoriesModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Unwrap trajectories";
 
   private _moleculeAware = true;
@@ -48,6 +52,15 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
   /** Reset unwrap state (e.g. after disable). */
   resetState(): void {
     this._state = null;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { moleculeAware: this._moleculeAware };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    if (typeof params.moleculeAware === "boolean")
+      this.setMoleculeAware(params.moleculeAware);
   }
 
   getCacheKey(): string {

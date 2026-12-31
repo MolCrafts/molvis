@@ -24,6 +24,15 @@ function frameAt(x: number): Frame {
 describe("UnwrapTrajectoriesModifier", () => {
   const mockApp = {} as MolvisApp;
 
+  test("saves only the unwrap option and ignores a non-boolean value", () => {
+    const mod = new UnwrapTrajectoriesModifier();
+    mod.setMoleculeAware(false);
+    const frame = frameAt(1);
+    mod.apply(frame, createDefaultContext(frame, mockApp, 0));
+    mod.fromProjectParams({ moleculeAware: "true" });
+    expect(mod.toProjectParams()).toEqual({ moleculeAware: false });
+  });
+
   test("accumulates MIC jump across box boundary", () => {
     const mod = new UnwrapTrajectoriesModifier();
     // Frame 0: x=9

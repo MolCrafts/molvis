@@ -131,8 +131,13 @@ export class FrameInputs {
    */
   data(): Record<string, unknown> {
     const out: Record<string, unknown> = {};
-    for (const input of this.definition.inputs) {
-      if (!input.source) continue;
+    const { inputs } = this.definition;
+    // Validate the chosen label column before attempting the tessellation,
+    // even on frames that also lack a cell.
+    const labels = inputs.find((input) => input.source === "labels");
+    if (labels) out[labels.name] = this.read(labels);
+    for (const input of inputs) {
+      if (!input.source || input === labels) continue;
       const value = this.read(input);
       if (value === undefined) {
         if (input.optional) continue;

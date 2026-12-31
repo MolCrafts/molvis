@@ -308,7 +308,7 @@ describe("live column selection after undoing an attribute edit", () => {
     ["charge", -1, 0],
     ["label", "A", ""],
     ["score", undefined, 0],
-  ] as const)("restores the original lookup for atom.%s", async (key, original, edited) => {
+  ] as const)("restores the original lookup for atom.%s", (key, original, edited) => {
     const frame = new Frame();
     const atoms = new Block();
     atoms.set("x", Float64Array.of(1));
@@ -340,7 +340,7 @@ describe("live column selection after undoing an attribute edit", () => {
     checkOriginal();
     edit.do();
     expect(select(edited)).toEqual([0]);
-    await edit.undo().do();
+    edit.undo();
     checkOriginal();
   });
 });

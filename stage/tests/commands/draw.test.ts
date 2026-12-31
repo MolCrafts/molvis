@@ -8,6 +8,7 @@ import { DrawAtomCommand, DrawBondCommand } from "../../src/commands/draw";
 import { CommandManager } from "../../src/commands/manager";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
 import { SceneIndex } from "../../src/scene_index";
+import { SelectionManager } from "../../src/selection_manager";
 
 // Exercise Artist's actual SceneIndex mutations and mesh uploads without shaders.
 rstest.mock("../../src/artist/material_factory", () => ({
@@ -23,7 +24,12 @@ describe("Bonded atom edits when mesh upload fails", () => {
         const scene = new Scene(engine);
         const index = new SceneIndex();
         const app = {
-          world: { scene, sceneIndex: index, renderOnce() {} },
+          world: {
+            scene,
+            sceneIndex: index,
+            selectionManager: new SelectionManager(index),
+            renderOnce() {},
+          },
           styleManager: new StyleManager(scene),
           events: new EventEmitter<MolvisEventMap>(),
         } as unknown as MolvisApp;

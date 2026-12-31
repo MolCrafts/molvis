@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, rstest } from "@rstest/core";
 import { MolvisApp } from "../../src/app";
 import { Artist } from "../../src/artist";
 import { buildAtomBuffers } from "../../src/artist/atom_buffer";
+import { AtomLabels } from "../../src/artist/atom_labels";
 import { buildBondBuffers } from "../../src/artist/bond_buffer";
 import { readBackboneBlock } from "../../src/artist/ribbon/backbone_block";
 import { StyleManager } from "../../src/artist/style_manager";
@@ -94,6 +95,7 @@ function fixture(atoms: number[], bonds: number[], expression?: string) {
     commandManager: history,
     artist: Object.assign(Object.create(Artist.prototype), {
       app,
+      _atomLabels: new AtomLabels({ mode: "none" }),
       ensureShadersForVisibleGeometry: async () => {},
       applySceneIndexToMeshes: () => {},
     }),
@@ -128,7 +130,7 @@ function enableRebuilds({ app, frame }: ReturnType<typeof fixture>) {
   Object.assign(app.artist, {
     atomMesh: { uniqueId: 1, setEnabled() {} },
     bondMesh: { uniqueId: 2, setEnabled() {} },
-    labelRenderer: { clearLabels() {} },
+    labelRenderer: { setConfig() {}, clearLabels() {} },
   });
   return bondLayer;
 }

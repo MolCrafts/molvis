@@ -51,6 +51,37 @@ function expectCrystal(frame: Frame): void {
 }
 
 describe("XCrySDen XSF", () => {
+  it.each([
+    { kind: "lowercase keywords", text: CRYSTAL.toLowerCase() },
+    { kind: "mixed-case header", text: CRYSTAL.replace("CRYSTAL", "Crystal") },
+    { kind: "mixed-case vectors", text: CRYSTAL.replace("PRIMVEC", "PrimVec") },
+  ])("reads the periodic cell with $kind", ({ text }) => {
+    const source = loadTextTrajectory(text, "crystal.xsf");
+    try {
+      expectCrystal(source.trajectory.get(0)!);
+    } finally {
+      source.dispose();
+    }
+  });
+
+  it("opens lowercase molecule keywords without a cell", () => {
+    const source = loadTextTrajectory(WATER.toLowerCase(), "water.xsf");
+    try {
+      const frame = source.trajectory.get(0)!;
+      const atoms = frame.get("atoms");
+      const numbers = atoms.copy("atomic_number") as BigUint64Array;
+      expect([...numbers]).toEqual([8n, 1n, 1n]);
+      expect(frame.box).toBeUndefined();
+    } finally {
+      source.dispose();
+    }
+  });
+
+  it("still requires primitive vectors for a mixed-case crystal header", () => {
+    const text = WATER.replace("MOLECULE", "Crystal");
+    expect(() => loadTextTrajectory(text, "bad.xsf").dispose()).toThrow(/XSF/);
+  });
+
   it("keeps species, Cartesian coordinates and a tilted cell across export", () => {
     const source = loadTextTrajectory(CRYSTAL, "crystal.xsf");
     try {

@@ -55,6 +55,33 @@ export async function hydrateProject(
     .filter((entry) => entry.type === "DataSource")
     .map((entry) => ({ entry, ds: materializeDataSource(entry) }));
 
+  // A running viewer can compose inside addDataSource. Seek the first
+  // longest trajectory (SceneSession's timeline) before System adopts it:
+  // a structure matching the saved frame may not match frame 0.
+  const { frameIndex } = project;
+  if (frameIndex !== undefined) {
+    let timeline: Trajectory | undefined;
+    for (const { ds } of preparedSources) {
+      if (!timeline || ds.frameCount > timeline.indexedLength) {
+        timeline = ds.trajectory;
+      }
+    }
+    const length = timeline?.indexedLength ?? 1;
+    if (
+      !Number.isInteger(frameIndex) ||
+      frameIndex < 0 ||
+      frameIndex >= length
+    ) {
+      logger.warn(
+        "[molvis.project] ignored frameIndex",
+        frameIndex,
+        `— expected an integer from 0 to ${length - 1}, loading frame 0`,
+      );
+    } else {
+      timeline?.seek(frameIndex);
+    }
+  }
+
   bootstrapEmptyPipeline(app.system, app.modifierPipeline);
   const { wrapEnabled = false } = project;
   if (typeof wrapEnabled !== "boolean") {
@@ -100,25 +127,6 @@ export async function hydrateProject(
         await app.addDataSource(ds);
       }
       idMap.set(entry.id, ds.id);
-    }
-  }
-
-  // A later source can supply the timeline. New trajectories start at 0.
-  const { frameIndex } = project;
-  if (frameIndex !== undefined) {
-    const length = app.system.trajectory.indexedLength;
-    if (
-      !Number.isInteger(frameIndex) ||
-      frameIndex < 0 ||
-      frameIndex >= length
-    ) {
-      logger.warn(
-        "[molvis.project] ignored frameIndex",
-        frameIndex,
-        `— expected an integer from 0 to ${length - 1}, loading frame 0`,
-      );
-    } else {
-      await app.system.seekFrame(frameIndex);
     }
   }
 

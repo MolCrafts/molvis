@@ -13,11 +13,15 @@ export function arrowEndpoint(field: "from" | "to", value: Vec3): Vec3 {
   return [value[0], value[1], value[2]];
 }
 
-/** Babylon's FromHexString needs a leading # and six digits. */
+/** Normalize both overlays to Babylon's six-digit RGB format. */
 export function arrowColor(color: string): string {
   if (typeof color === "string") {
     if (/^#[0-9a-f]{3}$/i.test(color)) {
       return color.replace(/[0-9a-f]/gi, "$&$&");
+    }
+    // Both arrows historically use only the RGB channels of Color4 output.
+    if (/^#[0-9a-f]{8}$/i.test(color)) {
+      return color.slice(0, 7);
     }
     // Keep accepting six-digit RGB values without the optional prefix.
     if (/^#?[0-9a-f]{6}$/i.test(color)) {
@@ -25,7 +29,7 @@ export function arrowColor(color: string): string {
     }
   }
   throw new Error(
-    `color must be #RGB or #RRGGBB, got ${JSON.stringify(color)}`,
+    `color must be #RGB, #RRGGBB or #RRGGBBAA, got ${JSON.stringify(color)}`,
   );
 }
 

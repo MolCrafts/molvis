@@ -53,7 +53,7 @@ export interface Arrow3DProps {
   from: Vec3;
   /** World-space end position as three finite numbers. */
   to: Vec3;
-  /** Hex color (#RGB or #RRGGBB). Default: "#ff4444". */
+  /** Hex color (#RGB, #RRGGBB or #RRGGBBAA, alpha ignored). Default: "#ff4444". */
   color?: string;
   /** Opacity 0–1. Default: 1. */
   opacity?: number;
@@ -74,7 +74,7 @@ export interface Arrow2DProps {
   from: Vec3;
   /** World-space end position as three finite numbers. */
   to: Vec3;
-  /** Hex color (#RGB or #RRGGBB). Default: "#44aaff". */
+  /** Hex color (#RGB, #RRGGBB or #RRGGBBAA, alpha ignored). Default: "#44aaff". */
   color?: string;
   /** Positive line width in world units. Default: 0.03. */
   strokeWidth?: number;

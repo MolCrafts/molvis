@@ -387,6 +387,8 @@ Pass `type: "arrow2d"` or `type: "arrow3d"` to `add_overlay` with `from` and
 `to` in world coordinates. Each endpoint must contain three finite numbers.
 Coincident endpoints draw nothing. For either arrow, `color` accepts
 case-insensitive `#RGB` or `#RRGGBB`, so `#f44` and `#FF4444` are equivalent.
+Both arrows also accept `#RRGGBBAA` from Babylon’s `Color4.toHexString()`.
+They use the RGB channels and ignore the alpha byte.
 
 - For `arrow2d`, use a positive `strokeWidth` and a non-negative `headSize`
   multiplier.

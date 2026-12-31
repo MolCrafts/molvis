@@ -9,27 +9,44 @@ type EvaluatorFactory = (this: object) => ExpressionEvaluator;
 
 // Only standard expression helpers may resolve outside the frame. Host
 // globals such as window.name must never substitute for missing columns.
-const expressionGlobals = {
-  Math,
-  Number,
-  BigInt,
-  String,
-  Boolean,
-  Array,
-  Object,
-  Set,
-  Map,
-  RegExp,
-  Date,
-  JSON,
-  Infinity,
-  NaN,
-  undefined,
-  isFinite,
-  isNaN,
-  parseFloat,
-  parseInt,
-};
+// Store names so optional constructors such as Float16Array are only
+// resolved if an expression uses them.
+const expressionGlobals = new Set<PropertyKey>([
+  "Math",
+  "Number",
+  "BigInt",
+  "String",
+  "Boolean",
+  "Array",
+  "ArrayBuffer",
+  "SharedArrayBuffer",
+  "DataView",
+  "Int8Array",
+  "Int16Array",
+  "Int32Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Uint16Array",
+  "Uint32Array",
+  "BigInt64Array",
+  "BigUint64Array",
+  "Float16Array",
+  "Float32Array",
+  "Float64Array",
+  "Object",
+  "Set",
+  "Map",
+  "RegExp",
+  "Date",
+  "JSON",
+  "Infinity",
+  "NaN",
+  "undefined",
+  "isFinite",
+  "isNaN",
+  "parseFloat",
+  "parseInt",
+]);
 
 // Cache code only. A frame's columns and their values belong to a single pass.
 let cached:
@@ -171,7 +188,7 @@ export class ExpressionSelector {
       has(target, key) {
         // Claim unknown names so the column lookup reports them instead of
         // continuing into the global scope of the browser or Node.
-        return key in target || !Object.hasOwn(expressionGlobals, key);
+        return key in target || !expressionGlobals.has(key);
       },
     });
     const evaluator = ExpressionSelector.createEvaluator(expression, scope);

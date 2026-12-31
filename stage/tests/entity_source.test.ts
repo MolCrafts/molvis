@@ -27,6 +27,49 @@ function diatomicFrame(bondType?: number, bondNumber?: number): Frame {
   return frame;
 }
 
+describe("geometry attributes", () => {
+  for (const key of ["position", "start", "end"] as const) {
+    const original =
+      key === "start" ? { x: 1, y: 2, z: 3 } : { x: 0, y: 0, z: 0 };
+
+    it(`updates the live ${key} when there is no matching frame column`, () => {
+      const frame = diatomicFrame();
+      try {
+        const source = key === "position" ? new AtomSource() : new BondSource();
+        source.setFrame(frame);
+        source.setAttribute(0, "charge", 0);
+        const before = source.getAttribute(0, key);
+        const target = { x: 4, y: 5, z: 6 };
+        source.setAttribute(0, key, target);
+        expect(source.getMeta(0)).toMatchObject({ [key]: target });
+        expect(source.getAttribute(0, key)).toEqual(target);
+        expect(before).toEqual(original);
+        source.setAttribute(0, key, before);
+        expect(source.getMeta(0)).toMatchObject({ [key]: original });
+      } finally {
+        frame.free();
+      }
+    });
+
+    it(`keeps a frame label named ${key} separate from geometry`, () => {
+      const frame = diatomicFrame();
+      try {
+        const source = key === "position" ? new AtomSource() : new BondSource();
+        if (key === "position") frame.get("atoms").set(key, ["A", "B"]);
+        else frame.get("bonds").set(key, ["A"]);
+        source.setFrame(frame);
+        source.setAttribute(0, "charge", 0);
+        expect(source.getAttribute(0, key)).toBe("A");
+        source.setAttribute(0, key, "C");
+        expect(source.getAttribute(0, key)).toBe("C");
+        expect(source.getMeta(0)).toMatchObject({ [key]: original });
+      } finally {
+        frame.free();
+      }
+    });
+  }
+});
+
 describe("BondSource.getMeta", () => {
   // ── Basics ──────────────────────────────────────────────────────────────
   it("does not throw when bonds have only atomi/atomj and defaults to a single bond", () => {

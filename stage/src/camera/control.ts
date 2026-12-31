@@ -22,6 +22,21 @@ function vec3Tuple(v: Vector3): [number, number, number] {
   return [v.x, v.y, v.z];
 }
 
+export class CameraPoseError extends RangeError {}
+
+function poseVector(field: string, values: number[]): Vector3 {
+  if (
+    !Array.isArray(values) ||
+    values.length !== 3 ||
+    ![...values].every(Number.isFinite)
+  ) {
+    throw new CameraPoseError(
+      `${field} must contain exactly three finite numbers`,
+    );
+  }
+  return Vector3.FromArray(values);
+}
+
 export function readCameraPose(camera: ArcRotateCamera): CameraPosePayload {
   const target = camera.getTarget();
   return {
@@ -43,21 +58,22 @@ export function setCameraPose(
     target?: number[];
   },
 ): CameraPosePayload {
+  if (
+    params.radius !== undefined &&
+    (!Number.isFinite(params.radius) || params.radius <= 0)
+  ) {
+    throw new CameraPoseError("radius must be finite and positive");
+  }
+
   // Target first so subsequent α/β/r are relative to the new look-at center.
-  if (Array.isArray(params.target) && params.target.length >= 3) {
-    camera.setTarget(
-      new Vector3(
-        Number(params.target[0]),
-        Number(params.target[1]),
-        Number(params.target[2]),
-      ),
-    );
+  if (params.target !== undefined) {
+    camera.setTarget(poseVector("target", params.target));
   }
 
   const hasSpherical =
     (typeof params.alpha === "number" && Number.isFinite(params.alpha)) ||
     (typeof params.beta === "number" && Number.isFinite(params.beta)) ||
-    (typeof params.radius === "number" && Number.isFinite(params.radius));
+    params.radius !== undefined;
 
   if (typeof params.alpha === "number" && Number.isFinite(params.alpha)) {
     camera.alpha = params.alpha;
@@ -65,7 +81,7 @@ export function setCameraPose(
   if (typeof params.beta === "number" && Number.isFinite(params.beta)) {
     camera.beta = params.beta;
   }
-  if (typeof params.radius === "number" && Number.isFinite(params.radius)) {
+  if (params.radius !== undefined) {
     camera.radius = Math.max(0.01, params.radius);
   }
 
@@ -81,7 +97,7 @@ export function setCameraPose(
   // ArcRotateCamera derives position from α/β/r inside getViewMatrix.
   if (hasSpherical) {
     camera.getViewMatrix();
-  } else if (Array.isArray(params.target) && params.target.length >= 3) {
+  } else if (params.target !== undefined) {
     // Target-only update: keep world position, re-derive spherical coords.
     camera.rebuildAnglesAndRadius();
   }
@@ -97,33 +113,37 @@ export function lookAtCamera(
     up?: number[];
   },
 ): CameraPosePayload {
-  if (!Array.isArray(params.position) || params.position.length < 3) {
-    throw new Error("position must be a length-3 array");
-  }
-  if (!Array.isArray(params.target) || params.target.length < 3) {
-    throw new Error("target must be a length-3 array");
-  }
-  if (Array.isArray(params.up) && params.up.length >= 3) {
-    camera.upVector = new Vector3(
-      Number(params.up[0]),
-      Number(params.up[1]),
-      Number(params.up[2]),
+  const position = poseVector("position", params.position);
+  const target = poseVector("target", params.target);
+  const direction = target.subtract(position);
+  const distance = direction.length();
+  if (distance === 0 || !Number.isFinite(distance)) {
+    throw new CameraPoseError(
+      "position and target must be a finite, nonzero distance apart",
     );
   }
-  camera.setTarget(
-    new Vector3(
-      Number(params.target[0]),
-      Number(params.target[1]),
-      Number(params.target[2]),
-    ),
-  );
-  camera.setPosition(
-    new Vector3(
-      Number(params.position[0]),
-      Number(params.position[1]),
-      Number(params.position[2]),
-    ),
-  );
+
+  // Check the effective up before changing Babylon's up-axis rotation matrices.
+  const up =
+    params.up === undefined ? camera.upVector : poseVector("up", params.up);
+  const scale = Math.max(Math.abs(up.x), Math.abs(up.y), Math.abs(up.z));
+  if (scale === 0) {
+    throw new CameraPoseError("up must be nonzero");
+  }
+  // Rescale before normalization so even tiny or huge up vectors retain their direction.
+  const unitUp = new Vector3(
+    up.x / scale,
+    up.y / scale,
+    up.z / scale,
+  ).normalize();
+  const axis = Vector3.Cross(direction.normalizeFromLength(distance), unitUp);
+  if (axis.length() <= Number.EPSILON) {
+    throw new CameraPoseError("up must not be parallel to the view direction");
+  }
+
+  if (params.up !== undefined) camera.upVector = unitUp;
+  camera.setTarget(target);
+  camera.setPosition(position);
   camera.rebuildAnglesAndRadius();
   return readCameraPose(camera);
 }

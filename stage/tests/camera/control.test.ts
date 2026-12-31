@@ -1,0 +1,132 @@
+import { ArcRotateCamera, NullEngine, Scene, Vector3 } from "@babylonjs/core";
+import { afterEach, beforeEach, describe, expect, it } from "@rstest/core";
+import type { MolvisApp } from "../../src/app";
+import {
+  lookAtCamera,
+  readCameraPose,
+  setCameraPose,
+} from "../../src/camera/control";
+import { RPCRouter } from "../../src/transport/rpc/router";
+
+const position = [5, 8, 11];
+const target = [2, 2, 2];
+const up = [0, 1, 0];
+
+describe("camera pose control", () => {
+  let engine: NullEngine;
+  let camera: ArcRotateCamera;
+
+  beforeEach(() => {
+    engine = new NullEngine();
+    camera = new ArcRotateCamera(
+      "cam",
+      0.4,
+      1,
+      20,
+      Vector3.Zero(),
+      new Scene(engine),
+    );
+    camera.upVector = new Vector3(0, 0, 1);
+    camera.getViewMatrix(true);
+  });
+
+  afterEach(() => engine.dispose());
+
+  it.each([
+    { field: "position", change: { position: target } },
+    { field: "position", change: { position: [1, 2, Infinity] } },
+    { field: "target", change: { target: [1, NaN, 3] } },
+    { field: "up", change: { up: [-Infinity, 1, 1] } },
+    { field: "position", change: { position: [1, 2, 3, 4] } },
+    { field: "target", change: { target: [1, 2] } },
+    { field: "up", change: { up: [1, 2] } },
+    { field: "up", change: { up: [0, 0, 0] } },
+    { field: "up", change: { up: [1, 2, 3] } },
+    { field: "up", change: { up: [-2, -4, -6] } },
+    { field: "up", change: { position: [2, 2, 8], up: undefined } },
+  ])("rejects invalid look-at $field in $change without moving the camera", ({
+    field,
+    change,
+  }) => {
+    const before = readCameraPose(camera);
+    expect(() =>
+      lookAtCamera(camera, { position, target, up, ...change }),
+    ).toThrow(field);
+    expect(readCameraPose(camera)).toEqual(before);
+  });
+
+  it.each([
+    { field: "target", change: { target: [0, Infinity, 1] } },
+    { field: "target", change: { target: [0, 1, 2, 3] } },
+    { field: "radius", change: { radius: 0 } },
+    { field: "radius", change: { radius: -1 } },
+    { field: "radius", change: { radius: NaN } },
+  ])("rejects invalid $field in $change before applying any pose fields", ({
+    field,
+    change,
+  }) => {
+    const before = readCameraPose(camera);
+    expect(() =>
+      setCameraPose(camera, { target, alpha: 2, ...change }),
+    ).toThrow(field);
+    expect(readCameraPose(camera)).toEqual(before);
+  });
+
+  it.each([
+    Number.MIN_VALUE,
+    Number.MAX_VALUE,
+  ])("accepts a nonzero up vector scaled by %d", (scale) => {
+    const pose = lookAtCamera(camera, { position, target, up: [0, scale, 0] });
+    expect(pose.up).toEqual(up);
+    expect(Object.values(pose).flat().every(Number.isFinite)).toBe(true);
+  });
+
+  it("returns a finite pose and keeps the previous up when omitted", () => {
+    const pose = lookAtCamera(camera, { position, target, up: [0, 2, 0] });
+    expect(Object.values(pose).flat().every(Number.isFinite)).toBe(true);
+    expect(pose.position).toEqual(position);
+    expect(pose.target).toEqual(target);
+    expect(pose.up).toEqual(up);
+    const next = lookAtCamera(camera, { position: target, target: position });
+    expect(next.up).toEqual(up);
+    camera.getViewMatrix(true);
+    expect(
+      camera.position.equalsWithEpsilon(Vector3.FromArray(target), 1e-6),
+    ).toBe(true);
+  });
+
+  it("reports invalid RPC parameters without rendering or dropping bad fields", async () => {
+    let renders = 0;
+    const router = new RPCRouter({
+      world: { camera, renderOnce: () => renders++ },
+    } as unknown as MolvisApp);
+    const request = (method: string, params: Record<string, unknown>) =>
+      router.execute({ jsonrpc: "2.0", id: 1, method, params });
+    const before = readCameraPose(camera);
+    for (const badUp of [
+      [1, 2],
+      [1, 2, 3, 4],
+      [0, null, 1],
+      [1, 2, 3],
+    ]) {
+      const result = await request("camera.look_at", {
+        position,
+        target,
+        up: badUp,
+      });
+      expect(result.content.error?.code).toBe(-32602);
+      expect(result.content.error?.message).toMatch(/up/);
+      expect(readCameraPose(camera)).toEqual(before);
+    }
+    const bad = await request("camera.set_pose", {
+      target: [1, null, 3],
+      radius: 8,
+    });
+    expect(bad.content.error?.message).toMatch(/target/);
+    expect(readCameraPose(camera)).toEqual(before);
+    expect(renders).toBe(0);
+    const ok = await request("camera.look_at", { position, target, up });
+    expect(ok.content.result).toEqual({ pose: readCameraPose(camera) });
+    expect(renders).toBe(1);
+  });
+});

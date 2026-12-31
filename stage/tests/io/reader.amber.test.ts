@@ -226,4 +226,58 @@ describe("AMBER record boundaries", () => {
       /AMBER.*inpcrd/i,
     );
   });
+
+  // Put the pointer last so cutting it leaves all bonded terms intact.
+  const start = topology.indexOf("%FLAG RESIDUE_POINTER");
+  const end = topology.indexOf("%FLAG AMBER_ATOM_TYPE");
+  const withoutPointer = topology.slice(0, start) + topology.slice(end);
+  const pointer = topology.slice(start, end);
+
+  it("opens a single residue with its pointer in the final section", () => {
+    const top = loadTextTrajectory(withoutPointer + pointer, "water.prmtop");
+    try {
+      expect(top.trajectory.get(0)!.get("bonds").nRows).toBe(2);
+    } finally {
+      top.dispose();
+    }
+  });
+
+  it.each([
+    { cut: "before", tail: "" },
+    { cut: "inside", tail: pointer.slice(0, pointer.lastIndexOf("       1")) },
+  ])("rejects a cut $cut the sole residue pointer", ({ tail }) => {
+    expect(() =>
+      loadTextTrajectory(withoutPointer + tail, "water.parm7").dispose(),
+    ).toThrow(/AMBER.*prmtop/i);
+  });
+
+  const pair =
+    "salt\n     2\n" +
+    "   1.0000000   2.0000000   3.0000000   4.0000000   5.0000000   6.0000000\n";
+  const timedPair = pair.replace("     2\n", "     2  1.0000000E+00\n");
+  const lengths = `${cell.slice(0, 36)}\n`;
+  const velocities = velocity.trimEnd() + velocity;
+
+  // Three lengths form a complete box but cannot be two velocity triples.
+  it.each([
+    { variant: "time only", data: timedPair + lengths },
+    { variant: "time and velocities", data: timedPair + velocities + lengths },
+    { variant: "velocities only", data: pair + velocities + lengths },
+    { variant: "neither", data: pair + lengths },
+  ])("keeps a three-length box for two atoms ($variant)", ({ data }) => {
+    const coords = loadTextTrajectory(data, "salt.rst7");
+    try {
+      const frame = coords.trajectory.get(0)!;
+      expect(lammpsCellFromBox(frame.box!).lengths).toEqual([10, 11, 12]);
+    } finally {
+      coords.dispose();
+    }
+  });
+
+  it.each([1, 2, 4, 5])("rejects %i trailing fields for two atoms", (n) => {
+    const text = timedPair + cell.slice(0, n * 12);
+    expect(() => loadTextTrajectory(text, "salt.inpcrd").dispose()).toThrow(
+      /AMBER.*inpcrd/i,
+    );
+  });
 });

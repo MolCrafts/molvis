@@ -162,3 +162,43 @@ it("uses the page status bus when Open structure fails before app startup", asyn
     unsubscribe();
   }
 });
+
+for (const [description, reason] of [
+  [
+    "a validation message array",
+    Object.assign(new Error(), {
+      message: ["Missing atom index", "Invalid bond length"],
+    }),
+  ],
+  [
+    "an unreadable message",
+    {
+      get message(): string {
+        throw new Error("Details unavailable");
+      },
+    },
+  ],
+  ["an empty message", "   "],
+  ["a plain message", "Invalid bond length"],
+] as const) {
+  it(`reports a plugin rejection with ${description} once without rejecting the click`, async () => {
+    const { app, click, reports } = palette();
+    const { api, disposeAll } = createPluginAPI(app, "validation");
+    const label = "Validate bonds";
+    try {
+      api.commands.register("check", () => Promise.reject(reason), {
+        toolbar: { label },
+      });
+      await click(label);
+      expect(reports).toHaveLength(1);
+      expect(reports[0].type).toBe("error");
+      expect(reports[0].text).toContain(label);
+      expect(reports[0].detail).toMatch(/\S/);
+      if (typeof reason === "string" && reason.trim()) {
+        expect(reports[0].detail).toContain(reason);
+      }
+    } finally {
+      disposeAll();
+    }
+  });
+}

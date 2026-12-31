@@ -34,6 +34,11 @@ keep arriving:
 scene.append_frame(system.frame, follow=False)
 ```
 
+For direct JSON-RPC calls, `scene.append_frame` takes a `params` object
+with the encoded `frame` and an optional boolean `follow` (default `true`).
+A value such as `"false"` or `null` returns `-32602` (Invalid params)
+without appending the frame or moving the playhead.
+
 ## The producer writes a trajectory file
 
 A run that writes a LAMMPS dump (`.lammpstrj`, `.dump`) is followed from the

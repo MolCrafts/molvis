@@ -723,6 +723,19 @@ const payload = writeFrame(frame, { filename: "out.pdb" });
 const xyz = writeFrame(frame, { format: "xyz" }).content;
 ```
 
+### AMBER topology and restart
+
+`loadTextTrajectory` reads an AMBER topology (`.prmtop`, `.parm7`) or ASCII
+restart (`.inpcrd`, `.rst7`) as one frame. Both formats are read-only. The
+topology supplies atoms and connectivity without coordinates. To display the
+system, add a restart with the same atom count and order. It supplies the
+coordinates and the box when present. Binary NetCDF restarts are unsupported.
+
+```typescript
+await loadFileContent(app, topologyText, "water.prmtop");
+await loadFileContent(app, restartText, "water.rst7", "inpcrd", "augment");
+```
+
 ### XCrySDen XSF
 
 `loadTextTrajectory(text, "sample.xsf")` reads one structure. Each atom

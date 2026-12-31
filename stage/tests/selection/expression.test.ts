@@ -101,3 +101,95 @@ describe("ExpressionSelector.selectFromFrame", () => {
     ).toEqual([0, 1]);
   });
 });
+
+describe("expression name collisions", () => {
+  test.each([
+    'atom.element === "C"',
+    "atom.atomId === 0",
+  ])("preserves the legacy selection for %s", (expression) => {
+    const frame = new Frame();
+    try {
+      const atoms = frame.createBlock("atoms");
+      atoms.set("x", Float64Array.of(-1, 1));
+      atoms.set("y", Float64Array.of(0, 0));
+      atoms.set("z", Float64Array.of(0, 0));
+      atoms.set("atomic_number", BigUint64Array.of(6n, 8n));
+      atoms.set("element", ["O", "C"]);
+      atoms.set("atomId", Int32Array.of(1, 0));
+
+      expect(
+        ExpressionSelector.selectFromFrame(
+          frame,
+          'element === "C" && id === 0',
+        ),
+      ).toEqual([0]);
+      expect(ExpressionSelector.selectFromFrame(frame, expression)).toEqual([
+        0,
+      ]);
+    } finally {
+      frame.free();
+    }
+  });
+
+  const inherited = ["constructor", "toString", "__proto__"];
+
+  test("reads actual columns that share names with inherited properties", () => {
+    const frame = new Frame();
+    try {
+      const atoms = frame.createBlock("atoms");
+      for (const key of inherited) {
+        atoms.set(key, Int32Array.of(1, 2));
+        const expression = `${key} === 2 && atom["${key}"] === 2`;
+        expect(ExpressionSelector.selectFromFrame(frame, expression)).toEqual([
+          1,
+        ]);
+      }
+    } finally {
+      frame.free();
+    }
+  });
+
+  test.each(inherited)("rejects missing atom column %s", (key) => {
+    const frame = new Frame();
+    try {
+      const atoms = frame.createBlock("atoms");
+      atoms.set("charge", Float64Array.of(-1, 1));
+      for (const expression of [`atom["${key}"] === 2`, `${key} === 2`]) {
+        expect(() =>
+          ExpressionSelector.selectFromFrame(frame, expression),
+        ).toThrow(new RegExp(`${key}.*charge`));
+      }
+    } finally {
+      frame.free();
+    }
+  });
+
+  test("a host global cannot stand in for a missing atom name column", () => {
+    const frame = new Frame();
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "name");
+    try {
+      // Browsers provide a global name even on frames without atom names.
+      Object.defineProperty(globalThis, "name", {
+        configurable: true,
+        value: "CA",
+      });
+      const expression = 'name === "CA" && Math.abs(charge) === 1';
+      const atoms = frame.createBlock("atoms");
+      atoms.set("charge", Float64Array.of(-1, 1));
+      atoms.set("name", ["N", "CA"]);
+      expect(ExpressionSelector.selectFromFrame(frame, expression)).toEqual([
+        1,
+      ]);
+      const unnamed = new Block();
+      unnamed.set("charge", Float64Array.of(-1, 1));
+      frame.set("atoms", unnamed);
+      expect(() =>
+        ExpressionSelector.selectFromFrame(frame, expression),
+      ).toThrow(/name.*charge/);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "name", previous);
+      else Reflect.deleteProperty(globalThis, "name");
+      frame.free();
+    }
+  });
+});

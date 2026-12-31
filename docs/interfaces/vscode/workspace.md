@@ -17,8 +17,13 @@ replace the current Sketch drawing, use **Open Stage**, **Open Sketch**, or
 
 ## Files
 
-The Activity Bar **Files** view scans the workspace for molecular formats and
-keeps a Recent section. Click a coordinate/trajectory file to open Stage; click
+The Activity Bar **Files** view lists molecular files as you expand workspace
+folders and keeps a Recent section. Each folder shows its subfolders followed
+by up to 2,000 molecular files in name order. If more files match, the last
+row tells you how many are hidden. A `.mrec` store counts as one file. The
+view refreshes when you create or delete a store.
+
+Click a coordinate/trajectory file to open Stage; click
 a `.mol` / `.sdf` file to open Sketch. The view title bar has **Open
 Structure…** (picker, routed by format) and **Refresh**. Right-click a row for
 Quick look.

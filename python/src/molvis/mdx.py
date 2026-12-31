@@ -73,14 +73,77 @@ GALLERY_ATTRIBUTES = {
     "rotation-speed",
 }
 
-# Non-negative CSS dimensions, percentages and unitless zero.
-_CSS_LENGTH = re.compile(
-    r"\+?(?:0+(?:\.0+)?|\.0+|"
-    r"(?:\d*\.)?\d+(?:e[+-]?\d+)?"
-    r"(?:%|px|cm|mm|q|in|pc|pt|r?(?:em|ex|cap|ch|ic|lh)|"
-    r"(?:[sld]?v|cq)(?:w|h|i|b|min|max)))",
-    re.IGNORECASE | re.ASCII,
+_CSS_NUMBER = re.compile(
+    r"(?P<number>[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)"
+    r"(?P<unit>%|px|cm|mm|q|in|pc|pt|r?(?:em|ex|cap|ch|ic|lh)|"
+    r"(?:[sld]?v|cq)(?:w|h|i|b|min|max))?",
+    re.ASCII,
 )
+_CSS_TOKEN = re.compile(
+    _CSS_NUMBER.pattern + r"|(?:calc|min|max|clamp)?\(|(?P<add>(?<=\s)[+-](?=\s))|\S",
+    re.ASCII,
+)
+
+
+def _valid_css_length(value: str) -> bool:
+    value = value.strip().lower()
+    if literal := _CSS_NUMBER.fullmatch(value):
+        # Check the mantissa directly so a tiny nonzero value cannot underflow.
+        if not re.search("[1-9]", literal["number"].partition("e")[0]):
+            return True
+        return bool(literal["unit"]) and not value.startswith("-")
+
+    if not value.startswith(("calc(", "min(", "max(", "clamp(")):
+        return False
+
+    # Track lengths (including percentages) versus scalars without evaluating
+    # viewport-dependent expressions. CSS requires whitespace around binary +/-.
+    tokens = list(_CSS_TOKEN.finditer(value))
+    tokens.reverse()
+
+    def operand() -> bool:
+        token = tokens.pop()
+        if token["number"]:
+            return bool(token["unit"])
+        if not token[0].endswith("("):
+            raise ValueError
+        is_length = expression()
+        count = 1
+        while tokens[-1][0] == ",":
+            tokens.pop()
+            if expression() != is_length:
+                raise ValueError
+            count += 1
+        if tokens.pop()[0] != ")":
+            raise ValueError
+        if token[0] in ("(", "calc(") and count != 1:
+            raise ValueError
+        if token[0] == "clamp(" and count != 3:
+            raise ValueError
+        return is_length
+
+    def product() -> bool:
+        is_length = operand()
+        while tokens[-1][0] in ("*", "/"):
+            operator = tokens.pop()[0]
+            if operand():
+                if is_length or operator == "/":
+                    raise ValueError
+                is_length = True
+        return is_length
+
+    def expression() -> bool:
+        is_length = product()
+        while tokens[-1]["add"]:
+            tokens.pop()
+            if product() != is_length:
+                raise ValueError
+        return is_length
+
+    try:
+        return operand() and not tokens
+    except (IndexError, ValueError, RecursionError):
+        return False
 
 
 def _tokens(value: str) -> set[str]:
@@ -124,7 +187,7 @@ def _validate(source: str, attrs: Mapping[str, str]) -> None:
     _validate_common("molvis", source, attrs, ATTRIBUTES)
 
     for name in ("width", "height"):
-        if name in attrs and not _CSS_LENGTH.fullmatch(attrs[name].strip()):
+        if name in attrs and not _valid_css_length(attrs[name]):
             raise _FenceError(
                 f"Invalid molvis {name} {attrs[name]!r}, expected a CSS length or percentage"
             )

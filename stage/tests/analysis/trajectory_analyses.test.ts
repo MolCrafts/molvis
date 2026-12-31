@@ -198,6 +198,65 @@ describe("TestComputeRdfTrajectory", () => {
     expect(run.average.rMax).toBe(estimateRMax(frames[1]));
   });
 
+  for (const lost of [0, 1, 2]) {
+    it(`excludes frame ${lost} from the RDF cutoff if its reread fails`, async () => {
+      const frames = [0, 1, 2].map((index) =>
+        makePeriodicFrame(positions, index === lost ? 10 : 20),
+      );
+      // A lazy source can evict the decoded frame before the histogram pass.
+      let reads = 0;
+      const run = requireResult(
+        await computeRdfTrajectory({
+          length: frames.length,
+          async frame(index) {
+            if (index === lost && ++reads > 1) throw new Error("read failed");
+            return frames[index];
+          },
+        }),
+        "RDF",
+      );
+
+      // A source read only once can contribute its original frame.
+      const kept = [0, 1, 2].filter((i) => i !== lost || reads === 1);
+      expect(run.failures.map(({ frameIndex }) => frameIndex)).toEqual(
+        reads > 1 ? [lost] : [],
+      );
+      expect(run.perFrame.map(({ frameIndex }) => frameIndex)).toEqual(kept);
+      const rMax = Math.min(...kept.map((i) => estimateRMax(frames[i])));
+      expect(run.average.rMax).toBe(rMax);
+      for (const { frameIndex, result } of run.perFrame) {
+        expect(result).toEqual(computeRdf(frames[frameIndex], { rMax }));
+      }
+    });
+  }
+
+  for (const rMin of [4, 4.5, 5]) {
+    it(`honours missingTrackedAtoms at rMin ${rMin} with a 4.5 Å estimate`, async () => {
+      const source = new FrameListSource([
+        makePeriodicFrame(positions, 20, [1, 2, 3]),
+        makePeriodicFrame(positions, 10, [1, 2, 4]),
+        makePeriodicFrame(positions, 22, [1, 2, 3]),
+      ]);
+      const params = {
+        groupASelection: { kind: "indices", indices: [0, 2] },
+        rMin,
+      } as const;
+      const skipped = requireResult(
+        await computeRdfTrajectory(source, params),
+        "RDF",
+      );
+      expect(skipped.failures.map(({ frameIndex }) => frameIndex)).toEqual([1]);
+      expect(skipped.perFrame.map(({ frameIndex }) => frameIndex)).toEqual([
+        0, 2,
+      ]);
+
+      const error = await rejection(
+        computeRdfTrajectory(source, params, { missingTrackedAtoms: "throw" }),
+      );
+      expect(error.message).toMatch(/tracked atom.*frame 1/i);
+    });
+  }
+
   it("asks for rMax when the range offers no usable estimate", async () => {
     const source = new FrameListSource([
       makeFrame([

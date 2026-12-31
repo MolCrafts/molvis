@@ -164,6 +164,26 @@ describe("Export trajectory", () => {
     });
   }
 
+  it("waits for Stage completion even if an earlier draw fires many refreshes before it", async () => {
+    const v = viewer();
+    const seek = v.app.seekFrame;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    v.app.seekFrame = async (index, options) => {
+      await seek(index);
+      if (options?.waitForRender && index === range.first) await pending;
+    };
+    const result = recordTrajectoryVideo(v.app, range, v.download);
+    await rstest.advanceTimersByTimeAsync(500);
+    expect(v.recorder.start).not.toHaveBeenCalled();
+    finish();
+    await rstest.advanceTimersByTimeAsync(500);
+    await result;
+    expect(v.captured).toEqual([1, 3, 5]);
+  });
+
   it("waits for each seek and draw, combines chunks, and restores before downloading", async () => {
     const v = viewer();
     expect(canEncodeVideo(v.app.canvas)).toBe(true);

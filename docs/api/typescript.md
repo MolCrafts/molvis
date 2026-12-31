@@ -69,6 +69,7 @@ Prefer the I/O package for files. App methods act on an already-resolved
 | `renderFrame(frame: Frame): void` | Draw one frame through the pipeline (style is global app state) |
 | `setTrajectory(traj: Trajectory): Promise<void>` | Attach a multi-frame trajectory; timeline appears automatically |
 | `seekFrame(index: number): void` | Jump to a trajectory index |
+| `await app.seekFrame(index, { waitForRender: true })` | Wait for the queued trajectory draw even at the current index. A failed draw rejects the promise. |
 
 ```typescript
 import { mountMolvis } from "@molcrafts/molvis-stage";

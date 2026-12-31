@@ -137,8 +137,8 @@ export async function recordTurntableVideo(
   download(blob, opts.filename ?? "molvis-turntable.webm");
 }
 
-// seekFrame loads the data but only queues the pipeline pass. Subscribe before
-// seeking so even a synchronous draw is observed. A no-op seek queues no pass.
+// A frame-rendered event can belong to an earlier scrub even after the
+// playhead moves. Wait on Stage's actual render queue before sampling.
 async function seekForCapture(
   app: Molvis,
   index: number,
@@ -147,32 +147,32 @@ async function seekForCapture(
 ) {
   signal?.throwIfAborted();
   const trajectory = app.system.trajectory;
-  const changed = trajectory.currentIndex !== index;
-  let off: (() => void) | undefined;
-  const drawn = new Promise<void>((resolve) => {
-    off = app.events.on("frame-rendered", () => {
-      if (trajectory.currentIndex === index) resolve();
-    });
+  // On cancellation the restoring seek supersedes any in-flight Stage load.
+  await wait(30_000, signal, {
+    ready: app.seekFrame(index, { waitForRender: true }),
+    timeout: `Frame ${index + 1} did not render`,
   });
-  try {
-    // On cancellation the restoring seek supersedes any in-flight Stage load.
-    const ready = app.seekFrame(index).then(() => {
-      if (trajectory.currentIndex !== index) {
-        throw new Error(`Could not seek to frame ${index + 1}`);
-      }
-      if (changed) return drawn;
-    });
+  // Align the canvas handoff with a display refresh. Hosts without an
+  // animation clock use the nominal 60 Hz refresh interval.
+  if (typeof requestAnimationFrame === "function") {
     await wait(30_000, signal, {
-      ready,
-      timeout: `Frame ${index + 1} did not render`,
+      ready: new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      ),
+      timeout: "Canvas did not refresh",
     });
-    signal?.throwIfAborted();
-    // Manual capture arms the next canvas paint, including on a paused loop.
-    track?.requestFrame();
-    app.world.renderOnce();
-  } finally {
-    off?.();
+  } else {
+    await wait(1000 / 60, signal);
   }
+  signal?.throwIfAborted();
+  if (
+    app.system.trajectory !== trajectory ||
+    trajectory.currentIndex !== index
+  ) {
+    throw new Error(`Could not seek to frame ${index + 1}`);
+  }
+  track?.requestFrame();
+  app.world.renderOnce();
 }
 
 /** Inclusive, zero-based range. Only the currently indexed window is playable. */

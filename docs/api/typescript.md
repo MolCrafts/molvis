@@ -408,6 +408,16 @@ app.pipeline.move(id, newIndex);
 app.pipeline.setEnabled(id, false);
 ```
 
+### Selection expressions
+
+`app.world.selectionManager.selectByExpression(expr)` evaluates the live
+scene, including edits. `new ExpressionSelectionModifier(id, expr)` and
+`new SelectModifier(id, expr)` evaluate their input frame. All three accept
+[atom columns](../tutorial/selection.md#select-by-atom-columns) such as
+`atom.charge < 0 && atom.res_name === 'HOH'`. An unknown variable or missing
+column throws on access, before the selection changes. A valid expression
+with no matches produces an empty set in replace mode.
+
 ### Built-in modifiers
 
 | Class | Category | What it does |

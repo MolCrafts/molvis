@@ -1,6 +1,53 @@
 import { beforeEach, describe, expect, test } from "@rstest/core";
+import "../setup_wasm";
+import type { MolvisApp } from "../../src/app";
+import { readFrames } from "../../src/io/reader";
+import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
+import { SelectModifier } from "../../src/modifiers/SelectModifier";
+import { createDefaultContext } from "../../src/pipeline/types";
 import { SceneIndex } from "../../src/scene_index";
 import { SelectionManager } from "../../src/selection_manager";
+
+test("ExtXYZ charge and res_name select oxygen (row 1) live and in both pipeline modifiers", () => {
+  const [frame] = readFrames(
+    `4
+Properties=species:S:1:pos:R:3:charge:R:1:res_name:S:1
+H 0.96 0 0 0.42 HOH
+O 0 0 0 -0.84 HOH
+H -0.24 0.93 0 0.42 HOH
+Cl 4 0 0 -1 CLA
+`,
+    "water-and-chloride.extxyz",
+  );
+  const expression = "atom.charge < 0 && atom.res_name === 'HOH'";
+  const scene = new SceneIndex();
+  const atoms = scene.metaRegistry.atoms;
+  atoms.setFrame(frame);
+  const manager = new SelectionManager(scene);
+  manager.selectByExpression(expression);
+  expect([...manager.getSelectedAtomIds()]).toEqual([1]);
+
+  atoms.setAttribute(0, "charge", -0.1);
+  atoms.removeEdit(1);
+  expect(manager.reapplyLastExpression()).toBe(true);
+  expect([...manager.getSelectedAtomIds()]).toEqual([0]);
+
+  for (const modifier of [
+    new ExpressionSelectionModifier("water", expression),
+    new SelectModifier("water", expression),
+  ]) {
+    const context = createDefaultContext(frame, {} as MolvisApp);
+    modifier.apply(frame, context);
+    expect(context.currentSelection.getIndices()).toEqual([1]);
+    expect(context.selectionSet.get("water")?.getIndices()).toEqual([1]);
+  }
+
+  // The edit still has charge but can no longer read the frame's res_name.
+  atoms.setFrame(null);
+  const previous = manager.getState();
+  expect(manager.reapplyLastExpression()).toBe(false);
+  expect(manager.getState()).toEqual(previous);
+});
 
 describe("Expression Selection", () => {
   let sceneIndex: SceneIndex;
@@ -91,11 +138,23 @@ describe("Expression Selection", () => {
     expect(selected.has(1)).toBe(true);
   });
 
-  test("Safe evaluation prevents crash on error", () => {
-    // This might span console.error, ideally we suppress it or verify it handles gracefully
-    // "foo" is not defined
-    selectionManager.selectByExpression("foo == 1");
-    const selected = selectionManager.getState().atoms;
-    expect(selected.size).toBe(0);
+  test("unknown names preserve the selection and last successful expression", () => {
+    selectionManager.selectByExpression("element == 'O'");
+    const previous = selectionManager.getState();
+    expect(() => selectionManager.selectByExpression("elment == 'C'")).toThrow(
+      /elment/,
+    );
+    expect(() =>
+      selectionManager.selectByExpression("id === 0 || atom.chrage < 0"),
+    ).toThrow(/chrage/);
+    expect(selectionManager.getState()).toEqual(previous);
+    expect(selectionManager.reapplyLastExpression()).toBe(true);
+    expect([...selectionManager.getSelectedAtomIds()]).toEqual([1]);
+  });
+
+  test("a valid expression matching no atoms clears a previous selection", () => {
+    selectionManager.replaceAtomsByIds([0, 1]);
+    selectionManager.selectByExpression("element === 'Fe'");
+    expect(selectionManager.getSelectedAtomIds().size).toBe(0);
   });
 });

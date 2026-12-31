@@ -1,5 +1,5 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame, NumericColumn } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import type { SceneIndex } from "../scene_index";
 
@@ -12,6 +12,59 @@ type ExpressionEvaluator = (...args: unknown[]) => boolean;
 let _cachedExpression: string | null = null;
 let _cachedEvaluator: ExpressionEvaluator | null = null;
 
+/** One handler per selection. Copy only columns the expression actually reads. */
+class AtomColumns {
+  private readonly columns = new Map<
+    string,
+    NumericColumn | string[] | boolean[]
+  >();
+  private readonly count: number;
+
+  constructor(private readonly block: Block | null) {
+    this.count = block?.nRows ?? 0;
+  }
+
+  get(
+    atom: { atomId: number; [key: string]: unknown },
+    key: string | symbol,
+  ): unknown {
+    if (typeof key === "symbol") return Reflect.get(atom, key);
+    const field = Reflect.get(atom, key);
+    // Live edits and the coordinate/species aliases win. The scene's "atom"
+    // type tag, however, must not shadow a force-field type column.
+    if (field !== undefined && key !== "type" && Object.hasOwn(atom, key)) {
+      return field;
+    }
+
+    let column = this.columns.get(key);
+    if (!column) {
+      if (!this.block?.has(key)) {
+        if (field !== undefined) return field;
+        throw new ReferenceError(`Unknown atom column: ${key}`);
+      }
+      const data = this.block.copy(key);
+      if (!("length" in data)) {
+        throw new TypeError(`Unsupported complex atom column: ${key}`);
+      }
+      column = data;
+      this.columns.set(key, column);
+    }
+
+    // An edit-only atom has no corresponding frame row.
+    const row = atom.atomId;
+    if (row >= this.count) return undefined;
+    if (column.length !== this.count) {
+      const width = column.length / this.count;
+      return column.slice(row * width, (row + 1) * width);
+    }
+    const value = column[row];
+    // Allow numeric comparisons and arithmetic without rounding large IDs.
+    return typeof value === "bigint" && Number.isSafeInteger(Number(value))
+      ? Number(value)
+      : value;
+  }
+}
+
 // biome-ignore lint/complexity/noStaticOnlyClass: ExpressionSelector groups related static methods for selection evaluation
 export class ExpressionSelector {
   /**
@@ -23,22 +76,16 @@ export class ExpressionSelector {
     const evaluator = ExpressionSelector.createEvaluator(expression);
 
     const atomSource = sceneIndex.metaRegistry.atoms;
+    const columns = new AtomColumns(atomSource.frameBlock);
 
     for (const atomId of atomSource.getAllIds()) {
       const meta = atomSource.getMeta(atomId);
       if (!meta) continue;
 
       const { x, y, z } = meta.position;
-      const element = meta.element;
-      const index = atomId;
-      const atomProxy = { ...meta };
-
-      try {
-        if (evaluator(atomProxy, x, y, z, element, atomId, index)) {
-          matchingAtomIds.push(atomId);
-        }
-      } catch (_e) {
-        // Ignore errors
+      const atom = new Proxy({ ...meta, x, y, z }, columns);
+      if (evaluator(atom, x, y, z, meta.element, atomId, atomId)) {
+        matchingAtomIds.push(atomId);
       }
     }
     return matchingAtomIds;
@@ -56,32 +103,21 @@ export class ExpressionSelector {
     const atomsBlock = frame.get("atoms");
 
     const count = atomsBlock.nRows;
-    const coords = viewAtomCoords(atomsBlock);
-    const xCol = coords?.x;
-    const yCol = coords?.y;
-    const zCol = coords?.z;
-    const elCol = new AtomSpecies(atomsBlock).has()
-      ? new AtomSpecies(atomsBlock).symbols()
-      : undefined;
-
-    if (!xCol || !yCol || !zCol || !elCol) return [];
+    const species = new AtomSpecies(atomsBlock);
+    const elements = species.has() ? species.symbols() : undefined;
+    const columns = new AtomColumns(atomsBlock);
+    let coords = viewAtomCoords(atomsBlock);
 
     for (let i = 0; i < count; i++) {
-      const x = xCol[i];
-      const y = yCol[i];
-      const z = zCol[i];
-      const element = elCol[i];
-      // Proxy is limited for frame unless we construct full object,
-      // but for perf we might skip if not needed by expression?
-      // For consistency let's provide basic props
-      const atomProxy = { x, y, z, element, atomId: i };
-
-      try {
-        if (evaluator(atomProxy, x, y, z, element, i, i)) {
-          indices.push(i);
-        }
-      } catch (_e) {
-        // Ignore
+      // A lazy column copy can grow WASM memory and detach earlier views.
+      if (coords && !coords.x.length) coords = viewAtomCoords(atomsBlock);
+      const x = coords?.x[i];
+      const y = coords?.y[i];
+      const z = coords?.z[i];
+      const element = elements?.[i];
+      const atom = new Proxy({ x, y, z, element, atomId: i }, columns);
+      if (evaluator(atom, x, y, z, element, i, i)) {
+        indices.push(i);
       }
     }
     return indices;

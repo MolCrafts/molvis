@@ -119,14 +119,10 @@ export class SelectModifier extends BaseModifier {
     } else if (!this._expression?.trim()) {
       mask = SelectionMask.fromIndices(atomCount, []);
     } else {
-      let indices: number[] = [];
-      try {
-        ExpressionSelector.compile(this._expression);
-        indices = ExpressionSelector.selectFromFrame(input, this._expression);
-      } catch {
-        // Invalid syntax: never silent select-all.
-        indices = [];
-      }
+      const indices = ExpressionSelector.selectFromFrame(
+        input,
+        this._expression,
+      );
       mask = SelectionMask.fromIndices(atomCount, indices);
     }
 

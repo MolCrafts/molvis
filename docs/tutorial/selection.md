@@ -37,6 +37,21 @@ H -0.629  0.629 -0.629
 H  0.629 -0.629 -0.629
 ```
 
+## Select by atom columns
+
+In Select mode, enter a JavaScript expression such as
+`atom.charge < 0 && atom.res_name === 'HOH'` to select negatively charged
+atoms in water residues. Use the column names from your file. Brackets
+work for names containing punctuation, as in `atom["Displacement.X"] > 1`.
+
+`x`, `y`, `z` and `element` are available directly. Both `id` and `index`
+refer to the logical atom ID on the canvas or the zero-based row in a
+pipeline modifier. Use `atom.id` for the value of the frame's `id` column.
+
+A valid expression can select zero atoms. Reading an unknown name such as
+`elment` or a missing column such as `atom.chrage` raises an error naming
+it. A failed live selection leaves the previous selection in place.
+
 ## Selection is data for later operations
 
 Selection by itself does not remove or recolor atoms. It supplies a target to

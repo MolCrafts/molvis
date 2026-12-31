@@ -69,17 +69,19 @@ describe("SelectModifier", () => {
     expect(result.errors?.length).toBeGreaterThan(0);
   });
 
-  test("invalid expression apply does not select-all", () => {
+  test.each([
+    ["element ==", /Invalid expression/],
+    ["elment == 'C'", /elment/],
+    ["atom.chrage > 0", /chrage/],
+  ] as const)("reports %s without changing the mask", (expression, error) => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);
-    // Leave current selection at all; bad apply must not expand to all via string path
-    context.currentSelection = SelectionMask.all(3);
-    const modifier = new SelectModifier("sel", "element ==");
-    // Even if validate would fail, apply must not silently select-all
-    modifier.apply(frame, context);
-    // Best-effort: either empty or previous — never force all from bad expr.
-    // Implementation: treat uncompilable like empty → nothing selected.
-    expect(context.currentSelection.count()).toBe(0);
+    const previous = SelectionMask.fromIndices(3, [1]);
+    context.currentSelection = previous;
+    const modifier = new SelectModifier("sel", expression);
+    expect(() => modifier.apply(frame, context)).toThrow(error);
+    expect(context.currentSelection).toBe(previous);
+    expect(context.selectionSet.has("sel")).toBe(false);
   });
 
   test("number[] path still works", () => {

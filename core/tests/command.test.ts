@@ -4,6 +4,7 @@ import {
   type CommandHost,
   CommandManager,
   type HistoryChange,
+  type Reversible,
 } from "../src/command";
 
 /** Minimal host: the emitter is all CommandManager asks for. */
@@ -52,13 +53,13 @@ describe("CommandManager history", () => {
     expect(trace).toEqual(["do:a", "do:b", "undo:b", "undo:a"]);
   });
 
-  it("replays an undone command on redo", async () => {
+  it("executes, undoes and redoes a synchronous command immediately", () => {
     const host = new FakeHost();
     const mgr = new CommandManager(host);
     const trace: string[] = [];
-    await mgr.execute(new Append(host, "a", trace));
-    await mgr.undo();
-    await mgr.redo();
+    expect(mgr.execute(new Append(host, "a", trace))).toBe("a");
+    expect(mgr.undo()).toBe(true);
+    expect(mgr.redo()).toBe(true);
     expect(trace).toEqual(["do:a", "undo:a", "do:a"]);
   });
 
@@ -88,6 +89,50 @@ describe("CommandManager history", () => {
     expect(mgr.canUndo()).toBe(false);
     expect(mgr.canRedo()).toBe(false);
   });
+
+  for (const action of ["execute", "undo", "redo"] as const) {
+    for (const outcome of ["resolve", "reject"] as const) {
+      it(`keeps new history when an earlier ${action} settles after clearHistory (${outcome})`, async () => {
+        const host = new FakeHost();
+        const mgr = new CommandManager(host);
+        const old: Reversible<string> = { do: () => "old", undo() {} };
+        if (action !== "execute") mgr.execute(old);
+        if (action === "redo") mgr.undo();
+
+        let finish!: () => void;
+        const failure = new Error("late failure");
+        const delayed = new Promise<string>((resolve, reject) => {
+          finish = () =>
+            outcome === "resolve" ? resolve("old") : reject(failure);
+        });
+        old[action === "undo" ? "undo" : "do"] = () => delayed;
+        const pending = action === "execute" ? mgr.execute(old) : mgr[action]();
+
+        const start = host.changes.length;
+        mgr.clearHistory();
+        const trace: string[] = [];
+        expect(mgr.execute(new Append(host, "new", trace))).toBe("new");
+        expect(mgr.undo()).toBe(true);
+        finish();
+        if (outcome === "reject") {
+          await expect(pending).rejects.toBe(failure);
+        } else {
+          expect(await pending).toBe(action === "execute" ? "old" : true);
+        }
+
+        expect(host.changes.slice(start)).toEqual([
+          { canUndo: false, canRedo: false },
+          { canUndo: true, canRedo: false },
+          { canUndo: false, canRedo: true },
+        ]);
+        expect(mgr.canUndo()).toBe(false);
+        expect(mgr.canRedo()).toBe(true);
+        expect(await mgr.redo()).toBe(true);
+        expect(mgr.canRedo()).toBe(false);
+        expect(trace).toEqual(["do:new", "undo:new", "do:new"]);
+      });
+    }
+  }
 
   it("announces every history change to its host", async () => {
     const host = new FakeHost();

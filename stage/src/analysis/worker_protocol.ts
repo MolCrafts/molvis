@@ -15,7 +15,6 @@ import { AtomSpecies } from "@molcrafts/molvis-core";
  */
 
 import type { Block, Box, Frame, Pbc } from "@molcrafts/molvis-core/molrs";
-import { CELL_TILT_EPS } from "../io/box_lammps";
 import { encodeBox } from "../transport/trajectory_worker/frame_codec";
 import { DType } from "../utils/dtype";
 import type {
@@ -29,8 +28,6 @@ import {
   type FrameRange,
   resolveVisitLength,
 } from "./trajectory_runner";
-
-export { CELL_TILT_EPS };
 
 /**
  * One trajectory frame as plain data for a cross-thread analysis job.
@@ -62,37 +59,25 @@ export interface AnalysisFrameSnapshot {
    * so a frame's `Block.dtype("id")` is `u64` or the column is absent.
    */
   ids?: BigUint64Array;
+  /** Atom `mass` values in row order. Omit for unit masses. */
+  masses?: Float64Array;
   /**
-   * The LAMMPS (Large-scale Atomic/Molecular Massively Parallel Simulator) cell diagonal `[lx, ly, lz]` (Å) of the simulation cell — the
-   * periodically repeating box the frame's atoms live in.
-   *
-   * Cells outside the LAMMPS convention use {@link boxMatrix} instead.
-   * If both fields are absent the worker runs with free boundaries.
-   *
-   * The diagonal, **not** the lattice-vector norms molrs `Box.lengths()`
-   * reports: once the cell tilts, `|b| > ly`. Paired with {@link boxTilts},
-   * `hMatrixFromLammps(boxLengths, boxTilts)` (`pipeline/draw_box.ts`) rebuilds
-   * the source cell exactly.
+   * Diagonal of the cell matrix (Å). The lattice vectors are its columns.
+   * Together with {@link boxTilts} and {@link boxLowerTilts} this preserves
+   * all nine entries, including after an affine transform. Absent for a
+   * frame with no cell, which the worker searches with free boundaries.
    */
   boxLengths?: Float64Array;
-  /** Full row-major cell matrix for rotated or general lattice vectors. */
+  /** Full row-major cell matrix. Takes precedence over the split fields. */
   boxMatrix?: Float64Array;
-  /** Periodic axes. Older snapshots with a cell default to fully periodic. */
-  boxPbc?: Pbc;
   /** Cell origin `[ox, oy, oz]` (Å); `[0, 0, 0]` when omitted. */
   boxOrigin?: Float64Array;
-  /**
-   * LAMMPS tilt factors `[xy, xz, yz]` (Å) of a triclinic cell, i.e. the
-   * off-diagonal entries of the h matrix whose diagonal is {@link boxLengths}.
-   *
-   * Absent for an orthorhombic cell — one whose three edges meet at right
-   * angles, so all tilts are within {@link CELL_TILT_EPS} — and the worker then
-   * rebuilds `Box(Cell.lengths(...), ...)` rather than reading a zero triple. A *triclinic* cell
-   * (edges not at right angles) is carried, not converted: the molrs kernels
-   * handle tilt directly, so the tilted cell travels as-is instead of being
-   * approximated by a right-angled box or rejected.
-   */
+  /** Periodic x/y/z axes. A cell without flags defaults to fully periodic. */
+  boxPbc?: Pbc;
+  /** Upper entries `[xy, xz, yz]` (Å), as in LAMMPS. Omitted when all zero. */
   boxTilts?: Float64Array;
+  /** Lower entries `[yx, zx, zy]` (Å). Omitted when all zero. */
+  boxLowerTilts?: Float64Array;
 }
 
 /**
@@ -257,35 +242,28 @@ function copyIdColumn(
   return atoms.copy("id") as BigUint64Array;
 }
 
-/** Only upper-triangular cells with positive edges fit the LAMMPS form. */
+/** Box.h() includes both triangles, even for rotated cells. */
 function describeSnapshotCell(box: Box | undefined) {
   const cell = encodeBox(box);
   if (!cell) return undefined;
-  const { h, origin: boxOrigin, pbc: boxPbc } = cell;
-  if (h[3] || h[6] || h[7] || h[0] <= 0 || h[4] <= 0 || h[8] <= 0) {
-    return { boxMatrix: h, boxOrigin, boxPbc };
-  }
-  const tilts = Float64Array.of(h[1], h[2], h[5]);
+  const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = cell.h;
   return {
-    boxLengths: Float64Array.of(h[0], h[4], h[8]),
-    boxTilts: tilts.some((value) => Math.abs(value) > CELL_TILT_EPS)
-      ? tilts
-      : undefined,
-    boxOrigin,
-    boxPbc,
+    boxLengths: Float64Array.of(xx, yy, zz),
+    boxOrigin: cell.origin,
+    boxPbc: cell.pbc,
+    boxTilts: xy || xz || yz ? Float64Array.of(xy, xz, yz) : undefined,
+    boxLowerTilts: yx || zx || zy ? Float64Array.of(yx, zx, zy) : undefined,
   };
 }
 
 /**
  * Pack one molrs frame into a handle-free snapshot for a worker job.
  *
- * Main-thread side: copies the frame's coordinate / element / `id` columns and,
- * when the frame has one, its cell. A tilted cell travels as the LAMMPS
- * diagonal plus tilt factors or a full matrix. A frame with no cell yields a
- * snapshot with no cell, which the worker runs at free boundary.
+ * Copies coordinates, elements, optional `id` and `mass` columns and, when
+ * present, the full cell matrix, origin and periodic flags.
  *
- * The caller owns the frame. Its atoms block is borrowed, while the box getter
- * returns a copy released after reading. Every array is a fresh JavaScript
+ * The caller keeps the frame and its borrowed atoms block. Only the temporary
+ * box copy is freed. Every array in the returned snapshot is a fresh JavaScript
  * copy, which is what makes it safe to hand to
  * {@link analysisJobTransferList} and transfer away.
  *
@@ -320,6 +298,9 @@ export function snapshotFrameForAnalysis(
     z: copyCoordColumn(atoms, "z", frameIndex),
     elements,
     ids: copyIdColumn(atoms, frameIndex),
+    masses: atoms.has("mass")
+      ? (atoms.copy("mass") as Float64Array)
+      : undefined,
     ...describeSnapshotCell(frame.box),
   };
 }
@@ -420,7 +401,7 @@ const SNAPSHOT_INPUT_KINDS: ReadonlySet<AnalysisInputKind> =
  * snapshot copies whenever the frame has one.
  *
  * Every other requirement fails, and the reason is the same one line:
- * {@link snapshotFrameForAnalysis} copies x / y / z, `element`, `id` and the
+ * {@link snapshotFrameForAnalysis} copies x / y / z, `element`, `id`, `mass` and the
  * cell, and nothing else.
  * - `velocity`, `charge`, `dipole`, `orientation` — the atom columns
  *   `isFrameColumnRequirement` (`./registry`) names (`vx/vy/vz`, `charge`,
@@ -445,8 +426,8 @@ const SNAPSHOT_SATISFIED_REQUIREMENTS: ReadonlySet<AnalysisRequirement> =
  * module so there is a single truth about the snapshot's contents.
  *
  * What a snapshot carries is the whole basis of the verdict: per-axis
- * coordinates in Å, one element symbol per atom, the canonical `id` column when
- * the frame has one, the cell when the frame has one — and nothing else. So an
+ * coordinates in Å, one element symbol per atom, and the `id` column, `mass`
+ * column and cell (including periodic flags) when present. So an
  * analysis is covered when both halves hold. Its `inputKind` — the data shape
  * the analysis's molrs binding consumes — must be one of
  * {@link SNAPSHOT_INPUT_KINDS}, and every entry of its `requires` list must be
@@ -510,10 +491,12 @@ export function analysisJobTransferList(
   for (const frame of job.frames) {
     list.push(frame.x.buffer, frame.y.buffer, frame.z.buffer);
     if (frame.ids) list.push(frame.ids.buffer);
+    if (frame.masses) list.push(frame.masses.buffer);
     if (frame.boxLengths) list.push(frame.boxLengths.buffer);
     if (frame.boxMatrix) list.push(frame.boxMatrix.buffer);
     if (frame.boxOrigin) list.push(frame.boxOrigin.buffer);
     if (frame.boxTilts) list.push(frame.boxTilts.buffer);
+    if (frame.boxLowerTilts) list.push(frame.boxLowerTilts.buffer);
   }
   return list;
 }

@@ -407,6 +407,22 @@ const lazy = Trajectory.fromProvider(provider);
 Prefer `loadFileContent` / `loadFileStream` for ordinary product loads so the
 pipeline head stays a proper data source.
 
+### Worker analyses
+
+`snapshotFrameForAnalysis(frame, frameIndex)` copies the optional atom
+`mass` column into `masses` and the cell's x/y/z periodic flags into
+`boxPbc`. For example, a slab with `[true, true, false]` has no periodic
+images across z, even in a tilted cell. Snapshots preserve all six shear
+directions using `boxTilts` for the upper triangle of the cell matrix and
+`boxLowerTilts` for the lower triangle. Inertia uses unit masses when
+`mass` is absent. A snapshot with a cell but no flags defaults to periodic
+on all axes.
+
+`runAnalysisOnWorker` transfers the snapshot buffers, including `masses`.
+Create a fresh snapshot for each job. The source frame remains usable.
+If supplied, `masses` must have one value per atom and `boxPbc` must contain
+three booleans. Errors identify the source frame by `frameIndex`.
+
 ### Pair distribution and coordination number
 
 The `RDF_ANALYSIS_ID` worker result (`RdfTrajectoryResult`) contains an

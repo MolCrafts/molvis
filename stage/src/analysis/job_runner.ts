@@ -47,7 +47,6 @@ import {
   type AnalysisJobProgress,
   type AnalysisJobResult,
   type AnalysisShapeResult,
-  CELL_TILT_EPS,
   snapshotCoversAnalysis,
 } from "./worker_protocol";
 
@@ -129,6 +128,25 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
           `ids for ${n} atoms`,
       );
     }
+    if (snapshot.masses && snapshot.masses.length !== n) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ${snapshot.masses.length} ` +
+          `masses for ${n} atoms`,
+      );
+    }
+    const { boxPbc } = snapshot;
+    if (
+      boxPbc !== undefined &&
+      (!Array.isArray(boxPbc) ||
+        boxPbc.length !== 3 ||
+        typeof boxPbc[0] !== "boolean" ||
+        typeof boxPbc[1] !== "boolean" ||
+        typeof boxPbc[2] !== "boolean")
+    ) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} needs three booleans for boxPbc`,
+      );
+    }
     if (snapshot.boxLengths && snapshot.boxLengths.length !== 3) {
       throw new Error(
         `Analysis job: frame ${snapshot.frameIndex} has ` +
@@ -147,6 +165,12 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
           `${snapshot.boxTilts.length} box tilt factors, expected 3`,
       );
     }
+    if (snapshot.boxLowerTilts && snapshot.boxLowerTilts.length !== 3) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ` +
+          `${snapshot.boxLowerTilts.length} lower tilt factors, expected 3`,
+      );
+    }
 
     const frame = new Frame();
     const atoms = new Block();
@@ -156,45 +180,31 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
     atoms.set("element", [...snapshot.elements]);
     // The canonical id column is what tracks the same atoms across frames.
     if (snapshot.ids) atoms.set("id", snapshot.ids);
+    if (snapshot.masses) atoms.set("mass", snapshot.masses);
     frame.set("atoms", atoms);
 
-    const { boxMatrix, boxLengths, boxTilts } = snapshot;
+    const { boxMatrix, boxLengths, boxTilts, boxLowerTilts } = snapshot;
     let cell: Cell | undefined;
     if (boxMatrix) {
       cell = Cell.matrix(boxMatrix);
     } else if (boxLengths) {
-      // Legacy snapshots can include an explicit zero tilt triple.
-      cell = boxTilts?.some((value) => Math.abs(value) > CELL_TILT_EPS)
-        ? Cell.matrix(SnapshotTrajectory.hMatrix(boxLengths, boxTilts))
-        : Cell.lengths(boxLengths);
+      // Box.h() and Cell.matrix use row-major order with lattice vectors
+      // as columns. Older snapshots omit the lower triangle.
+      const [xx, yy, zz] = boxLengths;
+      const [xy, xz, yz] = boxTilts ?? [0, 0, 0];
+      const [yx, zx, zy] = boxLowerTilts ?? [0, 0, 0];
+      cell =
+        xy || xz || yz || yx || zx || zy || xx <= 0 || yy <= 0 || zz <= 0
+          ? Cell.matrix(Float64Array.of(xx, xy, xz, yx, yy, yz, zx, zy, zz))
+          : Cell.lengths(boxLengths);
     }
     if (cell) {
-      // `Frame.box` MOVES the handle it is given, so this attach builds its own
-      // Box and nothing else may touch it afterwards.
+      // Frame.box takes ownership of the new Box.
       const origin =
         snapshot.boxOrigin ?? Float64Array.from(DEFAULT_BOX_ORIGIN);
-      frame.box = new Box(cell, origin, snapshot.boxPbc ?? [true, true, true]);
+      frame.box = new Box(cell, origin, boxPbc ?? [true, true, true]);
     }
     return frame;
-  }
-
-  /**
-   * Row-major 3×3 h for `new Box(h, …)` from the wire's LAMMPS pair — lattice
-   * vectors as the columns of h: `a = (lx, 0, 0)`, `b = (xy, ly, 0)`,
-   * `c = (xz, yz, lz)`.
-   *
-   * Same convention as `hMatrixFromLammps` (`pipeline/draw_box.ts`), spelled out
-   * here because that one lives on a Babylon-side pipeline module this
-   * worker-only path must not import, and takes tuples rather than the wire's
-   * `Float64Array`s.
-   */
-  private static hMatrix(
-    lengths: Float64Array,
-    tilts: Float64Array,
-  ): Float64Array {
-    const [lx, ly, lz] = lengths;
-    const [xy, xz, yz] = tilts;
-    return Float64Array.from([lx, xy, xz, 0, ly, yz, 0, 0, lz]);
   }
 }
 

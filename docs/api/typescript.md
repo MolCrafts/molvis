@@ -150,6 +150,19 @@ per finite `position: [x, y, z]`. Each point can override the overlay’s
 markers while keeping visibility, or pass an empty array to draw none.
 Call `overlay.dispose()` to release the shared sphere and material.
 
+### Structure optimization
+
+`await runOptimize(app, { potential: "uff" })` relaxes the committed structure
+and stages the result as one undoable edit. For UFF and MMFF, bond detection
+and neighbor searches respect each periodic axis of the source orthorhombic
+cell. For example, a slab periodic in x and y has no image contacts across z.
+Soft springs use minimum-image distances along those same periodic axes for
+bonds, angles and nonbonded repulsion.
+The native UFF energy can still miss nonbonded interactions between neighbors
+on opposite faces when their unwrapped separation exceeds the cutoff. Missing
+cells and placeholders (any edge ≤ 1 Å) use free boundaries. Optimization
+rejects triclinic cells.
+
 ### Geometry, material and complete looks
 
 Representation controls geometry. Material controls surface shading. Coloring,
@@ -678,6 +691,28 @@ Automatic grid channels, isovalues, negative-lobe visibility and solid-liquid
 thresholds stay `null` in the project even after a frame has been drawn.
 Invalid fields leave the corresponding settings unchanged. Older entries
 without parameters open with the modifier defaults.
+
+### Color by Property
+
+Set `ColorByPropertyModifier.colorMap` to any name returned by
+`listContinuousColorMaps()`. The default is `viridis`. Unknown names, categorical
+palettes and element lookups throw and leave the previous choice in place.
+
+```typescript
+import { ColorByPropertyModifier } from "@molcrafts/molvis-stage";
+
+const color = new ColorByPropertyModifier();
+color.columnName = "charge";
+color.range = { min: -1, max: 1 };
+color.colorMap = "blue-white-red";
+color.reverse = true; // red at −1, white at zero, blue at +1
+```
+
+With `range = null`, the ramp spans the finite values in each frame, including
+unsigned 32-bit properties. Call `color.inspect(frame)` to read `color.detectedRange`
+(`null` if there are no finite values). NaN and infinities appear gray.
+Strings and numeric columns with `categorical = true` use the categorical theme.
+The output preserves other blocks, the simulation cell and frame metadata.
 
 ### `ModifierRegistry`
 

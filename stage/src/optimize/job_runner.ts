@@ -45,6 +45,16 @@ function buildFrame(job: OptimizeJobPayload): Frame {
   if (job.y.length !== n || job.z.length !== n || job.elements.length !== n) {
     throw new Error("Optimize job: x/y/z/elements length mismatch");
   }
+  const { boxPbc = [true, true, true] } = job;
+  if (
+    !Array.isArray(boxPbc) ||
+    boxPbc.length !== 3 ||
+    boxPbc.some((flag) => typeof flag !== "boolean")
+  ) {
+    throw new Error(
+      "Optimize job: boxPbc must contain three boolean flags [x, y, z]",
+    );
+  }
   const frame = new Frame();
   const atoms = new Block();
   atoms.set("x", job.x);
@@ -83,14 +93,14 @@ function buildFrame(job: OptimizeJobPayload): Frame {
       job.boxLengths[1],
       job.boxLengths[2],
     ]);
-    frame.box = new Box(Cell.lengths(lengths), origin, [true, true, true]);
+    frame.box = new Box(Cell.lengths(lengths), origin, boxPbc);
   }
 
   fillAtomicNumbers(frame);
   return frame;
 }
 
-function materializeOwned(source: Frame): Frame {
+function materializeOwned(source: Frame, box = source.box): Frame {
   const { x, y, z, elements } = copyAtomColumns(source);
   const { bondI, bondJ, bondType } = copyBondColumns(source);
   const frame = new Frame();
@@ -106,7 +116,6 @@ function materializeOwned(source: Frame): Frame {
     setBondTopology(bonds, bondI, bondJ, bondType, numbers);
     frame.set("bonds", bonds);
   }
-  const box = source.box;
   if (box) {
     frame.box = box;
   }
@@ -226,8 +235,10 @@ export async function runOptimizeJob(
       const after = copyAtomColumns(capped).n;
       hydrogensAdded = Math.max(0, after - before);
       if (hydrogensAdded > 0) {
+        // addHydrogens returns molecular data without the source box.
+        const box = frame.box;
         safeFree(frame);
-        frame = materializeOwned(capped);
+        frame = materializeOwned(capped, box);
         safeFree(capped);
         const risk = assessOptimizeSize(after, job.potential, {
           bondCount: copyBondColumns(frame).bondI.length,
@@ -324,21 +335,27 @@ export async function runOptimizeJob(
       for (let i = 0; i < b0.bondI.length; i++) {
         softBonds.push([b0.bondI[i], b0.bondJ[i]]);
       }
-      outcome = await runDampedOptimize(
-        {
-          coords: packCoords(xyz0.x, xyz0.y, xyz0.z),
-          elements: xyz0.elements,
-          bonds: softBonds,
-          fixed,
-          potential: "soft",
-          maxSteps: job.maxSteps,
-          forceTol: job.forceTol,
-          reportEvery: job.reportEvery,
-          shouldCancel,
-          onStatus: emit,
-        },
-        onStep,
-      );
+      const box = frame.box;
+      try {
+        outcome = await runDampedOptimize(
+          {
+            coords: packCoords(xyz0.x, xyz0.y, xyz0.z),
+            box,
+            elements: xyz0.elements,
+            bonds: softBonds,
+            fixed,
+            potential: "soft",
+            maxSteps: job.maxSteps,
+            forceTol: job.forceTol,
+            reportEvery: job.reportEvery,
+            shouldCancel,
+            onStatus: emit,
+          },
+          onStep,
+        );
+      } finally {
+        safeFree(box);
+      }
     }
 
     const xyz = copyAtomColumns(frame);

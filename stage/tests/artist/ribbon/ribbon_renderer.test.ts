@@ -36,6 +36,64 @@ function endColors(mesh: AbstractMesh) {
 
 describe("RibbonRenderer.syncFromFrame", () => {
   it.each([
+    "A__brk1",
+    "A__brk12",
+    "A__brk0",
+  ])("preserves literal mmCIF chain %s alongside unbroken A", (id) => {
+    const cif = `data_chains
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+ATOM 1 C CA SER A 1 0.0 0.0 0.0
+ATOM 2 C CA SER A 2 3.8 0.0 0.0
+ATOM 3 C CA SER ${id} 1 0.0 8.0 0.0
+ATOM 4 C CA SER ${id} 2 3.8 8.0 0.0
+`;
+    const bundle = loadTextTrajectory(cif, "chains.cif");
+    const engine = new NullEngine();
+    try {
+      const scene = new Scene(engine);
+      const renderer = new RibbonRenderer(scene);
+      const frame = bundle.trajectory.get(0);
+      if (!frame) throw new Error("Missing protein frame");
+      const chains = frame.get("atoms").copy("chain") as string[];
+      expect([...chains]).toEqual(["A", "A", id, id]);
+      const app = {
+        artist: { drawRibbon: renderer.syncFromFrame.bind(renderer) },
+      } as unknown as MolvisApp;
+      new DrawRibbonModifier().apply(frame, createDefaultContext(frame, app));
+
+      expect(scene.meshes.map((mesh) => mesh.metadata.chainId)).toEqual([
+        "A",
+        id,
+      ]);
+      expect(scene.meshes.map(endColors)).toEqual(
+        [0, 1].map((index) => {
+          const color = new Float32Array(chainColor(index));
+          return [color, color];
+        }),
+      );
+      renderer.syncFromFrame(frame, {
+        ...DEFAULT_RIBBON_STYLE,
+        colorMode: "spectrum",
+      });
+      const ramp = [0, 1].map((t) => new Float32Array(spectrumColor(t)));
+      expect(scene.meshes.map(endColors)).toEqual([ramp, ramp]);
+    } finally {
+      engine.dispose();
+      bundle.dispose();
+    }
+  });
+
+  it.each([
     false,
     true,
   ])("keeps chain colors, picks and spectrum across a gap (isolated residue: %s)", (includeIsolated) => {

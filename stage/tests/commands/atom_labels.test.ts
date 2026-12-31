@@ -1,5 +1,11 @@
 import { readFileSync } from "node:fs";
-import { NullEngine, Scene, UniversalCamera, Vector3 } from "@babylonjs/core";
+import {
+  Matrix,
+  NullEngine,
+  Scene,
+  UniversalCamera,
+  Vector3,
+} from "@babylonjs/core";
 import { AdvancedDynamicTexture, type TextBlock } from "@babylonjs/gui";
 import { Frame } from "@molcrafts/molvis-core/molrs";
 import { afterEach, beforeEach, expect, it, rstest } from "@rstest/core";
@@ -12,9 +18,15 @@ import { commands } from "../../src/commands";
 import { CommandManager } from "../../src/commands/manager";
 import { EventEmitter } from "../../src/events";
 import { readFrames } from "../../src/io/reader";
+import { DrawAtomModifier } from "../../src/pipeline/draw_atom";
+import { createDefaultContext } from "../../src/pipeline/types";
 import { SceneIndex } from "../../src/scene_index";
 import { SelectionManager } from "../../src/selection_manager";
 import { DEFAULT_SETTING } from "../../src/settings";
+import {
+  classifyFrameTransition,
+  resolvePlaybackChangeKind,
+} from "../../src/system/frame_diff";
 
 rstest.mock("../../src/dom_helpers", () => ({}));
 rstest.mock("../../src/ui/manager", () => ({}));
@@ -239,4 +251,90 @@ it("caps a large frame at the default maxVisible", async () => {
   ).toEqual({ shown: 200, omitted: 5 });
   expect(text()).toHaveLength(200);
   expect(text()[199]).toBe("199");
+});
+
+async function advance(previous: Frame, next: Frame) {
+  const kind = resolvePlaybackChangeKind(
+    classifyFrameTransition(previous, next),
+    false,
+  );
+  await new DrawAtomModifier().apply(
+    next,
+    createDefaultContext(next, view.app, 1, kind),
+  );
+}
+
+it.each([
+  "all",
+  "selected",
+])("set_atom_labels %s follows the drawable rows when origin sentinels move", async (mode) => {
+  const { app, text } = view;
+  const first = molecule();
+  first.get("atoms").set("x", Float64Array.of(0, 0, 2));
+  const next = molecule();
+  next.get("atoms").set("x", Float64Array.of(3, 0, 0));
+  await app.artist.drawAtoms(first);
+  app.world.selectionManager.replaceAtomsByIds([2]);
+  await app.execute("set_atom_labels", { mode, template: "{element}{id}" });
+  expect(text()).toEqual(["H5"]);
+
+  await advance(first, next);
+  expect(text()).toEqual(mode === "all" ? ["C21"] : []);
+  app.world.selectionManager.replaceAtomsByIds([0]);
+  expect(text()).toEqual(["C21"]);
+  await advance(next, first);
+  expect(text()).toEqual(mode === "all" ? ["H5"] : []);
+});
+
+it("set_atom_labels stays over the rendered atom when earlier rows are unplaced", async () => {
+  const { app, controls, text } = view;
+  const first = molecule();
+  first.get("atoms").set("x", Float64Array.of(0, 0, 2));
+  const next = molecule();
+  next.get("atoms").set("x", Float64Array.of(0, 0, 3));
+  await app.artist.drawAtoms(first);
+  await app.execute("set_atom_labels", { mode: "all", template: "{element}" });
+  const initial = [...controls][0].left;
+  await advance(first, next);
+  expect(text()).toEqual(["H"]);
+  expect([...controls][0].left).not.toBe(initial);
+  // Project the actual impostor center, which may occupy a different slot
+  // than its source row. The label is centered relative to the viewport.
+  const { sceneIndex, scene } = app.world;
+  const data = sceneIndex.getBoundsData();
+  const camera = scene.activeCamera;
+  if (!data || !camera) throw new Error("Expected a visible atom and camera");
+  const width = scene.getEngine().getRenderWidth();
+  const height = scene.getEngine().getRenderHeight();
+  const projected = Vector3.Project(
+    Vector3.FromArray(data.points),
+    Matrix.IdentityReadOnly,
+    scene.getTransformMatrix(),
+    camera.viewport.toGlobal(width, height),
+  );
+  expect(Number.parseFloat(String([...controls][0].left))).toBeCloseTo(
+    projected.x - width / 2,
+  );
+});
+
+it("set_atom_labels follows unwrapped coordinates during playback", async () => {
+  const { app, controls, text } = view;
+  function unwrapped(x: number) {
+    const frame = new Frame();
+    const atoms = frame.createBlock("atoms");
+    atoms.set("xu", Float64Array.of(x));
+    atoms.set("yu", Float64Array.of(0));
+    atoms.set("zu", Float64Array.of(0));
+    atoms.set("element", ["O"]);
+    return frame;
+  }
+  const first = unwrapped(1);
+  const next = unwrapped(2);
+  await app.artist.drawAtoms(first);
+  await app.execute("set_atom_labels", { mode: "all", template: "{xu}" });
+  expect(text()).toEqual(["1.000"]);
+  const initial = [...controls][0].left;
+  await advance(first, next);
+  expect(text()).toEqual(["2.000"]);
+  expect([...controls][0].left).not.toBe(initial);
 });

@@ -20,6 +20,8 @@ import {
 export interface LoadedMolecularFile {
   filename: string;
   payload: MolecularFilePayload;
+  /** Only the leading bytes of a larger Sketch input were delivered. */
+  sketchPrefix?: boolean;
   /** True when `payload` is raw bytes meant for the streaming worker path. */
   stream?: boolean;
   /**

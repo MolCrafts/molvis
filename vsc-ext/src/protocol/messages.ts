@@ -114,6 +114,8 @@ export type HostToWebviewMessage =
   | {
       type: "loadFile";
       content: MolecularFilePayload;
+      /** A Sketch preview must contain a complete connection table. */
+      sketchPrefix?: boolean;
       filename: string;
       format?: FileFormat;
       mode?: LoadMode;

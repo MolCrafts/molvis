@@ -39,6 +39,15 @@ after a frame loads.
 The Sketch tab owns the 2D canvas. Its outline appears in the Activity Bar
 after a molecule loads.
 
+**Files** and **Quick look (Sketch)** preview the first V2000 connection
+table in a MOL or SDF file. At 16 MiB, Stage starts streaming these files.
+Sketch reads only the first 16 MiB of a local file. For larger files, the
+first table must fit in that preview, including its `M  END` line.
+
+If a virtual file provider requires a whole-file read, Sketch accepts files
+smaller than 512 MiB. For larger collections, open a local copy or extract
+the first molecule into a separate MOL file.
+
 ## Outlines
 
 After a tab loads a molecule, the matching outline lists hierarchy (Stage) or

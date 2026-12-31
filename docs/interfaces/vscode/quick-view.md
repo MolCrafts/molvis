@@ -36,6 +36,9 @@ frame all stay as they are, and the file is never read twice.
 Right-click a `.mol` / `.sdf` file → **Quick look (Sketch)** for a
 lightweight **2D** peek. For a longer 2D session, use **MolVis: Open Sketch**.
 
+Large local MOL and SDF files use the same [16 MiB preview as Open Sketch](workspace.md#open-sketch).
+Choose **Quick look** (3D) to stream the collection from 16 MiB onward.
+
 | Surface | Engine | Use when |
 |---|---|---|
 | Quick look (Stage) | 3D canvas, interface hidden | Inspect coordinates / trajectory / cell |

@@ -83,8 +83,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import queue
 import threading
+from collections import deque
 from typing import TYPE_CHECKING, Any, Self
 
 from molpy.io import read_wire_frame
@@ -107,6 +107,19 @@ DEFAULT_QUEUE_SIZE = 4
 
 class StreamError(RuntimeError):
     """The stream could not be established, or died in a way worth reporting."""
+
+
+class _Session:
+    """State shared by one reader and worker, even if a join times out."""
+
+    def __init__(self, queue_size: int) -> None:
+        self.inbox: deque[bytes] = deque(maxlen=queue_size)
+        self.ready = threading.Event()
+        self.task: asyncio.Task[None] | None = None
+        self.socket: Any | None = None
+        self.stopped = False
+        self.reader_done = False
+        self.ended = False
 
 
 class FrameStream:
@@ -168,12 +181,8 @@ class FrameStream:
 
         self._thread: threading.Thread | None = None
         self._worker: threading.Thread | None = None
-        self._task: asyncio.Task[None] | None = None
-        self._inbox: queue.Queue[bytes | None] = queue.Queue(maxsize=queue_size)
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._stop = threading.Event()
-        self._ready = threading.Event()
-        self._connected = threading.Event()
+        self._queue_size = queue_size
+        self._session = _Session(queue_size)
 
         self._lock = threading.Lock()
         self._frames_received = 0
@@ -181,8 +190,6 @@ class FrameStream:
         self._frames_dropped = 0
         self._last_error: str | None = None
         self._progress = threading.Condition(self._lock)
-
-        self._socket: Any | None = None
 
     # ------------------------------------------------------------------
     # Read-only state
@@ -196,11 +203,12 @@ class FrameStream:
     @property
     def connected(self) -> bool:
         """True while a socket to the producer is open."""
-        return self._connected.is_set()
+        with self._lock:
+            return self._session.socket is not None
 
     @property
     def frames_received(self) -> int:
-        """Frames decoded off the wire, including any dropped by rate limiting."""
+        """Payloads received, including any dropped before decoding."""
         with self._lock:
             return self._frames_received
 
@@ -212,7 +220,7 @@ class FrameStream:
 
     @property
     def frames_dropped(self) -> int:
-        """Frames decoded but skipped to honour ``max_rate_hz``."""
+        """Payloads skipped by rate limiting or queue overflow."""
         with self._lock:
             return self._frames_dropped
 
@@ -242,57 +250,51 @@ class FrameStream:
         Blocks until the reader loop is running (not until a producer is
         found — that is :meth:`wait_for_connection`).
         """
-        if self._thread is not None:
-            return self
-
-        self._stop.clear()
-        self._worker = threading.Thread(
-            target=self._drain,
-            name=f"molvis-stream-decode-{self._viewer.name}",
-            daemon=True,
-        )
-        self._worker.start()
-        self._thread = threading.Thread(
-            target=self._run,
-            name=f"molvis-stream-{self._viewer.name}",
-            daemon=True,
-        )
-        self._thread.start()
-        if not self._ready.wait(timeout=timeout):
+        with self._lock:
+            if self._thread is not None:
+                return self
+            if self._session.stopped:
+                self._session = _Session(self._queue_size)
+            session = self._session
+            self._worker = threading.Thread(
+                target=self._drain,
+                args=(session,),
+                name=f"molvis-stream-decode-{self._viewer.name}",
+                daemon=True,
+            )
+            self._thread = threading.Thread(
+                target=self._run,
+                args=(session,),
+                name=f"molvis-stream-{self._viewer.name}",
+                daemon=True,
+            )
+            self._worker.start()
+            self._thread.start()
+        if not session.ready.wait(timeout=timeout):
             raise StreamError(f"stream reader failed to start within {timeout}s")
         return self
 
     def stop(self, timeout: float = 5.0) -> None:
-        """Stop reading and join both threads. Idempotent.
+        """Discard pending payloads and join both threads. Idempotent.
 
-        Cancels the reader rather than waiting for it to notice: it is parked
-        in ``async for message in socket``, which wakes only when a frame
-        arrives. A producer that has gone quiet would otherwise keep the thread
-        alive for the whole join timeout and beyond.
+        An append already in progress can finish. A subsequent start uses a
+        fresh queue and keeps the cumulative frame counts.
         """
-        self._stop.set()
-        loop = self._loop
-        task = self._task
-        if loop is not None and task is not None:
-            loop.call_soon_threadsafe(task.cancel)
-        elif loop is not None:  # pragma: no cover — start() not finished
-            loop.call_soon_threadsafe(lambda: None)
-        thread = self._thread
-        if thread is not None:
-            thread.join(timeout=timeout)
-            self._thread = None
-        worker = self._worker
-        if worker is not None:
-            # Sentinel so the worker does not sit out its queue timeout.
-            try:
-                self._inbox.put_nowait(None)
-            except queue.Full:
-                pass
-            worker.join(timeout=timeout)
-            self._worker = None
-        self._loop = None
-        self._connected.clear()
-        self._ready.clear()
+        with self._progress:
+            thread, worker = self._thread, self._worker
+            if thread is None or worker is None:
+                return
+            self._thread = self._worker = None
+            session = self._session
+            session.stopped = True
+            session.inbox.clear()
+            session.socket = None
+            # The reader clears task under the same lock before closing its loop.
+            if session.task is not None:
+                session.task.get_loop().call_soon_threadsafe(session.task.cancel)
+            self._progress.notify_all()
+        thread.join(timeout=timeout)
+        worker.join(timeout=timeout)
 
     def __enter__(self) -> Self:
         return self.start()
@@ -305,40 +307,51 @@ class FrameStream:
         """Block until the producer's socket is open.
 
         Raises:
+            StreamError: The producer is gone and reconnect is disabled.
             TimeoutError: No producer within *timeout* seconds.
         """
-        if timeout is None:
-            self._connected.wait()
-            return
-        if not self._connected.wait(timeout=timeout):
+        with self._progress:
+            self._progress.wait_for(
+                lambda: self._session.socket is not None or self._session.ended,
+                timeout=timeout,
+            )
+            if self._session.socket is not None:
+                return
+            if self._session.ended:
+                raise self._end_error()
             raise TimeoutError(
                 f"No producer at {self._url} within {timeout}s"
-                + (f" (last error: {self.last_error})" if self.last_error else "")
+                + (f" (last error: {self._last_error})" if self._last_error else "")
             )
 
     def wait_for_frames(self, count: int = 1, timeout: float | None = 30.0) -> int:
         """Block until *count* frames have been forwarded; return the total.
 
         Raises:
+            StreamError: The stream ended before reaching *count*.
             TimeoutError: Fewer than *count* frames arrived in time.
         """
-        deadline_reached = False
         with self._progress:
-            if timeout is None:
-                while self._frames_forwarded < count:
-                    self._progress.wait()
-            else:
-                deadline_reached = not self._progress.wait_for(
-                    lambda: self._frames_forwarded >= count, timeout=timeout
-                )
-            total = self._frames_forwarded
-        if deadline_reached:
-            raise TimeoutError(
-                f"Only {total} of {count} frame(s) arrived from {self._url} "
-                f"within {timeout}s"
-                + (f" (last error: {self.last_error})" if self.last_error else "")
+            self._progress.wait_for(
+                lambda: self._frames_forwarded >= count or self._session.ended,
+                timeout=timeout,
             )
-        return total
+            if self._frames_forwarded >= count:
+                return self._frames_forwarded
+            if self._session.ended:
+                raise self._end_error()
+            raise TimeoutError(
+                f"Only {self._frames_forwarded} of {count} frame(s) arrived "
+                f"from {self._url} within {timeout}s"
+                + (f" (last error: {self._last_error})" if self._last_error else "")
+            )
+
+    def _end_error(self) -> StreamError:
+        return StreamError(
+            f"Stream from {self._url} ended: {self._frames_received} received, "
+            f"{self._frames_forwarded} forwarded, {self._frames_dropped} dropped "
+            f"(last error: {self._last_error})"
+        )
 
     # ------------------------------------------------------------------
     # Upstream control
@@ -372,27 +385,27 @@ class FrameStream:
             encoded.decode("utf-8") if self._format == "json" else encoded
         )
 
-        loop = self._loop
-        socket = self._socket
-        if loop is None or socket is None:
+        with self._lock:
+            task, socket = self._session.task, self._session.socket
+        if task is None or socket is None:
             raise StreamError(
                 f"not connected to {self._url}; start the stream and wait for "
                 "the producer before sending commands"
             )
-        future = asyncio.run_coroutine_threadsafe(socket.send(payload), loop)
+        future = asyncio.run_coroutine_threadsafe(socket.send(payload), task.get_loop())
         future.result(timeout=timeout)
 
     # ------------------------------------------------------------------
     # Reader thread
     # ------------------------------------------------------------------
 
-    def _run(self) -> None:
+    def _run(self, session: _Session) -> None:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        self._loop = loop
-        task = loop.create_task(self._read_forever())
-        self._task = task
-        self._ready.set()
+        task = loop.create_task(self._read_forever(session))
+        with self._lock:
+            session.task = task
+            session.ready.set()
         try:
             loop.run_until_complete(task)
         except asyncio.CancelledError:
@@ -400,11 +413,14 @@ class FrameStream:
         except Exception:  # pragma: no cover — defensive
             logger.exception("molvis stream reader crashed")
         finally:
-            self._task = None
+            with self._progress:
+                session.task = None
+                session.reader_done = True
+                self._progress.notify_all()
             loop.run_until_complete(loop.shutdown_asyncgens())
             loop.close()
 
-    async def _read_forever(self) -> None:
+    async def _read_forever(self, session: _Session) -> None:
         try:
             import websockets
         except ImportError as exc:  # pragma: no cover — install-time guard
@@ -413,13 +429,16 @@ class FrameStream:
                 "Install with: pip install 'websockets>=13.0'"
             ) from exc
 
-        while not self._stop.is_set():
+        while not session.stopped:
             try:
                 async with websockets.connect(self._url) as socket:
-                    self._socket = socket
-                    self._connected.set()
+                    with self._progress:
+                        if session.stopped:
+                            return
+                        session.socket = socket
+                        self._progress.notify_all()
                     logger.info("molvis stream attached to %s", self._url)
-                    await self._pump(socket)
+                    await self._pump(socket, session)
             except asyncio.CancelledError:  # pragma: no cover
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -428,16 +447,14 @@ class FrameStream:
                 # when the viewer is opened before the simulation starts.
                 self._note_failure("read failed", exc, level=logging.DEBUG)
             finally:
-                self._socket = None
-                self._connected.clear()
+                with self._lock:
+                    session.socket = None
 
-            if not self._reconnect:
-                return
-            if self._stop.is_set():
+            if not self._reconnect or session.stopped:
                 return
             await asyncio.sleep(RECONNECT_DELAY_S)
 
-    async def _pump(self, socket: Any) -> None:
+    async def _pump(self, socket: Any, session: _Session) -> None:
         """Queue every payload on *socket* until it closes or we stop.
 
         Deliberately does no decoding: a decoded ``Frame`` belongs to one
@@ -447,53 +464,36 @@ class FrameStream:
         next_allowed = 0.0
 
         async for message in socket:
-            if self._stop.is_set():
-                return
             payload = message.encode("utf-8") if isinstance(message, str) else message
-
-            with self._lock:
-                self._frames_received += 1
-
             now = loop.time()
-            if self._min_interval and now < next_allowed:
-                with self._lock:
+            with self._progress:
+                if session.stopped:
+                    return
+                self._frames_received += 1
+                if self._min_interval and now < next_allowed:
                     self._frames_dropped += 1
-                continue
-            next_allowed = now + self._min_interval
+                    continue
+                next_allowed = now + self._min_interval
 
-            self._offer(payload)
+                # A bounded deque evicts the oldest pending payload on overflow.
+                if len(session.inbox) == session.inbox.maxlen:
+                    self._frames_dropped += 1
+                session.inbox.append(payload)
+                self._progress.notify_all()
 
-    def _offer(self, payload: bytes) -> None:
-        """Hand a payload to the worker, dropping the oldest when saturated."""
-        try:
-            self._inbox.put_nowait(payload)
-            return
-        except queue.Full:
-            pass
-        try:
-            self._inbox.get_nowait()
-        except queue.Empty:  # pragma: no cover — the worker just drained it
-            pass
-        with self._lock:
-            self._frames_dropped += 1
-        try:
-            self._inbox.put_nowait(payload)
-        except queue.Full:  # pragma: no cover — another producer refilled it
-            with self._lock:
-                self._frames_dropped += 1
-
-    def _drain(self) -> None:
-        """Decode and append, forever, on this one thread.
-
-        Every ``Frame`` this stream produces is created and released here.
-        """
-        while not self._stop.is_set():
-            try:
-                payload = self._inbox.get(timeout=0.1)
-            except queue.Empty:
-                continue
-            if payload is None:  # stop sentinel
-                return
+    def _drain(self, session: _Session) -> None:
+        """Decode and append on the worker, draining a closed producer's queue."""
+        while True:
+            with self._progress:
+                self._progress.wait_for(
+                    lambda: session.inbox or session.reader_done or session.stopped
+                )
+                if not session.inbox:
+                    # Only the worker knows the last append has finished.
+                    session.ended = not self._reconnect
+                    self._progress.notify_all()
+                    return
+                payload = session.inbox.popleft()
 
             try:
                 frame = self._decode(payload)
@@ -503,6 +503,8 @@ class FrameStream:
                 continue
 
             try:
+                if session.stopped:
+                    continue
                 self._append(frame)
             except Exception as exc:  # noqa: BLE001
                 # Viewer callback failures are reported independently per frame.

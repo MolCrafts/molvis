@@ -1,17 +1,16 @@
-"""Unit tests for :class:`molvis.FrameStream` — the molrs → viewer relay.
-
-Only what is reachable without a socket: argument validation, the
-not-yet-connected guards and the missing-codec error. The relay itself needs a
-live molrs Publisher on a loopback port and is not covered here.
-"""
+"""Tests for the FrameStream relay with an in-memory producer."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
+from contextlib import asynccontextmanager
 from typing import Any
 
 import molpy as mp
 import pytest
+import websockets
 from molvis import FrameStream, StreamError
 
 
@@ -61,3 +60,139 @@ class TestNotConnected:
             stream.send_command(mp.stream.ControlCommand.pause())
 
 
+@pytest.fixture
+def producer(monkeypatch):
+    """Use one async payload iterator per connection, with bytes as test frames."""
+    connections = []
+
+    @asynccontextmanager
+    async def connect(url):
+        source = connections.pop(0)
+        if isinstance(source, Exception):
+            raise source
+        yield source
+
+    monkeypatch.setattr(websockets, "connect", connect)
+    monkeypatch.setattr("molvis.stream.read_wire_frame", lambda data, fmt: data)
+    return connections
+
+
+async def messages(*payloads):
+    for payload in payloads:
+        yield payload
+
+
+@pytest.mark.parametrize("pending", [(), (b"stale",)])
+def test_restart_during_append_discards_pending_work(producer, pending):
+    queued = threading.Event()
+    appending = threading.Event()
+    cancelled = threading.Event()
+    drawn = []
+
+    async def first():
+        yield b"first"
+        for payload in pending:
+            yield payload
+        queued.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    class Viewer(RecordingViewer):
+        def append_frame(self, frame, *, follow):
+            drawn.append(frame)
+            if frame == b"first":
+                appending.set()
+                assert cancelled.wait(5)
+
+    producer.extend([first(), messages(b"new")])
+    stream = FrameStream(Viewer(), "ws://producer", reconnect=False)
+    stream.stop()
+    stream.start()
+    try:
+        assert queued.wait(5)
+        assert appending.wait(5)
+    finally:
+        stream.stop()
+    stream.stop()
+    assert drawn == [b"first"]
+
+    with stream:
+        assert stream.wait_for_frames(2, timeout=2) == 2
+    assert drawn == [b"first", b"new"]
+
+
+def test_end_waits_for_the_last_append(producer):
+    appending = threading.Event()
+    sent = threading.Event()
+    release = threading.Event()
+    drawn = []
+
+    async def burst():
+        yield b"one"
+        assert appending.wait(5)
+        yield b"evicted"
+        yield b"bad"
+        yield b"two"
+        sent.set()
+
+    class Viewer(RecordingViewer):
+        def append_frame(self, frame, *, follow):
+            appending.set()
+            assert release.wait(5)
+            if frame == b"bad":
+                raise ValueError("viewer rejected frame")
+            drawn.append(frame)
+
+    producer.append(burst())
+    with FrameStream(
+        Viewer(), "ws://producer", reconnect=False, queue_size=2
+    ) as stream:
+        try:
+            assert sent.wait(5)
+            with pytest.raises(TimeoutError):
+                stream.wait_for_frames(2, timeout=0)
+        finally:
+            release.set()
+        with pytest.raises(StreamError):
+            stream.wait_for_frames(3, timeout=2)
+        assert drawn == [b"one", b"two"]
+        assert stream.last_error == "ValueError: viewer rejected frame"
+        for timeout in (0, None):
+            assert stream.wait_for_frames(2, timeout=timeout) == 2
+            with pytest.raises(StreamError) as frames:
+                stream.wait_for_frames(3, timeout=timeout)
+            with pytest.raises(StreamError) as connection:
+                stream.wait_for_connection(timeout=timeout)
+            for error in (frames, connection):
+                message = str(error.value)
+                assert "4 received" in message
+                assert "2 forwarded" in message
+                assert "1 dropped" in message
+                assert stream.last_error in message
+
+
+def test_failed_connection_wakes_waiters(producer):
+    producer.append(OSError("producer offline"))
+    with FrameStream(RecordingViewer(), "ws://producer", reconnect=False) as stream:
+        with pytest.raises(StreamError, match="producer offline"):
+            stream.wait_for_connection(timeout=2)
+        with pytest.raises(StreamError, match="producer offline"):
+            stream.wait_for_frames(timeout=0)
+
+
+def test_reconnect_keeps_waiting_after_close(producer, monkeypatch):
+    monkeypatch.setattr("molvis.stream.RECONNECT_DELAY_S", 0)
+
+    async def second():
+        yield b"two"
+        await asyncio.Future()
+
+    producer.extend([messages(b"one"), OSError("offline"), second()])
+    with FrameStream(RecordingViewer(), "ws://producer") as stream:
+        assert stream.wait_for_frames(2, timeout=2) == 2
+        stream.wait_for_connection(timeout=0)
+        assert stream.connected
+        with pytest.raises(TimeoutError, match="offline"):
+            stream.wait_for_frames(3, timeout=0)

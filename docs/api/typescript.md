@@ -643,6 +643,34 @@ asynchronously. An incompatible or unreadable frame raises an error with
 its zero-based index. See [Smooth trajectory](../tutorial/pipeline.md#smooth-trajectory)
 for atom matching and endpoint behavior.
 
+### `FreezePropertyModifier`
+
+Freeze a column from a zero-based trajectory frame. The default reference
+is frame 0, even if playback starts elsewhere.
+
+```typescript
+const freeze = new FreezePropertyModifier();
+freeze.setColumn("charge");
+freeze.setReferenceFrame(10);
+app.modifierPipeline.addModifier(freeze);
+```
+
+In a pipeline, Freeze reads the reference after the preceding transforms.
+For example, place Compute property before Freeze to keep a calculated column.
+Nulls follow the same atom IDs as values. The frozen column also retains
+its declared precision and reference target.
+
+When calling `await freeze.apply(frame, context)` directly, the modifier reads
+the reference through `context.app.system.trajectory.frame(index)` without moving
+the playhead. It copies the column once. Changing the column, reference index or
+trajectory resets the snapshot. Call `clearFreeze()` to reread an edited
+reference. Without a trajectory, the first supplied frame serves as frame 0.
+
+If both frames have atom `id` columns, current atoms may be in any order or
+form a subset of the reference. Duplicate IDs and IDs missing from the
+reference are errors. Otherwise rows must match in count and order. A missing
+reference column or an index outside the indexed trajectory is an error.
+
 ### Clustering a selection
 
 `computeClusters(frame, { mode: "bonds", selectedIndices: [0, 2] })` uses

@@ -226,17 +226,6 @@ function decodeLabelColumn(
   }
 }
 
-function toIntegerIdList(value: unknown, label: string): number[] {
-  const values = toNumberArray(value);
-  if (!values) {
-    throw invalidParams(`${label} must be an array of integer ids`);
-  }
-  if (!values.every((item) => Number.isInteger(item) && item >= 0)) {
-    throw invalidParams(`${label} must contain only non-negative integers`);
-  }
-  return values;
-}
-
 /** Legacy style changes only the layers represented by the old catalog. */
 async function applyGlobalStyle(
   app: MolvisApp,
@@ -1069,16 +1058,26 @@ export class RPCRouter {
   };
 
   private handleSelectionSelectAtoms: RPCHandler = async (params) => {
-    const ids = toIntegerIdList(params.ids ?? [], "ids");
-    this.app.execute("select_atoms", { ids });
+    const ids = toNumberArray(params.ids ?? []);
+    if (!ids) throw invalidParams("ids must be an array of integer ids");
+    try {
+      if (this.app.world.sceneIndex.hasUnsavedChanges) {
+        await this.app.commitScene({ selectAtomIds: ids });
+      } else {
+        this.app.execute("select_atoms", { ids });
+      }
+    } catch (error) {
+      if (error instanceof RangeError) throw invalidParams(error.message);
+      throw error;
+    }
     // The reply is what Python unblocks on. Finish the manual region first,
     // then report the live set so `stage.selection` is not still empty.
-    await this.app.writeLiveSelectionToActive();
-    const meta = this.app.world.selectionManager.getSelectedMeta();
+    await this.app.writeLiveSelectionToActive({ preserveLiveSelection: true });
+    const sm = this.app.world.selectionManager;
     return {
       success: true,
-      atom_ids: meta.atoms.atomId,
-      bond_ids: meta.bonds.bondId,
+      atom_ids: [...sm.getSelectedAtomIds()],
+      bond_ids: [...sm.getSelectedBondIds()],
     };
   };
 

@@ -171,14 +171,17 @@ export class SliceModifier extends BaseModifier {
     return undefined;
   }
 
-  validate(input: Frame, _context: PipelineContext): ValidationResult {
+  validate(input: Frame, context: PipelineContext): ValidationResult {
+    if (context.isReference) return { valid: true };
     this.sliceCell(input)?.free();
     return this.skipReason
       ? { valid: false, errors: [this.skipReason] }
       : { valid: true };
   }
 
-  apply(input: Frame, _context: PipelineContext): Frame {
+  apply(input: Frame, context: PipelineContext): Frame {
+    // The mask, bounds and guides belong only to the displayed frame.
+    if (context.isReference) return input;
     this.clearSlice();
     const box = this.sliceCell(input);
     let n: Vector3;

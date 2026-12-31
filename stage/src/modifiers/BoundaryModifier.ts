@@ -107,19 +107,20 @@ export class BoundaryModifier
    * periodic cell) a frame holding a block besides `atoms`: molrs copies
    * atoms alone, and dropping a file's bonds unasked would lose them.
    */
-  validate(input: Frame, _context: PipelineContext): ValidationResult {
+  validate(input: Frame, context: PipelineContext): ValidationResult {
     const extra = otherBlocks(input);
     const drawn = input.has("atoms") && hasPresentBox(input.box);
     if (extra.length === 0 || !drawn) {
-      this._skipReason = null;
+      if (!context.isReference) this._skipReason = null;
       return { valid: true };
     }
     const names = extra.map((name) => `'${name}'`).join(", ");
-    this._skipReason =
+    const reason =
       `Boundary skipped: the frame already carries ${names} (from the file ` +
       "or a step above), and the boundary copies cannot carry them. " +
       "Perceive bonds after Boundary with Create bonds, or use Replicate.";
-    return { valid: false, errors: [this._skipReason] };
+    if (!context.isReference) this._skipReason = reason;
+    return { valid: false, errors: [reason] };
   }
 
   /**

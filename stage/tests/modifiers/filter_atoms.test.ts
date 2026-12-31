@@ -11,6 +11,7 @@ import {
   type RepresentationDrawHost,
 } from "../../src/artist/representation_draw";
 import { DeleteSelectedModifier } from "../../src/modifiers/DeleteSelectedModifier";
+import { filterAtoms } from "../../src/modifiers/filter_atoms";
 import { HideHydrogensModifier } from "../../src/modifiers/HideHydrogensModifier";
 import { HideSelectionModifier } from "../../src/modifiers/HideSelectionModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
@@ -106,12 +107,111 @@ it("keeps complex values and row validity from a streamed atom table", () => {
   expect(atoms.validity("flags")).toEqual(Uint8Array.of(1, 0));
 });
 
+it("keeps zero-width boolean atom columns alongside populated columns", () => {
+  const input = readWireFrame(
+    JSON.stringify({
+      blocks: {
+        atoms: {
+          shape: [3],
+          columns: {
+            element: { dtype: "string", shape: [3], data: ["C", "H", "N"] },
+            flags: { dtype: "bool", shape: [3, 0], data: [] },
+          },
+        },
+      },
+      meta: {},
+    }),
+    "json",
+  );
+  const result = filterAtoms(input, (row) => row !== 1);
+  const atoms = result.get("atoms");
+  expect(atoms.shape("flags")).toEqual([2, 0]);
+  expect(atoms.dtype("flags")).toBe("bool");
+  expect(atoms.copy("flags")).toEqual([]);
+  expect(atoms.copy("element")).toEqual(["C", "N"]);
+  expect(input.get("atoms").shape("flags")).toEqual([3, 0]);
+});
+
+function withReferenceTargets(lastAtom = 3): Frame {
+  const refs = (a: number, b: number) => ({
+    dtype: "u64",
+    shape: [2],
+    data: Array.from(new Uint8Array(toDomainUint([a, b]).buffer)),
+  });
+  const names = (data: string[]) => ({
+    dtype: "string",
+    shape: [data.length],
+    data,
+  });
+  return readWireFrame(
+    JSON.stringify({
+      blocks: {
+        atoms: {
+          shape: [4],
+          columns: { element: names(["H", "C", "N", "O"]) },
+        },
+        residues: { shape: [3], columns: { name: names(["A", "B", "C"]) } },
+        contacts: {
+          shape: [2],
+          columns: { atomi: refs(0, 1), atomj: refs(1, 2) },
+          targets: { atomi: "residues", atomj: "/frame/residues" },
+        },
+        angles: {
+          shape: [2],
+          columns: { i: refs(0, 1), j: refs(1, 2), k: refs(2, lastAtom) },
+          targets: { i: "atoms", j: "/frame/atoms", k: "atoms" },
+        },
+      },
+      meta: {},
+    }),
+    "json",
+  );
+}
+
+it("keeps rows whose declared targets are residues even with endpoint names", () => {
+  const input = withReferenceTargets();
+  for (const keep of [(row: number) => row !== 0, () => false]) {
+    const result = filterAtoms(input, keep);
+    const contacts = result.get("contacts");
+    expect([...contacts.view("atomi")]).toEqual([0n, 1n]);
+    expect([...contacts.view("atomj")]).toEqual([1n, 2n]);
+    expect(contacts.target("atomi")).toBe("residues");
+    expect(contacts.target("atomj")).toBe("/frame/residues");
+  }
+});
+
+it("remaps angle columns whose declared targets are atom rows", () => {
+  const input = withReferenceTargets();
+  const result = filterAtoms(input, (row) => row !== 0);
+  const angles = result.get("angles");
+  expect([...angles.view("i")]).toEqual([0n]);
+  expect([...angles.view("j")]).toEqual([1n]);
+  expect([...angles.view("k")]).toEqual([2n]);
+  expect([...input.get("angles").view("k")]).toEqual([2n, 3n]);
+});
+
+it("rejects invalid angle indices with declared targets", () => {
+  const input = withReferenceTargets(4);
+  expect(() => filterAtoms(input, (row) => row !== 0)).toThrow(/out of range/);
+});
+
 for (const Modifier of [
   DeleteSelectedModifier,
   HideSelectionModifier,
   HideHydrogensModifier,
 ]) {
   describe(Modifier.name, () => {
+    it("validates topology even when no atoms match", () => {
+      const input = structure();
+      input.get("atoms").set("element", ["O", "C", "C", "C", "N"]);
+      const ctx = createDefaultContext(input, {} as MolvisApp);
+      ctx.currentSelection = SelectionMask.none(5);
+      const modifier = new Modifier();
+      expect(modifier.apply(input, ctx)).toBe(input);
+      input.get("bonds").set("atomj", toDomainUint([1, 5]));
+      expect(() => modifier.apply(input, ctx)).toThrow(/out of range/);
+    });
+
     it("keeps the cell, grid, metadata and complete rows with remapped topology", () => {
       const input = structure();
       const ctx = createDefaultContext(input, {} as MolvisApp);

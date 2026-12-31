@@ -139,6 +139,34 @@ describe("recordingPluginAPI", () => {
     expect(host.callRpc("atoms.read", { index: 1 }, [bytes])).toBe(8);
   });
 
+  it("keeps each registered analysis handler when a plugin reuses its spec", async () => {
+    const host = recordingPluginAPI({ pluginId: "org.lab" });
+    const spec = {
+      id: "cell.a",
+      label: "Cell length",
+      params: [],
+      run() {
+        return { data: [this.id, 3] };
+      },
+    };
+    host.api.analysis.register(spec);
+    spec.id = "cell.b";
+    spec.run = function () {
+      return { data: [this.id, 5] };
+    };
+    host.api.analysis.register(spec);
+
+    expect(spec.id).toBe("cell.b");
+    expect(() => host.runAnalysis("cell.c")).toThrow("cell.a, cell.b");
+    expect([
+      await host.runAnalysis("cell.a"),
+      await host.runAnalysis("cell.b"),
+    ]).toEqual([
+      { data: ["plugin.org.lab.cell.a", 3] },
+      { data: ["plugin.org.lab.cell.b", 5] },
+    ]);
+  });
+
   it("lists known names per domain and clears both registrations and handlers on disposal", () => {
     const host = recordingPluginAPI();
     const { api, contributions } = host;

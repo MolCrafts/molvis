@@ -4,6 +4,7 @@
 
 import {
   Color3,
+  Matrix,
   type Mesh,
   MeshBuilder,
   type Scene,
@@ -43,20 +44,43 @@ export interface PointMarkersProps {
   name?: string;
 }
 
+interface MarkerInstance {
+  position: Vector3;
+  radius: number;
+  color: Color3;
+  inputIndex: number;
+  distanceSquared: number;
+}
+
 export class PointMarkersOverlay implements Overlay {
   readonly id: string;
   readonly type = "point_markers" as const;
-  private _meshes: Mesh[] = [];
+  private readonly _mesh: Mesh;
+  private readonly _material: StandardMaterial;
+  private readonly _markers: MarkerInstance[] = [];
+  private _sortedFrom: Vector3 | undefined;
+  private _matrices = new Float32Array(0);
+  private _colors = new Float32Array(0);
   private _visible = true;
-  private readonly _scene: Scene;
 
   private _props: PointMarkersProps;
 
   private constructor(scene: Scene, props: PointMarkersProps, id = nextId()) {
     this.id = id;
-    this._scene = scene;
     this._props = props;
-    this.rebuild(props);
+    this._mesh = MeshBuilder.CreateSphere(
+      this.id,
+      { diameter: 2, segments: 12 },
+      scene,
+    );
+    this._mesh.isPickable = false;
+    this._material = new StandardMaterial(`${this.id}_mat`, scene);
+    this._material.disableLighting = true;
+    // The standard shader multiplies the emissive term by the instance color.
+    this._material.emissiveColor = Color3.White();
+    this._mesh.material = this._material;
+    this._mesh.onBeforeRenderObservable.add(() => this._syncInstances(false));
+    this.update(props);
   }
 
   static create(scene: Scene, props: PointMarkersProps): PointMarkersOverlay {
@@ -68,41 +92,85 @@ export class PointMarkersOverlay implements Overlay {
   }
 
   snapshotForRemoval(): () => PointMarkersOverlay {
-    const { id, _scene } = this;
+    const { id } = this;
+    const scene = this._mesh.getScene();
     const props = structuredClone(this._props);
-    return () => new PointMarkersOverlay(_scene, props, id);
+    return () => new PointMarkersOverlay(scene, props, id);
   }
 
   update(props: PointMarkersProps): void {
     this._props = props;
-    this.rebuild(props);
+    const { points } = props;
+    const radius = props.radius ?? 0.35;
+    const defaultColor = hexToColor3(props.color ?? "#ff6644");
+    this._mesh.name = `${this.id}_${props.name ?? "PointMarkers"}`;
+    this._material.alpha = props.opacity ?? 0.95;
+
+    this._markers.length = 0;
+    for (const point of points) {
+      const [x, y, z] = point.position;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+        continue;
+      }
+      this._markers.push({
+        position: new Vector3(x, y, z),
+        radius: point.radius ?? radius,
+        color: point.color == null ? defaultColor : hexToColor3(point.color),
+        inputIndex: this._markers.length,
+        distanceSquared: 0,
+      });
+    }
+    this._syncInstances(true);
+    this._mesh.setEnabled(this._visible && this._markers.length > 0);
   }
 
-  private rebuild(props: PointMarkersProps): void {
-    this._disposeMeshes();
-    const defaultColor = props.color ?? "#ff6644";
-    const defaultR = props.radius ?? 0.35;
-    const opacity = props.opacity ?? 0.95;
-    const name = props.name ?? "PointMarkers";
+  private _syncInstances(pointsChanged: boolean): void {
+    const count = this._markers.length;
+    const eye =
+      count > 1 && this._material.alpha < 1
+        ? this._mesh.getScene().activeCamera?.globalPosition
+        : undefined;
+    if (!pointsChanged && (!eye || this._sortedFrom?.equals(eye))) return;
 
-    for (let i = 0; i < props.points.length; i++) {
-      const p = props.points[i];
-      const r = p.radius ?? defaultR;
-      const mesh = MeshBuilder.CreateSphere(
-        `${this.id}_${name}_${i}`,
-        { diameter: r * 2, segments: 12 },
-        this._scene,
+    // Babylon sorts transparent meshes by camera distance, but a thin-instance
+    // batch is one mesh. Keep equal-distance ties in the original point order.
+    this._sortedFrom = eye?.clone();
+    if (eye) {
+      for (const marker of this._markers) {
+        marker.distanceSquared = Vector3.DistanceSquared(marker.position, eye);
+      }
+      this._markers.sort(
+        (a, b) =>
+          b.distanceSquared - a.distanceSquared || a.inputIndex - b.inputIndex,
       );
-      mesh.position = new Vector3(p.position[0], p.position[1], p.position[2]);
-      mesh.isPickable = false;
-      const mat = new StandardMaterial(`${this.id}_mat_${i}`, this._scene);
-      mat.disableLighting = true;
-      mat.emissiveColor = hexToColor3(p.color ?? defaultColor);
-      mat.alpha = opacity;
-      mesh.material = mat;
-      mesh.setEnabled(this._visible);
-      this._meshes.push(mesh);
     }
+
+    if (this._matrices.length !== count * 16) {
+      this._matrices = new Float32Array(count * 16);
+      this._colors = new Float32Array(count * 4);
+    }
+    const matrix = new Matrix();
+    for (let i = 0; i < count; i++) {
+      const { position, radius, color } = this._markers[i];
+      Matrix.ScalingToRef(radius, radius, radius, matrix);
+      matrix.setTranslation(position).copyToArray(this._matrices, i * 16);
+      color.toArray(this._colors, i * 4);
+      this._colors[i * 4 + 3] = 1;
+    }
+
+    // Rebinding refreshes both the bounds and Babylon's cached world matrices.
+    this._mesh.thinInstanceSetBuffer(
+      "matrix",
+      count ? this._matrices : null,
+      16,
+      false,
+    );
+    this._mesh.thinInstanceSetBuffer(
+      "color",
+      count ? this._colors : null,
+      4,
+      false,
+    );
   }
 
   get visible(): boolean {
@@ -111,18 +179,12 @@ export class PointMarkersOverlay implements Overlay {
 
   set visible(v: boolean) {
     this._visible = v;
-    for (const m of this._meshes) m.setEnabled(v);
+    // Babylon draws the base sphere when no thin instances are attached.
+    this._mesh.setEnabled(v && this._mesh.thinInstanceCount > 0);
   }
 
   dispose(): void {
-    this._disposeMeshes();
-  }
-
-  private _disposeMeshes(): void {
-    for (const m of this._meshes) {
-      m.material?.dispose();
-      m.dispose();
-    }
-    this._meshes = [];
+    this._mesh.dispose();
+    this._material.dispose();
   }
 }

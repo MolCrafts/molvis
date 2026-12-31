@@ -61,7 +61,6 @@ class FrameCommandsMixin:
             wait_for_response=wait,
         )
 
-        self._record_trajectory(frames)
         if wait:
             self.list_modifiers()
         return self

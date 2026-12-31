@@ -6,6 +6,7 @@
 import { type Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import type { ProjectParams, ProjectParamsCarrier } from "../project/params";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
 
@@ -15,7 +16,10 @@ type Frozen =
   | { kind: "i32"; data: Int32Array }
   | { kind: "u64"; data: BigUint64Array };
 
-export class FreezePropertyModifier extends BaseModifier {
+export class FreezePropertyModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Freeze property";
 
   private _column = "";
@@ -43,6 +47,14 @@ export class FreezePropertyModifier extends BaseModifier {
 
   clearFreeze(): void {
     this._frozen = null;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { column: this._column };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    if (typeof params.column === "string") this.setColumn(params.column);
   }
 
   getCacheKey(): string {

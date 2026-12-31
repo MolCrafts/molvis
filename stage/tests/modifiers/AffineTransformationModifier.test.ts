@@ -8,6 +8,25 @@ import { createDefaultContext } from "../../src/pipeline/types";
 describe("AffineTransformationModifier", () => {
   const mockApp = {} as MolvisApp;
 
+  test("rejects malformed project matrices and translations as whole tuples", () => {
+    const mod = new AffineTransformationModifier();
+    mod.setUniformScale(2);
+    mod.setTranslation([1, 2, 3]);
+    mod.fromProjectParams({
+      matrix: [1, 2, 3],
+      translation: [1, 2],
+      transformCell: false,
+    });
+    mod.fromProjectParams({
+      matrix: [1, 0, 0, 0, Infinity, 0, 0, 0, 1],
+      translation: [0, "1", 0],
+      transformCell: "true",
+    });
+    expect(mod.matrix).toEqual([2, 0, 0, 0, 2, 0, 0, 0, 2]);
+    expect(mod.translation).toEqual([1, 2, 3]);
+    expect(mod.transformCell).toBe(false);
+  });
+
   test("uniform scale doubles coordinates", () => {
     const frame = new Frame();
     const atoms = new Block();

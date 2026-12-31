@@ -19,6 +19,8 @@ describe("FreezePropertyModifier", () => {
     mod.setColumn("x");
     const o1 = mod.apply(f1, createDefaultContext(f1, {} as MolvisApp));
     expect((o1.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(1, 6);
+    mod.fromProjectParams({ column: null });
+    expect(mod.toProjectParams()).toEqual({ column: "x" });
 
     const f2 = new Frame();
     const a2 = new Block();

@@ -235,6 +235,40 @@ describe("SliceModifier", () => {
     expect(mod.slabThickness).toBe(0);
   });
 
+  it("fits only missing dimensions and keeps a restored zero offset", () => {
+    const frame = makeFrame([
+      [0, 1, 0],
+      [0, 14, 0],
+    ]);
+    const ctx = createDefaultContext(frame, mockApp);
+    const mod = new SliceModifier();
+    mod.fromProjectParams({
+      normal: [0, 1, 0],
+      offset: 0,
+      slabThickness: "3",
+      isSlab: true,
+    });
+    mod.apply(frame, ctx);
+    expect(mod.offset).toBe(0);
+    expect(mod.slabThickness).toBe(2);
+    expect(mod.visibilityMask).toEqual([true, false]);
+
+    mod.fromProjectParams({
+      normal: [1, 2, Number.NaN],
+      offset: Infinity,
+      slabThickness: null,
+      isSlab: "false",
+      invert: 1,
+    });
+    expect(mod.toProjectParams()).toEqual({
+      normal: [0, 1, 0],
+      offset: 0,
+      slabThickness: 2,
+      isSlab: true,
+      invert: false,
+    });
+  });
+
   describe("plane clipping (half-space)", () => {
     it("excludes the Cartesian plane but includes it in a zero-width slab", () => {
       const frame = makeFrame([
@@ -329,6 +363,7 @@ describe("SliceModifier", () => {
       const vis = getVisibility(mod);
 
       expect(vis).not.toBeNull();
+      expect(mod.slabThickness).toBe(4);
       expect(vis?.[0]).toBe(false);
       expect(vis?.[1]).toBe(true);
       expect(vis?.[2]).toBe(true);

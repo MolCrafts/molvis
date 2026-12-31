@@ -50,12 +50,23 @@ export class PlaceRingCommand extends SketchCommand {
       return i === null || j === null ? null : this.graph.findBondIndex(i, j);
     });
     const before = this.graph.getMoleculeData();
-    const doubles =
+    const benzene =
       this.kind === "benzene"
-        ? this.doubleEdges(before, snaps, existing)
-        : new Set<number>();
+        ? this.planBenzene(before, snaps, existing)
+        : null;
 
     this.before = before;
+    if (benzene) {
+      for (const [k, index] of snaps.entries()) {
+        if (index === null) continue;
+        const atom = before.atoms[index];
+        if (atom.element !== "C" || !atom.hydrogens) continue;
+        const room = 4 - benzene.valences[k];
+        if (atom.hydrogens > room) {
+          this.graph.setAtomInternal(index, { ...atom, hydrogens: room });
+        }
+      }
+    }
     const indexMap = ring.vertices.map(
       (v, index) =>
         snaps[index] ??
@@ -79,22 +90,25 @@ export class PlaceRingCommand extends SketchCommand {
       this.graph.addBondInternal({
         i: indexMap[a],
         j: indexMap[b],
-        order: doubles.has(edgeIdx) ? 2 : 1,
+        order: benzene?.doubles.has(edgeIdx) ? 2 : 1,
         ...(this.color ? { color: this.color } : {}),
       });
     });
   }
 
-  private doubleEdges(
+  private planBenzene(
     before: MoleculeData,
     snaps: (number | null)[],
     existing: (number | null)[],
-  ): Set<number> {
+  ): { doubles: Set<number>; valences: number[] } {
     const n = snaps.length;
+    const valences = new Array<number>(n).fill(2);
     // Edge k joins vertices k and k+1. Reserve each missing single first.
     const available = snaps.map((atom, k) => {
       if (atom === null) return true;
-      let valence = before.atoms[atom].hydrogens ?? 0;
+      // Ring bonds can displace a carbon's implicit H, never an actual bond.
+      const carbon = before.atoms[atom].element === "C";
+      let valence = carbon ? 0 : (before.atoms[atom].hydrogens ?? 0);
       let multiple = false;
       for (const bond of before.bonds) {
         if (bond.i !== atom && bond.j !== atom) continue;
@@ -103,9 +117,10 @@ export class PlaceRingCommand extends SketchCommand {
       }
       if (existing[(k + n - 1) % n] === null) valence++;
       if (existing[k] === null) valence++;
-      if (before.atoms[atom].element === "C" && valence > 4) {
+      if (carbon && valence > 4) {
         throw new RingValenceError("Ring would exceed carbon valence four");
       }
+      valences[k] = valence;
       return !multiple && valence < 4;
     });
 
@@ -119,10 +134,12 @@ export class PlaceRingCommand extends SketchCommand {
       const next = (k + 1) % n;
       if (existing[k] !== null || !available[k] || !available[next]) continue;
       doubles.add(k);
+      valences[k]++;
+      valences[next]++;
       available[k] = false;
       available[next] = false;
     }
-    return doubles;
+    return { doubles, valences };
   }
 
   undo(): void {

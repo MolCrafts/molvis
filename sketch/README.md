@@ -101,9 +101,9 @@ const png = await board.toPng({
   marquee selection.
 - Attach 3–8 membered rings to empty canvas, atoms, or bonds. Click a bond
   with **Benzene** to share it with the new ring. Sketch keeps existing bond
-  orders and adds as many alternating double bonds as fit. If even single
-  bonds would take a carbon above valence four, the drawing and undo history
-  stay unchanged.
+  orders and adds as many alternating double bonds as fit. On shared carbons,
+  new bonds replace implicit hydrogens as needed. If even single bonds would
+  take a carbon above valence four, the drawing and undo history stay unchanged.
 - Color is an independent override, not a drawing tool. Enable it while using
   Atom, Bond, Chain, Ring, Charge, or Stereo to color affected content; disable
   it to use element and theme defaults. A current selection can be recolored or

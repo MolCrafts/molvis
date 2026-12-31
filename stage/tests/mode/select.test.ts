@@ -8,6 +8,7 @@ import { Artist } from "../../src/artist";
 import { buildAtomBuffers } from "../../src/artist/atom_buffer";
 import { buildBondBuffers } from "../../src/artist/bond_buffer";
 import { StyleManager } from "../../src/artist/style_manager";
+import { DeleteAtomCommand } from "../../src/commands/draw";
 import { CommandManager } from "../../src/commands/manager";
 import { EventEmitter } from "../../src/events";
 import { ModeType } from "../../src/mode/base";
@@ -345,6 +346,45 @@ describe("Select mode Delete / Backspace", () => {
       expect(app.world.selectionManager.getState()).toEqual(before);
     });
   }
+
+  for (const mode of ["replace", "add", "remove", "toggle"] as const) {
+    it(`ordinary save remaps manual ${mode} operands across a deletion`, async () => {
+      kit = fixture([0, 2, 10], [0, 5]);
+      enableRebuilds(kit);
+      const { app, active, sceneIndex } = kit;
+      active.mode = mode;
+      await app.applyPipeline({ changeKind: "full" });
+      // Edit-mode removal of atom 0 also removes bonds 0 and 1. The
+      // surviving explicit bond 5 shifts to 3. Bond 4 was only highlighted.
+      sceneIndex.promoteFrameToEditPool();
+      new DeleteAtomCommand(app, 0).do();
+      await app.commitScene();
+      const live = app.world.selectionManager.getState();
+      await app.applyPipeline({ changeKind: "full" });
+      expect(active.mode).toBe(mode);
+      expect(active.selectionSource).toEqual([1, 9]);
+      expect(active.selectedBondIds).toEqual([3]);
+      expect(app.world.selectionManager.getState()).toEqual(live);
+    });
+  }
+
+  it("ordinary save remaps a bonds-only selection before the next redraw", async () => {
+    kit = fixture([], [0, 5]);
+    enableRebuilds(kit);
+    const { app, active, sceneIndex } = kit;
+    sceneIndex.promoteFrameToEditPool();
+    new DeleteAtomCommand(app, 0).do();
+    await app.commitScene();
+    expect(app.world.selectionManager.getSelectedBondIds()).toEqual(
+      new Set([3]),
+    );
+    await app.applyPipeline({ changeKind: "full" });
+    expect(app.world.selectionManager.getSelectedBondIds()).toEqual(
+      new Set([3]),
+    );
+    expect(active.selectedBondIds).toEqual([3]);
+    expect(active.selectionSource).toEqual([]);
+  });
 
   it("redo after a redraw removes atoms and bonds from the canvas again", async () => {
     kit = fixture([0], [0, 5]);

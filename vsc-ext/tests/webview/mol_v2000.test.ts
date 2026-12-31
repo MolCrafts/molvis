@@ -223,4 +223,30 @@ suite("V2000 record boundaries", () => {
     assertInvalidBond("  1  3  1  0  0  0 99");
     assertInvalidBond("  1  3  1  0  0  0 -2");
   });
+
+  test("keeps a missing order invalid when later columns are malformed", () => {
+    for (const stereo of ["  1", "  6"]) {
+      for (const tail of ["  0  0  0", "  0  0 0", "  0  0100"]) {
+        assertInvalidBond(`  1  3   ${stereo}${tail}`);
+      }
+    }
+  });
+
+  test("checks full-width topology and reacting center fields in their original columns", () => {
+    const row = (unused: string, topology: string, center: string) =>
+      `  1  3  1  6${unused}${topology}${center}`;
+    for (const unused of ["  0", "   "]) {
+      const valid = tryParseMolV2000(withBond(row(unused, "  2", " 13")));
+      assert.deepStrictEqual(valid?.bonds[1], {
+        i: 0,
+        j: 2,
+        order: 1,
+        stereo: "down",
+      });
+      for (const code of ["100", "999"]) {
+        assertInvalidBond(row(unused, code, "  0"));
+        assertInvalidBond(row(unused, "   ", code));
+      }
+    }
+  });
 });

@@ -49,6 +49,7 @@ export type MolvisViewerRepresentation =
   (typeof MOLVIS_VIEWER_REPRESENTATIONS)[number];
 
 export interface MolvisViewerSource {
+  label?: string;
   src?: string;
   content?: string;
   format?: string;
@@ -67,6 +68,7 @@ export interface MolvisViewerOptions extends MolvisViewerSource {
 
 export interface MountedMolvisViewer {
   readonly app: Molvis;
+  setLabel(label: string | null): void;
   start(): void;
   stop(): void;
   resize(): void;
@@ -82,6 +84,7 @@ export interface MolvisStyleGalleryOptions extends MolvisViewerSource {
 export interface MountedMolvisStyleGallery {
   readonly engine: Engine;
   readonly apps: readonly Molvis[];
+  setLabel(label: string | null): void;
   start(): void;
   stop(): void;
   dispose(): void;
@@ -92,6 +95,7 @@ const DEFAULT_CONTROLS: MolvisViewerControl[] = [];
 const DEFAULT_MODES: MolvisViewerMode[] = ["view"];
 const OBSERVED_ATTRIBUTES = [
   "src",
+  "label",
   "format",
   "controls",
   "modes",
@@ -105,6 +109,7 @@ const OBSERVED_ATTRIBUTES = [
 
 const GALLERY_OBSERVED_ATTRIBUTES = [
   "src",
+  "label",
   "format",
   "representations",
   "background",
@@ -226,6 +231,7 @@ export function parseMolvisViewer(element: Element): MolvisViewerOptions {
 
   return {
     src,
+    label: element.getAttribute("label")?.trim() || undefined,
     content,
     format,
     controls: engine === "shared" ? [] : controls,
@@ -276,6 +282,7 @@ export function parseMolvisStyleGallery(
 
   return {
     src,
+    label: element.getAttribute("label")?.trim() || undefined,
     content,
     format,
     representations: parseTokens(
@@ -323,6 +330,10 @@ export class MolvisViewerElement extends HTMLElement {
     newValue: string | null,
   ): void {
     if (oldValue === newValue || !this.isConnected) return;
+    if (name === "label") {
+      this.mounted?.setLabel(newValue);
+      return;
+    }
     if (name === "width" || name === "height") {
       this.applyDimensions();
       this.mounted?.resize();
@@ -388,6 +399,10 @@ export class MolvisViewerElement extends HTMLElement {
         return;
       }
       this.mounted = mounted;
+      // The label may have changed while the source was loading.
+      const label = this.getAttribute("label");
+      if ((label?.trim() || undefined) !== options.label)
+        mounted.setLabel(label);
       this.observeMountedViewer();
       this.dataset.state = "ready";
       this.dispatchEvent(
@@ -496,11 +511,15 @@ export class MolvisStyleGalleryElement extends HTMLElement {
   }
 
   attributeChangedCallback(
-    _name: string,
+    name: string,
     oldValue: string | null,
     newValue: string | null,
   ): void {
     if (oldValue === newValue || !this.isConnected) return;
+    if (name === "label") {
+      this.mounted?.setLabel(newValue);
+      return;
+    }
     void this.reload();
   }
 
@@ -539,6 +558,10 @@ export class MolvisStyleGalleryElement extends HTMLElement {
         return;
       }
       this.mounted = mounted;
+      // The label may have changed while the source was loading.
+      const label = this.getAttribute("label");
+      if ((label?.trim() || undefined) !== options.label)
+        mounted.setLabel(label);
       this.visibilityObserver = new IntersectionObserver((entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) mounted.start();

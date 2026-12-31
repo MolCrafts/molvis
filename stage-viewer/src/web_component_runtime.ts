@@ -42,10 +42,29 @@ function resolveFormat(
   return candidate as FileFormat;
 }
 
-function filenameFromUrl(src: string): string {
-  const url = new URL(src, document.baseURI);
-  const filename = decodeURIComponent(url.pathname.split("/").pop() || "");
-  return filename || "remote-structure";
+/** Use only a decoded remote filename, never the loader's synthetic inline name. */
+export function canvasLabel(
+  label: string | null | undefined,
+  filename = "",
+  style?: string,
+): string {
+  const dot = filename.lastIndexOf(".");
+  const stem = dot > 0 ? filename.slice(0, dot) : filename;
+  const name = label?.trim() || stem.trim() || "Molecular structure";
+  return style ? `${name} rendered as ${style}` : name;
+}
+
+function bindCanvasLabel(
+  canvas: HTMLCanvasElement,
+  label: string | undefined,
+  filename?: string,
+  style?: string,
+): MountedMolvisViewer["setLabel"] {
+  const setLabel = (value: string | null) => {
+    canvas.setAttribute("aria-label", canvasLabel(value, filename, style));
+  };
+  setLabel(label ?? null);
+  return setLabel;
 }
 
 interface ResolvedSource {
@@ -57,13 +76,15 @@ interface ResolvedSource {
 async function resolveSource(
   options: Pick<MolvisViewerOptions, "src" | "content" | "format">,
   signal: AbortSignal,
+  baseURI = document.baseURI,
 ): Promise<ResolvedSource> {
   if (options.src) {
-    const filename = filenameFromUrl(options.src);
+    const url = new URL(options.src, baseURI);
+    const filename =
+      decodeURIComponent(url.pathname.split("/").pop() || "") ||
+      "remote-structure";
     const format = resolveFormat(options.format, filename);
-    const response = await fetch(new URL(options.src, document.baseURI), {
-      signal,
-    });
+    const response = await fetch(url, { signal });
     if (!response.ok) {
       throw new Error(
         `Failed to load ${options.src}: HTTP ${response.status} ${response.statusText}.`,
@@ -120,8 +141,18 @@ export async function mountMolvisViewer(
     },
   };
   const app = new Molvis(root, config, { grid: { enabled: false } });
+  let setLabel: MountedMolvisViewer["setLabel"];
   try {
-    const source = await resolveSource(options, signal);
+    const source = await resolveSource(
+      options,
+      signal,
+      root.ownerDocument.baseURI,
+    );
+    setLabel = bindCanvasLabel(
+      app.canvas,
+      options.label,
+      options.src && source.filename,
+    );
     await loadResolvedSource(app, source);
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     await app.applyVisualPreset(options.representation);
@@ -136,6 +167,7 @@ export async function mountMolvisViewer(
   let disposed = false;
   return {
     app,
+    setLabel,
     start: () => {
       if (!disposed) void app.start();
     },
@@ -164,10 +196,20 @@ async function mountSharedMolvisViewer(
   options: MolvisViewerOptions,
   signal: AbortSignal,
 ): Promise<MountedMolvisViewer> {
-  const source = await resolveSource(options, signal);
+  const source = await resolveSource(
+    options,
+    signal,
+    root.ownerDocument.baseURI,
+  );
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
   const canvas = root.ownerDocument.createElement("canvas");
+  canvas.setAttribute("role", "img");
+  const setLabel = bindCanvasLabel(
+    canvas,
+    options.label,
+    options.src && source.filename,
+  );
   canvas.style.cssText =
     "display:block;width:100%;height:100%;touch-action:none;";
   root.appendChild(canvas);
@@ -212,6 +254,7 @@ async function mountSharedMolvisViewer(
 
   return {
     app,
+    setLabel,
     start: () => {
       if (!disposed) shared.setVisible(canvas, true);
     },
@@ -236,9 +279,15 @@ export async function mountMolvisStyleGallery(
   options: MolvisStyleGalleryOptions,
   signal: AbortSignal,
 ): Promise<MountedMolvisStyleGallery> {
-  const source = await resolveSource(options, signal);
+  const source = await resolveSource(
+    options,
+    signal,
+    root.ownerDocument.baseURI,
+  );
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
+  const { ownerDocument: document } = root;
+  const { IntersectionObserver } = document.defaultView ?? window;
   const masterCanvas = document.createElement("canvas");
   masterCanvas.dataset.molvisGalleryEngineCanvas = "";
   masterCanvas.width = 1;
@@ -259,7 +308,7 @@ export async function mountMolvisStyleGallery(
     false,
   );
   const apps: Molvis[] = [];
-  const canvases: HTMLCanvasElement[] = [];
+  const labels: MountedMolvisViewer["setLabel"][] = [];
   const appByCanvas = new Map<HTMLCanvasElement, Molvis>();
   const views: Array<{ target: HTMLCanvasElement; enabled: boolean }> = [];
   let cardObserver: IntersectionObserver | null = null;
@@ -290,7 +339,7 @@ export async function mountMolvisStyleGallery(
     stop();
     cardObserver?.disconnect();
     cardObserver = null;
-    for (const canvas of canvases) engine.unRegisterView(canvas);
+    for (const canvas of appByCanvas.keys()) engine.unRegisterView(canvas);
     for (const app of apps) app.destroy();
     engine.dispose();
   };
@@ -310,9 +359,13 @@ export async function mountMolvisStyleGallery(
       const canvas = document.createElement("canvas");
       canvas.className = "molvis-style-gallery__canvas";
       canvas.setAttribute("role", "img");
-      canvas.setAttribute(
-        "aria-label",
-        `Aspirin rendered as ${representation.name}`,
+      labels.push(
+        bindCanvasLabel(
+          canvas,
+          options.label,
+          options.src && source.filename,
+          representation.name,
+        ),
       );
       preview.appendChild(canvas);
 
@@ -339,7 +392,6 @@ export async function mountMolvisStyleGallery(
         { grid: { enabled: false } },
       );
       apps.push(app);
-      canvases.push(canvas);
       appByCanvas.set(canvas, app);
       views.push(engine.registerView(canvas, app.world.camera, true));
 
@@ -375,6 +427,9 @@ export async function mountMolvisStyleGallery(
   return {
     engine,
     apps,
+    setLabel: (label) => {
+      for (const setLabel of labels) setLabel(label);
+    },
     start: () => {
       if (disposed || running) return;
       running = true;

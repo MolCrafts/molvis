@@ -222,6 +222,36 @@ describe("runOptimizeJob (worker compute body)", () => {
     }
   });
 
+  it("soft springs repel only across periodic faces", async () => {
+    // Unbonded carbon atoms 9 Å apart, or 1 Å through the y face.
+    const job: OptimizeJobPayload = {
+      ...softDampedJob(),
+      x: Float64Array.of(3, 3),
+      y: Float64Array.of(0.5, 9.5),
+      z: Float64Array.of(3, 3),
+      elements: ["C", "C"],
+      bondI: new Uint32Array(0),
+      bondJ: new Uint32Array(0),
+      maxSteps: 1,
+    };
+    const local = await runOptimizeJob({ ...job, y: Float64Array.of(2, 3) });
+    expect(local.maxForce).toBeGreaterThan(0);
+    expect((await runOptimizeJob(job)).maxForce).toBe(0);
+    const boxLengths = Float64Array.of(12, 10, 8);
+    const flags: Pbc[] = [
+      [false, false, false],
+      [true, false, true],
+      [false, true, false],
+      [true, true, true],
+    ];
+    const forces = [];
+    for (const boxPbc of flags) {
+      const result = await runOptimizeJob({ ...job, boxLengths, boxPbc });
+      forces.push(result.maxForce > 0);
+    }
+    expect(forces).toEqual([false, false, true, true]);
+  });
+
   // --- coords beats (spec optimize-staging-04-live) ------------------------
   // The kernels already hold live coordinates every `reportEvery` steps
   // (`OptimizeStep.coords`); `onStep` used to drop them ("coords stay here"),

@@ -199,7 +199,16 @@ abstract class BaseMode {
     if (!canvas) return;
     const doc = canvas.ownerDocument;
 
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = this.createKeyboardHandler(canvas);
+    doc.addEventListener("keydown", onKeyDown);
+    this.removeKeyboardListener = () =>
+      doc.removeEventListener("keydown", onKeyDown);
+  };
+
+  private createKeyboardHandler(
+    canvas = this.scene.getEngine().getRenderingCanvas(),
+  ) {
+    return (event: KeyboardEvent) => {
       // The canvas is the target surface whether or not it holds focus:
       // pointer-over is what the user means by "the atom under my cursor".
       // `:hover` is the browser's own hit state, so it is correct even when
@@ -207,7 +216,7 @@ abstract class BaseMode {
       // (an enter/leave flag of our own would miss that case, and does).
       // In a notebook, document.activeElement is the shadow host even
       // when the canvas itself matches :focus.
-      if (!canvas.matches(":hover, :focus")) return;
+      if (!canvas?.matches(":hover") && !canvas?.matches(":focus")) return;
       const kbInfo = {
         type: KeyboardEventTypes.KEYDOWN,
         event,
@@ -280,7 +289,7 @@ abstract class BaseMode {
               case "Backspace":
                 if (!isTypingTarget(kbInfo.event.target)) {
                   kbInfo.event.preventDefault();
-                  this._on_press_delete();
+                  return this._on_press_delete();
                 }
                 break;
             }
@@ -288,10 +297,7 @@ abstract class BaseMode {
           break;
       }
     };
-    doc.addEventListener("keydown", onKeyDown);
-    this.removeKeyboardListener = () =>
-      doc.removeEventListener("keydown", onKeyDown);
-  };
+  }
 
   /**
    * Pick and create a SceneHit from the current pointer position.
@@ -413,7 +419,7 @@ abstract class BaseMode {
   }
 
   /** Delete / Backspace — override in edit (and similar) modes. */
-  protected _on_press_delete(): void {
+  protected _on_press_delete(): void | Promise<void> {
     // Default: no-op
   }
 
@@ -441,11 +447,11 @@ abstract class BaseMode {
       console.error("[Molvis] commitScene failed:", err);
     });
   }
-  _on_press_ctrl_z(): void {
-    void this.applyHistory("undo");
+  _on_press_ctrl_z(): Promise<void> {
+    return this.applyHistory("undo");
   }
-  _on_press_ctrl_y(): void {
-    void this.applyHistory("redo");
+  _on_press_ctrl_y(): Promise<void> {
+    return this.applyHistory("redo");
   }
 
   private async applyHistory(action: "undo" | "redo"): Promise<void> {

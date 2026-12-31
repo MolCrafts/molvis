@@ -14,6 +14,7 @@
  */
 
 import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { FrameNormalizationError } from "../../io/normalize_coords";
 import {
   decodeBox as decodeWireBox,
   decodeFrame as decodeWireFrame,
@@ -33,7 +34,10 @@ export class FramePayloadError extends Error {
   readonly path: string;
 
   constructor(context: string, cause: WireError | Error | string) {
-    const path = cause instanceof WireError ? cause.path : "";
+    const path =
+      cause instanceof WireError || cause instanceof FrameNormalizationError
+        ? cause.path
+        : "";
     const detail = typeof cause === "string" ? cause : cause.message;
     super(context ? `${context}: ${detail}` : detail);
     this.name = "FramePayloadError";

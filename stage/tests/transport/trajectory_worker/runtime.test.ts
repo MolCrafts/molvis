@@ -165,6 +165,11 @@ class FakeWorkloadWorker implements WorkerLike {
     for (const l of [...(this.listeners.get("error") ?? [])]) l(event);
   }
 
+  emitMessageError(): void {
+    const event = { type: "messageerror" } as MessageEvent;
+    for (const l of [...(this.listeners.get("messageerror") ?? [])]) l(event);
+  }
+
   /** All outbound envelopes of one `type`, in post order. */
   ofType<T extends HostToWorker["type"]>(
     type: T,
@@ -553,6 +558,16 @@ describe("TrajectoryRuntime (workload channel)", () => {
     expect(err).not.toBeNull();
     expect(String(err?.message)).toMatch(/trajectory/i);
     expect(String(err?.message)).toMatch(/boom/);
+  });
+
+  it("rejects open and terminates when a reply cannot be deserialized", async () => {
+    const worker = new FakeWorkloadWorker();
+    const runtime = new TrajectoryRuntime(worker, "xyz");
+    const opening = runtime.open(blobSource("1\nH\nH 0 0 0\n"));
+    await waitFor(() => worker.ofType("run").length === 1, "open job");
+    worker.emitMessageError();
+    expect(worker.terminated).toBe(true);
+    await expect(opening).rejects.toThrow(/\[trajectory-xyz\].*deserializ/i);
   });
 
   // Behavior-preservation (GREEN before the rebuild — the old constructor

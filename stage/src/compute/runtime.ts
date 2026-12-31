@@ -82,7 +82,7 @@ const singleton = createWorkloadSingleton<
     new WorkloadHost({
       name: "molvis-compute",
       // The double assertion is confined to this seam: WorkloadHost only
-      // touches onmessage/onerror/postMessage/terminate, exactly the
+      // touches onmessage/onmessageerror/onerror/postMessage/terminate, the
       // surface DeferredWorker implements (same precedent as the
       // WorkerLikeAdapter in the trajectory runtime).
       createWorker: () =>

@@ -27,6 +27,7 @@ import { DeferredWorker } from "../src/worker_spawner";
  */
 class FakeInnerWorker {
   onmessage: ((ev: MessageEvent) => void) | null = null;
+  onmessageerror: ((ev: MessageEvent) => void) | null = null;
   onerror: ((ev: ErrorEvent) => void) | null = null;
   readonly posted: unknown[] = [];
   terminateCalls = 0;
@@ -119,6 +120,20 @@ describe("DeferredWorker", () => {
     inner.emitError({ message: "inner blew up" } as ErrorEvent);
 
     expect(received).toEqual(["inner blew up"]);
+  });
+
+  it("forwards an unreadable worker reply to onmessageerror", async () => {
+    const spawn = deferredSpawn();
+    const inner = new FakeInnerWorker();
+    const dw = new DeferredWorker(spawn.promise);
+    const received: MessageEvent[] = [];
+    dw.onmessageerror = (ev) => received.push(ev);
+    spawn.resolve(inner);
+    await flush();
+
+    const event = { type: "messageerror" } as MessageEvent;
+    inner.onmessageerror?.(event);
+    expect(received).toEqual([event]);
   });
 
   it("terminate before resolution terminates the late inner and flushes nothing", async () => {

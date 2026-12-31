@@ -1,8 +1,9 @@
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
-import { loadFileContent } from "../../src/io";
+import { disposeLoadedFile, loadFileContent } from "../../src/io";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { SceneSession, type SceneSessionHost } from "../../src/scene_session";
 import { System } from "../../src/system";
@@ -45,6 +46,69 @@ function fakeApp(): {
   };
   return { app, system, pipeline };
 }
+
+describe("loadFileContent gzip", () => {
+  const xyz =
+    "2\nframe 0\nH 0 1 2\nHe 3 4 5\n2\nframe 1\nH 6 7 8\nHe 9 10 11\n";
+
+  for (const ext of ["xyz", "dcd"]) {
+    it(`loads the same frames from plain and compressed ${ext}`, async () => {
+      const { app, system, pipeline } = fakeApp();
+      const content = ext === "xyz" ? xyz : buildMultiDcd([3, 7]);
+      const filename = `run.${ext}`;
+      const frames = () =>
+        Array.from({ length: system.trajectory.indexedLength }, (_, i) => {
+          const atoms = system.trajectory.get(i)!.get("atoms");
+          return Object.fromEntries(
+            atoms.keys().map((k) => [k, atoms.copy(k)]),
+          );
+        });
+
+      try {
+        await loadFileContent(app as MolvisApp, content, filename);
+        const expected = frames();
+        expect(expected).toHaveLength(2);
+        await loadFileContent(
+          app as MolvisApp,
+          gzipSync(content),
+          `${filename}.gz`,
+        );
+        expect(frames()).toEqual(expected);
+        expect(pipeline.sources()[0].filename).toBe(`${filename}.gz`);
+      } finally {
+        disposeLoadedFile(app as MolvisApp);
+      }
+    });
+  }
+
+  it("rejects bad gzip data by name and keeps the active source readable", async () => {
+    const { app, system, pipeline } = fakeApp();
+    const compressed = gzipSync(xyz);
+    const corrupt = Uint8Array.from(compressed);
+    corrupt[corrupt.length - 8] ^= 1; // CRC32, after the last valid frame
+    try {
+      await loadFileContent(app as MolvisApp, xyz, "initial.xyz");
+      const trajectory = system.trajectory;
+      const source = pipeline.sources()[0];
+      for (const content of [
+        compressed.subarray(0, -1),
+        corrupt,
+        new TextEncoder().encode(xyz),
+        xyz,
+      ]) {
+        await expect(
+          loadFileContent(app as MolvisApp, content, "broken.xyz.gz"),
+        ).rejects.toThrow(/broken\.xyz\.gz/);
+        expect(system.trajectory).toBe(trajectory);
+        expect(pipeline.sources()[0]).toBe(source);
+      }
+      const x = trajectory.get(1)!.get("atoms").copy("x") as Float64Array;
+      expect([...x]).toEqual([6, 9]);
+    } finally {
+      disposeLoadedFile(app as MolvisApp);
+    }
+  });
+});
 
 describe("loadFileContent data -> dcd augment", () => {
   it("promotes System and advances composed coords through seek", async () => {

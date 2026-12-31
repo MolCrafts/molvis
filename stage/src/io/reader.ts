@@ -285,7 +285,10 @@ function numericColumnCount(block: Block): number {
   return n;
 }
 
-function resolveFormat(filename: string, format?: FileFormat): FileFormat {
+export function resolveFormat(
+  filename: string,
+  format?: FileFormat,
+): FileFormat {
   const resolved = format ?? inferFormatFromFilename(filename);
   if (!resolved) {
     throw new Error(

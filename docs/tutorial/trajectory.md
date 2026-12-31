@@ -44,6 +44,12 @@ sources may expose random-access readers so MolVis loads or decodes the requeste
 frame without retaining every expanded frame in memory. The timeline contract
 stays the same: a frame count, a current index, and a way to seek.
 
+You can open gzip files such as `protein.pdb.gz`, `water.xyz.gz`,
+`run.dump.gz`, and `run.dcd.gz` directly in the browser app. Keep the
+original extension before `.gz` so MolVis can choose the reader. MolVis
+decompresses the whole file before opening it. For trajectories of 512 MiB
+or more after expansion, unpack the file first so MolVis can stream it.
+
 ## Playback is repeated seeking
 
 Playback advances indices on a clock. `Space` toggles playback; Left and Right

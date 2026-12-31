@@ -500,6 +500,19 @@ const payload = writeFrame(frame, { filename: "out.pdb" });
 const xyz = writeFrame(frame, { format: "xyz" }).content;
 ```
 
+For gzip input, keep the `.gz` suffix and pass compressed bytes to
+`loadFileContent` even for text formats. `inferFormatFromFilename` uses the
+inner filename, so `run.lammpstrj.gz` resolves to `lammps-dump`. Pass the
+format explicitly if the filename only ends in `.gz`.
+
+```typescript
+await loadFileContent(app, new Uint8Array(await file.arrayBuffer()), file.name);
+```
+
+Gzip requires the platform's `DecompressionStream`. Use whole-file loading
+for compressed input. The trajectory size limit applies to the expanded bytes.
+An invalid gzip archive raises an error naming the file and leaves the scene intact.
+
 ### Large trajectories
 
 ```typescript

@@ -35,6 +35,13 @@ import {
 } from "../transport/trajectory_worker";
 import { fingerprintFile } from "./cache";
 import {
+  describeFormat,
+  isGzipPath,
+  TRAJECTORY_WHOLE_FILE_CAP_BYTES,
+  wholeFileTrajectoryReason,
+} from "./formats";
+import { toIoError } from "./load_error";
+import {
   mrecStoreGroups,
   openMrecTrajectory,
   readMrecFrameSection,
@@ -45,6 +52,7 @@ import {
   type FileFormat,
   loadBinaryTrajectory,
   loadTextTrajectory,
+  resolveFormat,
 } from "./reader";
 import { BlobRangeSource, type TrajectorySource } from "./sources";
 import { parseStl } from "./stl";
@@ -75,6 +83,7 @@ export {
   MOLIDX_VERSION,
   OpfsIndexCache,
 } from "./cache";
+export { isGzipPath } from "./formats";
 export {
   FileTreeMrecStoreHost,
   MapMrecStoreHost,
@@ -160,6 +169,7 @@ export {
  * - `Uint8Array` — raw bytes for a binary-format file. DCD, TRR, and XTC
  *   declare `payload: "binary"`; `loadFileContent` dispatches them to
  *   `loadBinaryTrajectory`.
+ * - `Uint8Array` — compressed bytes for any `.gz` file, including text.
  * - `Record<string, Uint8Array | string>` — an mrec store as
  *   `filePath → bytes` pairs (base64 `string` values still accepted).
  *
@@ -671,6 +681,51 @@ function seconds(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
+/** Drain through the gzip trailer before a reader can replace the scene. */
+async function decompressGzip(
+  content: string | Uint8Array,
+  filename: string,
+  format: FileFormat,
+): Promise<string | Uint8Array> {
+  if (typeof content === "string") {
+    throw new Error(`Expected gzip bytes for ${filename}, received text.`);
+  }
+  try {
+    const descriptor = describeFormat(format);
+    let output = new Blob([content as BlobPart])
+      .stream()
+      .pipeThrough(new DecompressionStream("gzip"));
+    // Gzip has no seekable frame offsets. Enforce the whole-file limit on
+    // expanded bytes as they arrive, before buffering the entire trajectory.
+    if (descriptor.ingest === "trajectory") {
+      let size = 0;
+      output = output.pipeThrough(
+        new TransformStream({
+          transform(chunk, controller) {
+            size += chunk.byteLength;
+            if (size >= TRAJECTORY_WHOLE_FILE_CAP_BYTES) {
+              throw new Error(wholeFileTrajectoryReason(format, size));
+            }
+            controller.enqueue(chunk);
+          },
+        }),
+      );
+    }
+    const body = new Response(output);
+    return descriptor.payload === "binary"
+      ? new Uint8Array(await body.arrayBuffer())
+      : await body.text();
+  } catch (error) {
+    // Some runtimes reject a failed integrity check with an empty TypeError.
+    if (error instanceof TypeError && !error.message) {
+      throw new Error(`Invalid or truncated gzip file ${filename}`, {
+        cause: error,
+      });
+    }
+    throw toIoError(error, `Cannot decompress gzip file ${filename}`);
+  }
+}
+
 /**
  * Data-file ingress for `@molcrafts/molvis-stage`. Dispatches on payload
  * shape (`string` → text format, `Uint8Array` → binary DCD/TRR/XTC,
@@ -695,6 +750,10 @@ export async function loadFileContent(
     const report = new LoadReport(app, filename, content.length);
     report.parsing(format);
     try {
+      if (isGzipPath(filename)) {
+        format = resolveFormat(filename, format);
+        content = await decompressGzip(content, filename, format);
+      }
       const bundle =
         typeof content === "string"
           ? loadTextTrajectory(content, filename, format)

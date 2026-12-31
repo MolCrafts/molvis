@@ -51,6 +51,30 @@ suite("Files tree directory listing", () => {
     });
   });
 
+  test("ignored stores do not consume a file slot or inflate the hidden count", () => {
+    const entries = Array.from({ length: 1998 }, (_, i): [string, number] => [
+      `frame-${i}.pdb`,
+      FILE_TYPE_FILE,
+    ]);
+    entries.push(
+      ["a.mrec", FILE_TYPE_DIRECTORY],
+      ["z.mrec", FILE_TYPE_DIRECTORY],
+      ["keep.mrec", FILE_TYPE_DIRECTORY],
+      ["packed.mrec.zip", FILE_TYPE_FILE],
+    );
+    const ignores = IgnoreStack.empty()
+      .extend("", "a.mrec\nrun/z.mrec/\nkeep.mrec/\npacked.mrec.zip/")
+      .extend("run", "!keep.mrec/");
+    const exact = listFilesTreeDirectory(entries, ignores, "run");
+    entries.push(["last.xyz", FILE_TYPE_FILE]);
+    const over = listFilesTreeDirectory(entries, ignores, "run");
+
+    assert.deepEqual([exact.hidden, over.hidden], [0, 1]);
+    assert.equal(exact.files.length, 2000);
+    assert.deepEqual(exact.files.slice(-2), ["keep.mrec", "packed.mrec.zip"]);
+    assert.deepEqual(over.files.slice(-2), ["keep.mrec", "last.xyz"]);
+  });
+
   test("orders equivalent names independently of filesystem order", () => {
     const entries: [string, number][] = [
       ["é.xyz", FILE_TYPE_FILE],

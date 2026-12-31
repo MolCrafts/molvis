@@ -459,6 +459,11 @@ freeze.setReferenceFrame(10);
 app.modifierPipeline.addModifier(freeze);
 ```
 
+In a pipeline, Freeze reads the reference after the preceding transforms.
+For example, place Compute property before Freeze to keep a calculated column.
+Nulls follow the same atom IDs as values. The frozen column also retains
+its declared precision and reference target.
+
 When calling `await freeze.apply(frame, context)` directly, the modifier reads
 the reference through `context.app.system.trajectory.frame(index)` without moving
 the playhead. It copies the column once. Changing the column, reference index or

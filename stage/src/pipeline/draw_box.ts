@@ -159,6 +159,7 @@ export class DrawBoxModifier
     // data for later reads (see memory: project_molrs_handle_ownership).
     const owned = this.createManualBox();
     const frame = owned ? frameWithBox(input, owned) : input;
+    if (ctx.isReference) return frame;
 
     // Visibility of this step is solely `this.enabled` + applyVisibility
     // (pipeline skips apply when disabled). No parallel "shouldDraw" gate.

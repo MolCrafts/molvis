@@ -154,6 +154,7 @@ export class SelectionMask {
 import type { CoordinationPolyhedron } from "../algo/coord_polyhedra";
 import type { SurfacePart } from "../algo/surface_mesh";
 import type { MolvisApp } from "../app";
+import type { Modifier } from "./modifier";
 
 /**
  * What kind of frame change triggered this pipeline run. Threaded into
@@ -233,6 +234,12 @@ export interface PipelineContext {
    * Frame index in trajectory (if applicable).
    */
   frameIndex?: number;
+
+  /** Evaluate a different frame up to (but excluding) the requesting transform. */
+  inputAt?(index: number, before: Modifier): Promise<Frame>;
+
+  /** A reference evaluation must not change the displayed scene or playback state. */
+  isReference?: boolean;
 
   /**
    * Application instance for modifiers to trigger refreshes.

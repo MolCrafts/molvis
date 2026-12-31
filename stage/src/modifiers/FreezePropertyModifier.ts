@@ -76,10 +76,13 @@ export class FreezePropertyModifier extends BaseModifier {
     // Share in-flight reads. Without a trajectory, freeze the first supplied
     // frame until clearFreeze(), as for standalone modifier calls.
     if (!this._frozen || this._frozen.trajectory !== trajectory) {
-      const snapshot = trajectory
-        ? trajectory
-            .frame(index)
-            .then((frame) => new FrozenProperty(frame, column, index))
+      const reference = context.inputAt
+        ? index === context.frameIndex
+          ? undefined
+          : context.inputAt(index, this)
+        : trajectory?.frame(index);
+      const snapshot = reference
+        ? reference.then((frame) => new FrozenProperty(frame, column, index))
         : Promise.resolve(new FrozenProperty(input, column, index));
       this._frozen = { trajectory, snapshot };
     }
@@ -100,6 +103,9 @@ class FrozenProperty {
   private readonly count: number;
   private readonly rows?: Map<bigint, number>;
   private readonly property: AtomColumnCarrier | ComplexColumn;
+  private readonly validity?: Uint8Array;
+  private readonly precision?: number;
+  private readonly target?: string;
 
   constructor(
     frame: Frame,
@@ -114,6 +120,9 @@ class FrozenProperty {
     }
     this.count = atoms.nRows;
     this.rows = atomRows(atoms, `reference frame ${index}`);
+    this.validity = atoms.validity(column);
+    this.precision = atoms.precision(column);
+    this.target = atoms.target(column);
     const dtype = atoms.dtype(column);
     const shape = atoms.shape(column);
     const data = atoms.copy(column);
@@ -154,22 +163,67 @@ class FrozenProperty {
     const result = frameWithBox(input, input.box);
     if (this.property instanceof AtomColumnCarrier) {
       this.property.copyInto(result.get("atoms"), count, sourceRow);
-    } else {
-      writeComplex(result, this.column, this.property, count, sourceRow);
+      if (
+        this.validity === undefined &&
+        this.precision === undefined &&
+        this.target === undefined
+      ) {
+        return result;
+      }
     }
+    this.restoreWireData(result, count, sourceRow);
     return result;
+  }
+
+  // Block.set cannot write complex values, validity masks or declarations.
+  // Limit the native wire round trip to the atoms block for those columns.
+  private restoreWireData(
+    result: Frame,
+    count: number,
+    sourceRow: (row: number) => number,
+  ): void {
+    const atomsOnly = new Frame();
+    try {
+      atomsOnly.set("atoms", result.get("atoms"));
+      const wire = JSON.parse(
+        new TextDecoder().decode(writeWireFrame(atomsOnly, "json")),
+      );
+      const atoms = wire.blocks.atoms;
+      const key = this.column;
+      if (!(this.property instanceof AtomColumnCarrier)) {
+        atoms.columns[key] = complexColumn(this.property, count, sourceRow);
+      }
+      const validity = this.validity;
+      const declarations = {
+        validity:
+          validity &&
+          Array.from({ length: count }, (_, row) =>
+            Boolean(validity[sourceRow(row)]),
+          ),
+        precision: this.precision,
+        targets: this.target,
+      };
+      for (const [name, value] of Object.entries(declarations)) {
+        if (value === undefined) delete atoms[name]?.[key];
+        else atoms[name] = { ...atoms[name], [key]: value };
+      }
+      const restored = readWireFrame(JSON.stringify(wire), "json");
+      try {
+        result.set("atoms", restored.get("atoms"));
+      } finally {
+        restored.free();
+      }
+    } finally {
+      atomsOnly.free();
+    }
   }
 }
 
-// Block.set only accepts primitive arrays. MolRS's wire codec also accepts
-// complex columns as interleaved bytes. Limit that round trip to atoms.
-function writeComplex(
-  result: Frame,
-  key: string,
+function complexColumn(
   source: ComplexColumn,
   count: number,
   sourceRow: (row: number) => number,
-): void {
+) {
   const components = source.shape.slice(1);
   const width = components.reduce((a, b) => a * b, 1);
   const ArrayType = source.dtype === "c64" ? Float32Array : Float64Array;
@@ -182,26 +236,11 @@ function writeComplex(
       values[offset + 1] = source.imag[start + j];
     }
   }
-  const atomsOnly = new Frame();
-  try {
-    atomsOnly.set("atoms", result.get("atoms"));
-    const wire = JSON.parse(
-      new TextDecoder().decode(writeWireFrame(atomsOnly, "json")),
-    );
-    wire.blocks.atoms.columns[key] = {
-      dtype: source.dtype,
-      shape: [count, ...components],
-      data: Array.from(new Uint8Array(values.buffer)),
-    };
-    const restored = readWireFrame(JSON.stringify(wire), "json");
-    try {
-      result.set("atoms", restored.get("atoms"));
-    } finally {
-      restored.free();
-    }
-  } finally {
-    atomsOnly.free();
-  }
+  return {
+    dtype: source.dtype,
+    shape: [count, ...components],
+    data: Array.from(new Uint8Array(values.buffer)),
+  };
 }
 
 function atomRows(

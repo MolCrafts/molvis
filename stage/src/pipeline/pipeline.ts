@@ -575,19 +575,39 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     changeKind: FrameChangeKind = "full",
     precomposed?: Frame,
   ): Promise<Frame> {
-    let frame = precomposed ?? (await this.composeHead(frameIndex));
+    const input = precomposed ?? (await this.composeHead(frameIndex));
+    const context = createDefaultContext(input, app, frameIndex, changeKind);
+    const frame = await this.applyModifiers(
+      input,
+      context,
+      executionOrder(this.modifiers()),
+    );
+    this.emit(PipelineEvents.COMPUTED, { frame, context });
+    return frame;
+  }
 
+  private async applyModifiers(
+    frame: Frame,
+    context: PipelineContext,
+    applyOrder: readonly Modifier[],
+  ): Promise<Frame> {
     // --- Phase B: apply non-DS modifiers ---
     // Pure TransformsData modifiers (Slice, …) always run before
     // any Draws-capable modifier, even if the user reordered the list so a
     // transform sits after Particles. Otherwise the visual would render
     // un-transformed coordinates and the transform would appear broken.
     // Relative order within each group is preserved (stable partition).
-    const context = createDefaultContext(frame, app, frameIndex, changeKind);
     const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
     const atomCount = atomsBlock?.nRows ?? 0;
 
-    const applyOrder = executionOrder(this.modifiers());
+    context.inputAt = async (index, before) => {
+      const end = applyOrder.indexOf(before);
+      if (end < 0) throw new Error("Reference requested outside this pipeline");
+      const input = await this.composeHead(index);
+      const reference = createDefaultContext(input, context.app, index);
+      reference.isReference = true;
+      return this.applyModifiers(input, reference, applyOrder.slice(0, end));
+    };
 
     for (const modifier of applyOrder) {
       if (!modifier.enabled) continue;
@@ -629,7 +649,6 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       }
     }
 
-    this.emit(PipelineEvents.COMPUTED, { frame, context });
     return frame;
   }
 

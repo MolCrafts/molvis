@@ -12,7 +12,9 @@ import type { MolvisApp } from "../../src/app";
 import { loadTextTrajectory } from "../../src/io/reader";
 import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
 import { FreezePropertyModifier } from "../../src/modifiers/FreezePropertyModifier";
+import { UnwrapTrajectoriesModifier } from "../../src/modifiers/UnwrapTrajectoriesModifier";
 import { FileDataSource } from "../../src/pipeline/data_source";
+import { DrawBoxModifier } from "../../src/pipeline/draw_box";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
 import { Trajectory } from "../../src/system/trajectory";
@@ -38,6 +40,43 @@ function x(frame: Frame) {
 }
 
 describe("FreezePropertyModifier", () => {
+  test("evaluating a reference does not draw or advance playback history", async () => {
+    const frames = [frame([9]), frame([1])];
+    for (const [index, input] of frames.entries()) {
+      input.get("atoms").set("y", Float64Array.of(index));
+      input.get("atoms").set("z", Float64Array.of(0));
+    }
+    const trajectory = new Trajectory(frames);
+    const pipeline = new ModifierPipeline();
+    let draws = 0;
+    const app = {
+      system: { trajectory },
+      styleManager: { getShowBox: () => true },
+      artist: { drawBox: () => draws++ },
+    } as unknown as MolvisApp;
+    pipeline.addSource(new FileDataSource(trajectory));
+    pipeline.addModifier(
+      new DrawBoxModifier("cell", {
+        lengths: [10, 10, 10],
+        tilts: [0, 0, 0],
+        origin: [0, 0, 0],
+        pbc: [true, true, true],
+      }),
+    );
+    pipeline.addModifier(new UnwrapTrajectoriesModifier());
+    const freeze = new FreezePropertyModifier();
+    freeze.setColumn("y");
+    freeze.setReferenceFrame(1);
+    pipeline.addModifier(freeze);
+
+    const first = await pipeline.compute(0, app);
+    expect(first.get("atoms").view("y")[0]).toBe(1);
+    expect(draws).toBe(1);
+    // Playback must still unwrap from x=9 to x=11 across the cell boundary.
+    const next = await pipeline.compute(1, app);
+    expect(x(next)[0]).toBeCloseTo(11, 5);
+  });
+
   for (const column of ["Compute", "x"]) {
     test(`freezes the upstream result for ${column} from the chosen frame`, async () => {
       const reference = frame([3, 7], [1n, 2n]);

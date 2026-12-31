@@ -186,6 +186,41 @@ describe("SketchBoard touch navigation", () => {
     expect(board.getSketchDocument()).toEqual(before);
   });
 
+  it.each([
+    ["duplicate", 2],
+    ["place", 2],
+    ["send to back", 0],
+    ["remove", undefined],
+  ] as const)("preserves figure selection after %s during a touch", (action, index) => {
+    const { board, touch } = drawing();
+    const shape = {
+      kind: "rectangle" as const,
+      x: -2,
+      y: 0,
+      width: 2,
+      height: 2,
+    };
+    board.drawAnnotation({ ...shape, x: 3 });
+    board.placeAnnotation(shape);
+    const before = board.getSketchDocument();
+    touch("Down", 1, 110, 150);
+    expect(board.getSelectedAnnotation()?.index).toBe(1);
+
+    if (action === "duplicate") board.duplicateSelectedAnnotations();
+    else if (action === "place") board.placeAnnotation({ ...shape, y: 3 });
+    else if (action === "send to back") board.sendSelectedAnnotationsToBack();
+    else board.removeAnnotation(1);
+    expect(board.getSelectedAnnotation()?.index).toBe(index);
+
+    touch("Down", 2, 240, 150);
+    touch("Move", 2, 270, 150);
+    touch("Up", 2, 270, 150);
+    touch("Up", 1, 110, 150);
+    expect(board.getSelectedAnnotation()?.index).toBe(index);
+    board.undo();
+    expect(board.getSketchDocument()).toEqual(before);
+  });
+
   it("recovers from coincident touches in read-only preview", () => {
     const { board, touch, view } = drawing();
     board.setReadonly(true);

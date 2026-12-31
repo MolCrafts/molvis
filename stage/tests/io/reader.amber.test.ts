@@ -121,3 +121,109 @@ describe("AMBER text files", () => {
     );
   });
 });
+
+describe("AMBER record boundaries", () => {
+  const salt = readFileSync(
+    new URL("./fixtures/salt.prmtop", import.meta.url),
+    "utf8",
+  );
+
+  it("opens a bondless topology with both declared residues", () => {
+    const top = loadTextTrajectory(salt, "salt.parm7");
+    try {
+      const atoms = top.trajectory.get(0)!.get("atoms");
+      expect([...(atoms.copy("res_name") as string[])]).toEqual(["Na+", "Cl-"]);
+    } finally {
+      top.dispose();
+    }
+  });
+
+  it.each([
+    { cut: "before labels", text: salt.split("%FLAG RESIDUE_LABEL")[0] },
+    { cut: "before pointers", text: salt.split("%FLAG RESIDUE_POINTER")[0] },
+    { cut: "between pointers", text: salt.trimEnd().slice(0, -8) },
+  ])("rejects a topology cut $cut despite complete atoms", ({ text }) => {
+    expect(() => loadTextTrajectory(text, "salt.prmtop").dispose()).toThrow(
+      /AMBER.*prmtop/i,
+    );
+  });
+
+  // IFBOX is the 28th POINTERS entry. All bonded terms precede the box.
+  const withBox = topology.replace(
+    "       0       3       0\n       0\n%FLAG ATOM_NAME",
+    "       1       3       0\n       0\n%FLAG ATOM_NAME",
+  );
+  const periodic = `${withBox}%FLAG SOLVENT_POINTERS
+%FORMAT(3I8)
+       0       1       1
+%FLAG ATOMS_PER_MOLECULE
+%FORMAT(10I8)
+       3
+%FLAG BOX_DIMENSIONS
+%FORMAT(5E16.8)
+  9.00000000E+01  2.00000000E+01  2.10000000E+01  2.20000000E+01
+`;
+
+  it("opens a periodic topology with its declared cell", () => {
+    const top = loadTextTrajectory(periodic, "water.prmtop");
+    try {
+      const frame = top.trajectory.get(0)!;
+      expect(frame.getMeta("IFBOX")).toBe(1n);
+      expect(lammpsCellFromBox(frame.box!).lengths).toEqual([20, 21, 22]);
+    } finally {
+      top.dispose();
+    }
+  });
+
+  it.each([
+    "SOLVENT_POINTERS",
+    "ATOMS_PER_MOLECULE",
+    "BOX_DIMENSIONS",
+  ])("rejects a periodic topology cut before %s", (flag) => {
+    const text = periodic.split(`%FLAG ${flag}`)[0];
+    expect(() => loadTextTrajectory(text, "water.parm7").dispose()).toThrow(
+      /AMBER.*prmtop/i,
+    );
+  });
+
+  const ion =
+    "ion\n     1  1.0000000E+00\n   1.0000000   2.0000000   3.0000000\n";
+  const untimed = ion.replace("  1.0000000E+00", "");
+  const velocity = "   0.0010000   0.0020000   0.0030000\n";
+  const cell =
+    "  10.0000000  11.0000000  12.0000000  90.0000000  90.0000000  90.0000000\n";
+
+  it.each([
+    { variant: "time only", data: ion + cell },
+    { variant: "time and velocities", data: ion + velocity + cell },
+    { variant: "velocities only", data: untimed + velocity + cell },
+    { variant: "neither", data: untimed + cell },
+  ])("keeps the box in a one-atom restart ($variant)", ({ data }) => {
+    const coords = loadTextTrajectory(data, "ion.rst7");
+    try {
+      const frame = coords.trajectory.get(0)!;
+      expect(frame.box).toBeDefined();
+      expect(lammpsCellFromBox(frame.box!).lengths).toEqual([10, 11, 12]);
+    } finally {
+      coords.dispose();
+    }
+  });
+
+  it("leaves a timed restart with just velocities nonperiodic", () => {
+    const coords = loadTextTrajectory(ion + velocity, "ion.rst7");
+    try {
+      expect(coords.trajectory.get(0)!.box).toBeUndefined();
+    } finally {
+      coords.dispose();
+    }
+  });
+
+  it.each([
+    1, 2, 4, 5,
+  ])("rejects a timed restart cut after %i box fields", (n) => {
+    const text = ion + cell.slice(0, n * 12);
+    expect(() => loadTextTrajectory(text, "ion.inpcrd").dispose()).toThrow(
+      /AMBER.*inpcrd/i,
+    );
+  });
+});

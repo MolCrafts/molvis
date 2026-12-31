@@ -194,6 +194,23 @@ describe("Generate trajectory lines", () => {
     expect(overlayManager.size).toBe(0);
   });
 
+  it("respects source IDs on the stream even when the topology also has them", async () => {
+    const topology = extendFrames([frame([0], [2]), frame([0], [1])]);
+    const trajectory = new Trajectory([
+      frame([10, 20], [1, 2]),
+      extendFrames([frame([11], [1]), frame([21], [2])]),
+    ]);
+    const { pipeline, draw, overlayManager } = setup(trajectory);
+    pipeline.addSource(new FileDataSource(new Trajectory([topology])));
+    pipeline.addSource(new FileDataSource(trajectory));
+    const input = await pipeline.composeHead(0);
+    // At frame 1, ID 2 belongs to source 1 instead of the selected source 0.
+    await expect(
+      draw(input, SelectionMask.fromIndices(2, [0])),
+    ).rejects.toThrow(/frame 1.*0:2/);
+    expect(overlayManager.size).toBe(0);
+  });
+
   it("keeps a capped selection across row reordering until the selected IDs change", async () => {
     const reads: number[] = [];
     const trajectory = Trajectory.fromAsyncProvider({

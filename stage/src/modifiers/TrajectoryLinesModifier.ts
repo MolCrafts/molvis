@@ -257,35 +257,38 @@ export class TrajectoryLinesModifier extends BaseModifier {
     isCurrent: () => boolean,
   ): Promise<LineSystemProps["lines"]> {
     const lines: LineSystemProps["lines"] = tracked.indices.map(() => []);
-    let aligned: { count: number; rows: number[] } | undefined;
+    let reference: Frame | undefined;
+    let topologyRows: number[] | undefined;
+    let inferredRows: number[] | undefined;
     for (const index of trajectoryLineFrames(length, this._frameStride)) {
       try {
         const frame = await trajectory.frame(index);
         if (!isCurrent()) return [];
         if (!frame.has("atoms")) throw new Error("missing atoms block");
         let rows = tracked.indices;
-        if (tracked.keys && !frame.get("atoms").has("id") && topology.length) {
-          // A broadcast topology supplies the IDs for coordinate-only files.
-          // Its mapping is constant, so resolve just the chosen rows once.
-          if (!aligned) {
-            const reference = await composeSources(topology, 0);
-            if (!isCurrent()) return [];
-            if (!reference.has("atoms"))
-              throw new Error("missing topology atoms");
-            const atoms = reference.get("atoms");
-            const resolved = new PathAtomIndex(atoms).resolve(tracked.keys);
-            const alignment = AtomIdAlignment.between(
-              atoms,
-              frame.get("atoms"),
-            );
-            aligned = {
-              count: atoms.nRows,
-              rows: resolved.map((row) => alignment.sourceRow(row)),
-            };
-          }
-          if (frame.get("atoms").nRows !== aligned.count)
+        const hasIds = frame.get("atoms").has("id");
+        const needsSource =
+          typeof tracked.keys?.[0] === "string" &&
+          !frame.get("atoms").has("source_id");
+        if (tracked.keys && topology.length && (!hasIds || needsSource)) {
+          // Resolve source-qualified keys on the broadcast topology. Only
+          // inferred coordinate order is constant; explicit IDs can reorder.
+          reference ??= await composeSources(topology, 0);
+          if (!isCurrent()) return [];
+          if (!reference.has("atoms"))
+            throw new Error("missing topology atoms");
+          const atoms = reference.get("atoms");
+          topologyRows ??= new PathAtomIndex(atoms).resolve(tracked.keys);
+          const sample = frame.get("atoms");
+          if (sample.nRows !== atoms.nRows)
             throw new Error("atom count differs from topology");
-          rows = aligned.rows;
+          if (!hasIds && inferredRows) {
+            rows = inferredRows;
+          } else {
+            const alignment = AtomIdAlignment.between(atoms, sample);
+            rows = topologyRows.map((row) => alignment.sourceRow(row));
+            if (!hasIds) inferredRows = rows;
+          }
         } else if (tracked.keys) {
           rows = new PathAtomIndex(frame.get("atoms")).resolve(tracked.keys);
         }

@@ -52,8 +52,10 @@ a selection, the step traces the first atoms up to that limit. For concatenated
 files, MolVis pairs each atom ID with its `source_id`. If those identities are
 unique, reordering rows keeps the same paths even at the limit. If a chosen
 identity occurs more than once within a source, the step follows row positions.
-For coordinate files without IDs, MolVis uses the paired topology's ID alignment
-when available and otherwise follows row positions.
+If only the topology supplies `source_id`, MolVis matches unique atom IDs to
+that topology on each frame. For coordinate files without IDs, MolVis uses
+the paired topology's ID alignment when available and otherwise follows row
+positions.
 
 **Frame stride** controls which frames MolVis reads, including on streamed files.
 For example, stride 2 over six frames samples indices 0, 2, 4 and 5. The final

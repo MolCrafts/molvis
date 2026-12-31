@@ -12,7 +12,11 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import { AtomSource, BondSource } from "../../src/entity_source";
 import { lammpsCellFromBox } from "../../src/io/box_lammps";
-import { loadBinaryTrajectory, loadTextTrajectory } from "../../src/io/reader";
+import {
+  loadBinaryTrajectory,
+  loadTextTrajectory,
+  readFrames,
+} from "../../src/io/reader";
 import {
   exportFrame,
   MOLRS_WRITERS,
@@ -171,6 +175,110 @@ ITEM: ATOMS id type element x y z
 `;
 
 describe("writeTrajectory", () => {
+  it.each([
+    "xyz",
+    "lammps-dump",
+  ])("exports coordinates despite blank PDB fields in %s", async (format) => {
+    const trajectory = new Trajectory(
+      ["1.250", "2.500"].flatMap((x) =>
+        readFrames(
+          `CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1           1
+ATOM      1  O   HOH A   1       ${x}   2.000   3.000  1.00 20.00           O
+END
+`,
+          "water.pdb",
+        ),
+      ),
+    );
+    try {
+      const payload = await writeTrajectory(trajectory, { format });
+      const out = loadTextTrajectory(payload.content, payload.suggestedName);
+      try {
+        expect(out.trajectory.length).toBe(2);
+        for (const i of [0, 1]) {
+          const frame = await out.trajectory.frame(i);
+          expect(frame.get("atoms").copy("x")).toEqual(
+            new Float64Array([i === 0 ? 1.25 : 2.5]),
+          );
+          expect(lammpsCellFromBox(frame.box!).lengths).toEqual([10, 10, 10]);
+        }
+      } finally {
+        out.dispose();
+      }
+    } finally {
+      trajectory.dispose();
+    }
+  });
+
+  it.each([
+    "xyz",
+    "lammps-dump",
+  ])("preserves mixed and nonperiodic boundaries in %s", async (format) => {
+    const input = TWO_STEPS.replace("pp pp pp", "pp ff pp").replace(
+      "pp pp pp",
+      "ff ff ff",
+    );
+    const source = loadTextTrajectory(input, "slab.dump");
+    try {
+      const payload = await writeTrajectory(source.trajectory, { format });
+      const out = loadTextTrajectory(payload.content, payload.suggestedName);
+      try {
+        const boundaries = [];
+        for (const i of [0, 1]) {
+          boundaries.push((await out.trajectory.frame(i)).box!.pbc());
+        }
+        expect(boundaries).toEqual([
+          [true, false, true],
+          [false, false, false],
+        ]);
+      } finally {
+        out.dispose();
+      }
+    } finally {
+      source.dispose();
+    }
+  });
+
+  it.each([
+    "xyz",
+    "lammps-dump",
+  ])("never silently flattens a rotated cell in %s", async (format) => {
+    const source = loadTextTrajectory(
+      `1
+Lattice="10 0 0 0 10 0 0 0 10"
+C 1 2 3
+1
+Lattice="8 6 0 -6 8 0 0 0 10"
+C 4 5 6
+`,
+      "rotated.xyz",
+    );
+    try {
+      // A restricted triclinic dump cannot encode a general cell. If the
+      // writer cannot preserve it, the whole export must fail at its index.
+      const payload = await writeTrajectory(source.trajectory, {
+        format,
+      }).catch((error) => {
+        expect(format).toBe("lammps-dump");
+        expect(String(error)).toMatch(/frame 1\b/i);
+      });
+      if (!payload) return;
+      const out = loadTextTrajectory(payload.content, payload.suggestedName);
+      try {
+        const h = (await out.trajectory.frame(1)).box!.h();
+        try {
+          expect(Array.from(h.toCopy())).toEqual([8, -6, 0, 6, 8, 0, 0, 0, 10]);
+        } finally {
+          h.free();
+        }
+      } finally {
+        out.dispose();
+      }
+    } finally {
+      source.dispose();
+    }
+  });
+
   it.each([
     "steps.xyz",
     "steps.lammpstrj",

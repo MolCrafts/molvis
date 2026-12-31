@@ -616,6 +616,16 @@ Blocks use molpy / molrs names. Format readers normalize aliases on the way in.
 | `angles` | `atomi`, `atomj`, `atomk`, `type` |
 | `dihedrals` | `atomi`, `atomj`, `atomk`, `atoml`, `type` |
 
+In **Compute → Domain analysis** (`locality.voronoi_domain_analysis`),
+**Label cells by** (`label_by`) selects `element` (default), `mol_id`, or `type`.
+A missing column fails that frame and the error lists the available label
+columns. If no frame succeeds, `runAnalysis` reports the label error.
+
+Stage's `atomLabels(frame, preferred)` requires the named column. Omitting
+`preferred` tries `element`, `mol_id`, then `type`. Labels must be non-negative
+integers or strings. Each distinct string gets an ID starting at zero in
+first-seen order.
+
 ## Constants
 
 | Name | Value | Meaning |

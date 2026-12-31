@@ -16,6 +16,7 @@
 import type { Trajectory } from "../system/trajectory";
 import { MSD_ANALYSIS_ID } from "./analysis_ids";
 import { MsdAnalyzer } from "./msd";
+import { VoronoiLabelError } from "./panel_inputs";
 import type { AnalysisDefinition, AnalysisResultKind } from "./registry";
 import {
   type AnalysisParamValues,
@@ -188,6 +189,14 @@ export async function runAnalysis(
     ({ frame, atomIndices }) =>
       runSingleFrame(frame, definition, options.params, atomIndices ?? []),
   );
+  // Compute shows only a skipped-frame count for partial results. If no
+  // frame succeeded, show the user which label choice failed.
+  if (frames.results.length === 0) {
+    const failure = frames.failures.find(
+      ({ error }) => error instanceof VoronoiLabelError,
+    );
+    if (failure) throw failure.error;
+  }
 
   return {
     analysisId: definition.id,

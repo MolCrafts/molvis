@@ -241,7 +241,7 @@ export function mrecDirectoryFromRelativePaths(
  * two accessors with their base classes (`FileSystemHandle`,
  * `FileSystemEntry`); the kind flags narrow them to the sub-shapes below.
  */
-interface DataTransferItemLike {
+export interface DataTransferItemLike {
   readonly kind: string;
   getAsFileSystemHandle?(): Promise<HandleLike | null>;
   webkitGetAsEntry?(): EntryLike | null;
@@ -249,7 +249,7 @@ interface DataTransferItemLike {
 }
 
 /**
- * Resolve the first dropped item. A directory named `*.mrec` becomes an
+ * Resolve one dropped item. A directory named `*.mrec` becomes an
  * {@link MrecDirectoryOpen}; a dropped directory that is not a store is
  * refused loudly (the browser would otherwise hand back a 0-byte `File`
  * for it); anything else is the plain `File`.

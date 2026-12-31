@@ -54,6 +54,14 @@ The loader constructs a trajectory/data source, attaches the default drawing
 modifiers, and runs the pipeline. Use `Uint8Array` for binary formats and the
 Zarr helpers for directory-backed trajectories.
 
+## Drop files on the canvas
+
+In the MolVis web app, drop a topology and its trajectory together, with the
+topology first. The app opens files in drop order, waiting for the viewer and
+any earlier loads. The first file in an empty scene starts it. Subsequent files
+add to the scene. **Cancel** in the unsaved edits dialog skips only the named
+file. If a file fails, the app continues and lists failed files on the canvas.
+
 ## Respond to state
 
 ```typescript

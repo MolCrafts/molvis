@@ -150,9 +150,19 @@ async function clearCache(app: Molvis | null): Promise<void> {
   } catch (err) {
     app?.events.emit("status-message", {
       text: "Could not clear the cache.",
-      detail: err instanceof Error ? err.message : String(err),
+      detail: commandErrorDetail(err),
       type: "error",
     });
+  }
+}
+
+function commandErrorDetail(reason: unknown): string {
+  const fallback = "Unknown error";
+  try {
+    // Plugins can supply non-string messages or getters that throw.
+    return String(extractMessage(reason)).trim() || fallback;
+  } catch {
+    return fallback;
   }
 }
 
@@ -468,7 +478,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         await item.run();
       } catch (err) {
         const text = `Could not run “${item.label}”.`;
-        const detail = extractMessage(err).trim() || "Unknown error";
+        const detail = commandErrorDetail(err);
         if (app)
           app.events.emit("status-message", { text, detail, type: "error" });
         else reportStatus(text, "error", undefined, detail);

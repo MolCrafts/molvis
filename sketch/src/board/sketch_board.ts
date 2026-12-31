@@ -606,7 +606,7 @@ export class SketchBoard {
   /** Copy, then delete exactly what Delete would remove. */
   cutSelection(): boolean {
     if (!this.copySelection()) return false;
-    this.cancelTransientGesture();
+    this.cancelEditForClipboard();
     this.deleteSelection();
     return true;
   }
@@ -1979,6 +1979,12 @@ export class SketchBoard {
     if (this.activePointerId === id) this.activePointerId = null;
   }
 
+  private cancelEditForClipboard(): void {
+    // End the edit but keep held fingers available for pinch navigation.
+    if (this.touches.size) this.clearPointerGesture();
+    else this.cancelTransientGesture();
+  }
+
   private cancelTransientGesture(): void {
     if (this.activePointerId !== null)
       this.releasePointer(this.activePointerId);
@@ -2060,7 +2066,7 @@ export class SketchBoard {
         this.replaceAnnotationsCommand([...this.annotations, ...figures]),
       );
     }
-    this.cancelTransientGesture();
+    this.cancelEditForClipboard();
     this.clearSelection();
     for (const index of selection.atoms.keys())
       this.selectedAtoms.add(this.graph.atomCount() + index);

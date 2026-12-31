@@ -17,6 +17,7 @@ import { IsosurfaceModifier } from "../../src/pipeline/isosurface";
 import { createDefaultContext } from "../../src/pipeline/types";
 import { VolumeCloudModifier } from "../../src/pipeline/volume_cloud";
 import { SceneIndex } from "../../src/scene_index";
+import { SelectionManager } from "../../src/selection_manager";
 import { DEFAULT_SETTING } from "../../src/settings";
 import { logger } from "../../src/utils/logger";
 
@@ -44,8 +45,13 @@ describe("VolumeCloudModifier", () => {
   beforeEach(() => {
     [frame] = readFrames(CHGCAR, "CHGCAR");
     scene = new Scene(new NullEngine());
+    const sceneIndex = new SceneIndex();
     app = {
-      world: { scene, sceneIndex: new SceneIndex() },
+      world: {
+        scene,
+        sceneIndex,
+        selectionManager: new SelectionManager(sceneIndex),
+      },
       events: { on() {}, off() {} },
       config: { useRightHandedSystem: true },
       styleManager: { getMaterial: () => MATERIAL_PRESETS.matte },

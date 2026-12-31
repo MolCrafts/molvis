@@ -192,7 +192,7 @@ describe("SketchBoard touch navigation", () => {
     ["send to back", 0],
     ["remove", undefined],
   ] as const)("preserves figure selection after %s during a touch", (action, index) => {
-    const { board, touch } = drawing();
+    const { board, touch, view } = drawing();
     const shape = {
       kind: "rectangle" as const,
       x: -2,
@@ -212,8 +212,10 @@ describe("SketchBoard touch navigation", () => {
     else board.removeAnnotation(1);
     expect(board.getSelectedAnnotation()?.index).toBe(index);
 
+    const scale = view.getScale();
     touch("Down", 2, 240, 150);
     touch("Move", 2, 270, 150);
+    expect(view.getScale()).toBeGreaterThan(scale);
     touch("Up", 2, 270, 150);
     touch("Up", 1, 110, 150);
     expect(board.getSelectedAnnotation()?.index).toBe(index);

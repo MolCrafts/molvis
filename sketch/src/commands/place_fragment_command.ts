@@ -133,7 +133,10 @@ export class PlaceFragmentCommand extends SketchCommand {
     }
 
     if (targetAtom !== undefined && attachmentOrder > 0) {
-      atoms[targetAtom] = withHydrogenDelta(atoms[targetAtom], -attachmentOrder);
+      atoms[targetAtom] = withHydrogenDelta(
+        atoms[targetAtom],
+        -attachmentOrder,
+      );
     }
     this.graph.replaceAll({ atoms, bonds });
     this.before = before;

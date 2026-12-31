@@ -447,6 +447,16 @@ Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
 
+### `UnwrapTrajectoriesModifier`
+
+Use `await modifier.apply(frame, context)` with the destination frame and its
+index. The modifier follows `atoms.id` across row reordering, or uses stable
+row order if all frames lack IDs. It reads skipped frames sequentially and
+replays from frame zero for backward seeks. A failed read, unusable cell,
+invalid coordinates or change in atom count or identity rejects the call
+with the frame index. Use `setMoleculeAware(false)` to follow individual
+atoms without joining bonded components.
+
 ### `ModifierRegistry`
 
 ```typescript

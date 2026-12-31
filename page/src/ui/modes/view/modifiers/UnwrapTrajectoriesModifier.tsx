@@ -58,7 +58,7 @@ export const UnwrapTrajectoriesModifier: React.FC<Props> = ({
       <Field
         className={styles.row}
         label={{
-          children: "Molecule-aware (reserved)",
+          children: "Keep bonded atoms together",
           className: styles.label,
         }}
       >

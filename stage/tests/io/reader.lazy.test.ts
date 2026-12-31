@@ -152,3 +152,20 @@ describe("loadTextTrajectory", () => {
     }
   });
 });
+
+it("keeps the destination frame alive while replaying a gap larger than the reader cache", async () => {
+  const bundle = loadTextTrajectory(
+    XYZ_TRAJECTORY_FIXTURE.repeat(12),
+    "long.xyz",
+  );
+  try {
+    const target = await bundle.trajectory.frame(23);
+    for (let index = 0; index < 23; index++)
+      await bundle.trajectory.frame(index);
+    expect(Array.from(target.get("atoms").copy("x") as Float64Array)).toEqual([
+      2, 3,
+    ]);
+  } finally {
+    bundle.dispose();
+  }
+});

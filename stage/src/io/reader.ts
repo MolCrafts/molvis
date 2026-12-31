@@ -225,7 +225,8 @@ function openBinaryReader(
 function evictOldest(cache: Map<number, Frame>): void {
   const oldest = cache.keys().next().value as number | undefined;
   if (oldest === undefined) return;
-  cache.get(oldest)?.free();
+  // A long replay can evict the playhead while the pipeline still uses it.
+  // Drop only our reference, as Trajectory.frame does for async readers.
   cache.delete(oldest);
 }
 

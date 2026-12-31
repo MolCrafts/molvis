@@ -65,6 +65,12 @@ export class Trajectory {
   private _knownLength: number | null;
   private _indexComplete: boolean;
   private _providerOverrides = new Map<number, Frame>();
+  private _historyKey = Symbol();
+
+  /** Identity of the existing frame sequence. Appending leaves its prefix valid. */
+  get historyKey(): symbol {
+    return this._historyKey;
+  }
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
     // Copy, never alias: `dropOldestFrame` and `addFrame` mutate these arrays,
@@ -201,9 +207,11 @@ export class Trajectory {
       if (replacement) return replacement;
       this._asyncCache.set(index, frame);
       if (this._asyncCache.size > this._asyncCacheLimit) {
-        const oldest = this._asyncCache.keys().next().value as
-          | number
-          | undefined;
+        // A modifier may walk a long prefix while System.box and
+        // other synchronous readers still need the playhead.
+        const keys = this._asyncCache.keys();
+        const first = keys.next().value;
+        const oldest = first === this._currentIndex ? keys.next().value : first;
         if (oldest !== undefined) {
           // Evict the oldest entry from the LRU but do NOT call
           // `frame.free()`. The wasm-bindgen `FinalizationRegistry`
@@ -436,6 +444,7 @@ export class Trajectory {
    */
   dropOldestFrame(): boolean {
     if (this._provider || this._frames.length === 0) return false;
+    this._historyKey = Symbol();
     this._frames.splice(0, 1);
     this._boxes.splice(0, 1);
     this._indexedLength = this._frames.length;
@@ -563,6 +572,7 @@ export class Trajectory {
       return false;
     }
 
+    this._historyKey = Symbol();
     if (this._asyncProvider) {
       // Edits survive LRU eviction and invalidate the provider's section ids.
       this._providerOverrides.set(index, frame);

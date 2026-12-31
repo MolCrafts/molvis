@@ -16,14 +16,16 @@ export function micDisplacements(
   by: Float64Array,
   bz: Float64Array,
   n: number,
+  previousRows?: Uint32Array,
 ): { dx: Float64Array; dy: Float64Array; dz: Float64Array } {
   const a = new Float64Array(n * 3);
   const b = new Float64Array(n * 3);
   for (let i = 0; i < n; i++) {
     const i3 = i * 3;
-    a[i3] = ax[i];
-    a[i3 + 1] = ay[i];
-    a[i3 + 2] = az[i];
+    const row = previousRows?.[i] ?? i;
+    a[i3] = ax[row];
+    a[i3 + 1] = ay[row];
+    a[i3 + 2] = az[row];
     b[i3] = bx[i];
     b[i3 + 1] = by[i];
     b[i3 + 2] = bz[i];

@@ -86,9 +86,15 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
-**Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
-deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
-post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
+**Coordinates** — Simulation cell → Wrap folds atoms into the cell after
+source composition. To follow motion across a periodic boundary, add
+**Unwrap trajectories** before other coordinate edits. MolVis adds the
+shortest periodic displacement between each pair of consecutive frames, even
+when you jump ahead. A backward seek can take longer because it replays from
+frame zero. Use closely spaced snapshots so the nearest image represents the
+actual motion. **Keep bonded atoms together** joins molecules split across
+the boundary by default. Turn it off to track each atom independently.
+Neither operation moves CHGCAR/CUBE grids.
 
 **Iron law:** only steps that change the canvas belong in the pipeline. Charts
 and pure numerical analyses (RDF, MSD, spectra, Rings, …) live in the **left

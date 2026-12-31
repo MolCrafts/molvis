@@ -129,6 +129,25 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
           `ids for ${n} atoms`,
       );
     }
+    if (snapshot.masses && snapshot.masses.length !== n) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ${snapshot.masses.length} ` +
+          `masses for ${n} atoms`,
+      );
+    }
+    const { boxPbc } = snapshot;
+    if (
+      boxPbc !== undefined &&
+      (!Array.isArray(boxPbc) ||
+        boxPbc.length !== 3 ||
+        typeof boxPbc[0] !== "boolean" ||
+        typeof boxPbc[1] !== "boolean" ||
+        typeof boxPbc[2] !== "boolean")
+    ) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} needs three booleans for boxPbc`,
+      );
+    }
     if (snapshot.boxLengths && snapshot.boxLengths.length !== 3) {
       throw new Error(
         `Analysis job: frame ${snapshot.frameIndex} has ` +
@@ -150,6 +169,7 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
     atoms.set("element", [...snapshot.elements]);
     // The canonical id column is what tracks the same atoms across frames.
     if (snapshot.ids) atoms.set("id", snapshot.ids);
+    if (snapshot.masses) atoms.set("mass", snapshot.masses);
     frame.set("atoms", atoms);
 
     if (snapshot.boxLengths) {
@@ -166,17 +186,10 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
       )
         ? snapshot.boxTilts
         : undefined;
-      frame.box = tilts
-        ? new Box(
-            Cell.matrix(SnapshotTrajectory.hMatrix(snapshot.boxLengths, tilts)),
-            origin,
-            [true, true, true],
-          )
-        : new Box(Cell.lengths(snapshot.boxLengths), origin, [
-            true,
-            true,
-            true,
-          ]);
+      const cell = tilts
+        ? Cell.matrix(SnapshotTrajectory.hMatrix(snapshot.boxLengths, tilts))
+        : Cell.lengths(snapshot.boxLengths);
+      frame.box = new Box(cell, origin, boxPbc ?? [true, true, true]);
     }
     return frame;
   }

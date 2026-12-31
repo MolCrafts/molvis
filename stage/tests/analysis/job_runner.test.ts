@@ -3,6 +3,8 @@ import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { runAnalysisJob } from "../../src/analysis/job_runner";
 import { computeRdf } from "../../src/analysis/rdf";
+import { getAnalysisDefinition } from "../../src/analysis/registry";
+import { runSingleFrame } from "../../src/analysis/shape_dispatch";
 import { AnalysisUnsupportedError } from "../../src/analysis/trajectory_runner";
 import type { AnalysisFrameSnapshot } from "../../src/analysis/worker_protocol";
 import { snapshotFrameForAnalysis } from "../../src/analysis/worker_protocol";
@@ -107,7 +109,7 @@ const TRI_SQUARED_BIN = 11;
 const TRI_NORM_SQUARED_BIN = 13;
 
 /** The four triclinic atoms as a real molrs frame (fresh Box per call). */
-function triclinicFrame(): Frame {
+function triclinicFrame(periodicZ = true): Frame {
   const frame = new Frame();
   const atoms = new Block();
   atoms.set("x", Float64Array.from(TRI_X));
@@ -122,7 +124,7 @@ function triclinicFrame(): Frame {
   frame.box = new Box(
     Cell.matrix(Float64Array.from([lx, xy, xz, 0, ly, yz, 0, 0, lz])),
     Float64Array.from(TRI_ORIGIN),
-    [true, true, true],
+    [true, true, periodicZ],
   );
   return frame;
 }
@@ -397,6 +399,88 @@ async function jobRejection(
 }
 
 describe("runAnalysisJob", () => {
+  it("matches main-thread inertia with unequal masses and with unit defaults", async () => {
+    const analysisId = "shape.inertia_tensor";
+    const definition = getAnalysisDefinition(analysisId);
+    if (!definition) throw new Error("missing inertia tensor definition");
+    const params = { cutoff: 3, min_cluster_size: 1 };
+    const frame = pairFrame(1.5);
+    const unweighted = snapshotFrameForAnalysis(frame, 4);
+    frame.get("atoms").set("mass", Float64Array.of(1, 1));
+    const unit = runSingleFrame(frame, definition, params, []);
+    frame.get("atoms").set("mass", Float64Array.of(1.008, 15.999));
+    const weighted = runSingleFrame(frame, definition, params, []);
+    expect(weighted).not.toEqual(unit);
+
+    const result = await runAnalysisJob({
+      analysisId,
+      params,
+      frames: [unweighted, snapshotFrameForAnalysis(frame, 9)],
+    });
+    expect(asShapeResult(result.payload).value).toEqual([
+      { frameIndex: 4, value: unit },
+      { frameIndex: 9, value: weighted },
+    ]);
+  });
+
+  it("excludes pairs across the open z faces of a slab", async () => {
+    const frame = pairFrame(0);
+    frame.get("atoms").set("z", Float64Array.of(0.5, 19.5));
+    frame.box = new Box(
+      Cell.lengths(Float64Array.from(BOX_LENGTHS)),
+      new Float64Array(3),
+      [true, true, false],
+    );
+    const reference = computeRdf(frame, RDF_PARAMS);
+    expect(reference?.counts).toEqual(new Float64Array(N_BINS));
+    const result = await runAnalysisJob({
+      analysisId: RDF_ID,
+      params: RDF_PARAMS,
+      frames: [snapshotFrameForAnalysis(frame, 7)],
+    });
+    expect(asRdfPayload(result.payload).average.counts).toEqual(
+      reference?.counts,
+    );
+  });
+
+  it("keeps the tilted y image but excludes the z image in a triclinic slab", async () => {
+    const frame = triclinicFrame(false);
+    frame.get("atoms").set("z", Float64Array.of(0.5, 0.5, 0.5, 7.5));
+    const reference = computeRdf(frame, TRI_RDF_PARAMS);
+    expect(reference?.counts[TRI_TILTED_BIN]).toBe(1);
+    // Atoms 2 and 3 would be sqrt(1.25) Å apart through the z face.
+    expect(reference?.counts[11]).toBe(0);
+    const result = await runAnalysisJob({
+      analysisId: RDF_ID,
+      params: TRI_RDF_PARAMS,
+      frames: [snapshotFrameForAnalysis(frame, 3)],
+    });
+    expect(asRdfPayload(result.payload).average.counts).toEqual(
+      reference?.counts,
+    );
+  });
+
+  it("names the source frame when masses or periodic flags are malformed", async () => {
+    for (const invalid of [
+      { masses: Float64Array.of(1) },
+      { boxPbc: [true, false] },
+      { boxPbc: [true, true, 0] },
+      { boxPbc: new Array(3) },
+    ]) {
+      const bad = {
+        ...pairSnapshot(37, 1),
+        ...invalid,
+      } as AnalysisFrameSnapshot;
+      await expect(
+        runAnalysisJob({
+          analysisId: RDF_ID,
+          params: RDF_PARAMS,
+          frames: [pairSnapshot(5, 1), bad],
+        }),
+      ).rejects.toThrow(/frame 37/);
+    }
+  });
+
   it("rdf on a single frame matches the main-thread computeRdf exactly", async () => {
     // Main-thread reference first: same two atoms, same cell, same params.
     const reference = computeRdf(pairFrame(1.0), { ...RDF_PARAMS });

@@ -87,6 +87,53 @@ describe("rewriteModuleGraph", () => {
     expect(main).toContain(`'import "react"'`);
   });
 
+  it.each([
+    '/*\nimport "./unused.js"; import "react";\n*/',
+    '// Example: import "react"; import "./unused.js";',
+    'const help = `\nimport "./unused.js"; import "react";\n`;',
+    `const help = 'import "./unused.js"; import "react";';`,
+  ])("ignores side-effect imports in example text: %s", async (example) => {
+    const { source, requests } = serve({
+      "/plugin.js": `${example}
+        import { ready } from "./setup.js";
+        import React from "react";`,
+      "/setup.js": "export const ready = true;",
+    });
+    const main = await source(await rewriteModuleGraph(entry));
+    expect(requests).toEqual(["/plugin.js", "/setup.js"]);
+    expect(main).toContain(example);
+    expect(main.match(/from ["']blob:/g)).toHaveLength(2);
+  });
+
+  it("rewrites imports between separate block comments", async () => {
+    const { source, requests } = serve({
+      "/plugin.js": `import /* host */ React from "react";
+        import "./setup.js";
+        import /* extensions */ "./extensions.js";`,
+      "/setup.js": "export {};",
+      "/extensions.js": "export {};",
+    });
+    const main = await source(await rewriteModuleGraph(entry));
+    expect(requests.sort()).toEqual([
+      "/extensions.js",
+      "/plugin.js",
+      "/setup.js",
+    ]);
+    expect(main).toMatch(/React from ["']blob:/);
+    expect(main.match(/["']blob:/g)).toHaveLength(3);
+  });
+
+  it("resolves a side-effect path containing the other quote", async () => {
+    const { source, requests } = serve({
+      "/plugin.js": `import "./O'Brien.js"; import './a"b.js';`,
+      "/O'Brien.js": "export {};",
+      "/a%22b.js": "export {};",
+    });
+    const main = await source(await rewriteModuleGraph(entry));
+    expect(requests.sort()).toEqual(["/O'Brien.js", "/a%22b.js", "/plugin.js"]);
+    expect(main.match(/import ["']blob:/g)).toHaveLength(2);
+  });
+
   it("fetches a shared chunk once and links both parents to it", async () => {
     const { source, requests } = serve({
       "/plugin.js": 'export * from "./a.js"; export * from "./sub/b.js"',

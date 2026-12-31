@@ -24,6 +24,7 @@ import {
   Cluster,
   covalentRadius,
   type Frame,
+  NDArray,
   type Neighbors,
   RadicalVoronoi,
   Steinhardt,
@@ -31,6 +32,7 @@ import {
 } from "@molcrafts/molvis-core/molrs";
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { viewAtomCoords } from "../io/atom_coords";
+import { BOX_ZERO_EPS } from "../io/box_presence";
 import { encodeBox } from "../transport/trajectory_worker/frame_codec";
 import type { BoxPayload } from "../transport/trajectory_worker/protocol";
 import { MSD_ANALYSIS_ID } from "./analysis_ids";
@@ -388,8 +390,15 @@ export class TrajectoryInputs {
     instance: { compute(data: unknown): T },
     params: ResolvedParams,
   ): T {
-    const boxes: Box[] = [];
+    const boxes: (Box | undefined)[] = [];
     try {
+      for (const cell of this.cells) {
+        boxes.push(
+          cell
+            ? new Box(Cell.matrix(cell.h), cell.origin, cell.pbc)
+            : undefined,
+        );
+      }
       return instance.compute(this.data(params, boxes));
     } catch (error) {
       if (
@@ -397,15 +406,55 @@ export class TrajectoryInputs {
         error instanceof Error &&
         error.message.includes("the trajectory is wrapped")
       ) {
+        // Msd's scalar distance check can also catch a long step along a
+        // free axis or a diagonal. Retry the original positions without
+        // that check only if every step already uses the minimum image.
+        if (!this.hasPeriodicJump(boxes)) {
+          return instance.compute(this.data(params));
+        }
         throw new Error(
-          "MSD detected wrapped positions. An atom moved more than half the box between samples. Use the Unwrap trajectories modifier or load unwrapped coordinates.",
+          "MSD detected wrapped positions. Use the Unwrap trajectories modifier or load unwrapped coordinates.",
           { cause: error },
         );
       }
       throw error;
     } finally {
-      for (const box of boxes) box.free();
+      for (const box of boxes) box?.free();
     }
+  }
+
+  /** Compare each displacement with the one used by Unwrap trajectories. */
+  private hasPeriodicJump(boxes: readonly (Box | undefined)[]): boolean {
+    const shape = Uint32Array.of(this.width, 3);
+    for (let i = 1; i < this.positions.length; i++) {
+      const box = boxes[i] ?? boxes[i - 1];
+      if (!box) continue;
+      const previous = this.positions[i - 1];
+      const current = this.positions[i];
+      const a = NDArray.from(previous, shape);
+      let b: NDArray | undefined;
+      let delta: NDArray | undefined;
+      try {
+        b = NDArray.from(current, shape);
+        delta = box.delta(a, b, true);
+        // Ignore roundoff from the cell transform. A changed image differs
+        // by a lattice translation, well above the zero-length threshold.
+        if (
+          delta
+            .toTypedArray()
+            .some(
+              (d, j) => Math.abs(d - (current[j] - previous[j])) > BOX_ZERO_EPS,
+            )
+        ) {
+          return true;
+        }
+      } finally {
+        delta?.free();
+        b?.free();
+        a.free();
+      }
+    }
+    return false;
   }
 
   /**
@@ -416,7 +465,7 @@ export class TrajectoryInputs {
    */
   private data(
     params: ResolvedParams,
-    boxes: Box[],
+    boxes: readonly (Box | undefined)[] = [],
   ): Record<string, unknown> | Record<string, unknown>[] {
     if (this.definition.form === "Frames") {
       return Array.from({ length: this.count }, (_, index) => {
@@ -431,11 +480,8 @@ export class TrajectoryInputs {
             data[input.name] = this.velocities[index];
           } else if (input.source === "timestep") {
             data[input.name] = numberParam(params, "dt");
-          } else if (input.source === "box" && this.cells[index]) {
-            const { h, origin, pbc } = this.cells[index];
-            const box = new Box(Cell.matrix(h), origin, pbc);
-            boxes.push(box);
-            data[input.name] = box;
+          } else if (input.source === "box" && boxes[index]) {
+            data[input.name] = boxes[index];
           } else if (!input.optional) {
             throw new AnalysisUnsupportedError(
               this.definition.id,

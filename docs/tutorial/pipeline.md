@@ -87,8 +87,9 @@ in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
 **Mean squared displacement (MSD)** needs unwrapped positions. For a periodic
-trajectory, Compute stops if molrs detects a jump of more than half the box
-between sampled frames. The **Unwrap trajectories** modifier can restore
+trajectory, Compute checks suspected jumps between sampled frames against
+the cell’s minimum-image displacement. Motion along a nonperiodic axis
+counts in full. The **Unwrap trajectories** modifier can restore
 continuous coordinates in the pipeline. Compute reads the source trajectory,
 so load unwrapped coordinates for MSD. If the sampling interval is large,
 try a smaller stride. Without a cell, MSD uses the supplied positions and

@@ -135,6 +135,12 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
           `${snapshot.boxLengths.length} box edge lengths, expected 3`,
       );
     }
+    if (snapshot.boxMatrix && snapshot.boxMatrix.length !== 9) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ` +
+          `${snapshot.boxMatrix.length} cell matrix entries, expected 9`,
+      );
+    }
     if (snapshot.boxTilts && snapshot.boxTilts.length !== 3) {
       throw new Error(
         `Analysis job: frame ${snapshot.frameIndex} has ` +
@@ -152,23 +158,21 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
     if (snapshot.ids) atoms.set("id", snapshot.ids);
     frame.set("atoms", atoms);
 
-    if (snapshot.boxLengths) {
-      // A cell only when the source frame had one; a snapshot without it runs
-      // free boundary (no periodic images).
+    const { boxMatrix, boxLengths, boxTilts } = snapshot;
+    let cell: Cell | undefined;
+    if (boxMatrix) {
+      cell = Cell.matrix(boxMatrix);
+    } else if (boxLengths) {
+      // Legacy snapshots can include an explicit zero tilt triple.
+      cell = boxTilts?.some((value) => Math.abs(value) > CELL_TILT_EPS)
+        ? Cell.matrix(SnapshotTrajectory.hMatrix(boxLengths, boxTilts))
+        : Cell.lengths(boxLengths);
+    }
+    if (cell) {
       // `Frame.box` MOVES the handle it is given, so this attach builds its own
       // Box and nothing else may touch it afterwards.
       const origin =
         snapshot.boxOrigin ?? Float64Array.from(DEFAULT_BOX_ORIGIN);
-      // The packer omits tilts within CELL_TILT_EPS, and a hand-built zero
-      // triple means the same thing: rebuild the cell as orthorhombic.
-      const tilts = snapshot.boxTilts?.some(
-        (value) => Math.abs(value) > CELL_TILT_EPS,
-      )
-        ? snapshot.boxTilts
-        : undefined;
-      const cell = tilts
-        ? Cell.matrix(SnapshotTrajectory.hMatrix(snapshot.boxLengths, tilts))
-        : Cell.lengths(snapshot.boxLengths);
       frame.box = new Box(cell, origin, snapshot.boxPbc ?? [true, true, true]);
     }
     return frame;

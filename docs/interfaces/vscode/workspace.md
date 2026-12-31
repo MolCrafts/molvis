@@ -10,6 +10,11 @@ Stage and Sketch are peer editor tabs. The Activity Bar never hosts a canvas.
 - **Stage** outline — chain / residue / atom tree of the open Stage
 - **Sketch** outline — atoms and bonds of the open Sketch
 
+Opening a molecular file in the text editor or reading it in the background
+leaves open Stage and Sketch tabs unchanged. To add a source to Stage or
+replace the current Sketch drawing, use **Open Stage**, **Open Sketch**, or
+**Files**. Use **Quick look** to inspect the file beside its text.
+
 ## Files
 
 The Activity Bar **Files** view scans the workspace for molecular formats and

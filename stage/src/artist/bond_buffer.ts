@@ -1,6 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
 import type { Block } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
+import { requireAtomCoords } from "../io/atom_coords";
 import { encodePickingColorInto } from "../picker";
 import type { AtomCoords } from "./bond_plane";
 import { BondTopology } from "./bond_topology";
@@ -321,8 +321,7 @@ export function buildBondBuffers(
   if (!topology) return undefined;
   const { atomi: iAtoms, atomj: jAtoms, orders: orderCol } = topology;
 
-  const coords = viewAtomCoords(atomsBlock);
-  if (!coords) return undefined;
+  const coords = requireAtomCoords(atomsBlock);
 
   // Size buffers exactly. Without an order column every bond is one instance;
   // with one, countBondInstances() sums the per-bond instance counts in a

@@ -15,7 +15,7 @@ import {
   COLOR_OVERRIDE_G,
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
-import { viewAtomCoords } from "../io/atom_coords";
+import { requireAtomCoords } from "../io/atom_coords";
 import { normalizeElement } from "../system/elements";
 import {
   type AtomBufferOptions,
@@ -246,8 +246,8 @@ function syncSkeletalLabels(
   }
 
   const elements = readElements(atomsBlock);
-  const coords = viewAtomCoords(atomsBlock);
-  if (!elements || !coords) {
+  const coords = requireAtomCoords(atomsBlock);
+  if (!elements) {
     host.labelRenderer.clearLabels();
     return;
   }

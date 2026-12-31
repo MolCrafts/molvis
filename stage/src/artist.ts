@@ -58,7 +58,7 @@ import {
 import { findSliceModifier, updateVisualGuide } from "./artist/visual_guide";
 import { createWarmupMesh } from "./artist/warmup";
 import type { AtomMeta, BondMeta } from "./entity_source";
-import { viewAtomCoords } from "./io/atom_coords";
+import { requireAtomCoords, viewAtomCoords } from "./io/atom_coords";
 import type { ImpostorState } from "./scene_index";
 import { registerImpostorShaders } from "./shaders/impostor";
 import { isMetalElement } from "./system/elements";
@@ -807,10 +807,9 @@ export class Artist {
     const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
     if (!atomsBlock || atomsBlock.nRows === 0) return;
 
-    const coords = viewAtomCoords(atomsBlock);
+    const { x, y, z } = requireAtomCoords(atomsBlock);
     const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
-    if (!coords || !atomState) return;
-    const { x, y, z } = coords;
+    if (!atomState) return;
 
     refreshAtomPositions(x, y, z, atomState);
     this.labelFrame = frame;
@@ -835,9 +834,9 @@ export class Artist {
     const bondsBlock = frame.has("bonds") ? frame.get("bonds") : undefined;
     if (!atomsBlock || !bondsBlock) return;
 
-    const coords = viewAtomCoords(atomsBlock);
+    const coords = requireAtomCoords(atomsBlock);
     const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
-    if (!coords || !bondState) return;
+    if (!bondState) return;
 
     // Carried from the last full build; the row-count check only guards a
     // gross mismatch, `"position"` already means identical bond columns.

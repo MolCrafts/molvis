@@ -1,6 +1,9 @@
-import { describe, expect, it } from "@rstest/core";
+import { XyzStream } from "@molcrafts/molvis-core/molrs";
+import { describe, expect, it, rstest } from "@rstest/core";
+import { AtomSource } from "../../src/entity_source";
 import { viewAtomCoords } from "../../src/io/atom_coords";
-import { loadTextTrajectory } from "../../src/io/reader";
+import { loadBinaryTrajectory, loadTextTrajectory } from "../../src/io/reader";
+import { buildMultiDcd } from "../fixtures/dcd";
 import "../setup_wasm";
 
 const XYZ_TRAJECTORY_FIXTURE = `2
@@ -60,6 +63,60 @@ ITEM: ENTRIES batom1 batom2 btype
 1 2 1
 2 3 1
 `;
+
+describe("lazy reader lifetime", () => {
+  it("keeps displayed DCD coordinates readable across eviction and seeking back", async () => {
+    const bytes = buildMultiDcd(Array.from({ length: 17 }, (_, i) => i));
+    const { trajectory, dispose } = loadBinaryTrajectory(bytes, "traj.dcd");
+    const displayed = new AtomSource();
+    try {
+      const first = trajectory.currentFrame;
+      displayed.setFrame(first);
+      const axes = ["x", "y", "z"];
+      const original = axes.map((axis) => displayed.frameBlock!.copy(axis));
+
+      for (let i = 1; i <= 16; i++) {
+        const frame = await trajectory.frame(i);
+        expect(viewAtomCoords(frame.get("atoms"))!.x[0]).toBe(i);
+      }
+      expect(trajectory.currentIndex).toBe(0);
+      expect(axes.map((axis) => displayed.frameBlock!.view(axis))).toEqual(
+        original,
+      );
+
+      trajectory.seek(16);
+      expect(trajectory.seek(0)).toBe(true);
+      const revisited = trajectory.currentFrame;
+      expect(revisited).not.toBe(first);
+      expect(axes.map((axis) => revisited.get("atoms").view(axis))).toEqual(
+        original,
+      );
+    } finally {
+      displayed.setFrame(null);
+      dispose();
+    }
+  });
+
+  it("releases cached frames and the reader once and rejects further reads", async () => {
+    const { trajectory, dispose } = loadTextTrajectory(
+      XYZ_TRAJECTORY_FIXTURE,
+      "traj.xyz",
+    );
+    const releaseFrame = rstest.spyOn(trajectory.currentFrame, "free");
+    const releaseReader = rstest.spyOn(XyzStream.prototype, "free");
+    try {
+      dispose();
+      dispose();
+      expect(releaseFrame).toHaveBeenCalledTimes(1);
+      expect(releaseReader).toHaveBeenCalledTimes(1);
+      expect(() => trajectory.get(0)).toThrow(/disposed/i);
+      await expect(trajectory.frame(1)).rejects.toThrow(/disposed/i);
+    } finally {
+      releaseReader.mockRestore();
+      releaseFrame.mockRestore();
+    }
+  });
+});
 
 describe("loadTextTrajectory", () => {
   it("opens xyz content lazily as a trajectory", () => {

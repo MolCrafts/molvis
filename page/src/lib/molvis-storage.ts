@@ -159,6 +159,16 @@ export interface ClearFailure {
   reason: string;
 }
 
+export function storageFailureReason(error: unknown): string {
+  try {
+    const reason = String(extractMessage(error)).trim();
+    if (reason) return reason;
+  } catch {
+    // A plugin can reject with a throwing message getter or string conversion.
+  }
+  return "Unknown error";
+}
+
 /** Attempt every selected group in order and report only the failures. */
 export async function clearGroups(
   groups: readonly StorageGroup[],
@@ -168,10 +178,7 @@ export async function clearGroups(
     try {
       await group.clear();
     } catch (error) {
-      failures.push({
-        group,
-        reason: extractMessage(error) || "Unknown error",
-      });
+      failures.push({ group, reason: storageFailureReason(error) });
     }
   }
   return failures;

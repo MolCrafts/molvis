@@ -26,6 +26,10 @@ type NumEval = (
 // immediately, so admit only numeric operators, atom inputs, element literals
 // and Math members. Leave syntax checking to the existing compiler.
 function isProjectFormula(expression: string): boolean {
+  // JavaScript reads these adjacent signs as updates or shift assignments,
+  // even though each part separately matches an allowed arithmetic or comparison token.
+  if (/\+\+|--|<<=|>>=/.test(expression)) return false;
+
   // Sticky matching ensures that an unknown token cannot be skipped.
   const token =
     /\s+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?:[xyz]|id|index|element|atom\.(?:[xyz]|atomId|element))\b|Math\.(\w+)|"[A-Za-z0-9*]+"|'[A-Za-z0-9*]+'|[!=]==?|[()+*%,?:!-]|\/(?![*/])|[<>]=?|&&|\|\|/y;

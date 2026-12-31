@@ -39,6 +39,12 @@ Before exporting, record or verify:
 
 ## Export a Sketch figure
 
+To orient a structure before export, use **Select** to drag a box around
+the atoms or select bonds. In **More sketch commands**, choose **Rotate
+selection…** to enter a clockwise angle in degrees, or flip the group
+horizontally or vertically. Flips swap up and down wedges within the group
+to preserve the drawn stereochemistry. Each transform takes one undo step.
+
 Use the molecular tools in the left rail to draw the structure, and the
 figure tools for labels, colored panels and repeat brackets. Drag a shape
 to place it and select it. Use the corner handles to resize and the round

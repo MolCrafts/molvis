@@ -6,7 +6,7 @@ import type {
 } from "../../src/protocol";
 import { buildSketchOutline } from "../../src/webview/sketchOutline";
 
-function panel(model: OutlineModel) {
+function panel(model: OutlineModel, active = false, viewColumn = 1) {
   const posts: HostToWebviewMessage[] = [];
   const webview = {
     async postMessage(message: HostToWebviewMessage) {
@@ -18,7 +18,8 @@ function panel(model: OutlineModel) {
   let change: (() => void) | undefined;
   let close: () => void;
   const view = {
-    active: false,
+    active,
+    viewColumn,
     get webview() {
       assert.ok(!disposed, "a disposed panel no longer exposes its webview");
       return webview;
@@ -40,6 +41,10 @@ function panel(model: OutlineModel) {
     publish: model.attach(view),
     focus(active = true) {
       view.active = active;
+      change?.();
+    },
+    moveTo(column: number) {
+      view.viewColumn = column;
       change?.();
     },
     dispose() {
@@ -64,6 +69,41 @@ function frame(label: string, end: number): StructureOutlinePayload {
 }
 
 suite("outlineModel", () => {
+  for (const initiallyActive of [true, false]) {
+    test(`column changes do not count as focus (initially active: ${initiallyActive})`, () => {
+      const changes: boolean[] = [];
+      const model = new OutlineModel((value) => changes.push(value));
+      const left = panel(model);
+      const editor = panel(model, initiallyActive, 2);
+      const preview = panel(model, false, 3);
+      left.publish(frame("Left", 1));
+      editor.publish(frame("Editor", 2));
+      if (!initiallyActive) editor.focus();
+      // The preview finishes loading while the editor still has focus.
+      preview.publish(frame("Preview", 3));
+      const [published] = model.getChildren();
+      changes.length = 0;
+
+      // Closing the left group renumbers both remaining columns.
+      left.dispose();
+      editor.moveTo(1);
+      preview.moveTo(2);
+      assert.strictEqual(model.getChildren()[0].label, "Preview");
+      assert.deepStrictEqual(changes, []);
+      model.select(published);
+      assert.deepStrictEqual(preview.posts, [
+        { type: "selectAtoms", range: { start: 0, end: 3 } },
+      ]);
+      assert.deepStrictEqual(editor.posts, []);
+
+      editor.focus(false);
+      assert.strictEqual(model.getChildren()[0], published);
+      editor.focus();
+      assert.strictEqual(model.getChildren()[0].label, "Editor");
+      assert.deepStrictEqual(changes, [true]);
+    });
+  }
+
   test("closing Quick look restores Stage and ignores queued clicks and publications", () => {
     const context: boolean[] = [];
     const model = new OutlineModel((value) => context.push(value));

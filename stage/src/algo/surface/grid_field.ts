@@ -2,11 +2,10 @@
  * Read a volumetric `grid` block out of a frame.
  *
  * Shared by the two steps that consume one: the isosurface producer, which
- * meshes a level set, and the volume cloud, which sprites every voxel. Both
- * need the same five things and the same refusals, so neither owns them.
+ * meshes a level set, and the volume cloud, which sprites every voxel.
  */
 
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Frame, Pbc } from "@molcrafts/molvis-core/molrs";
 import { logger } from "../../utils/logger";
 
 export interface GridField {
@@ -18,6 +17,8 @@ export interface GridField {
   /** Marching cubes wraps boundary cells only when every axis is periodic. */
   gridType: "general" | "periodic";
   allPeriodic: boolean;
+  /** Image axes for clouds. Older hand-built fields supply only allPeriodic. */
+  pbc?: Pbc;
 }
 
 /** Column names the frame's grid block actually carries. */
@@ -111,6 +112,7 @@ export function readGridField(frame: Frame, channel: string): GridField | null {
     origin,
     gridType: allPeriodic ? "periodic" : "general",
     allPeriodic,
+    pbc,
   };
 }
 

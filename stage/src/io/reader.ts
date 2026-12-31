@@ -1,7 +1,7 @@
 import {
   type Block,
   CifReader,
-  type Frame,
+  Frame,
   GroReader,
   Mol2Reader,
   readChgcar,
@@ -19,7 +19,7 @@ import {
 } from "../transport/trajectory_worker/streams";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
-import { normalizeFrameBox } from "./box_presence";
+import { hasPresentBox, normalizeFrameBox } from "./box_presence";
 import {
   DUMP_LOCAL_BONDS_LABEL,
   describeFormat,
@@ -165,6 +165,103 @@ function callReader<T>(format: FileFormat, op: string, fn: () => T): T {
   }
 }
 
+function validatePrmtop(frame: Frame): void {
+  // Sections cut off at a record boundary can still parse. Compare the
+  // decoded data with the counts and flags MolRS retained from POINTERS.
+  for (const key of ["atoms", "bonds", "angles", "dihedrals"]) {
+    const expected = frame.getMeta(`n_${key}`);
+    const rows = frame.has(key) ? frame.get(key).nRows : 0;
+    if (typeof expected === "bigint" && rows < expected) {
+      throw new Error(
+        `Truncated topology: expected ${expected} ${key}, got ${rows}.`,
+      );
+    }
+  }
+  const residues = frame.getMeta("NRES");
+  if (typeof residues === "bigint" && residues > 0n) {
+    const atoms = frame.get("atoms");
+    // MolRS expands residue pointers to zero-based IDs in atom order.
+    if (
+      !atoms.has("res_name") ||
+      !atoms.has("res_id") ||
+      (atoms.view("res_id") as BigUint64Array).at(-1) !== residues - 1n
+    ) {
+      throw new Error(`Truncated topology: expected ${residues} residues.`);
+    }
+  }
+  const periodic = frame.getMeta("IFBOX");
+  if (
+    typeof periodic === "bigint" &&
+    periodic > 0n &&
+    !hasPresentBox(frame.box)
+  ) {
+    throw new Error("Truncated topology: missing periodic box.");
+  }
+}
+
+function readAmberRestart(content: string): Frame {
+  if (content.includes("\0")) {
+    throw new Error(
+      "Expected an ASCII restart. Binary NetCDF restarts are unsupported.",
+    );
+  }
+
+  // MolRS uses the time field as a velocity flag. AMBER permits either
+  // independently. Each coordinate or velocity record holds two atoms,
+  // and an optional cell occupies one final record.
+  const [title, header] = content.split("\n", 2);
+  if (!header) return readInpcrd(content);
+  const [count, time] = header.trim().split(/\s+/);
+  const atomCount = Number(count);
+  if (
+    !Number.isSafeInteger(atomCount) ||
+    atomCount < 1 ||
+    (time && !Number.isFinite(Number(time)))
+  ) {
+    return readInpcrd(content);
+  }
+  const coordinateRows = Math.ceil(atomCount / 2);
+  const text = content.trimEnd();
+  const extraRows = (text.match(/\n/g)?.length ?? 0) - 1 - coordinateRows;
+  const body = content.slice(title.length + header.length + 2);
+
+  if (time && extraRows === 1) {
+    const last = text.slice(text.lastIndexOf("\n") + 1);
+    // A velocity triple takes three F12.7 fields. A longer record for
+    // one atom must be a cell. Let MolRS reject any partial cell.
+    const exceedsTriple =
+      last.length > 3 * 12 || last.trim().split(/\s+/).length > 3;
+    if (coordinateRows > 1 || (atomCount === 1 && exceedsTriple)) {
+      const frame = readInpcrd(`${title}\n${count}\n${body}`);
+      frame.setMeta("time", Number(time));
+      return frame;
+    }
+  }
+  if (
+    !time &&
+    (extraRows === coordinateRows + 1 ||
+      (coordinateRows > 1 && extraRows === coordinateRows))
+  ) {
+    // Give the native decoder its velocity hint, but don't expose a
+    // synthetic timestamp on the returned frame.
+    const decoded = readInpcrd(`${title}\n${count} 0.0\n${body}`);
+    try {
+      const frame = new Frame();
+      frame.set("atoms", decoded.get("atoms"));
+      frame.box = decoded.box;
+      for (const key of decoded.metaKeys()) {
+        if (key === "time") continue;
+        const value = decoded.getMeta(key);
+        if (value !== undefined) frame.setMeta(key, value);
+      }
+      return frame;
+    } finally {
+      decoded.free();
+    }
+  }
+  return readInpcrd(content);
+}
+
 function openTextReader(content: string, format: FileFormat): MultiFrameReader {
   return callReader(format, "open", () => {
     switch (format) {
@@ -186,27 +283,16 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
         return new VaspPoscarReader(content);
       case "prmtop": {
         const frame = readPrmtop(content);
-        // A file cut between complete sections may still parse. MolRS keeps
-        // the declared counts from POINTERS even for missing sections.
-        for (const key of ["atoms", "bonds", "angles", "dihedrals"]) {
-          const expected = frame.getMeta(`n_${key}`);
-          const rows = frame.has(key) ? frame.get(key).nRows : 0;
-          if (typeof expected === "bigint" && rows < expected) {
-            frame.free();
-            throw new Error(
-              `Truncated topology: expected ${expected} ${key}, got ${rows}.`,
-            );
-          }
+        try {
+          validatePrmtop(frame);
+        } catch (error) {
+          frame.free();
+          throw error;
         }
         return new SingleFrameReader(frame);
       }
       case "inpcrd": {
-        if (content.includes("\0")) {
-          throw new Error(
-            "Expected an ASCII restart. Binary NetCDF restarts are unsupported.",
-          );
-        }
-        const frame = readInpcrd(content);
+        const frame = readAmberRestart(content);
         // MolRS generates ATM1, ATM2, … for this coordinate-only format.
         // A later single-frame source would overwrite the prmtop names.
         const atoms = frame.get("atoms");

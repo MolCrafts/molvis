@@ -1,6 +1,8 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
+import type { MolvisApp } from "../../src/app";
+import { SetAttributeCommand } from "../../src/commands/attributes";
 import { SceneIndex } from "../../src/scene_index";
 import { ExpressionSelector } from "../../src/selection/expression";
 import { SelectionManager } from "../../src/selection_manager";
@@ -61,5 +63,48 @@ describe("atom column names shared with metadata or object properties", () => {
       new RegExp(key),
     );
     expect(manager.getState()).toEqual(previous);
+  });
+});
+
+describe("live column selection after undoing an attribute edit", () => {
+  test.each([
+    ["group", 7, 0],
+    ["charge", -1, 0],
+    ["label", "A", ""],
+    ["score", undefined, 0],
+  ] as const)("restores the original lookup for atom.%s", async (key, original, edited) => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", Float64Array.of(1));
+    atoms.set("y", Float64Array.of(0));
+    atoms.set("z", Float64Array.of(0));
+    atoms.set("group", Int32Array.of(7));
+    atoms.set("charge", Float64Array.of(-1));
+    atoms.set("label", ["A"]);
+    frame.set("atoms", atoms);
+    const scene = new SceneIndex();
+    scene.metaRegistry.atoms.setFrame(frame);
+    const edit = new SetAttributeCommand(
+      { world: { sceneIndex: scene } } as MolvisApp,
+      { type: "atom", ids: [0], key, value: edited },
+    );
+    const select = (value: unknown) =>
+      ExpressionSelector.select(
+        scene,
+        `atom.${key} === ${JSON.stringify(value)}`,
+      );
+    const checkOriginal = () => {
+      if (original === undefined) {
+        expect(() => select(edited)).toThrow(new RegExp(key));
+      } else {
+        expect(select(original)).toEqual([0]);
+      }
+    };
+
+    checkOriginal();
+    edit.do();
+    expect(select(edited)).toEqual([0]);
+    await edit.undo().do();
+    checkOriginal();
   });
 });

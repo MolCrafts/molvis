@@ -1,6 +1,8 @@
 import {
   Color3,
+  CreateCylinderVertexData,
   type Engine,
+  Matrix,
   Mesh,
   MeshBuilder,
   PBRMetallicRoughnessMaterial,
@@ -155,13 +157,16 @@ export async function exportFrameToGLB(
             const half = new Vector3(d1[o], d1[o + 1], d1[o + 2]).scale(
               d1[o + 3] * 0.5,
             );
-            const p0 = center.subtract(half); // end at atom of colour0
-            const p1 = center.add(half); // end at atom of colour1
-            addCylinder(scene, p0, center, radius, bondTessellation, (m) =>
-              addToGroup(m, c0[o], c0[o + 1], c0[o + 2]),
-            );
-            addCylinder(scene, center, p1, radius, bondTessellation, (m) =>
-              addToGroup(m, c1[o], c1[o + 1], c1[o + 2]),
+            addBondHalves(
+              scene,
+              center,
+              half,
+              radius,
+              bondTessellation,
+              (mesh, side) => {
+                const color = side === -1 ? c0 : c1;
+                addToGroup(mesh, color[o], color[o + 1], color[o + 2]);
+              },
             );
           }
         }
@@ -200,34 +205,39 @@ export async function exportFrameToGLB(
 }
 
 /**
- * Add a capped cylinder spanning `from`→`to` (Babylon cylinders are Y-aligned
- * and centred, so we place the midpoint and rotate +Y onto the bond axis).
+ * Anchor both halves at the live bond centre. Offsetting the vertices locally
+ * avoids rounding each half's world midpoint to float32 before the mesh merge.
  */
-function addCylinder(
+function addBondHalves(
   scene: Scene,
-  from: Vector3,
-  to: Vector3,
+  center: Vector3,
+  half: Vector3,
   radius: number,
   tessellation: number,
-  register: (mesh: Mesh) => void,
+  register: (mesh: Mesh, side: -1 | 1) => void,
 ): void {
-  const axis = to.subtract(from);
-  const height = axis.length();
+  const height = half.length();
   if (height < 1e-6) return;
-  const cyl = MeshBuilder.CreateCylinder(
-    "bond",
-    { height, diameter: radius * 2, tessellation, cap: Mesh.CAP_ALL },
-    scene,
-  );
-  cyl.position = from.add(to).scale(0.5);
   const q = new Quaternion();
   // Babylon's default epsilon snaps nearly downward sticks to exactly -Y.
   Quaternion.FromUnitVectorsToRef(
     UP,
-    axis.scale(1 / height),
+    half.scale(1 / height),
     q,
     Number.EPSILON,
   );
-  cyl.rotationQuaternion = q;
-  register(cyl);
+  for (const side of [-1, 1] as const) {
+    const cyl = new Mesh("bond", scene);
+    CreateCylinderVertexData({
+      height,
+      diameter: radius * 2,
+      tessellation,
+      cap: Mesh.CAP_ALL,
+    })
+      .transform(Matrix.Translation(0, side * height * 0.5, 0))
+      .applyToMesh(cyl);
+    cyl.position.copyFrom(center);
+    cyl.rotationQuaternion = q;
+    register(cyl, side);
+  }
 }

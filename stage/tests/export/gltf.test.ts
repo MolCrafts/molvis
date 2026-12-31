@@ -197,26 +197,24 @@ describe("exportFrameToGLB", () => {
     await expectBonds(frame, 2, (s) => s.setElementColors({ C: "#459AC0" }));
   });
 
-  it.each([10, 200])(
-    "preserves endpoint precision across the far face of a %i Å cell",
-    async (size) => {
-      const frame = makeFrame([0.77, size - 0.77]);
-      frame.box = new Box(
-        Cell.lengths(new Float64Array([size, size, size])),
-        new Float64Array(3),
-        [true, true, true],
-      );
-      await expectBonds(frame, 2, (s) => s.setBondColorMode("split"));
-    },
-  );
+  it.each([
+    10, 200,
+  ])("preserves endpoint precision across the far face of a %i Å cell", async (size) => {
+    const frame = makeFrame([0.77, size - 0.77]);
+    frame.box = new Box(
+      Cell.lengths(new Float64Array([size, size, size])),
+      new Float64Array(3),
+      [true, true, true],
+    );
+    await expectBonds(frame, 2, (s) => s.setBondColorMode("split"));
+  });
 
-  it.each([0, 200, -200])(
-    "preserves endpoint precision for a nonperiodic bond centred at x = %i Å",
-    async (x) => {
-      const frame = makeFrame([x - 0.77, x + 0.77]);
-      await expectBonds(frame, 1, (s) => s.setBondColorMode("split"));
-    },
-  );
+  it.each([
+    0, 200, -200,
+  ])("preserves endpoint precision for a nonperiodic bond centred at x = %i Å", async (x) => {
+    const frame = makeFrame([x - 0.77, x + 0.77]);
+    await expectBonds(frame, 1, (s) => s.setBondColorMode("split"));
+  });
 
   it("keeps the full separation on a nonperiodic axis and skips the spare slot", async () => {
     const frame = makeFrame([0.1, 9.9]);

@@ -135,6 +135,14 @@ Compute** panel, driven by the molrs compute catalog plus product entries.
 Compute updates availability when the current frame gains or loses a simulation
 cell. For example, Radical Voronoi is available only on frames with a cell.
 
+For catalog analyses, omitting a parameter uses its default. A blank numeric
+field is an error. Compute accepts numeric strings such as `"6"`, checks
+inclusive limits and lists the allowed choices for an invalid selection.
+Integer fields and integer lists require whole numbers. Integer list entries
+must be nonnegative, and required lists need at least one entry. For a bond
+distribution, enter `min, max, bins` with `max` greater than `min` and a
+positive integer bin count, for example `0, 10, 100`.
+
 **Left compute / right draw:** analysis-nature pipeline modifiers (Steinhardt,
 solid–liquid, molecular surface, vector field, isosurface, …) open the **left**
 panel for algorithm parameters when added or selected. The pipeline bottom pane

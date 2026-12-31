@@ -1197,26 +1197,29 @@ class Molvis(
 
         # Never feed replay replies back through send_cmd. A transient
         # failure on this connection must not change the next snapshot.
-        lookup_pending = bool(pipeline)
+        lookup_failed = False
         ids = None
         applied = False
         for cmd in [_Replay(0, RPC.APPLY_STATE.method, payload, buffers), *commands]:
             try:
                 params = cmd.params
-                if cmd.method == RPC.PIPELINE_SET_PARAMS.method or (
+                needs_id = cmd.method == RPC.PIPELINE_SET_PARAMS.method
+                if needs_id or (
                     cmd.method == RPC.COLOR_ATOMS.method and first_color_id is not None
                 ):
                     # A refused snapshot leaves the page's unrelated pipeline
                     # in place. Never adopt its IDs or send it our parameters.
                     if not applied:
                         continue
-                    if lookup_pending:
-                        lookup_pending = False
+                    # Retry a failed lookup for the next addressed modifier.
+                    # The first colour table can proceed without another wait.
+                    if pipeline and ids is None and (needs_id or not lookup_failed):
                         try:
                             ids = self._restored_modifier_ids(pipeline)
                         except Exception:
+                            lookup_failed = True
                             logger.exception("Modifier lookup failed on pipeline.list")
-                    if cmd.method == RPC.PIPELINE_SET_PARAMS.method:
+                    if needs_id:
                         if ids is None or params["id"] not in ids:
                             continue
                         params = cmd.remap_modifier(ids).params

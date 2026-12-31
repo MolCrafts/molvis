@@ -1779,13 +1779,18 @@ export class MolvisApp implements App {
   }
 
   /**
-   * Seek to a specific frame index.
+   * Seek to a specific frame index. Capture can also wait for the queued
+   * pipeline pass, including a still-pending draw of the current index.
    */
-  public async seekFrame(index: number): Promise<void> {
+  public async seekFrame(
+    index: number,
+    { waitForRender = false } = {},
+  ): Promise<void> {
     if (await this._system.seekFrame(index)) {
       this._currentFrame = this._system.trajectory.currentIndex;
       this.queueTrajectoryFrameRender();
     }
+    if (waitForRender) await this._frameScheduler.idle(true);
   }
 }
 

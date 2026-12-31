@@ -53,6 +53,17 @@ HTML applications can declare the component themselves:
 ></molvis-viewer>
 ```
 
+Both `<molvis-viewer>` and `<molvis-style-gallery>` infer the format from
+the `src` filename, ignoring the query string and fragment. For a packed
+record, use `src="/runs/run.mrec.zip"` and omit `format`.
+
+Set `format` for inline text or a URL without a recognizable filename.
+It overrides filename inference and accepts a format ID or a registered
+extension without the dot, case-insensitively. For example, `mol` selects
+`sdf`, `lammpstrj` selects `lammps-dump`, `extxyz` selects `xyz`, and
+`PDB` selects `pdb`. An unknown value produces an error listing the accepted
+names.
+
 Listen for `molvis:ready` before reading `element.app`; listen for
 `molvis:error` to surface fetch, format, or configuration failures. Removing the
 element aborts pending fetches and destroys its app.

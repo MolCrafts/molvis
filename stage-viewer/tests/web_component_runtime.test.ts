@@ -1,12 +1,11 @@
 import type { MolvisConfig } from "@molcrafts/molvis-stage";
+import { loadFileContent } from "@molcrafts/molvis-stage/io";
 import { expect, it, rstest } from "@rstest/core";
 import type { MolvisViewerOptions } from "../src/element";
 import { mountMolvisViewer } from "../src/web_component_runtime";
 
 rstest.mock("@babylonjs/core", () => ({ Engine: class {} }));
 rstest.mock("@molcrafts/molvis-stage/io", () => ({
-  FILE_FORMAT_REGISTRY: [{ format: "xyz" }],
-  describeFormat: () => ({ extensions: ["xyz"] }),
   loadFileContent: rstest.fn(),
 }));
 rstest.mock("../src/shared_engine", () => ({
@@ -97,5 +96,20 @@ it("starts an own-engine app in its requested mode and honors its mode list", as
   expect(app.modeManager?.currentModeName).toBe("select");
   app.setMode("view");
   expect(app.modeManager?.currentModeName).toBe("view");
+  mounted.dispose();
+});
+
+it("loads inline extxyz through the XYZ reader", async () => {
+  const mounted = await mountMolvisViewer(
+    root,
+    { ...options, format: "extxyz" },
+    new AbortController().signal,
+  );
+  expect(loadFileContent).toHaveBeenCalledWith(
+    mounted.app,
+    options.content,
+    "inline.xyz",
+    "xyz",
+  );
   mounted.dispose();
 });

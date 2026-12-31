@@ -5,13 +5,6 @@ import {
   Molvis,
   type MolvisConfig,
 } from "@molcrafts/molvis-stage";
-import {
-  describeFormat,
-  FILE_FORMAT_REGISTRY,
-  type FileFormat,
-  inferFormatFromFilename,
-  loadFileContent,
-} from "@molcrafts/molvis-stage/io";
 import type {
   MolvisStyleGalleryOptions,
   MolvisViewerOptions,
@@ -23,79 +16,9 @@ import {
   GALLERY_CAMERA_Z_OFFSET,
 } from "./gallery_camera";
 import { SharedViewerEngine } from "./shared_engine";
+import { loadResolvedSource, resolveSource } from "./viewer_source";
 
 export { advanceGalleryCameraRotation } from "./gallery_camera";
-
-function resolveFormat(
-  value: string | undefined,
-  filename: string,
-): FileFormat {
-  const candidate = value || inferFormatFromFilename(filename);
-  if (!candidate) {
-    throw new Error(
-      `Unable to infer a molecular format from "${filename}"; add format explicitly.`,
-    );
-  }
-  if (!FILE_FORMAT_REGISTRY.some((item) => item.format === candidate)) {
-    throw new Error(`Unsupported molecular format: ${candidate}.`);
-  }
-  return candidate as FileFormat;
-}
-
-function filenameFromUrl(src: string): string {
-  const url = new URL(src, document.baseURI);
-  const filename = decodeURIComponent(url.pathname.split("/").pop() || "");
-  return filename || "remote-structure";
-}
-
-interface ResolvedSource {
-  content: string | Uint8Array;
-  filename: string;
-  format: FileFormat;
-}
-
-async function resolveSource(
-  options: Pick<MolvisViewerOptions, "src" | "content" | "format">,
-  signal: AbortSignal,
-): Promise<ResolvedSource> {
-  if (options.src) {
-    const filename = filenameFromUrl(options.src);
-    const format = resolveFormat(options.format, filename);
-    const response = await fetch(new URL(options.src, document.baseURI), {
-      signal,
-    });
-    if (!response.ok) {
-      throw new Error(
-        `Failed to load ${options.src}: HTTP ${response.status} ${response.statusText}.`,
-      );
-    }
-    const descriptor = describeFormat(format);
-    const content =
-      descriptor.payload === "binary"
-        ? new Uint8Array(await response.arrayBuffer())
-        : await response.text();
-    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-    return { content, filename, format };
-  }
-
-  const format = resolveFormat(options.format, `inline.${options.format}`);
-  return {
-    content: options.content ?? "",
-    filename: `inline.${describeFormat(format).extensions[0]}`,
-    format,
-  };
-}
-
-async function loadResolvedSource(
-  app: Molvis,
-  source: ResolvedSource,
-): Promise<void> {
-  const content =
-    typeof source.content === "string"
-      ? source.content
-      : new Uint8Array(source.content);
-  await loadFileContent(app, content, source.filename, source.format);
-}
 
 /** Heavy runtime loaded only after a MolVis Web Component connects. */
 export async function mountMolvisViewer(
@@ -121,7 +44,7 @@ export async function mountMolvisViewer(
   };
   const app = new Molvis(root, config, { grid: { enabled: false } });
   try {
-    const source = await resolveSource(options, signal);
+    const source = await resolveSource(options, signal, root.baseURI);
     await loadResolvedSource(app, source);
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     await app.applyVisualPreset(options.representation);
@@ -164,7 +87,7 @@ async function mountSharedMolvisViewer(
   options: MolvisViewerOptions,
   signal: AbortSignal,
 ): Promise<MountedMolvisViewer> {
-  const source = await resolveSource(options, signal);
+  const source = await resolveSource(options, signal, root.baseURI);
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
   const canvas = root.ownerDocument.createElement("canvas");
@@ -236,9 +159,10 @@ export async function mountMolvisStyleGallery(
   options: MolvisStyleGalleryOptions,
   signal: AbortSignal,
 ): Promise<MountedMolvisStyleGallery> {
-  const source = await resolveSource(options, signal);
+  const source = await resolveSource(options, signal, root.baseURI);
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
+  const document = root.ownerDocument;
   const masterCanvas = document.createElement("canvas");
   masterCanvas.dataset.molvisGalleryEngineCanvas = "";
   masterCanvas.width = 1;
@@ -357,6 +281,7 @@ export async function mountMolvisStyleGallery(
       );
     }
 
+    const { IntersectionObserver } = document.defaultView ?? window;
     cardObserver = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const canvas = entry.target.querySelector("canvas");

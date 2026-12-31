@@ -45,6 +45,39 @@ def test_frames_are_handed_out_once_as_the_file_grows(tmp_path: Path) -> None:
     assert follower.frames_read == 3
 
 
+def test_closed_poll_resumes_on_an_unchanged_dump(tmp_path: Path) -> None:
+    path = tmp_path / "run.lammpstrj"
+    path.write_text(dump_frame(10) + dump_frame(20) + dump_frame(30))
+    follower = TrajectoryFollower(path)
+
+    first = follower.poll()
+    assert next(first).meta["timestep"] == 10
+    first.close()
+    assert follower.frames_read == 1
+    assert [f.meta["timestep"] for f in follower.poll()] == [20, 30]
+    assert list(follower.poll()) == []
+    assert follower.frames_read == 3
+
+
+def test_resumed_poll_waits_for_a_partial_last_line(tmp_path: Path) -> None:
+    path = tmp_path / "run.dump"
+    torn = dump_frame(2)
+    path.write_text(dump_frame(0) + dump_frame(1) + torn[:-3])
+    follower = TrajectoryFollower(path)
+
+    first = follower.poll()
+    assert next(first).meta["timestep"] == 0
+    assert [f.meta["timestep"] for f in follower.poll()] == [1]
+    assert list(first) == []  # the later poll already handed out frame 1
+    assert list(follower.poll()) == []
+    assert follower.frames_read == 2
+
+    with path.open("a") as fh:
+        fh.write(torn[-3:] + dump_frame(3))
+    assert [f.meta["timestep"] for f in follower.poll()] == [2, 3]
+    assert follower.frames_read == 4
+
+
 def test_a_frame_still_being_written_waits_for_the_next_poll(tmp_path: Path) -> None:
     path = tmp_path / "run.lammpstrj"
     whole, torn = dump_frame(0), dump_frame(1)
@@ -93,6 +126,19 @@ def test_a_rewritten_file_is_reported(tmp_path: Path) -> None:
     list(follower.poll())
     path.write_text(dump_frame(0))
     with pytest.raises(TrajectoryRewritten, match="rewritten"):
+        list(follower.poll())
+
+
+def test_shortening_the_unconsumed_tail_is_reported(tmp_path: Path) -> None:
+    path = tmp_path / "run.dump"
+    path.write_text(dump_frame(0) + dump_frame(1) + dump_frame(2))
+    follower = TrajectoryFollower(path)
+    first = follower.poll()
+    next(first)
+    first.close()
+
+    path.write_text(dump_frame(0) + dump_frame(1))
+    with pytest.raises(TrajectoryRewritten, match="shrank"):
         list(follower.poll())
 
 

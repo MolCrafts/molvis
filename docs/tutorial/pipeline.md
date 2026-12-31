@@ -145,6 +145,12 @@ lacks IDs, rows must stay in the same order. If a frame is unreadable, lacks
 coordinates, has a different atom count, or has inconsistent or duplicate
 IDs, smoothing stops and reports the frame index.
 
+**Vector field** draws arrows for all atoms unless you give it a selection
+scope. Only selected atoms with finite positions and vector components count
+toward the arrow limit. An empty selection or a frame missing any configured
+column clears the arrows. The eye control hides them, and removing the step
+removes its overlay.
+
 ## A prediction exercise
 
 Imagine selecting `element O`, assigning those atoms red, then hiding the same

@@ -1,7 +1,7 @@
 import { toRowIndex } from "@molcrafts/molvis-core";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
-import type { PipelineContext } from "../pipeline/types";
+import { type PipelineContext, SelectionMask } from "../pipeline/types";
 import { remapBondSubset } from "../utils/bond_order";
 import { DType } from "../utils/dtype";
 
@@ -55,6 +55,7 @@ export class DeleteSelectedModifier extends BaseModifier {
       }
     }
 
+    SelectionMask.remapCache(context.selectionCache, indexMap, newCount);
     if (newCount === 0) return new Frame();
 
     // Filter atoms — handle all column dtypes

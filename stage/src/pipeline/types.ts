@@ -40,6 +40,25 @@ export class SelectionMask {
   }
 
   /**
+   * Carry downstream scopes through the same old-to-new row map as the
+   * atoms. Leave the original masks held by the producers untouched.
+   */
+  static remapCache(
+    cache: Map<string, SelectionMask>,
+    indexMap: Int32Array,
+    newCount: number,
+  ): void {
+    for (const [id, mask] of cache) {
+      const result = SelectionMask.none(newCount);
+      for (let row = 0; row < indexMap.length; row++) {
+        const dest = indexMap[row];
+        if (dest >= 0 && mask.isSelected(row)) result.mask[dest] = 1;
+      }
+      cache.set(id, result);
+    }
+  }
+
+  /**
    * Get the size of the mask.
    */
   get size(): number {

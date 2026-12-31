@@ -110,7 +110,8 @@ export interface WorkloadRunOptions<TProgress = unknown, TResult = unknown> {
    * posted — do not read the backing arrays afterwards.
    */
   transfer?: Transferable[];
-  /** Called for each `progress` message the worker streams for this job. */
+  /** Called for each progress message. A thrown exception is logged and
+   * does not prevent early resolution or completion. */
   onProgress?: (progress: TProgress) => void;
   /**
    * Polled from the moment the job is posted until it settles (see
@@ -257,6 +258,12 @@ export class WorkloadHost<
         new Error(`[${this.name}] worker error: ${ev.message || "unknown"}`),
       );
     };
+    this.worker.onmessageerror = () => {
+      // Without a decoded message we cannot identify the affected job.
+      this.failAll(
+        new Error(`[${this.name}] could not deserialize worker message`),
+      );
+    };
 
     if (options.readyTimeoutMs != null) {
       const ms = options.readyTimeoutMs;
@@ -307,7 +314,11 @@ export class WorkloadHost<
     if (!p) return;
 
     if (msg.type === "progress") {
-      p.onProgress?.(msg.progress);
+      try {
+        p.onProgress?.(msg.progress);
+      } catch (err) {
+        console.warn(`[${this.name}] onProgress failed for job ${msg.id}`, err);
+      }
       if (p.earlyResolve && !p.resultSettled) {
         const early = p.earlyResolve(msg.progress);
         if (early !== undefined) {
@@ -354,6 +365,7 @@ export class WorkloadHost<
     }
     try {
       const { result, transfer } = await handler(call);
+      if (this.dead) return;
       const reply: WorkloadRequest<TJob, THostReply> = {
         type: "host-reply",
         callId,
@@ -366,6 +378,7 @@ export class WorkloadHost<
         this.worker.postMessage(reply);
       }
     } catch (err) {
+      if (this.dead) return;
       const message = err instanceof Error ? err.message : String(err);
       const reply: WorkloadRequest<TJob, THostReply> = {
         type: "host-reply",
@@ -402,14 +415,18 @@ export class WorkloadHost<
   }
 
   private failAll(err: Error): void {
+    if (this.dead) return;
+    this.dead = true;
     this.settleReady(err);
     for (const [id, p] of this.pending) {
-      if (p.cancelTimer != null) clearInterval(p.cancelTimer);
+      this.clearPending(id);
       p.rejectResult(err);
       p.rejectCompletion(err);
-      this.pending.delete(id);
     }
-    this.dead = true;
+    this.worker.onmessage = null;
+    this.worker.onmessageerror = null;
+    this.worker.onerror = null;
+    this.worker.terminate();
   }
 
   /**
@@ -578,7 +595,7 @@ export class WorkloadHost<
   /**
    * Ask the worker to stop job `id` at its next cooperative checkpoint.
    *
-   * The cancel message is always posted so the worker stops wasting cycles;
+   * A dead host ignores cancellation. For a live worker,
    * what happens to the job's promises follows the
    * {@link WorkloadRunOptions.cancelMode} it was submitted with:
    *
@@ -595,6 +612,7 @@ export class WorkloadHost<
    * sees the flag on its first poll.
    */
   cancel(id: number): void {
+    if (this.dead) return;
     const req: WorkloadRequest = { type: "cancel", id };
     this.worker.postMessage(req);
     const p = this.pending.get(id);
@@ -613,9 +631,7 @@ export class WorkloadHost<
    * build a new host, or let {@link createWorkloadSingleton} respawn one.
    */
   dispose(): void {
-    // failAll already marks the host dead.
     this.failAll(new Error(`[${this.name}] host disposed`));
-    this.worker.terminate();
   }
 }
 
@@ -624,10 +640,11 @@ export class WorkloadHost<
  * Callers pass a factory so each domain owns its worker URL.
  *
  * @param factory builds a fresh host — called on the first `get()`, and again
- *   whenever the previous host died (worker error or `dispose()`)
+ *   after a worker error, message deserialization failure, ready timeout,
+ *   or `dispose()`. The previous host has already terminated its worker.
  * @returns `get()` for the live host (respawning a dead one), and
- *   `setForTests(host)` to install a fake; either form first disposes the host
- *   it replaces, and `setForTests(null)` drops back to lazy `factory()` spawn
+ *   `setForTests(host)` to dispose the current host and install a fake.
+ *   `setForTests(null)` drops back to lazy `factory()` spawn.
  */
 export function createWorkloadSingleton<TJob, TResult, TProgress = unknown>(
   factory: () => WorkloadHost<TJob, TResult, TProgress>,

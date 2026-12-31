@@ -22,6 +22,17 @@ import {
 
 Do **not** import `@molcrafts/molwasm` from sketch, stage, or page.
 
+### Worker failures
+
+`WorkloadHost` from `@molcrafts/molvis-core/workload` terminates its worker on
+an error event, an unreadable reply (`messageerror`), or a `readyTimeoutMs`
+expiry. Pending jobs and any pending `whenReady()` reject with the host name.
+Calling `cancel()` or `dispose()` afterward is safe. The next `get()` on a
+`createWorkloadSingleton` starts a fresh host. Retry failed jobs explicitly.
+
+An exception from `onProgress` is logged. The job can still resolve early
+and report its final result.
+
 ### Image export
 
 The page exports Stage raster captures. The Sketch composer exports editable SVG

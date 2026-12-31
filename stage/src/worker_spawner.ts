@@ -97,8 +97,8 @@ export async function spawnComputeWorker(): Promise<Worker> {
  * `WorkloadHostOptions.createWorker: () => Worker` factory demands (01
  * froze the core surface; async-ness is resolved here on the stage side).
  *
- * Deliberately narrow: only the four members `WorkloadHost` touches —
- * `onmessage` / `onerror` setters, `postMessage`, `terminate` — have real
+ * Deliberately narrow: only the members `WorkloadHost` touches —
+ * `onmessage`, `onmessageerror`, `onerror`, `postMessage`, `terminate` — have real
  * behavior. It is not a general Worker; callers cast at the seam
  * (`as unknown as Worker`), same precedent as `WorkerLikeAdapter` in the
  * trajectory runtime.
@@ -115,6 +115,7 @@ export class DeferredWorker {
   private terminated = false;
   private pending: Array<{ message: unknown; transfer?: Transferable[] }> = [];
   private messageHandler: ((ev: MessageEvent) => void) | null = null;
+  onmessageerror: ((ev: MessageEvent) => void) | null = null;
   private errorHandler: ((ev: ErrorEvent) => void) | null = null;
 
   constructor(spawn: Promise<Worker>) {
@@ -142,6 +143,7 @@ export class DeferredWorker {
     }
     this.inner = worker;
     worker.onmessage = (ev) => this.messageHandler?.(ev);
+    worker.onmessageerror = (ev) => this.onmessageerror?.(ev);
     worker.onerror = (ev) => this.errorHandler?.(ev);
     const queued = this.pending;
     this.pending = [];

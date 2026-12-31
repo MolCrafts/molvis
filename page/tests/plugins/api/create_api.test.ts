@@ -63,6 +63,44 @@ for (const mode of ["throw", "reject"]) {
   });
 }
 
+it("contains a palette rejection even if its message getter throws", async () => {
+  const reason = {
+    get message(): string {
+      throw new Error("Error details unavailable");
+    },
+  };
+  const { app, action, messages, log } = registerExport(() =>
+    Promise.reject(reason),
+  );
+
+  await action.onClick(app);
+  expect(messages).toHaveLength(1);
+  expect(messages[0].type).toBe("error");
+  expect(messages[0].text).toMatch(/Export CSV: \S/);
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(log.mock.calls[0][0]).toBe("[plugin:example.csv]");
+  expect(getOpenPluginDialogId()).toBeNull();
+});
+
+it("contains a palette throw even if a status listener fails", async () => {
+  const { app, action, messages, log } = registerExport(() => {
+    throw new Error("No atoms selected");
+  });
+  app.events.on("status-message", () => {
+    throw new Error("Status panel disposed");
+  });
+
+  await action.onClick(app);
+  expect(messages).toEqual([
+    { type: "error", text: "Export CSV: No atoms selected" },
+  ]);
+  const tagged = log.mock.calls.filter(
+    ([tag]) => tag === "[plugin:example.csv]",
+  );
+  expect(tagged).toHaveLength(1);
+  expect(getOpenPluginDialogId()).toBeNull();
+});
+
 it("opens the dialog only after export succeeds and reports nothing", async () => {
   let finish!: () => void;
   const pending = new Promise<void>((resolve) => {

@@ -69,6 +69,7 @@ describe("writer registry", () => {
       "pdb",
       "xyz",
       "cif",
+      "xsf",
       "cube",
       "gro",
       "mol2",

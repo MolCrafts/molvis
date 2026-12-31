@@ -6,6 +6,7 @@ import {
   Mol2Reader,
   readChgcar,
   readCube,
+  readXsf,
   VaspPoscarReader,
 } from "@molcrafts/molvis-core/molrs";
 import { type FrameProvider, Trajectory } from "../system/trajectory";
@@ -176,6 +177,17 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
         );
       case "cif":
         return new CifReader(content);
+      case "xsf": {
+        const frame = readXsf(content);
+        // MolRS can return an empty frame for unrecognized text.
+        if (!frame.has("atoms") || frame.get("atoms").nRows === 0) {
+          frame.free();
+          throw new Error("Expected atoms in a PRIMCOORD section.");
+        }
+        // MOLECULE has a nonperiodic unit box in MolRS, but no file cell.
+        if (!frame.box?.pbc().some(Boolean)) frame.box = undefined;
+        return new SingleFrameReader(frame);
+      }
       case "gro":
         return new GroReader(content);
       case "mol2":

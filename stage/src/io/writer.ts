@@ -11,6 +11,7 @@ import {
   writePdb,
   writePoscar,
   writeTrr,
+  writeXsf,
   writeXtc,
   writeXyz,
 } from "@molcrafts/molvis-core/molrs";
@@ -60,6 +61,7 @@ export const MOLRS_WRITERS: Partial<
   pdb: writePdb,
   xyz: writeXyz,
   cif: writeCif,
+  xsf: writeXsf,
   lammps: writeLammpsData,
   "lammps-dump": (frame) => writeLammpsDump(frame),
   dcd: writeDcd,
@@ -122,7 +124,7 @@ export function mimeForFormat(format: string): string {
 /**
  * Serialize a frame in the requested format via the molrs WASM writer.
  *
- * Text formats (PDB/XYZ/CIF/Cube/GRO/mol2/POSCAR/LAMMPS) return a string;
+ * Text formats (PDB/XYZ/CIF/XSF/Cube/GRO/mol2/POSCAR/LAMMPS) return a string;
  * binary trajectory formats (DCD/TRR/XTC) return a `Uint8Array`. The format
  * is taken from `options.format`, else inferred from `options.filename`, else
  * defaults to PDB. Throws when the resolved format has no molrs writer (e.g.

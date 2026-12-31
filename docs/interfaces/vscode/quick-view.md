@@ -8,7 +8,7 @@ normal editor tabs, dirty state, and Save behavior.
 
 Right-click a supported file in Explorer and choose **Open With… → Quick
 look**. Text structures include PDB, XYZ, CIF, LAMMPS data/dump, SDF/MOL, Cube,
-CHGCAR, GRO, MOL2, and POSCAR variants. DCD, TRR, and XTC open as Quick look
+CHGCAR, GRO, MOL2, XSF, and POSCAR variants. DCD, TRR, and XTC open as Quick look
 panels (no editor-picker bar).
 
 Choose **Configure default editor for…** if a format should normally open in

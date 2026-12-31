@@ -32,6 +32,7 @@ export type FileFormat =
   | "pdb"
   | "xyz"
   | "cif"
+  | "xsf"
   | "lammps"
   | "lammps-dump"
   | "sdf"

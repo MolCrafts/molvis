@@ -1,6 +1,7 @@
 import type * as vscode from "vscode";
 import type { FileFormat } from "../../protocol";
 import { FileRangeReader } from "./fileRangeReader";
+import { isSketchPath } from "./molecularMatch";
 import { getDisplayName } from "./pathUtils";
 import { FILE_TYPE_DIRECTORY } from "./zarrDirectoryReaderCore";
 
@@ -22,6 +23,9 @@ export class SketchFileLoader {
 
   async load(uri: vscode.Uri, format?: FileFormat) {
     const filename = getDisplayName(uri);
+    // Stage checks VASP prefixes first. Match the Files view for names
+    // such as POSCAR_relax.mol, including when reporting the format to Sketch.
+    if (isSketchPath(filename)) format = "sdf";
     const { size, type } = await this.fs.stat(uri);
     if (format !== "sdf" || (type & FILE_TYPE_DIRECTORY) !== 0) {
       throw new SketchInputError(
@@ -35,7 +39,7 @@ export class SketchFileLoader {
         this.previewBytes,
         this.nextRead++,
       );
-      return { filename, payload, sketchPrefix: payload.length < size };
+      return { filename, format, payload, sketchPrefix: payload.length < size };
     }
     // VS Code providers only offer whole-file reads. Bound the read before
     // allocating it and send just the preview across the webview channel.
@@ -49,6 +53,6 @@ export class SketchFileLoader {
     const payload = sketchPrefix
       ? new Uint8Array(bytes.subarray(0, this.previewBytes))
       : bytes;
-    return { filename, payload, sketchPrefix };
+    return { filename, format, payload, sketchPrefix };
   }
 }

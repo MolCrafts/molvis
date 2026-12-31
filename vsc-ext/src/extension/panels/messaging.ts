@@ -196,7 +196,7 @@ export async function sendLoadedFile(
         type: "loadFile",
         content: loaded.payload,
         filename: loaded.filename,
-        ...(format ? { format } : {}),
+        ...(format ? { format: loaded.format ?? format } : {}),
         ...(loaded.stream ? { stream: true } : {}),
         ...(loaded.sketchPrefix ? { sketchPrefix: true } : {}),
         ...(mode ? { mode } : {}),

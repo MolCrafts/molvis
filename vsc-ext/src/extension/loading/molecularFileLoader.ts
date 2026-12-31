@@ -19,6 +19,8 @@ import {
 
 export interface LoadedMolecularFile {
   filename: string;
+  /** The loader can refine the filename inference for its target surface. */
+  format?: FileFormat;
   payload: MolecularFilePayload;
   /** Only the leading bytes of a larger Sketch input were delivered. */
   sketchPrefix?: boolean;

@@ -79,6 +79,14 @@ board.loadMoleculeData(data);
 const frame = board.toFrame();
 ```
 
+`PlaceFragmentCommand` places a template in one undoable edit. Free placement
+puts the root at `(x, y)`. With `targetAtom`, a `merge` template keeps the
+existing atom and a `bond` template adds a single bond to the new root.
+Inserted atoms keep their labels, implicit hydrogen counts, ports and charges.
+Bonds keep their order and stereo. Set `color` to override template colors on
+all new atoms and bonds. Invalid templates leave the drawing and undo/redo
+history unchanged.
+
 SVG and PNG exports are fitted to the molecule and omit editor-only selection,
 hover, marquee, and gesture feedback:
 

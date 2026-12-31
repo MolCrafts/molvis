@@ -21,6 +21,13 @@ one mode active:
 The View mode is the safe fallback. Small embeds can enable only View and
 Select, preventing edit or manipulation commands from being entered at all.
 
+## Add a bonded atom
+
+In Edit mode (`3`), drag from an atom into empty space. Undo removes the bond
+and the new atom together. Redo restores both. If bond creation fails, Stage
+removes the new atom and keeps your selection and undo history. If Undo fails,
+Stage restores the edits it already reversed so you can retry.
+
 ## Try a restricted viewer
 
 Click the viewer, press `2`, then click an atom. Hold Shift to extend the

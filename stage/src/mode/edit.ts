@@ -463,6 +463,7 @@ class EditMode extends BaseMode {
         return;
       }
 
+      let edit: CompositeCommand | undefined;
       if (this.hoverAtom) {
         const endPos = this.getAtomPosition(
           this.hoverAtom,
@@ -527,10 +528,7 @@ class EditMode extends BaseMode {
           atomId2: atomId, // Use semantic ID
         });
 
-        // 3. Execute Composite (working tree only — commitScene is Ctrl+S)
-        void this.app.commandManager.execute(
-          new CompositeCommand(this.app, [atomCmd, bondCmd]),
-        );
+        edit = new CompositeCommand(this.app, [atomCmd, bondCmd]);
       }
 
       this.world.camera.attachControl(
@@ -543,6 +541,8 @@ class EditMode extends BaseMode {
       this.hoverAtom = null;
       this.hoverAtomIndex = -1;
       this.clickedAtom = null;
+      // Release the gesture before awaiting the edit, even if drawing fails.
+      if (edit) await this.app.commandManager.execute(edit);
       return;
     }
 
@@ -630,11 +630,19 @@ class EditMode extends BaseMode {
     }
   }
 
-  _on_press_ctrl_z(): void {
-    void this.app.commandManager.undo();
+  _on_press_ctrl_z(): Promise<void> {
+    return this.applyHistory("undo");
   }
-  _on_press_ctrl_y(): void {
-    void this.app.commandManager.redo();
+  _on_press_ctrl_y(): Promise<void> {
+    return this.applyHistory("redo");
+  }
+
+  private async applyHistory(action: "undo" | "redo"): Promise<void> {
+    try {
+      await this.app.commandManager[action]();
+    } catch (error) {
+      console.error(`[Molvis] ${action} failed:`, error);
+    }
   }
   // Ctrl+S → BaseMode._on_press_ctrl_s (global commitScene)
 

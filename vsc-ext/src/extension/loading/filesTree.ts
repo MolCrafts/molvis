@@ -3,7 +3,7 @@ import { IGNORED_DIRECTORY_NAMES, isMolecularPath } from "./molecularMatch";
 import { mrecStoreRootPath } from "./pathUtils";
 import { FILE_TYPE_DIRECTORY } from "./zarrDirectoryReaderCore";
 
-const DIR_FILE_CAP = 2000;
+const FILES_PER_PAGE = 2000;
 const collator = new Intl.Collator("en");
 
 function byName(a: string, b: string): number {
@@ -11,7 +11,7 @@ function byName(a: string, b: string): number {
   return collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-/** Keep every navigable folder. Only molecular leaves share the file limit. */
+/** Keep every navigable folder. Only molecular leaves are paged. */
 export function listFilesTreeDirectory(
   entries: readonly [string, number][],
   ignores: IgnoreStack,
@@ -37,9 +37,18 @@ export function listFilesTreeDirectory(
 
   dirs.sort(byName);
   files.sort(byName);
+  const pages = [];
+  for (
+    let start = FILES_PER_PAGE;
+    start < files.length;
+    start += FILES_PER_PAGE
+  ) {
+    pages.push({ start, names: files.slice(start, start + FILES_PER_PAGE) });
+  }
   return {
     dirs,
-    files: files.slice(0, DIR_FILE_CAP),
-    hidden: Math.max(0, files.length - DIR_FILE_CAP),
+    files: files.slice(0, FILES_PER_PAGE),
+    hidden: Math.max(0, files.length - FILES_PER_PAGE),
+    pages,
   };
 }

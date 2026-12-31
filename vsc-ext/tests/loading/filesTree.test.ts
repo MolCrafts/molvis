@@ -17,6 +17,7 @@ suite("Files tree directory listing", () => {
       dirs: [],
       files: ["a.pdb"],
       hidden: 0,
+      pages: [],
     });
   });
 
@@ -41,6 +42,7 @@ suite("Files tree directory listing", () => {
       dirs,
       files: names,
       hidden: 0,
+      pages: [],
     });
 
     entries.push(["a.mrec", FILE_TYPE_DIRECTORY], ["b.pdb", FILE_TYPE_FILE]);
@@ -48,6 +50,7 @@ suite("Files tree directory listing", () => {
       dirs,
       files: ["a.mrec", "b.pdb", ...names.slice(0, 1998)],
       hidden: 2,
+      pages: [{ start: 2000, names: names.slice(1998) }],
     });
   });
 
@@ -73,6 +76,7 @@ suite("Files tree directory listing", () => {
     assert.equal(exact.files.length, 2000);
     assert.deepEqual(exact.files.slice(-2), ["keep.mrec", "packed.mrec.zip"]);
     assert.deepEqual(over.files.slice(-2), ["keep.mrec", "last.xyz"]);
+    assert.deepEqual(over.pages, [{ start: 2000, names: ["packed.mrec.zip"] }]);
   });
 
   test("orders equivalent names independently of filesystem order", () => {

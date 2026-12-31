@@ -3,6 +3,16 @@ import { fillAtomicNumbers } from "@molcrafts/molvis-core/molrs";
 import { DType } from "../utils/dtype";
 import { lammpsCellFromBox } from "./box_lammps";
 
+/** Keep the source path even when normalization creates a canonical column. */
+export class FrameNormalizationError extends Error {
+  constructor(
+    readonly path: string,
+    cause: unknown,
+  ) {
+    super(`${path}: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+}
+
 /**
  * LAMMPS dump files may declare coordinates under several column names
  * depending on the `dump` command options. We map them all back to the
@@ -91,7 +101,8 @@ export function normalizeAtomCoords(frame: Frame): void {
   const anyScaled = scaledFlags.some((flag) => flag);
 
   if (anyScaled && !allScaled) {
-    throw new Error(
+    throw new FrameNormalizationError(
+      "atoms",
       `mixed scaled/real coordinate sources are not supported (${source.x}/${source.y}/${source.z})`,
     );
   }
@@ -107,7 +118,8 @@ export function normalizeAtomCoords(frame: Frame): void {
   if (allScaled) {
     const box = frame.box;
     if (!box) {
-      throw new Error(
+      throw new FrameNormalizationError(
+        "box",
         `atoms use scaled coords (${source.x}/${source.y}/${source.z}) but the frame has no simulation box to un-scale with`,
       );
     }
@@ -156,15 +168,18 @@ export function normalizeAtomElements(frame: Frame): void {
   if (!frame.has("atoms")) return;
   const atoms = frame.get("atoms");
   if (atoms.has("atomic_number")) return;
-  if (atoms.has("element")) {
-    fillAtomicNumbers(frame);
-    return;
-  }
-  for (const alias of ELEMENT_ALIASES) {
-    if (atoms.has(alias) && atoms.dtype(alias) === DType.String) {
-      atoms.set("element", atoms.copy(alias) as string[]);
-      fillAtomicNumbers(frame);
-      return;
+  const source = atoms.has("element")
+    ? "element"
+    : ELEMENT_ALIASES.find(
+        (alias) => atoms.has(alias) && atoms.dtype(alias) === DType.String,
+      );
+  if (!source) return;
+  try {
+    if (source !== "element") {
+      atoms.set("element", atoms.copy(source) as string[]);
     }
+    fillAtomicNumbers(frame);
+  } catch (error) {
+    throw new FrameNormalizationError(`atoms.${source}`, error);
   }
 }

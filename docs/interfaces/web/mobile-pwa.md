@@ -25,6 +25,12 @@ Manifest: `page/public/manifest.webmanifest`. Service worker:
 | `https://<host>/?pdb=1CRN` | Fetch RCSB `1CRN.pdb` |
 | `https://<host>/?url=https://…/mol.pdb` | Fetch that URL (CORS required) |
 
+For a four-character RCSB ID in a link or the **Open structure** dialog,
+MolVis tries the PDB file first. If RCSB returns HTTP 404, MolVis requests
+the same entry as mmCIF (`.cif`). This lets you open large entries available
+only as mmCIF. If a link contains an invalid ID or a URL that does not use
+HTTP or HTTPS, the error identifies the value to correct.
+
 ## Open a structure by platform
 
 | Platform | Best path |

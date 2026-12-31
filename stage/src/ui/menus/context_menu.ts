@@ -41,7 +41,7 @@ function commandList(items: readonly MenuItem[], label: string): HTMLElement {
 }
 
 /** Positions the stage commands at the scene hit; Fluent owns menu navigation. */
-export class MolvisContextMenu extends HTMLElement {
+export class MolvisContextMenu extends (globalThis.HTMLElement ?? null) {
   private trigger: HTMLElement | null = null;
 
   private readonly size = new ResizeObserver(() => this.place());

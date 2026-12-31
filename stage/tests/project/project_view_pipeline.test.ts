@@ -602,6 +602,8 @@ describe("project color, structure and visual steps", () => {
     property.range = { min: -1, max: 4 };
     property.clampOutOfRange = false;
     property.categorical = true;
+    property.colorMap = "grayscale";
+    property.reverse = true;
     const assign = new AssignColorModifier();
     assign.setPrimaryColor("#aBc123");
 
@@ -699,6 +701,8 @@ describe("project color, structure and visual steps", () => {
         columnName: "cluster_1",
         range: { min: -1, max: 4 },
         clampOutOfRange: false,
+        colorMap: "grayscale",
+        reverse: true,
         categorical: true,
       },
       { primaryColor: "#aBc123" },

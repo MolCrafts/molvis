@@ -121,6 +121,8 @@ export class ColorByPropertyModifier extends BaseModifier {
 
   fromProjectParams(params: ProjectParams): void {
     this.columnName = readString(params.columnName, this.columnName);
+    this.colorMap = readString(params.colorMap, this.colorMap);
+    this.reverse = readBoolean(params.reverse, this.reverse);
     this.clampOutOfRange = readBoolean(
       params.clampOutOfRange,
       this.clampOutOfRange,

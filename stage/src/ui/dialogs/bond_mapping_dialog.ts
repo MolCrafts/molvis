@@ -3,7 +3,7 @@ import type { Dropdown } from "@fluentui/web-components/dropdown/class.js";
 import type { BondColumnMapping } from "../../pipeline/bond_column_remap";
 
 /** Collect the endpoint columns before resuming the pending structure load. */
-export class MolvisBondMappingDialog extends HTMLElement {
+export class MolvisBondMappingDialog extends (globalThis.HTMLElement ?? null) {
   private settle?: (mapping: BondColumnMapping | null) => void;
   private dialog?: Dialog;
 

@@ -1,4 +1,4 @@
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { Block, type Frame } from "@molcrafts/molvis-core/molrs";
 import { afterEach, beforeEach, describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
@@ -129,6 +129,59 @@ H -0.24 0.93 0
     expect(scene.metaRegistry.bonds.getMeta(0)?.bondType).toBe(2);
     app.commandManager.undo();
     expect(scene.metaRegistry.bonds.getMeta(0)?.bondType).toBe(1);
+  });
+
+  describe("frame attributes sharing names with scene metadata", () => {
+    for (const type of ["atom", "bond"] as const) {
+      for (const present of [true, false]) {
+        it(`restores ${present ? "existing" : "absent"} ${type} type labels`, () => {
+          const labels = type === "atom" ? ["O.3", "H", "H"] : ["OH1", "OH2"];
+          if (present) frame.get(`${type}s`).set("type", labels);
+          const ids = [0, 1];
+          const read = () =>
+            ids.map((id) => scene.getAttribute(type, id, "type"));
+          const original = present
+            ? labels.slice(0, 2)
+            : [undefined, undefined];
+          expect(read()).toStrictEqual(original);
+          const value = new Map([
+            [0, "A"],
+            [1, "B"],
+          ]);
+          app.commandManager.execute(
+            new SetAttributeCommand(app, { type, ids, key: "type", value }),
+          );
+          for (let i = 0; i < 2; i++) {
+            expect(read()).toStrictEqual(["A", "B"]);
+            app.commandManager.undo();
+            expect(read()).toStrictEqual(original);
+            app.commandManager.redo();
+          }
+        });
+      }
+    }
+
+    it("restores a missing element on a coordinates-only frame", () => {
+      const atoms = new Block();
+      for (const axis of ["x", "y", "z"]) atoms.set(axis, new Float64Array(3));
+      frame.set("atoms", atoms);
+      const read = () => scene.getAttribute("atom", 0, "element");
+      expect(read()).toBeUndefined();
+      app.commandManager.execute(
+        new SetAttributeCommand(app, {
+          type: "atom",
+          ids: [0],
+          key: "element",
+          value: "C",
+        }),
+      );
+      for (let i = 0; i < 2; i++) {
+        expect(read()).toBe("C");
+        app.commandManager.undo();
+        expect(read()).toBeUndefined();
+        app.commandManager.redo();
+      }
+    });
   });
 
   it("rejects unknown and deleted IDs before creating any edits or history", () => {

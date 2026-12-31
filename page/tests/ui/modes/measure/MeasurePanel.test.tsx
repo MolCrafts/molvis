@@ -9,7 +9,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { copyTextToClipboard } from "@/lib/open-structure";
 import { MeasurePanel, measurementCsv } from "@/ui/modes/measure/MeasurePanel";
 
-rstest.mock("@molcrafts/molvis-stage", () => ({ MeasureMode: class {} }));
 rstest.mock("@molcrafts/molvis-core/save-file", () => ({
   downloadBlob: rstest.fn(),
 }));
@@ -46,10 +45,11 @@ const readings: MeasureMode["readings"] = [
 
 function renderPanel(rows: MeasureMode["readings"]) {
   const emit = rstest.fn();
-  const mode = Object.assign(Object.create(MeasureMode.prototype), {
-    readings: rows,
-    distanceUnit: "angstrom",
-    angleUnit: "degrees",
+  // Keep the real mode identity without constructing a canvas or camera.
+  const mode = Object.create(MeasureMode.prototype, {
+    readings: { value: rows },
+    distanceUnit: { value: "angstrom", writable: true },
+    angleUnit: { value: "degrees", writable: true },
   });
   const app = { mode, events: { emit } } as unknown as Molvis;
   renderToStaticMarkup(<MeasurePanel app={app} />);

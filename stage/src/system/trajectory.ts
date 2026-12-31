@@ -147,7 +147,8 @@ export class Trajectory {
   /**
    * Resolve the Frame at `index`. Replacements take priority over the LRU
    * cache and provider, including replacements made while a read is pending.
-   * Otherwise cache the provider result and evict the oldest entry when full.
+   * When full, evict the oldest entry other than the current frame so
+   * currentFrame and currentBox stay readable during neighbor loads.
    *
    * For sync providers and eager arrays, returns `Promise.resolve(frame)`
    * so all callers can write `await trajectory.frame(i)` regardless of
@@ -191,11 +192,9 @@ export class Trajectory {
       if (replacement) return replacement;
       this._asyncCache.set(index, frame);
       if (this._asyncCache.size > this._asyncCacheLimit) {
-        const oldest = this._asyncCache.keys().next().value as
-          | number
-          | undefined;
-        if (oldest !== undefined) {
-          // Evict the oldest entry from the LRU but do NOT call
+        for (const oldest of this._asyncCache.keys()) {
+          if (oldest === this._currentIndex) continue;
+          // Evict the entry from the LRU but do NOT call
           // `frame.free()`. The wasm-bindgen `FinalizationRegistry`
           // installed by molrs will release WASM memory when JS GC
           // collects the Frame wrapper. Explicit free here invariably
@@ -204,6 +203,7 @@ export class Trajectory {
           // matching `setFrame(newFrame)` call — even an
           // animation-frame defer wasn't enough during fast scrubbing.
           this._asyncCache.delete(oldest);
+          break;
         }
       }
       return frame;

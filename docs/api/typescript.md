@@ -473,6 +473,13 @@ Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
 
+`SmoothTrajectoryModifier.setWindowHalf(n)` includes up to `n` neighbors on
+each side of the current frame (default 1, zero passes through). Use
+`await modifier.apply(input, context)` because uncached frames load
+asynchronously. An incompatible or unreadable frame raises an error with
+its zero-based index. See [Smooth trajectory](../tutorial/pipeline.md#smooth-trajectory)
+for atom matching and endpoint behavior.
+
 ### `ModifierRegistry`
 
 ```typescript

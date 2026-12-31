@@ -125,8 +125,10 @@ export {
   isWritableFormat,
   mimeForFormat,
   type WriteFrameOptions,
+  type WriteTrajectoryOptions,
   writableFormats,
   writeFrame,
+  writeTrajectory,
 } from "./writer";
 export {
   collectMrecDirectory,

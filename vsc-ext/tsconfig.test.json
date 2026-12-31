@@ -22,6 +22,7 @@
     "src/extension/panels/panelRegistry.ts",
     "src/extension/loading/zarrDirectoryReaderCore.ts",
     "src/extension/loading/pathUtils.ts",
+    "src/extension/loading/activeUri.ts",
     "src/extension/loading/filesTree.ts",
     "src/extension/loading/molecularMatch.ts",
     "src/extension/loading/formatMenu.ts",

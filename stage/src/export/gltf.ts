@@ -44,6 +44,10 @@ export interface GltfExportOptions {
 
 const UP = Vector3.Up();
 
+// glTF positions are float32. Keep centres within 64 Å of the node origin
+// on each axis so molecular bond offsets retain precision in large cells.
+const TILE_SIZE = 128;
+
 /**
  * Serialize a molecular {@link Frame} to a self-contained binary glTF (.glb).
  *
@@ -81,18 +85,35 @@ export async function exportFrameToGLB(
   try {
     const styleManager = options?.styleManager ?? new StyleManager(scene);
 
-    // Colour groups: one merged mesh + one material per distinct RGB. Molecular
-    // scenes have only a handful of element colours, so this stays tiny and
-    // needs no glTF extensions to render everywhere.
-    const groups = new Map<string, { color: Color3; meshes: Mesh[] }>();
+    // Share one material per colour across all spatial tiles.
+    type Tile = { origin: Vector3; meshes: Mesh[] };
+    const groups = new Map<
+      string,
+      { color: Color3; tiles: Map<string, Tile> }
+    >();
     const addToGroup = (mesh: Mesh, r: number, g: number, b: number): void => {
       const key = `${Math.round(r * 4096)},${Math.round(g * 4096)},${Math.round(b * 4096)}`;
       let group = groups.get(key);
       if (!group) {
-        group = { color: new Color3(r, g, b), meshes: [] };
+        group = { color: new Color3(r, g, b), tiles: new Map() };
         groups.set(key, group);
       }
-      group.meshes.push(mesh);
+      const x = Math.round(mesh.position.x / TILE_SIZE);
+      const y = Math.round(mesh.position.y / TILE_SIZE);
+      const z = Math.round(mesh.position.z / TILE_SIZE);
+      const tileKey = `${x},${y},${z}`;
+      let tile = group.tiles.get(tileKey);
+      if (!tile) {
+        tile = {
+          origin: new Vector3(x, y, z).scaleInPlace(TILE_SIZE),
+          meshes: [],
+        };
+        group.tiles.set(tileKey, tile);
+      }
+      // MergeMeshes bakes world transforms into vertices. Remove the common
+      // translation first and restore it on the merged glTF node.
+      mesh.position.subtractInPlace(tile.origin);
+      tile.meshes.push(mesh);
     };
 
     // Atoms → spheres. instanceData = [x, y, z, radius]; instanceColor = linear RGBA.
@@ -173,18 +194,8 @@ export async function exportFrameToGLB(
       }
     }
 
-    // Merge each colour group and give it one matte PBR material.
     let materialIndex = 0;
     for (const group of groups.values()) {
-      const merged = Mesh.MergeMeshes(
-        group.meshes,
-        true, // dispose sources
-        true, // allow 32-bit indices (scenes exceed 65k verts fast)
-        undefined,
-        false,
-        false,
-      );
-      if (!merged) continue;
       const mat = new PBRMetallicRoughnessMaterial(
         `mat${materialIndex++}`,
         scene,
@@ -192,7 +203,12 @@ export async function exportFrameToGLB(
       mat.baseColor = group.color; // already linear, matching glTF baseColorFactor
       mat.metallic = metallic;
       mat.roughness = roughness;
-      merged.material = mat;
+      for (const { origin, meshes } of group.tiles.values()) {
+        const merged = Mesh.MergeMeshes(meshes, true, true);
+        if (!merged) continue;
+        merged.position.copyFrom(origin);
+        merged.material = mat;
+      }
     }
 
     const { GLTF2Export } = await import("@babylonjs/serializers");

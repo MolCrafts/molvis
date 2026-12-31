@@ -58,7 +58,12 @@ function cylinders(bytes: Uint8Array, expectedSpheres: number) {
   const cap = bondTessellation + 2;
   const cylinder = sides + 2 * cap;
   let sphereCount = 0;
-  for (const mesh of gltf.meshes) {
+  const roots = gltf.scenes[gltf.scene].nodes;
+  expect(roots).toHaveLength(gltf.meshes.length);
+  for (const root of roots) {
+    const node = gltf.nodes[root];
+    const mesh = gltf.meshes[node.mesh];
+    const translation = Vector3.FromArray(node.translation ?? [0, 0, 0]);
     for (const { attributes, material } of mesh.primitives) {
       const acc = gltf.accessors[attributes.POSITION];
       const view = gltf.bufferViews[acc.bufferView];
@@ -66,6 +71,7 @@ function cylinders(bytes: Uint8Array, expectedSpheres: number) {
       const positions = new Float32Array(bytes.buffer, start, 3 * acc.count);
       const point = (i: number) => {
         const v = Vector3.FromArray(positions, 3 * i);
+        v.addInPlace(translation); // Mesh-local position → glTF world position.
         v.x *= -1; // Undo Babylon's handedness conversion to glTF.
         return v;
       };

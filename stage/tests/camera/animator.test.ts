@@ -117,6 +117,40 @@ describe("seek does not mutate the main ArcRotateCamera (ac-006)", () => {
 });
 
 describe("play/stop observer lifecycle (ac-007, ac-008)", () => {
+  it.each([
+    { duration: 1.1, ticks: 43, loop: true, expected: 39 / 44 },
+    { duration: 1.1, ticks: 44, loop: true, expected: 0 },
+    { duration: 1.1, ticks: 45, loop: true, expected: 5 / 44 },
+    { duration: 1.1, ticks: 44, loop: false, expected: 1 },
+    { duration: 0.1, ticks: 4, loop: true, expected: 0 },
+    { duration: 1, ticks: 8, loop: true, expected: 0 },
+  ])("samples the correct preview phase after $ticks ticks of 125 ms (duration=$duration, loop=$loop)", ({
+    duration,
+    ticks,
+    loop,
+    expected,
+  }) => {
+    const h = makeHarness();
+    h.scene.getEngine().getDeltaTime = () => 125;
+    const track = makeTrack();
+    let phase = NaN;
+    h.animator.play({
+      duration,
+      loop,
+      sample(t) {
+        phase = t;
+        return track.sample(t);
+      },
+    });
+    // 44 ticks span exactly five 1100 ms laps. An open path must
+    // restart at its first pose on this tick, not show its last pose.
+    for (let i = 0; i < ticks; i++) {
+      h.scene.onBeforeRenderObservable.notifyObservers(h.scene);
+    }
+    h.dispose();
+    expect(Math.abs(phase - expected)).toBeLessThanOrEqual(1e-12);
+  });
+
   it("keeps very short preview cycles normalized and a rejected replacement inactive", () => {
     const h = makeHarness();
     h.scene.getEngine().getDeltaTime = () => 500;

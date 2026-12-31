@@ -9,6 +9,12 @@ import { viewAtomCoords } from "../io/atom_coords";
 import { LineSystemOverlay } from "../overlays/line_system";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  readBoolean,
+  readHexColor,
+  readNumber,
+} from "../project/params";
 import { logger } from "../utils/logger";
 
 export class TrajectoryLinesModifier extends BaseModifier {
@@ -59,6 +65,26 @@ export class TrajectoryLinesModifier extends BaseModifier {
   }
   setOpacity(v: number): void {
     this._opacity = Math.max(0, Math.min(1, v));
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      onlySelection: this.onlySelection,
+      maxAtoms: this.maxAtoms,
+      frameStride: this.frameStride,
+      color: this.color,
+      opacity: this.opacity,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this.setOnlySelection(
+      readBoolean(params.onlySelection, this.onlySelection),
+    );
+    this.setMaxAtoms(readNumber(params.maxAtoms, this.maxAtoms));
+    this.setFrameStride(readNumber(params.frameStride, this.frameStride));
+    this.setColor(readHexColor(params.color, this.color));
+    this.setOpacity(readNumber(params.opacity, this.opacity));
   }
 
   getCacheKey(): string {

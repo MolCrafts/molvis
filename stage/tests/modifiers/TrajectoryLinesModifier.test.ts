@@ -197,27 +197,26 @@ describe("Generate trajectory lines", () => {
     expect(positionsAfterSeek).toEqual(indices.flatMap((i) => [i, 0, 0]));
   });
 
-  it.each([7, 99])(
-    "tracks a unique capped ID despite duplicate IDs on other sources (middle ID %i)",
-    async (middleId) => {
-      // Two files reuse ID 42. Only ID 7 has a path under the cap.
-      const extend = (part: Frame) => extendFrames([part, frame([50], [42])]);
-      const input = extend(frame([1, 40], [7, 42]));
-      const middle = extend(frame([41, 2], [42, middleId]));
-      const last = extend(frame([3, 42], [7, 42]));
-      const { draw, modifier, positions, overlayManager } = setup(
-        new Trajectory([input, middle, last]),
-      );
-      modifier.setMaxAtoms(1);
-      if (middleId === 7) {
-        await draw(input);
-        expect(positions()).toEqual([1, 0, 0, 2, 0, 0, 3, 0, 0]);
-      } else {
-        await expect(draw(input)).rejects.toThrow(/frame 1.*7/);
-        expect(overlayManager.size).toBe(0);
-      }
-    },
-  );
+  it.each([
+    7, 99,
+  ])("tracks a unique capped ID despite duplicate IDs on other sources (middle ID %i)", async (middleId) => {
+    // Two files reuse ID 42. Only ID 7 has a path under the cap.
+    const extend = (part: Frame) => extendFrames([part, frame([50], [42])]);
+    const input = extend(frame([1, 40], [7, 42]));
+    const middle = extend(frame([41, 2], [42, middleId]));
+    const last = extend(frame([3, 42], [7, 42]));
+    const { draw, modifier, positions, overlayManager } = setup(
+      new Trajectory([input, middle, last]),
+    );
+    modifier.setMaxAtoms(1);
+    if (middleId === 7) {
+      await draw(input);
+      expect(positions()).toEqual([1, 0, 0, 2, 0, 0, 3, 0, 0]);
+    } else {
+      await expect(draw(input)).rejects.toThrow(/frame 1.*7/);
+      expect(overlayManager.size).toBe(0);
+    }
+  });
 
   it("reports the failing frame, clears stale paths and can retry", async () => {
     const input = frame([1]);

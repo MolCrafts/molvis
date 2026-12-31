@@ -6,7 +6,6 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { trajectoryLineFrames } from "../algo/trajectory_lines";
 import {
-  type AtomTrackingKey,
   resolveTrackedAtomIndices,
   resolveTrackedAtomSelection,
   type TrackedAtomSelection,
@@ -26,11 +25,12 @@ import {
   composeSources,
 } from "../system/source_composition";
 import type { Trajectory } from "../system/trajectory";
+import { DType } from "../utils/dtype";
 
 interface CachedPaths {
   trajectory: Trajectory;
   key: string;
-  atoms: ReadonlySet<AtomTrackingKey>;
+  atoms: BigUint64Array | number[];
   lines: Promise<LineSystemProps["lines"]>;
   drawnStyle?: string;
 }
@@ -108,20 +108,14 @@ export class TrajectoryLinesModifier extends BaseModifier {
     }
 
     const count = block.nRows;
-    const limit = block.has("id") ? count : Math.min(count, this._maxAtoms);
     const selected =
       this._onlySelection &&
       (currentSelection.size < count || !currentSelection.isAll())
         ? currentSelection.getIndices().filter((i) => i < count)
         : [];
     const indices = selected.length
-      ? selected.slice(0, limit)
-      : Array.from({ length: limit }, (_, i) => i);
-    const tracked = resolveTrackedAtomSelection(
-      input,
-      { kind: "indices", indices },
-      context.frameIndex,
-    );
+      ? selected.slice(0, this._maxAtoms)
+      : Array.from({ length: Math.min(count, this._maxAtoms) }, (_, i) => i);
     const topology =
       app.modifierPipeline
         ?.sources()
@@ -135,32 +129,42 @@ export class TrajectoryLinesModifier extends BaseModifier {
     const topologyKey = topology
       .map((s) => `${s.id}:${s.trajectory.revision}`)
       .join(",");
-    // Compare the whole selection before capping. A reordered dump must not
-    // change which of the originally selected atoms fit under Max atoms.
-    const atoms = tracked.keys ?? tracked.indices;
-    const key = `${trajectory.revision}:${length}:${this._frameStride}:${this._maxAtoms}:${tracked.mode}:${topologyKey}`;
+    // Compare all selected IDs independent of row order, including repeats.
+    // Only the capped rows need unique IDs for tracking.
+    const ids =
+      block.has("id") && block.dtype("id") === DType.Uint
+        ? (block.view("id") as BigUint64Array)
+        : undefined;
+    const atoms = ids
+      ? (selected.length
+          ? BigUint64Array.from(selected, (row) => ids[row])
+          : ids.slice()
+        ).sort()
+      : indices;
+    const key = `${trajectory.revision}:${length}:${this._frameStride}:${this._maxAtoms}:${topologyKey}`;
     const cached = this._paths;
     let paths: CachedPaths;
     if (
       cached?.trajectory === trajectory &&
       cached.key === key &&
-      cached.atoms.size === atoms.length &&
-      atoms.every((atom) => cached.atoms.has(atom))
+      cached.atoms.length === atoms.length &&
+      atoms.every((atom, i) => atom === cached.atoms[i])
     ) {
       paths = cached;
     } else {
+      const tracked = resolveTrackedAtomSelection(
+        input,
+        { kind: "indices", indices },
+        context.frameIndex,
+      );
       paths = {
         trajectory,
         key,
-        atoms: new Set(atoms),
+        atoms,
         lines: this.readLines(
           trajectory,
           length,
-          {
-            ...tracked,
-            indices: tracked.indices.slice(0, this._maxAtoms),
-            keys: tracked.keys?.slice(0, this._maxAtoms),
-          },
+          tracked,
           topology,
           () => this._paths === paths,
         ),

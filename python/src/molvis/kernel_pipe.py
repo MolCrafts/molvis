@@ -257,8 +257,11 @@ class KernelPipe:
         sock.listen()
         sock.settimeout(0.5)
         port = sock.getsockname()[1]
+        fd = None
         try:
-            _write_address(address, {"host": _HOST, "port": port, "token": token})
+            address.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(address, os.O_RDWR | os.O_CREAT, 0o600)
+            _write_address(address, fd, port, token)
             self._server = sock
             if on_ready is not None:
                 on_ready()
@@ -290,6 +293,8 @@ class KernelPipe:
                 finally:
                     conn.close()
         finally:
+            if fd is not None:
+                os.close(fd)
             if self._server is not None:
                 _unlink_if_token(address, token)
             self._server = None
@@ -307,7 +312,7 @@ class KernelPipe:
 
     def _respond(self, conn: socket.socket, token: str) -> dict[str, Any] | None:
         raw = _read_message(conn)
-        if not raw:  # A second serve probes the listener without sending a cell.
+        if not raw:  # The peer disconnected without sending a request.
             return None
         try:
             request = json.loads(raw)
@@ -406,40 +411,61 @@ class KernelClient:
         return reply
 
 
-def _write_address(path: Path, info: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    with os.fdopen(fd, "r+b") as address:
-        # Serialize simultaneous starts through the check and write only.
-        if os.name == "nt":
-            import msvcrt
+def _legacy_kernel_listening(port: int) -> bool:
+    """Check older kernels without sending a token to a possibly reused port."""
+    try:
+        with socket.create_connection((_HOST, port), timeout=_CONNECT_TIMEOUT) as probe:
+            _write_message(probe, {"op": "probe"})
+            try:
+                reply = json.loads(_read_message(probe))
+            except TimeoutError:
+                # A running cell delays even the token check.
+                return True
+    except (ConnectionError, ValueError, KernelError):
+        return False
+    except OSError as exc:
+        raise KernelError(f"cannot verify kernel at {_HOST}:{port}: {exc}") from exc
+    return (
+        isinstance(reply, dict)
+        and reply.get("op") == "probe"
+        and reply.get("error_in_exec") == "bad token"
+    )
 
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
 
-            fcntl.flock(fd, fcntl.LOCK_EX)
+def _write_address(path: Path, fd: int, port: int, token: str) -> None:
+    """Keep the ownership lock on *fd* until serve exits, even during long cells."""
+    with os.fdopen(fd, "r+b", closefd=False) as address:
+        occupied = False
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                # Windows locks also block readers. Lock beyond the JSON.
+                address.seek(_BUFFER)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError):
+            occupied = True
+        address.seek(0)
         try:
             old = json.load(address)
-            port = int(old["port"])
+            previous = int(old["port"])
         except (KeyError, TypeError, ValueError, OverflowError):
-            port = 0
-        # Our own ephemeral port may have been reused after a crash.
-        if 0 < port <= 65535 and port != info["port"]:
-            # A busy IPython shell cannot answer a request, but TCP can connect.
-            try:
-                probe = socket.create_connection(
-                    (_HOST, port), timeout=_CONNECT_TIMEOUT
-                )
-            except ConnectionRefusedError:
-                pass
-            except OSError as exc:
-                raise KernelError(
-                    f"cannot verify kernel at {_HOST}:{port}: {exc}"
-                ) from exc
-            else:
-                probe.close()
-                raise KernelError(f"kernel already running at {_HOST}:{port} ({path})")
+            previous = 0
+        if occupied and not previous:
+            raise KernelError(f"kernel already starting at {path}")
+        # Only older kernels released their lock after writing the address.
+        if occupied or (
+            0 < previous <= 65535
+            and previous != port
+            and not old.get("lifetime_lock")
+            and _legacy_kernel_listening(previous)
+        ):
+            raise KernelError(f"kernel already running at {_HOST}:{previous} ({path})")
+        info = {"host": _HOST, "port": port, "token": token, "lifetime_lock": True}
         address.seek(0)
         address.write(json.dumps(info).encode("utf-8"))
         address.truncate()

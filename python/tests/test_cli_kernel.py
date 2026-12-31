@@ -218,6 +218,26 @@ def test_serve_replaces_stale_address_when_another_service_reuses_port(
         assert published[0]["token"] != "old"
 
 
+def test_unowned_address_is_replaced_even_when_reused_port_is_silent(
+    running_kernel, tmp_path
+) -> None:
+    path = tmp_path / "stale.json"
+    stale = json.loads(kernel_file().read_text())
+    with socket.socket() as silent:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        stale["port"] = silent.getsockname()[1]
+        path.write_text(json.dumps(stale))
+        replacement = KernelPipe(running_kernel.shell)
+
+        def ready():
+            replacement.stop()
+            assert json.loads(path.read_text())["token"] != stale["token"]
+
+        replacement.serve(path, on_ready=ready)
+        assert not path.exists()
+
+
 def test_oversized_reply_reports_limit_and_keeps_kernel(running_kernel, capsys) -> None:
     assert main(["exec", "print('x' * (8 * 1024 * 1024))"]) == 1
     captured = capsys.readouterr()

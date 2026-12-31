@@ -280,15 +280,18 @@ export class Trajectory {
     return this._getFrame(this._currentIndex);
   }
 
-  /**
-   * Get the current Box (if any).
-   */
+  /** Borrow the box supplied separately for this index, if it overrides frame.box. */
+  boxOverride(index: number): Box | undefined {
+    return this._boxes.get(this._boxOffset + index);
+  }
+
+  /** Get the current Box (if any). */
   get currentBox(): Box | undefined {
     if (this._indexedLength === 0) {
       return undefined;
     }
     return (
-      this._boxes.get(this._boxOffset + this._currentIndex) ??
+      this.boxOverride(this._currentIndex) ??
       this._getFrame(this._currentIndex)?.box
     );
   }

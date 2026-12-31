@@ -13,6 +13,7 @@ import { type FrameProvider, Trajectory } from "../system/trajectory";
 import {
   type MolrsTrajStream,
   makeStream,
+  parseStreamFrame,
   takeFrameOffsets,
   writeStreamInput,
 } from "../transport/trajectory_worker/streams";
@@ -103,11 +104,10 @@ class StreamFrameReader implements MultiFrameReader {
   readFrame(index: number): Frame | undefined {
     const pos = this.offsets[index];
     if (!pos) return undefined;
-    writeStreamInput(
+    return parseStreamFrame(
       this.parser,
       this.bytes.subarray(pos.byteOffset, pos.byteOffset + pos.byteLen),
     );
-    return this.parser.parseRangeInInput(0, pos.byteLen);
   }
 
   free(): void {
@@ -249,8 +249,8 @@ function openBinaryReader(
 function evictOldest(cache: Map<number, Frame>): void {
   const oldest = cache.keys().next().value as number | undefined;
   if (oldest === undefined) return;
-  // A wide smoothing window can evict its own input. The pipeline may
-  // still hold the Frame, so release only the cache's reference here.
+  // Smoothing and export can evict a Frame still held by the scene.
+  // Release only the cache reference.
   cache.delete(oldest);
 }
 

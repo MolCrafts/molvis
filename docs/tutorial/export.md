@@ -10,6 +10,7 @@ data from the **pipeline output**.
 |---|---|---|
 | Screenshot | Camera, background, representation, lighting, overlays, visible pipeline result | Editable coordinates as molecular data |
 | XYZ/structure export | Current pipeline frame and supported properties | Camera angle, lighting, representation |
+| [TypeScript trajectory export](../api/typescript.md#export-a-trajectory) | All stored frames or a range at a chosen stride, as XYZ or LAMMPS dump | Scene styling and unapplied edits |
 | Video | A sequence of rendered scene images under a camera/trajectory schedule | A reusable molecular trajectory unless exported separately |
 
 A screenshot changes when you orbit. An XYZ export does not. Hiding atoms with a

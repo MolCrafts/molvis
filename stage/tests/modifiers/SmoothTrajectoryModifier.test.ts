@@ -15,18 +15,20 @@ import { createDefaultContext } from "../../src/pipeline/types";
 import { System } from "../../src/system";
 import { Trajectory } from "../../src/system/trajectory";
 
-function frameAt(xs: number[], ids?: bigint[]): Frame {
+function frameAt(positions: number | number[], ids?: bigint[]): Frame {
+  const single = typeof positions === "number";
+  const xs = single ? [positions] : positions;
   const frame = new Frame();
   const atoms = new Block();
   if (ids) atoms.set("id", BigUint64Array.from(ids));
   atoms.set("x", Float64Array.from(xs));
   atoms.set(
     "y",
-    Float64Array.from(xs, (x) => -x),
+    Float64Array.from(xs, (x) => (single ? 0 : -x)),
   );
   atoms.set(
     "z",
-    Float64Array.from(xs, (x) => x + 2),
+    Float64Array.from(xs, (x) => (single ? 0 : x + 2)),
   );
   atoms.set(
     "element",
@@ -53,6 +55,88 @@ function smooth(
 }
 
 describe("SmoothTrajectoryModifier", () => {
+  for (const mode of ["display", "reference", "read failure"]) {
+    test(`wide streamed smoothing keeps the active box readable during ${mode}`, async () => {
+      const trajectory = Trajectory.fromAsyncProvider({
+        length: 41,
+        async get(index) {
+          if (mode === "read failure" && index === 20) {
+            throw new Error("unreadable neighbor");
+          }
+          const input = frameAt(index);
+          if (index === 0) {
+            input.box = new Box(
+              Cell.lengths(Float64Array.of(10, 10, 10)),
+              new Float64Array(3),
+              [true, false, true],
+            );
+          }
+          return input;
+        },
+      });
+      const system = new System();
+      await system.setTrajectory(trajectory);
+      expect(system.box?.pbc()).toEqual([true, false, true]);
+      const index = mode === "reference" ? 30 : 0;
+      const input = await trajectory.frame(index);
+      const ctx = createDefaultContext(input, { system } as MolvisApp, index);
+      ctx.isReference = mode === "reference";
+      const mod = new SmoothTrajectoryModifier();
+      mod.setWindowHalf(mode === "reference" ? 10 : 20);
+      if (mode === "read failure") {
+        await expect(mod.apply(input, ctx)).rejects.toThrow(
+          "unreadable neighbor",
+        );
+      } else {
+        const out = await mod.apply(input, ctx);
+        expect(out.get("atoms").view("x")[0]).toBe(index === 0 ? 10 : 30);
+      }
+      expect(trajectory.currentIndex).toBe(0);
+      expect(system.box?.pbc()).toEqual([true, false, true]);
+    });
+  }
+
+  test("averages neighboring frames", async () => {
+    const frames = [frameAt(0), frameAt(3), frameAt(6)];
+    const traj = new Trajectory(frames);
+    const app = {
+      system: { trajectory: traj },
+    } as unknown as MolvisApp;
+
+    const mod = new SmoothTrajectoryModifier();
+    mod.setWindowHalf(1);
+    // center frame index 1: avg of 0,3,6 = 3
+    const out = await mod.apply(
+      frames[1],
+      createDefaultContext(frames[1], app, 1),
+    );
+    expect((out.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(3, 5);
+  });
+
+  test("windowHalf 0 is pass-through", async () => {
+    const f = frameAt(5);
+    const mod = new SmoothTrajectoryModifier();
+    mod.setWindowHalf(0);
+    const out = await mod.apply(f, createDefaultContext(f, {} as MolvisApp, 0));
+    expect((out.get("atoms").view("x") as Float64Array)?.[0]).toBeCloseTo(5, 6);
+  });
+
+  test("a failed neighbor read cannot yield a partial average", async () => {
+    const first = frameAt(1);
+    const trajectory = Trajectory.fromAsyncProvider({
+      length: 2,
+      async get(index) {
+        if (index === 1) throw new Error("unreadable neighbor");
+        return first;
+      },
+    });
+    const app = { system: { trajectory } } as MolvisApp;
+    const mod = new SmoothTrajectoryModifier();
+    await expect(
+      mod.apply(first, createDefaultContext(first, app, 0)),
+    ).rejects.toThrow("unreadable neighbor");
+  });
+
   test("matches full-width IDs in current order and preserves the source frames", async () => {
     const a = 9007199254740992n;
     const b = a + 1n;

@@ -6,6 +6,8 @@ import {
   Mol2Reader,
   readChgcar,
   readCube,
+  readInpcrd,
+  readPrmtop,
   VaspPoscarReader,
 } from "@molcrafts/molvis-core/molrs";
 import { type FrameProvider, Trajectory } from "../system/trajectory";
@@ -182,6 +184,35 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
         return new Mol2Reader(content);
       case "poscar":
         return new VaspPoscarReader(content);
+      case "prmtop": {
+        const frame = readPrmtop(content);
+        // A file cut between complete sections may still parse. MolRS keeps
+        // the declared counts from POINTERS even for missing sections.
+        for (const key of ["atoms", "bonds", "angles", "dihedrals"]) {
+          const expected = frame.getMeta(`n_${key}`);
+          const rows = frame.has(key) ? frame.get(key).nRows : 0;
+          if (typeof expected === "bigint" && rows < expected) {
+            frame.free();
+            throw new Error(
+              `Truncated topology: expected ${expected} ${key}, got ${rows}.`,
+            );
+          }
+        }
+        return new SingleFrameReader(frame);
+      }
+      case "inpcrd": {
+        if (content.includes("\0")) {
+          throw new Error(
+            "Expected an ASCII restart. Binary NetCDF restarts are unsupported.",
+          );
+        }
+        const frame = readInpcrd(content);
+        // MolRS generates ATM1, ATM2, … for this coordinate-only format.
+        // A later single-frame source would overwrite the prmtop names.
+        const atoms = frame.get("atoms");
+        if (atoms.has("name")) atoms.renameColumn("name", "inpcrd_name");
+        return new SingleFrameReader(frame);
+      }
       case "cube":
         return new SingleFrameReader(readCube(content));
       case "chgcar":

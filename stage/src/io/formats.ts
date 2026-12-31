@@ -22,6 +22,8 @@ export type FileFormat =
   | "gro"
   | "mol2"
   | "poscar"
+  | "prmtop"
+  | "inpcrd"
   | "trr"
   | "xtc";
 
@@ -251,6 +253,27 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     streaming: "eager-only",
     ingest: "structure",
     writable: true,
+  },
+  {
+    format: "prmtop",
+    label: "AMBER topology",
+    description: "Atoms and connectivity without coordinates (.prmtop, .parm7)",
+    extensions: ["prmtop", "parm7"],
+    payload: "text",
+    streaming: "eager-only",
+    ingest: "structure",
+    writable: false,
+  },
+  {
+    format: "inpcrd",
+    label: "AMBER restart",
+    description:
+      "ASCII coordinates and optional simulation box (.inpcrd, .rst7)",
+    extensions: ["inpcrd", "rst7"],
+    payload: "text",
+    streaming: "eager-only",
+    ingest: "structure",
+    writable: false,
   },
   {
     format: "trr",
@@ -553,7 +576,7 @@ export function canStream(
   format: FileFormat,
 ): format is Exclude<
   FileFormat,
-  "cif" | "cube" | "chgcar" | "gro" | "mol2" | "poscar"
+  "cif" | "cube" | "chgcar" | "gro" | "mol2" | "poscar" | "prmtop" | "inpcrd"
 > {
   return describeFormat(format).streaming !== "eager-only";
 }

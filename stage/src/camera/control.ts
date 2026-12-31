@@ -176,21 +176,7 @@ export function setCameraProjection(
   app: MolvisApp,
   projection: CameraProjection,
 ): void {
-  const camera = app.world.camera;
   app.world.viewportSettings.setPerspective(projection === "perspective");
-  if (projection === "perspective") {
-    camera.orthoTop = null;
-    camera.orthoBottom = null;
-    camera.orthoLeft = null;
-    camera.orthoRight = null;
-  } else {
-    const height = 2 * camera.radius * Math.tan(camera.fov / 2);
-    const width = height * app.world.scene.getEngine().getAspectRatio(camera);
-    camera.orthoTop = height / 2;
-    camera.orthoBottom = -height / 2;
-    camera.orthoLeft = -width / 2;
-    camera.orthoRight = width / 2;
-  }
   app.events.emit("projection-change", projection);
   app.world.renderOnce();
 }

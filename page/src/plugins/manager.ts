@@ -1,4 +1,5 @@
 import type { Molvis } from "@molcrafts/molvis-stage";
+import { extractMessage } from "@molcrafts/molvis-stage/io";
 import { type CreatedPluginAPI, createPluginAPI } from "./api/create_api";
 import { HOST_LOG_TAG } from "./constants";
 import { registerBuiltinModifierPanels } from "./contributions/builtins";
@@ -39,6 +40,8 @@ interface Activation {
 export class PluginManager {
   private app: Molvis | null = null;
   private plugins = new Map<string, ActivePlugin>();
+  // Imports, live APIs and pending cleanup hooks can share a loader entry.
+  private graphUsers = new Map<string, number>();
   private events = new Emitter("plugin manager");
   private restorePromise: Promise<void> | null = null;
   /** Stable list snapshot for useSyncExternalStore. */
@@ -250,7 +253,6 @@ export class PluginManager {
         // Close registrations synchronously, even if the hook throws or
         // awaits work while the user starts another activation.
         created?.disposeAll();
-        if (module && entryUrl) releasePluginModuleGraph(entryUrl);
       }
       await pending;
     } catch (err) {
@@ -258,7 +260,21 @@ export class PluginManager {
         `${HOST_LOG_TAG} deactivate failed for ${active.state.source}`,
         err,
       );
+    } finally {
+      // The hook can dynamically import cleanup code after an await.
+      if (module && entryUrl) this.releaseGraph(entryUrl);
     }
+  }
+
+  private releaseGraph(entryUrl: string): void {
+    const users = this.graphUsers.get(entryUrl);
+    if (!users) return;
+    if (users > 1) {
+      this.graphUsers.set(entryUrl, users - 1);
+      return;
+    }
+    this.graphUsers.delete(entryUrl);
+    releasePluginModuleGraph(entryUrl);
   }
 
   private async loadAndActivate(source: string): Promise<void> {
@@ -284,20 +300,15 @@ export class PluginManager {
       const entryUrl = resolvePluginEntryUrl(manifest.entry, resolved.baseUrl, {
         layout: resolved.layout,
       });
-      activation.entryUrl = entryUrl;
+      this.graphUsers.set(entryUrl, (this.graphUsers.get(entryUrl) ?? 0) + 1);
       try {
         activation.module = await loadPluginModule(entryUrl);
       } finally {
-        // The loader shares in-flight graphs by URL. A late import must
-        // never revoke the blobs of a replacement using the same entry.
-        const current = this.plugins.get(source)?.activation;
-        const inUse =
-          current === activation
-            ? !!activation.module
-            : current?.entryUrl === entryUrl;
-        if (!inUse) releasePluginModuleGraph(entryUrl);
+        // Only a current, loaded module transfers its graph to deactivate().
+        if (!activation.module || !isCurrent()) this.releaseGraph(entryUrl);
       }
       if (!isCurrent()) return;
+      activation.entryUrl = entryUrl;
       const mod = activation.module;
 
       if (mod.id !== manifest.id) {
@@ -329,8 +340,14 @@ export class PluginManager {
       this.emit();
     } catch (err) {
       if (!isCurrent()) return;
-      const message = err instanceof Error ? err.message : String(err);
-      await this.setError(active, message);
+      let message = "The plugin did not provide an error message.";
+      try {
+        const detail = err instanceof Error ? err.message : extractMessage(err);
+        if (typeof detail === "string" && detail.trim()) message = detail;
+      } catch {
+        // Even reading a plugin's error properties can throw.
+      }
+      if (isCurrent()) await this.setError(active, message);
     }
   }
 

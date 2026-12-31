@@ -140,6 +140,125 @@ describe("replacing a loaded scene", () => {
     rstest.unstubAllGlobals();
   });
 
+  for (const kind of ["stream", "mrec"]) {
+    it.each([
+      "empty",
+      "unreadable",
+      "valid",
+    ])(`checks frame zero before replacing XYZ from ${kind} (%s)`, async (state) => {
+      const { app } = fakeApp();
+      await loadFileContent(app, xyz, "old.xyz");
+      const old = app.system.trajectory;
+      const lengths: MolvisEventMap["length-changed"][] = [];
+      app.events.on("length-changed", (event) => lengths.push(event));
+      const incoming = "1\none\nC 0 0 0\n";
+      const frameCount = state === "empty" ? 0 : 1;
+      const open = async () => ({
+        frameCount,
+        indexedLength: frameCount,
+        length: frameCount,
+        indexComplete: true,
+      });
+      const close = rstest.fn();
+      rstest.stubGlobal("Worker", class {});
+      spawn.mockResolvedValueOnce({
+        open,
+        openStore: open,
+        loadFrameLatest: async () => {
+          if (state === "unreadable") throw new Error("corrupt frame");
+          return readFrames(incoming, "one.xyz")[0];
+        },
+        close,
+      });
+      const opening =
+        kind === "stream"
+          ? loadFileStream(
+              app,
+              new Blob(state === "empty" ? [] : [incoming]),
+              "next.xyz",
+              "xyz",
+            )
+          : loadMrecSource(
+              app,
+              { kind: "files", files: mrecFilesFromRecord(TINY_ZARR_FILES) },
+              "next.mrec",
+            );
+      if (state === "valid") {
+        await opening;
+        expect(app.system.trajectory).not.toBe(old);
+        expect(app.system.trajectory.length).toBe(1);
+        expect(close).not.toHaveBeenCalled();
+      } else {
+        await expect(opening).rejects.toThrow();
+        expect(lengths.at(-1)).toEqual({
+          indexedLength: 2,
+          length: 2,
+          indexComplete: true,
+        });
+        expect(app.system.trajectory).toBe(old);
+        expect(await app.system.seekFrame(1)).toBe(true);
+        expect(close).toHaveBeenCalledTimes(1);
+      }
+      disposeLoadedFile(app);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it.each([
+    "decode",
+    "mapping",
+  ])("honors abort during %s after a stream reports its first indexed frame", async (phase) => {
+    const { app } = fakeApp();
+    await loadFileContent(app, xyz, "old.xyz");
+    const old = app.system.trajectory;
+    const lengths: MolvisEventMap["length-changed"][] = [];
+    app.events.on("length-changed", (event) => lengths.push(event));
+    const controller = new AbortController();
+    const close = rstest.fn();
+    spawn.mockResolvedValueOnce({
+      open: async () => ({
+        indexedLength: 1,
+        length: null,
+        indexComplete: false,
+      }),
+      loadFrameLatest: async () => {
+        if (phase === "decode") {
+          controller.abort();
+          return readFrames(xyz, "next.xyz")[0];
+        }
+        return readFrames(localBonds, "bonds.dump.local", "lammps-dump")[0];
+      },
+      cancelOpen: rstest.fn(),
+      close,
+    });
+    await expect(
+      loadFileStream(
+        app,
+        new Blob([phase === "decode" ? xyz : localBonds]),
+        phase === "decode" ? "next.xyz" : "bonds.dump.local",
+        phase === "decode" ? "xyz" : "lammps-dump",
+        { signal: controller.signal },
+        "replace",
+        async () => {
+          if (phase === "mapping") controller.abort();
+          return {
+            atomiSource: "c_bond[1]",
+            atomjSource: "c_bond[2]",
+            offset: -1,
+          };
+        },
+      ),
+    ).rejects.toBeInstanceOf(CancellationError);
+    expect(lengths.at(-1)).toEqual({
+      indexedLength: 2,
+      length: 2,
+      indexComplete: true,
+    });
+    expect(app.system.trajectory).toBe(old);
+    expect(close).toHaveBeenCalledTimes(1);
+    disposeLoadedFile(app);
+  });
+
   it("cancelling dump local mapping frees only the incoming reader and keeps XYZ seekable", async () => {
     const { app } = fakeApp();
     await loadFileContent(app, xyz, "old.xyz");

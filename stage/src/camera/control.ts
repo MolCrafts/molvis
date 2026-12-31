@@ -166,6 +166,21 @@ export function getCameraProjection(app: MolvisApp): CameraProjection {
     : "perspective";
 }
 
+/** Derive the box from the current pose so resize and zoom can share a render. */
+export function updateOrthographicBounds(camera: ArcRotateCamera): void {
+  if (camera.mode !== ArcRotateCamera.ORTHOGRAPHIC_CAMERA) return;
+  const aspect = camera.getEngine().getAspectRatio(camera, true);
+  // Keep the last box while the canvas has zero width or height.
+  if (!Number.isFinite(aspect) || aspect <= 0) return;
+
+  const halfHeight = camera.radius * Math.tan(camera.fov / 2);
+  const halfWidth = halfHeight * aspect;
+  camera.orthoTop = halfHeight;
+  camera.orthoBottom = -halfHeight;
+  camera.orthoLeft = -halfWidth;
+  camera.orthoRight = halfWidth;
+}
+
 /**
  * Switch the interactive camera between perspective and orthographic
  * (VESTA's View ⇒ Parallel). The orthographic box frames what perspective
@@ -184,12 +199,7 @@ export function setCameraProjection(
     camera.orthoLeft = null;
     camera.orthoRight = null;
   } else {
-    const height = 2 * camera.radius * Math.tan(camera.fov / 2);
-    const width = height * app.world.scene.getEngine().getAspectRatio(camera);
-    camera.orthoTop = height / 2;
-    camera.orthoBottom = -height / 2;
-    camera.orthoLeft = -width / 2;
-    camera.orthoRight = width / 2;
+    updateOrthographicBounds(camera);
   }
   app.events.emit("projection-change", projection);
   app.world.renderOnce();

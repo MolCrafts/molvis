@@ -38,6 +38,10 @@ and motion provide additional depth cues. This is why a slow rotation is useful
 in a read-only documentation example: it reveals topology that a single static
 angle can hide.
 
+In orthographic projection, resizing the viewer keeps the same vertical
+span and camera target. Opening a sidebar shows less of the scene on either
+side while atoms keep their proportions.
+
 ## Checkpoint
 
 If an atom appears in a different screen position after orbiting, ask whether

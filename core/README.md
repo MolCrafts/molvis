@@ -70,3 +70,6 @@ A failed write rejects. After a failed first write, `has(key)` returns
 file remains on disk. You can retry with the same key. A failed write
 leaves other writers' committed bytes available, including a successfully
 stored empty blob. The cache records empty commits with a separate marker.
+Writes and evictions for one key run in sequence. Web Locks coordinate
+tabs and workers when available. Otherwise the queue is local to the
+current page or worker.

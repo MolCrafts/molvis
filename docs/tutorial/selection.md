@@ -112,6 +112,18 @@ unknown name reports the name and the available scalar columns. Standard
 helpers such as `Math.abs` and `Number.isFinite` work in expressions.
 Browser globals such as `window.name` never supply missing values.
 
+## Filter atoms and preserve frame data
+
+**Delete Selected** and **Hide Selection** remove the selected atoms from the
+frame passed to later steps. **Hide Hydrogens** does the same for hydrogen
+atoms. The remaining atoms keep their IDs and properties. Bonds, angles,
+dihedrals and impropers survive only when all their atoms remain. An
+out-of-range atom index in a topology row raises an error.
+
+The simulation cell, volumetric grids, residue tables and frame metadata
+stay available even if no atoms remain. For example, you can hide all the
+atoms in a CUBE file and still display its density with **Isosurface**.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

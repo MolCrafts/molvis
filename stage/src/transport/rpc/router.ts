@@ -24,6 +24,7 @@ import {
 } from "../../artist/visual_preset";
 import {
   CAMERA_PROJECTIONS,
+  CameraPoseError,
   fitCameraView,
   getCameraProjection,
   isCameraProjection,
@@ -194,6 +195,14 @@ function toNumberArray(value: unknown): number[] | null {
     return null;
   }
   return out;
+}
+
+function cameraVector(value: unknown, field: string): number[] {
+  const values = toNumberArray(value);
+  if (!values) {
+    throw invalidParams(`${field} must contain exactly three finite numbers`);
+  }
+  return values;
 }
 
 /**
@@ -554,6 +563,15 @@ export class RPCRouter {
         content: createSuccessResponse(parsed.id, result),
       };
     } catch (error) {
+      if (error instanceof CameraPoseError) {
+        return {
+          content: createErrorResponse(
+            parsed.id,
+            JsonRPCErrorCode.InvalidParams,
+            error.message,
+          ),
+        };
+      }
       if (error instanceof FramePayloadError) {
         // A malformed molecular payload is the producer's bug; report it as
         // invalid params with the block.column path the codec identified.
@@ -1145,15 +1163,19 @@ export class RPCRouter {
 
   private handleCameraSetPose: RPCHandler = (params) => {
     const p = asRecord(params);
-    const target = toNumberArray(p.target);
+    const target =
+      p.target === undefined ? undefined : cameraVector(p.target, "target");
     const alpha = optionalFiniteNumber(p.alpha);
     const beta = optionalFiniteNumber(p.beta);
-    const radius = optionalFiniteNumber(p.radius);
+    const radius =
+      p.radius === undefined
+        ? undefined
+        : ensureFiniteNumber(p.radius, "radius");
     if (
       alpha === undefined &&
       beta === undefined &&
       radius === undefined &&
-      target === null
+      target === undefined
     ) {
       throw invalidParams(
         "camera.set_pose needs at least one of alpha, beta, radius, target",
@@ -1163,7 +1185,7 @@ export class RPCRouter {
       alpha,
       beta,
       radius,
-      target: target ?? undefined,
+      target,
     });
     this.app.world.renderOnce();
     return { pose };
@@ -1171,16 +1193,10 @@ export class RPCRouter {
 
   private handleCameraLookAt: RPCHandler = (params) => {
     const p = asRecord(params);
-    const position = toNumberArray(p.position);
-    const target = toNumberArray(p.target);
-    const up = toNumberArray(p.up);
-    if (!position || !target) {
-      throw invalidParams("position and target must be length-3 number arrays");
-    }
     const pose = lookAtCamera(this.app.world.camera, {
-      position,
-      target,
-      up: up ?? undefined,
+      position: cameraVector(p.position, "position"),
+      target: cameraVector(p.target, "target"),
+      up: p.up === undefined ? undefined : cameraVector(p.up, "up"),
     });
     this.app.world.renderOnce();
     return { pose };

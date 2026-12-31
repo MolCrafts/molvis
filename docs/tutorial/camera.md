@@ -20,6 +20,20 @@ None of these operations changes atomic coordinates. If you export the
 structure after orbiting, its coordinates are identical. A screenshot changes
 because screenshots capture the camera view.
 
+## Set a camera pose
+
+With `lookAtCamera` in TypeScript or `camera.look_at` in Python, give
+`position` and `target` as distinct points with three finite coordinates each.
+Omit `up` to keep the current up direction. For a view straight down the Z axis
+on a Z-up scene, supply a different up direction, for example
+`camera.look_at([0, 0, 10], [0, 0, 0], up=[0, 1, 0])`. The up vector must have
+three finite components, be nonzero, and point neither along nor directly
+against the viewing direction.
+
+`setCameraPose` and `camera.set_pose` accept a target with three finite
+coordinates and a finite, positive radius. Invalid poses report the offending
+field and leave the current view unchanged.
+
 ## Why `F` matters
 
 Fit is more than a convenient zoom shortcut. MolVis computes bounds from the

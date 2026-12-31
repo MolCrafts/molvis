@@ -78,10 +78,7 @@ function compilePattern(body: string, anchored: boolean): Token[] | undefined {
           set += body[j] === "]" ? "\\]" : body[j];
         }
       }
-      if (j === body.length) {
-        tokens.push("[");
-        continue;
-      }
+      if (j === body.length) return undefined;
       try {
         tokens.push(new RegExp(`[${negate ? "^" : ""}${set}]`));
       } catch {

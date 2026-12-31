@@ -13,6 +13,20 @@ suite("gitignore / parsing", () => {
     assert.strictEqual(parseGitignore("# a comment\n\n   \n").length, 0);
   });
 
+  test("only an unescaped # in column one starts a comment", () => {
+    const rules = stack("#a.xyz\n #a.xyz\n");
+    assert.strictEqual(rules.ignores("#a.xyz", false), false);
+    assert.strictEqual(rules.ignores(" #a.xyz", false), true);
+    assert.strictEqual(stack("\\#a.xyz").ignores("#a.xyz", false), true);
+  });
+
+  test("a reversed range cannot discard the surrounding rules", () => {
+    const rules = stack("*.xyz\n[z-a]\n!keep.xyz\n*.sdf");
+    assert.strictEqual(rules.ignores("data.xyz", false), true);
+    assert.strictEqual(rules.ignores("keep.xyz", false), false);
+    assert.strictEqual(rules.ignores("data.sdf", false), true);
+  });
+
   test("reads the three modifiers off a pattern", () => {
     const [rule] = parseGitignore("!build/");
     assert.strictEqual(rule.negated, true);
@@ -31,6 +45,89 @@ suite("gitignore / parsing", () => {
 });
 
 suite("gitignore / matching", () => {
+  test("backslashes quote metacharacters and trailing spaces", () => {
+    const rules = stack("keep\\*.xyz\nfile\\?\\[1].sdf\nend\\  \nslash\\\\ ");
+    assert.strictEqual(rules.ignores("dir/keep*.xyz", false), true);
+    assert.strictEqual(rules.ignores("keep1.xyz", false), false);
+    assert.strictEqual(rules.ignores("file?[1].sdf", false), true);
+    assert.strictEqual(rules.ignores("end ", false), true);
+    assert.strictEqual(rules.ignores("end", false), false);
+    assert.strictEqual(rules.ignores("slash\\", false), true);
+  });
+
+  test("nine independent stars match within a name", () => {
+    const rules = stack("*a*b*c*d*e*f*g*h*i.xyz");
+    assert.strictEqual(rules.ignores("1a2b3c4d5e6f7g8h9i.xyz", false), true);
+    assert.strictEqual(rules.ignores("abcdefghi.xyz", false), true);
+    assert.strictEqual(rules.ignores("abcd/efghi.xyz", false), false);
+  });
+
+  test("escaped class characters stay literal across nested directories", () => {
+    const rules = stack("frames/**/sample[\\d\\]].xyz");
+    assert.strictEqual(rules.ignores("frames/sampled.xyz", false), true);
+    assert.strictEqual(rules.ignores("frames/a/b/sample].xyz", false), true);
+    assert.strictEqual(rules.ignores("frames/sample1.xyz", false), false);
+    assert.strictEqual(rules.ignores("other/frames/sampled.xyz", false), false);
+  });
+
+  test("a leading ] in a class still needs a closing bracket", () => {
+    const rules = stack(
+      [
+        "*.sdf",
+        "!keep[].sdf",
+        "sample[].xyz",
+        "frame[!].xyz",
+        "step[^].xyz",
+        "dump[]*.xyz",
+        "run[]a].xyz",
+        "out[!]a].xyz",
+        "test[^]a].xyz",
+        "ref\\[\\].xyz",
+        "*.pdb",
+      ].join("\n"),
+    );
+    const names = [
+      "keep[].sdf",
+      "sample[].xyz",
+      "sample1.xyz",
+      "frame[!].xyz",
+      "frame1.xyz",
+      "step[^].xyz",
+      "step1.xyz",
+      "dump[]0.xyz",
+      "run].xyz",
+      "runa.xyz",
+      "runb.xyz",
+      "out].xyz",
+      "outa.xyz",
+      "outb.xyz",
+      "test].xyz",
+      "testa.xyz",
+      "testb.xyz",
+      "ref[].xyz",
+      "other.pdb",
+    ];
+    assert.deepStrictEqual(
+      names.filter((name) => rules.ignores(name, false)),
+      [
+        "keep[].sdf",
+        "run].xyz",
+        "runa.xyz",
+        "outb.xyz",
+        "testb.xyz",
+        "ref[].xyz",
+        "other.pdb",
+      ],
+    );
+  });
+
+  test("many ambiguous stars still require the final suffix", () => {
+    const rules = stack(`${"*a".repeat(126)}.xyz`);
+    const prefix = "a".repeat(10000);
+    assert.strictEqual(rules.ignores(`${prefix}.sdf`, false), false);
+    assert.strictEqual(rules.ignores(`${prefix}.xyz`, false), true);
+  });
+
   test("a bare name matches at any depth", () => {
     const rules = stack("target");
     assert.strictEqual(rules.ignores("target", true), true);

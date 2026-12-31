@@ -41,6 +41,11 @@ shorter than `frames` silently left the later frames unboxed.
 frames to a run that is still going, see
 [Streaming a live simulation](streaming.md).
 
+When the browser reconnects, it restores the saved trajectory with the same
+rules as the initial load. It reads unwrapped `xu/yu/zu` coordinates as
+`x/y/z`, fills missing atomic numbers from explicit element symbols, and
+treats a zero-size box as absent. It does not guess missing elements.
+
 A frame's metadata travels with it: numbers, strings and JSON documents
 (lists and objects) reach the page as `frame.meta` holds them. Booleans and
 fixed-length vectors stay behind (a list of three booleans too: the page

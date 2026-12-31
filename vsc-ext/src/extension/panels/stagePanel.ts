@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import type { StructureOutlinePayload } from "../../protocol";
 import { createInitMessage } from "../configuration";
 import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
@@ -14,10 +13,7 @@ import {
   restorePanelFile,
   sendToWebview,
 } from "./messaging";
-
-export type OpenStagePanelOptions = {
-  onStructureOutline?: (outline: StructureOutlinePayload | null) => void;
-};
+import type { OutlineModel } from "./outlineModel";
 
 export const STAGE_VIEW_TYPE = "molvis.stage";
 
@@ -28,9 +24,8 @@ export function openStagePanel(
   logger: Logger,
   fileLoader: MolecularFileLoader,
   uri?: vscode.Uri,
-  options?: OpenStagePanelOptions,
+  outline?: OutlineModel,
 ): vscode.WebviewPanel {
-  const onStructureOutline = options?.onStructureOutline;
   const baseTitle = uri
     ? `MolVis Stage: ${getDisplayName(uri)}`
     : "MolVis Stage";
@@ -49,6 +44,7 @@ export function openStagePanel(
   const getHtml = () => getPreviewHtml(panel.webview, context.extensionUri);
   panel.webview.html = getHtml();
 
+  const onStructureOutline = outline?.attach(panel);
   const messageDisposable = onWebviewMessage(
     panel.webview,
     withErrorHandler(async (message) => {
@@ -95,7 +91,6 @@ export function openStagePanel(
   panel.onDidDispose(() => {
     panelRegistry.unregister(panel);
     messageDisposable.dispose();
-    onStructureOutline?.(null);
   });
 
   return panel;

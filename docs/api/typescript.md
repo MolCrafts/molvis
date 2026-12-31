@@ -516,6 +516,10 @@ position of their atom. To support undo of removal, custom overlays must
 implement `snapshotForRemoval()`. Return a factory that captures the current
 properties and rebuilds fresh resources under the same ID.
 
+`await app.deleteSelected()` removes the live selection of atoms and bonds,
+including incident bonds, as one undoable scene edit. It clears the active
+selection and skips missing scene IDs. An empty selection leaves history intact.
+
 ```typescript
 app.execute("draw_frame", { frame });
 app.commandManager.undo();
@@ -559,6 +563,26 @@ They use the RGB channels and ignore the alpha byte.
 
 Invalid values throw before the scene changes. Calling `update(patch)` on
 the returned arrow preserves its visibility, including when hidden.
+
+For an undoable attribute edit, pass a `SetAttributeCommand` to the command
+manager. Calling `app.execute("set_attribute", args)` bypasses history.
+
+```typescript
+import { SetAttributeCommand } from "@molcrafts/molvis-stage";
+
+app.commandManager.execute(new SetAttributeCommand(app, {
+  type: "atom", ids: [0, 1, 2], key: "charge",
+  value: new Map([[0, -0.8], [1, 0.4], [2, 0.4]]),
+}));
+app.commandManager.undo();
+app.commandManager.redo();
+```
+
+A scalar applies to every listed atom or bond. A map changes only listed IDs
+with entries. The command snapshots these targets and values, so later changes
+to the array or map leave history intact. Undo restores each previous value,
+including `undefined` for a missing attribute. An unknown target or a non-finite
+atom coordinate (`x`, `y`, `z`) fails the entire edit before any write.
 
 ### Registering a new command
 

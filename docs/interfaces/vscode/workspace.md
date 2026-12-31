@@ -19,9 +19,13 @@ replace the current Sketch drawing, use **Open Stage**, **Open Sketch**, or
 
 The Activity Bar **Files** view lists molecular files as you expand workspace
 folders and keeps a Recent section. Each folder shows its subfolders followed
-by up to 2,000 molecular files in name order. If more files match, the last
-row tells you how many are hidden. A `.mrec` store counts as one file. The
-view refreshes when you create or delete a store.
+by the first 2,000 molecular files in name order. If more files match, a row
+shows how many remain. Expand any range below that count, such as
+**Files 2001–4000**, to see those files without rereading the folder.
+
+A `.mrec` directory counts as one file and follows directory ignore rules
+from its parent and ancestors. A packed `.mrec.zip` follows file rules.
+The view refreshes when you create or delete a store.
 
 Click a coordinate/trajectory file to open Stage; click
 a `.mol` / `.sdf` file to open Sketch. The view title bar has **Open

@@ -17,6 +17,7 @@ import type { RecentFilesStore } from "../loading/recentFiles";
 export type FilesNode =
   | { kind: "section"; id: "recent" | "workspace" }
   | { kind: "hidden"; count: number }
+  | { kind: "page"; dir: vscode.Uri; start: number; names: readonly string[] }
   /**
    * A real directory, read only when the user opens it. `ignores` is the
    * `.gitignore` state inherited down to here, carried on the node so
@@ -103,9 +104,23 @@ export class MolvisFilesViewProvider
   getTreeItem(element: FilesNode): vscode.TreeItem {
     if (element.kind === "hidden") {
       return new vscode.TreeItem(
-        `${element.count} more molecular ${element.count === 1 ? "file" : "files"} hidden`,
+        `${element.count} more molecular ${element.count === 1 ? "file" : "files"} below`,
         vscode.TreeItemCollapsibleState.None,
       );
+    }
+
+    if (element.kind === "page") {
+      const { dir, start, names } = element;
+      const item = new vscode.TreeItem(
+        names.length === 1
+          ? `File ${start + 1}`
+          : `Files ${start + 1}–${start + names.length}`,
+        vscode.TreeItemCollapsibleState.Collapsed,
+      );
+      item.id = `page:${dir.toString()}:${start}`;
+      item.description =
+        names.length === 1 ? names[0] : `${names[0]} … ${names.at(-1)}`;
+      return item;
     }
 
     if (element.kind === "section") {
@@ -165,13 +180,8 @@ export class MolvisFilesViewProvider
   }
 
   /**
-   * One directory read per expanded node — never a walk.
-   *
-   * The tree used to scan the whole workspace before it could draw its first
-   * row, which on a large tree meant it never drew one. Nothing here looks
-   * below the node it was asked about, so opening the view costs one
-   * `readDirectory` of the workspace root and each disclosure triangle costs
-   * exactly one more.
+   * Read only the directory being expanded. File ranges use the names
+   * from that same listing and need no further filesystem calls.
    */
   async getChildren(element?: FilesNode): Promise<FilesNode[]> {
     if (!element) {
@@ -214,6 +224,10 @@ export class MolvisFilesViewProvider
       );
     }
 
+    if (element.kind === "page") {
+      return workspaceFiles(element.dir, element.names);
+    }
+
     return [];
   }
 
@@ -246,7 +260,7 @@ export class MolvisFilesViewProvider
     }
 
     const ignores = await this.withGitignore(dir, inherited, dirRel, entries);
-    const { dirs, files, hidden } = listFilesTreeDirectory(
+    const { dirs, files, hidden, pages } = listFilesTreeDirectory(
       entries,
       ignores,
       dirRel,
@@ -257,14 +271,9 @@ export class MolvisFilesViewProvider
       label,
       ignores,
     }));
-    for (const name of files) {
-      nodes.push({
-        kind: "file",
-        uri: vscode.Uri.joinPath(dir, name),
-        source: "workspace",
-      });
-    }
+    nodes.push(...workspaceFiles(dir, files));
     if (hidden > 0) nodes.push({ kind: "hidden", count: hidden });
+    for (const page of pages) nodes.push({ kind: "page", dir, ...page });
     return nodes;
   }
 
@@ -289,6 +298,17 @@ export class MolvisFilesViewProvider
       return inherited;
     }
   }
+}
+
+function workspaceFiles(
+  dir: vscode.Uri,
+  names: readonly string[],
+): FilesNode[] {
+  return names.map((name) => ({
+    kind: "file",
+    uri: vscode.Uri.joinPath(dir, name),
+    source: "workspace",
+  }));
 }
 
 function workspaceRelativePath(uri: vscode.Uri): string {

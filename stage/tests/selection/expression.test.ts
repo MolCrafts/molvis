@@ -111,6 +111,31 @@ describe("ExpressionSelector.selectFromFrame", () => {
 
 describe("expression name collisions", () => {
   test.each([
+    "Array.of(0, 2).includes(index)",
+    "Uint32Array.of(0, 2).includes(index)",
+    "Float32Array.of(x, y, z).some(value => value < 0)",
+  ])("preserves standard array helpers in %s", (expression) => {
+    const frame = new Frame();
+    try {
+      const atoms = frame.createBlock("atoms");
+      const x = Float64Array.of(-1, 1, -2);
+      atoms.set("x", x);
+      atoms.set("y", Float64Array.of(0, 0, 0));
+      atoms.set("z", Float64Array.of(0, 0, 0));
+      atoms.set("element", ["C", "C", "C"]);
+
+      const evaluate = ExpressionSelector.compile(expression);
+      const rows = [0, 1, 2].filter((i) => evaluate({}, x[i], 0, 0, "C", i, i));
+      expect(rows).toEqual([0, 2]);
+      expect(ExpressionSelector.selectFromFrame(frame, expression)).toEqual(
+        rows,
+      );
+    } finally {
+      frame.free();
+    }
+  });
+
+  test.each([
     'atom.element === "C"',
     "atom.atomId === 0",
   ])("preserves the legacy selection for %s", (expression) => {

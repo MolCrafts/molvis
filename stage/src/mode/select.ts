@@ -108,7 +108,8 @@ function atomIdsForResidue(
   const atoms = frame.get("atoms");
   if (!atoms.has("chain") || !atoms.has("res_id")) return [];
   const chains = readRibbonChainIds(atoms);
-  const sourceChain = baseChainId(chainId);
+  // Literal mmCIF IDs can themselves end in a ribbon break suffix.
+  const sourceChain = chains.includes(chainId) ? chainId : baseChainId(chainId);
   const seqs = atoms.copy("res_id") as BigUint64Array;
   const n = atoms.nRows;
   const candidates: number[] = [];

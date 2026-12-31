@@ -76,7 +76,11 @@ const CA_CA_BREAK_DIST_SQ = 4.5 * 4.5;
  * the ribbon does not bridge images; under as-deposited an ASU that
  * crosses the cell likewise splits.
  */
-function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
+function splitChainsAtBreaks(
+  rows: Residue[],
+  box: Box | undefined,
+  sourceChains: readonly string[] = [],
+): void {
   if (rows.length < 2) return;
 
   const pairCount = rows.length - 1;
@@ -116,6 +120,7 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
     }
   }
 
+  let reserved: Set<string> | undefined;
   let prevOrigChain: string | null = null;
   let breaksInChain = 0;
   for (let i = 0; i < rows.length; i++) {
@@ -147,7 +152,13 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
         }
       }
 
-      if (isBreak) breaksInChain++;
+      if (isBreak) {
+        // A generated segment must never share a label with a source chain.
+        reserved ??= new Set(sourceChains);
+        do {
+          breaksInChain++;
+        } while (reserved.has(`${origChain}__brk${breaksInChain}`));
+      }
     }
     if (breaksInChain > 0) {
       r.chainId = `${origChain}__brk${breaksInChain}`;
@@ -372,7 +383,7 @@ export class DrawRibbonModifier extends BaseModifier {
       (a, b) => a.chainId.localeCompare(b.chainId) || a.resSeq - b.resSeq,
     );
 
-    splitChainsAtBreaks(rows, input.box);
+    splitChainsAtBreaks(rows, input.box, chainIds);
     assignSecondaryStructureAuto(rows);
     writeResidueRows(input, rows);
 

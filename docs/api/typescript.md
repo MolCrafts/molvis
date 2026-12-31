@@ -184,6 +184,12 @@ app.events.on("frame-change", ({ index }) => { /* … */ });
 app.events.on("selection-change", ({ atoms, bonds }) => { /* … */ });
 ```
 
+`app.events.emit` calls listeners in registration order without waiting for
+promises. The unsubscribe function returned by `on` takes effect on the next
+dispatch. If a listener throws or returns a promise that rejects, MolVis logs
+the event name and original error to `console.error`. Other listeners still
+run, and the failing listener stays subscribed until removed.
+
 Event keys:
 
 | Key | Payload |

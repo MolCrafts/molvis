@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import {
   Command,
   type CommandHost,
@@ -6,6 +6,7 @@ import {
   type HistoryChange,
   type Reversible,
 } from "../src/command";
+import { type AppEventMap, EventEmitter } from "../src/events";
 
 /** Minimal host: the emitter is all CommandManager asks for. */
 class FakeHost implements CommandHost {
@@ -61,6 +62,30 @@ describe("CommandManager history", () => {
     expect(mgr.undo()).toBe(true);
     expect(mgr.redo()).toBe(true);
     expect(trace).toEqual(["do:a", "undo:a", "do:a"]);
+  });
+
+  it("preserves command results when a history listener throws", () => {
+    const events = new EventEmitter<AppEventMap>();
+    const mgr = new CommandManager({ events });
+    const changes: HistoryChange[] = [];
+    events.on("history-change", () => {
+      throw new Error("history panel failed");
+    });
+    events.on("history-change", (change) => changes.push(change));
+    const report = rstest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(mgr.execute({ do: () => "edit", undo() {} })).toBe("edit");
+      expect(mgr.undo()).toBe(true);
+      expect(mgr.redo()).toBe(true);
+      expect(changes).toEqual([
+        { canUndo: true, canRedo: false },
+        { canUndo: false, canRedo: true },
+        { canUndo: true, canRedo: false },
+      ]);
+      expect(report).toHaveBeenCalledTimes(3);
+    } finally {
+      report.mockRestore();
+    }
   });
 
   it("clears the redo stack when a new command is executed", async () => {

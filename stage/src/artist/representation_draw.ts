@@ -21,10 +21,11 @@ import {
   buildAtomBuffers,
   buildAtomColorOnly,
 } from "./atom_buffer";
-import { buildBondBuffers } from "./bond_buffer";
+import { type BondBufferOptions, buildBondBuffers } from "./bond_buffer";
 import { BondTopology } from "./bond_topology";
 import { type LabelRenderer, skeletalLabelFontSize } from "./label_renderer";
 import type { ImpostorTarget } from "./material_spec";
+import type { StyleManager } from "./style_manager";
 
 export interface RepresentationDrawHost {
   app: MolvisApp;
@@ -128,6 +129,37 @@ export async function drawAtomsRepresentation(
   syncRepresentationLabels(host, frame, atomsBlock);
 }
 
+/** Bond appearance shared by the live draw and triangle mesh export. */
+export function bondBufferOptions(
+  styleManager: StyleManager,
+  atomsBlock: Block,
+  bondsBlock: Block,
+  options?: { radii?: number; visible?: boolean[] },
+): BondBufferOptions {
+  const representation = styleManager.getRepresentation();
+  const hiddenHydrogens = representation.hideCarbonHydrogens
+    ? carbonBoundHydrogens(atomsBlock, bondsBlock)
+    : new Set<number>();
+  const bondStyle = styleManager.getBondStyle(1);
+  const bondColor = Color3.FromHexString(bondStyle.color).toLinearSpace();
+
+  // Property / cluster colors on the frame take precedence over theme coloring.
+  const hasAtomColorOverride =
+    atomsBlock.has(COLOR_OVERRIDE_R) &&
+    atomsBlock.has(COLOR_OVERRIDE_G) &&
+    atomsBlock.has(COLOR_OVERRIDE_B);
+  const visible = options?.visible;
+  return {
+    radius: options?.radii ?? bondStyle.radius,
+    visible: visible ? (i) => visible[i] : undefined,
+    visibleBond: (_bondIndex, i, j) =>
+      !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
+    orderMode: representation.bondOrderMode,
+    colorMode: hasAtomColorOverride ? "split" : styleManager.getBondColorMode(),
+    bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
+  };
+}
+
 /**
  * Full bond build. Resolves to the {@link BondTopology} the buffers were
  * built from so the Artist can reuse it on position-only refreshes.
@@ -149,41 +181,18 @@ export async function drawBondsRepresentation(
   );
 
   const sceneIndex = host.app.world.sceneIndex;
-  const representation = host.app.styleManager.getRepresentation();
-  const hiddenHydrogens = representation.hideCarbonHydrogens
-    ? carbonBoundHydrogens(atomsBlock, bondsBlock)
-    : new Set<number>();
-  const bondStyle = host.app.styleManager.getBondStyle(1);
-  const bondColor = Color3.FromHexString(bondStyle.color).toLinearSpace();
-
-  // When atoms carry property / cluster color overrides, force split bond
-  // coloring and sample colors from the *frame* block — not a possibly-stale
-  // registered GPU buffer — so sticks stay in lockstep with atom recolor.
-  const hasAtomColorOverride =
-    atomsBlock.has(COLOR_OVERRIDE_R) &&
-    atomsBlock.has(COLOR_OVERRIDE_G) &&
-    atomsBlock.has(COLOR_OVERRIDE_B);
-  const atomColor = hasAtomColorOverride
-    ? buildAtomColorOnly(atomsBlock, host.app.styleManager)
-    : host.resolveAtomColorForBonds(atomsBlock);
-  const bondColorMode = hasAtomColorOverride
-    ? "split"
-    : host.app.styleManager.getBondColorMode();
-
-  const visible = options?.visible;
   const bondResult = buildBondBuffers(
     bondsBlock,
     atomsBlock,
-    atomColor,
+    host.resolveAtomColorForBonds(atomsBlock),
     host.bondMesh.uniqueId,
     {
-      radius: options?.radii ?? host.app.styleManager.getBondStyle(1).radius,
-      visible: visible ? (i: number) => visible[i] : undefined,
-      visibleBond: (_bondIndex, i, j) =>
-        !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
-      orderMode: representation.bondOrderMode,
-      colorMode: bondColorMode,
-      bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
+      ...bondBufferOptions(
+        host.app.styleManager,
+        atomsBlock,
+        bondsBlock,
+        options,
+      ),
       miDisplacements: host.computeBondMIDisplacements(
         frame,
         atomsBlock,

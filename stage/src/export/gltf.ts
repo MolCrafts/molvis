@@ -9,8 +9,10 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { buildAtomBuffers } from "../artist/atom_buffer";
+import { computeBondMIDisplacements } from "../artist";
+import { buildAtomBuffers, buildAtomColorOnly } from "../artist/atom_buffer";
 import { buildBondBuffers } from "../artist/bond_buffer";
+import { bondBufferOptions } from "../artist/representation_draw";
 import { StyleManager } from "../artist/style_manager";
 
 /**
@@ -47,7 +49,8 @@ const UP = Vector3.Up();
  * ({@link buildAtomBuffers} / {@link buildBondBuffers}) — the exported model is
  * the same ball-and-stick the engine draws, just as real triangle meshes
  * instead of GPU impostors. Atoms occlude the buried ends of bonds through
- * ordinary opaque depth; bond halves are split-coloured by their end atoms.
+ * ordinary opaque depth. Sticks follow the representation's visibility, order
+ * and colour mode, including both placements of a periodic crossing.
  *
  * Runs headless: it only needs a Babylon `Engine` (a `NullEngine` is fine) —
  * no canvas, WebGL, or render loop. The `@babylonjs/serializers` module is
@@ -91,10 +94,15 @@ export async function exportFrameToGLB(
     };
 
     // Atoms → spheres. instanceData = [x, y, z, radius]; instanceColor = linear RGBA.
-    const atomBuffers = buildAtomBuffers(atomsBlock, styleManager, 0).buffers;
+    const { buffers: atomBuffers, instanceMap } = buildAtomBuffers(
+      atomsBlock,
+      styleManager,
+      0,
+    );
     const atomData = atomBuffers.get("instanceData");
     const atomColor = atomBuffers.get("instanceColor");
-    if (!atomData || !atomColor) {
+    const atomStyle = atomBuffers.get("instanceStyle");
+    if (!atomData || !atomColor || !atomStyle) {
       throw new Error(
         "exportFrameToGLB: atom buffers missing expected columns",
       );
@@ -103,7 +111,7 @@ export async function exportFrameToGLB(
     for (let i = 0; i < atomCount; i++) {
       const o = i * 4;
       const radius = atomData[o + 3];
-      if (radius <= 0) continue;
+      if (radius <= 0 || atomStyle[o] < 0.5) continue;
       const sphere = MeshBuilder.CreateSphere(
         `atom${i}`,
         { diameter: radius * 2, segments: sphereSegments },
@@ -113,11 +121,24 @@ export async function exportFrameToGLB(
       addToGroup(sphere, atomColor[o], atomColor[o + 1], atomColor[o + 2]);
     }
 
-    // Bonds → two split-coloured half cylinders per (sub-)bond instance.
+    // Bonds → two half cylinders per visible stick and periodic image.
     const bondsBlock = frame.has("bonds") ? frame.get("bonds") : undefined;
-    if (bondsBlock && bondsBlock.nRows > 0) {
-      const bond = buildBondBuffers(bondsBlock, atomsBlock, atomColor, 0, {
-        radius: styleManager.getBondStyle(1).radius,
+    if (
+      styleManager.getRepresentation().showBonds &&
+      bondsBlock &&
+      bondsBlock.nRows > 0
+    ) {
+      // Bond endpoints index frame rows, even when atom slots were compacted.
+      const colors = instanceMap
+        ? buildAtomColorOnly(atomsBlock, styleManager)
+        : atomColor;
+      const bond = buildBondBuffers(bondsBlock, atomsBlock, colors, 0, {
+        ...bondBufferOptions(styleManager, atomsBlock, bondsBlock),
+        miDisplacements: computeBondMIDisplacements(
+          frame,
+          atomsBlock,
+          bondsBlock,
+        ),
       });
       if (bond) {
         const d0 = bond.buffers.get("instanceData0");
@@ -128,7 +149,8 @@ export async function exportFrameToGLB(
           for (let k = 0; k < bond.instanceCount; k++) {
             const o = k * 4;
             const radius = d0[o + 3];
-            if (radius <= 0) continue;
+            // Skip the spare periodic slot and match the shader's alpha discard.
+            if (radius <= 0 || d1[o + 3] <= 0 || c0[o + 3] < 0.01) continue;
             const center = new Vector3(d0[o], d0[o + 1], d0[o + 2]);
             const half = new Vector3(d1[o], d1[o + 1], d1[o + 2]).scale(
               d1[o + 3] * 0.5,
@@ -199,7 +221,13 @@ function addCylinder(
   );
   cyl.position = from.add(to).scale(0.5);
   const q = new Quaternion();
-  Quaternion.FromUnitVectorsToRef(UP, axis.scale(1 / height), q);
+  // Babylon's default epsilon snaps nearly downward sticks to exactly -Y.
+  Quaternion.FromUnitVectorsToRef(
+    UP,
+    axis.scale(1 / height),
+    q,
+    Number.EPSILON,
+  );
   cyl.rotationQuaternion = q;
   register(cyl);
 }

@@ -16,6 +16,21 @@ A screenshot changes when you orbit. An XYZ export does not. Hiding atoms with a
 pipeline modifier can affect both because those atoms are no longer in the
 rendered/output working frame.
 
+## Export a 3D model
+
+In TypeScript, import `exportFrameToGLB` from
+`@molcrafts/molvis-stage/export-gltf`. Call
+`await exportFrameToGLB(frame, engine, { styleManager: app.styleManager })`
+to get a binary glTF model with the current radii, visibility, colours and
+single or multiple bond strokes. Bonds use the theme colour or take each
+half's colour from its endpoint. Per-atom colour overrides take precedence.
+
+Periodic bonds use the minimum image unless the bond specifies a lattice
+image. A crossing bond appears at both ends, each joined to the corresponding
+image across the boundary. Atom positions stay as given in the frame. The
+model contains spheres and cylinders and omits screen labels and lighting
+effects.
+
 ## A reproducible export checklist
 
 Before exporting, record or verify:

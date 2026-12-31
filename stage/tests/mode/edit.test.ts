@@ -47,6 +47,7 @@ rstest.mock("../../src/mode/base", () => {
       }
       async _on_pointer_move() {}
       async pickHit() {
+        if (this.app.hit instanceof Error) throw this.app.hit;
         return this.app.hit;
       }
       projectPointerOnScreenPlane() {
@@ -93,7 +94,7 @@ class EditFixture {
     atomId1?: number;
     atomId2?: number;
   }> = [];
-  hit: SceneHit | null = null;
+  hit: SceneHit | Error | null = null;
   projected = new Vector3(1.5, 0, 0);
   detached = 0;
   attached = 0;
@@ -348,6 +349,37 @@ describe("EditMode pointer gestures", () => {
     await fixture.mode._on_pointer_up(fixture.pointer(104, 100));
     expect(fixture.commands).toHaveLength(0);
     expect(fixture.attached).toBe(1);
+  });
+
+  it("ends the drag even if the release pick fails", async () => {
+    const fixture = new EditFixture();
+    fixture.hit = fixture.atom(8);
+    await fixture.mode._on_pointer_down(fixture.pointer(100, 100));
+    fixture.hit = fixture.atom(9);
+    await fixture.mode._on_pointer_move(fixture.pointer(160, 120));
+    const failure = new Error("Pick readback failed");
+    fixture.hit = failure;
+    // BaseMode reports rejected pointer handlers. Cleanup must still run.
+    await fixture.mode
+      ._on_pointer_up(fixture.pointer(160, 120))
+      .catch((error: unknown) => {
+        expect(error).toBe(failure);
+      });
+    const attached = fixture.attached;
+    fixture.hit = null;
+    fixture.previews.length = 0;
+    await fixture.mode._on_pointer_move(fixture.pointer(200, 100));
+    expect({ attached, previews: fixture.previews }).toEqual({
+      attached: 1,
+      previews: [],
+    });
+
+    const beforeClick = fixture.commands.length;
+    await fixture.mode._on_pointer_down(fixture.pointer(200, 100));
+    await fixture.mode._on_pointer_up(fixture.pointer(200, 100));
+    expect(fixture.commands).toHaveLength(beforeClick + 1);
+    await fixture.commands[beforeClick].do();
+    expect(fixture.changes).toEqual([{ kind: "atom", atomId: 42 }]);
   });
 
   it("allows orbiting with a molecule stamp armed without placing a copy", async () => {

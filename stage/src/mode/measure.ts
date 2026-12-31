@@ -8,6 +8,7 @@ import {
 } from "@babylonjs/core";
 import { type Box, NDArray } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp as Molvis } from "../app";
+import { hasPendingSceneBox } from "../commands/scene_box";
 import { TextLabelOverlay } from "../overlays/text_label";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
@@ -151,15 +152,17 @@ class MeasureMode extends BaseMode {
 
   public override start(): void {
     super.start();
-    // A manual cell can belong only to the frame drawn by the pipeline.
-    this.box =
-      this.world.sceneIndex.metaRegistry.atoms.frame?.box ??
-      this.app.system.frame.box;
+    // Manual cells live on the drawn frame. A later scene edit updates HEAD
+    // without rebuilding that frame, and an absent box then means removal.
+    this.box = hasPendingSceneBox(this.app)
+      ? this.app.system.frame.box
+      : (this.world.sceneIndex.metaRegistry.atoms.frame?.box ??
+        this.app.system.frame.box);
     this.unsubscribe.push(
       // A seek changes HEAD before Draw has updated the impostors. Wait for
       // the completed pass to read coordinates and its (possibly derived) cell.
       this.app.events.on("frame-change", () => {
-        this.box = this.app.system.frame.box;
+        if (hasPendingSceneBox(this.app)) this.box = this.app.system.frame.box;
       }),
       this.app.events.on("frame-rendered", ({ frame, box, changeKind }) => {
         this.box = box ?? frame.box;

@@ -64,12 +64,28 @@ HTML applications can declare the component themselves:
 
 ```html
 <molvis-viewer
-  src="/structures/aspirin.sdf"
+  src="/structures/caffeine.sdf"
+  label="Caffeine"
   format="sdf"
   representation="spacefill"
   controls="view trajectory"
 ></molvis-viewer>
+
+<molvis-style-gallery
+  src="/structures/caffeine.sdf"
+  label="Caffeine"
+  representations="graph ball-and-stick"
+></molvis-style-gallery>
 ```
+
+Use `label` to name the structure for screen readers. In this example, the viewer
+canvas is named “Caffeine” and the gallery canvases are named “Caffeine rendered
+as Graph” and “Caffeine rendered as Ball and Stick”. Changing `label` updates the
+names as plain text without reloading the structure.
+
+If `label` is missing or blank, both elements use the decoded filename without
+its final extension. For example, `src="run%201.v2.xyz?frame=3"` gives “run 1.v2”.
+Inline sources default to “Molecular structure”.
 
 Listen for `molvis:ready` before reading `element.app`; listen for
 `molvis:error` to surface fetch, format, or configuration failures. Removing the

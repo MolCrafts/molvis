@@ -1,9 +1,20 @@
 import type { MolvisConfig } from "@molcrafts/molvis-stage";
-import { expect, it, rstest } from "@rstest/core";
+import { loadFileContent } from "@molcrafts/molvis-stage/io";
+import { afterEach, expect, it, rstest } from "@rstest/core";
 import type { MolvisViewerOptions } from "../src/element";
-import { mountMolvisViewer } from "../src/web_component_runtime";
+import {
+  canvasLabel,
+  mountMolvisStyleGallery,
+  mountMolvisViewer,
+} from "../src/web_component_runtime";
 
-rstest.mock("@babylonjs/core", () => ({ Engine: class {} }));
+rstest.mock("@babylonjs/core", () => ({
+  Engine: class {
+    registerView = rstest.fn();
+    unRegisterView = rstest.fn();
+    dispose = rstest.fn();
+  },
+}));
 rstest.mock("@molcrafts/molvis-stage/io", () => ({
   FILE_FORMAT_REGISTRY: [{ format: "xyz" }],
   describeFormat: () => ({ extensions: ["xyz"] }),
@@ -21,16 +32,23 @@ rstest.mock("../src/shared_engine", () => ({
 }));
 rstest.mock("@molcrafts/molvis-stage", () => ({
   ModeType: { View: "view" },
+  findVisualPreset: (id: string) => ({
+    id,
+    name: id === "graph" ? "Graph" : "Ball and Stick",
+  }),
   Molvis: class {
-    world = { fit: rstest.fn() };
+    canvas: unknown;
+    world = { fit: rstest.fn(), camera: { beta: 1 } };
     modeManager = { currentModeName: "view" };
     applyVisualPreset = rstest.fn();
     start = rstest.fn();
     destroy = rstest.fn();
     constructor(
-      _root: unknown,
+      root: HTMLElement,
       readonly config: MolvisConfig,
-    ) {}
+    ) {
+      this.canvas = config.gui === false ? root : { setAttribute: rstest.fn() };
+    }
     setMode(mode: string) {
       if (
         !this.config.enabledModes ||
@@ -44,8 +62,20 @@ rstest.mock("@molcrafts/molvis-stage", () => ({
 
 const root = {
   ownerDocument: {
-    createElement: () => ({ style: {} }),
+    baseURI: "file:///structures/",
+    createElement: () => ({
+      style: {},
+      dataset: {},
+      setAttribute: rstest.fn(),
+      append: rstest.fn(),
+      appendChild: rstest.fn(),
+      addEventListener: rstest.fn(),
+    }),
     defaultView: {
+      IntersectionObserver: class {
+        observe() {}
+        disconnect() {}
+      },
       ResizeObserver: class {
         observe() {}
         disconnect() {}
@@ -53,7 +83,13 @@ const root = {
     },
   },
   appendChild: rstest.fn(),
+  querySelectorAll: () => [],
 } as unknown as HTMLElement;
+
+afterEach(() => {
+  rstest.unstubAllGlobals();
+  rstest.clearAllMocks();
+});
 
 const options: MolvisViewerOptions = {
   engine: "shared",
@@ -97,5 +133,77 @@ it("starts an own-engine app in its requested mode and honors its mode list", as
   expect(app.modeManager?.currentModeName).toBe("select");
   app.setMode("view");
   expect(app.modeManager?.currentModeName).toBe("view");
+  mounted.dispose();
+});
+
+it("uses a neutral inline name and preserves extensionless filenames", () => {
+  expect(canvasLabel(undefined)).toBe("Molecular structure");
+  expect(canvasLabel("  ", "POSCAR", "Graph")).toBe("POSCAR rendered as Graph");
+});
+
+it.each([
+  "own",
+  "shared",
+] as const)("names the %s viewer and restores the decoded filename without reloading", async (engine) => {
+  const fetchSource = rstest.fn(async () => new Response(options.content));
+  rstest.stubGlobal("fetch", fetchSource);
+  const mounted = await mountMolvisViewer(
+    root,
+    {
+      ...options,
+      engine,
+      content: undefined,
+      src: "run%201.v2.xyz?token=x#frame",
+      label: " Caffeine ",
+    },
+    new AbortController().signal,
+  );
+  const { canvas } = mounted.app;
+  expect(canvas.setAttribute).toHaveBeenCalledWith("aria-label", "Caffeine");
+  mounted.setLabel("   ");
+  expect(canvas.setAttribute).toHaveBeenLastCalledWith(
+    "aria-label",
+    "run 1.v2",
+  );
+  expect(fetchSource).toHaveBeenCalledTimes(1);
+  expect(loadFileContent).toHaveBeenCalledTimes(1);
+  mounted.dispose();
+});
+
+it("names only the requested gallery views in order and renames them as text", async () => {
+  const mounted = await mountMolvisStyleGallery(
+    root,
+    {
+      format: "xyz",
+      content: options.content,
+      label: "Caffeine",
+      representations: ["graph", "ball-and-stick"],
+      rotationSpeed: 0,
+    },
+    new AbortController().signal,
+  );
+  expect(mounted.apps).toHaveLength(2);
+  for (const app of mounted.apps)
+    expect(app.config.engine).toBe(mounted.engine);
+  const [first, second] = mounted.apps;
+  expect(first.canvas.setAttribute).toHaveBeenCalledWith(
+    "aria-label",
+    "Caffeine rendered as Graph",
+  );
+  expect(second.canvas.setAttribute).toHaveBeenCalledWith(
+    "aria-label",
+    "Caffeine rendered as Ball and Stick",
+  );
+  mounted.setLabel("<b>Hydrogen</b>");
+  expect(first.canvas.setAttribute).toHaveBeenLastCalledWith(
+    "aria-label",
+    "<b>Hydrogen</b> rendered as Graph",
+  );
+  mounted.setLabel(null);
+  expect(second.canvas.setAttribute).toHaveBeenLastCalledWith(
+    "aria-label",
+    "Molecular structure rendered as Ball and Stick",
+  );
+  expect(loadFileContent).toHaveBeenCalledTimes(2);
   mounted.dispose();
 });

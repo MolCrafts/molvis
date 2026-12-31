@@ -1,6 +1,6 @@
 import { Mesh, NullEngine, type PointerInfo, Scene } from "@babylonjs/core";
 import type { TextBlock } from "@babylonjs/gui";
-import { Box, Cell } from "@molcrafts/molvis-core/molrs";
+import { Box, Cell, type Frame } from "@molcrafts/molvis-core/molrs";
 import { afterEach, describe, expect, it, rstest } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
@@ -10,12 +10,14 @@ import {
 } from "../../src/artist/atom_buffer";
 import { StyleManager } from "../../src/artist/style_manager";
 import { CommandManager } from "../../src/commands/manager";
+import { EditPoolPositions } from "../../src/edit_pool_positions";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
 import { viewAtomCoords } from "../../src/io/atom_coords";
 import { loadTextTrajectory } from "../../src/io/reader";
 import { MeasureMode } from "../../src/mode/measure";
 import type { SceneHit } from "../../src/mode/types";
 import { TextLabelOverlay } from "../../src/overlays/text_label";
+import { frameWithBox } from "../../src/pipeline/draw_box";
 import { SceneIndex } from "../../src/scene_index";
 import { System } from "../../src/system";
 
@@ -90,7 +92,11 @@ class MeasureFixture {
 
   constructor() {
     this.system.trajectory = this.source.trajectory;
-    const frame = this.system.frame;
+    this.registerFrame(this.system.frame);
+    this.mode.start();
+  }
+
+  registerFrame(frame: Frame) {
     const block = frame.get("atoms");
     this.index.registerAtomFrame({
       mesh: this.mesh,
@@ -102,7 +108,6 @@ class MeasureFixture {
         this.mesh.uniqueId,
       ),
     });
-    this.mode.start();
   }
 
   async click(...ids: number[]) {
@@ -146,6 +151,102 @@ afterEach(() => {
 });
 
 describe("live measurements", () => {
+  it.each([
+    false,
+    true,
+  ])("follows live position writes with edit pool promotion = %s", async (promote) => {
+    fixture = new MeasureFixture();
+    const { index, scene, mode, events, labels } = fixture;
+    if (promote) index.promoteFrameToEditPool();
+    await fixture.click(0, 1);
+    const changes = rstest.fn();
+    events.on("measurements-change", changes);
+
+    // The optimizer writes directly into both kinds of render slots.
+    const positions = new EditPoolPositions(index, new StyleManager(scene));
+    positions.writeAtom(0, 3, 1, 1);
+    positions.writeAtom(1, 6, 1, 1);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+
+    expect(mode.readings[0].value).toBe("3.00 Å");
+    expect(Array.from(labels, (label) => label.text)).toEqual(["3.00 Å"]);
+    const line = scene.getMeshByName("measurement_line")!;
+    const bounds = line.getHierarchyBoundingVectors();
+    expect(bounds.min.x).toBeCloseTo(3);
+    expect(bounds.max.x).toBeCloseTo(6);
+    expect(changes).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    true,
+    false,
+  ])("uses the cell rendered before mode entry during moves and undo (periodic x = %s)", async (periodic) => {
+    fixture = new MeasureFixture();
+    const { index, scene, mode, events, system, labels } = fixture;
+    mode.finish();
+    const box = new Box(
+      Cell.lengths(new Float64Array([10, 10, 10])),
+      new Float64Array(3),
+      [periodic, true, false],
+    );
+    // A manual simulation cell belongs to the drawn frame only.
+    const frame = frameWithBox(system.frame, box);
+    fixture.registerFrame(frame);
+    events.emit("frame-rendered", {
+      frame,
+      box: frame.box,
+      changeKind: "full",
+    });
+    mode.start();
+    await fixture.click(0, 1);
+    const history = new CommandManager(fixture as unknown as MolvisApp);
+    const positions = new EditPoolPositions(index, new StyleManager(scene));
+    const updates: string[] = [];
+    events.on("measurements-change", () =>
+      updates.push(mode.readings[0].value),
+    );
+    await history.execute({
+      do: () => positions.writeAtom(0, 9, 1, 1),
+      undo: () => positions.writeAtom(0, 1, 1, 1),
+    });
+    const text = Array.from(labels, (label) => label.text);
+    const line = scene.getMeshByName("measurement_line")!;
+    const bounds = line.getHierarchyBoundingVectors();
+    await history.undo();
+    const moved = periodic ? "3.00 Å" : "7.00 Å";
+    expect(updates).toEqual([moved, "1.00 Å"]);
+    expect(text).toEqual([moved]);
+    expect(bounds.min.x).toBeCloseTo(periodic ? 9 : 2);
+    expect(bounds.max.x).toBeCloseTo(periodic ? 12 : 9);
+  });
+
+  it("drops replaced atoms and follows surviving IDs across a full rebuild", async () => {
+    fixture = new MeasureFixture();
+    const { mode, events, system, scene, labels } = fixture;
+    system.frame.get("atoms").set("id", BigUint64Array.of(10n, 20n, 30n, 40n));
+    fixture.registerFrame(system.frame);
+    await fixture.click(0, 1, 2, 3);
+    const survivor = mode.readings[2].id; // 30–40
+    const changes = rstest.fn();
+    events.on("measurements-change", changes);
+
+    await system.seekFrame(1);
+    const frame = system.frame;
+    // 20 is gone, even though all four original row numbers still exist.
+    frame.get("atoms").set("id", BigUint64Array.of(50n, 30n, 10n, 40n));
+    fixture.registerFrame(frame);
+    events.emit("frame-rendered", { frame, changeKind: "full" });
+    expect(mode.readings.map(({ id, value }) => [id, value])).toEqual([
+      [survivor, "1.73 Å"],
+    ]);
+    expect(Array.from(labels, (label) => label.text)).toEqual(["1.73 Å"]);
+    expect(
+      scene.meshes.filter((m) => m.name === "measurement_line"),
+    ).toHaveLength(1);
+    expect(changes).toHaveBeenCalledTimes(1);
+  });
+
   it("updates readings, dashed endpoints and canvas labels once after seeking an XYZ trajectory", async () => {
     fixture = new MeasureFixture();
     const { mode, scene, events, labels } = fixture;

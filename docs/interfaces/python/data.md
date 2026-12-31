@@ -73,6 +73,20 @@ scene.set_element_colors({"Zr": "#3d97bd", "La": "#e6b85c"})  # None removes one
 scene.camera.set_projection("orthographic")
 ```
 
+### Reload the Stage page
+
+When the page reconnects to the same Python session, Stage sends the last
+confirmed trajectory and pipeline, then restores the script's style,
+representation, atom and bond materials, theme, element palette and overrides,
+background, atom colours, frame labels and modifier parameters. A rejected
+change leaves the previous value in place. If a restore command fails, Python
+logs the failure and continues with the remaining settings.
+
+`scene.clear_pipeline()` keeps the trajectory and its frame labels for reload.
+`scene.clear()` and a replacement trajectory discard the old atom colours and
+labels while keeping global appearance settings. Frames added by
+[`append_frame`](streaming.md) stay outside the reconnect snapshot.
+
 ### An ionic crystal as VESTA draws it
 
 Bonds searched per element pair (VESTA's "Search A2 bonded to A1"), with the

@@ -8,6 +8,8 @@ import type { SceneIndex } from "../scene_index";
  */
 type ExpressionEvaluator = (...args: unknown[]) => boolean;
 
+export class SelectionExpressionError extends Error {}
+
 /** Single-entry cache for compiled expression evaluators. */
 let _cachedExpression: string | null = null;
 let _cachedEvaluator: ExpressionEvaluator | null = null;
@@ -16,13 +18,20 @@ let _cachedEvaluator: ExpressionEvaluator | null = null;
 export class ExpressionSelector {
   /**
    * Select atoms based on a boolean expression from SceneIndex.
-   * returns logical atom ids.
+   * Return logical atom ids. A single successful evaluation, even false,
+   * means the expression was usable on this scene.
    */
-  static select(sceneIndex: SceneIndex, expression: string): number[] {
+  static select(
+    sceneIndex: SceneIndex,
+    expression: string,
+    onAllErrors: "ignore" | "throw" = "ignore",
+  ): number[] {
     const matchingAtomIds: number[] = [];
     const evaluator = ExpressionSelector.createEvaluator(expression);
 
     const atomSource = sceneIndex.metaRegistry.atoms;
+    let evaluated = false;
+    let firstFailure: { error: unknown } | undefined;
 
     for (const atomId of atomSource.getAllIds()) {
       const meta = atomSource.getMeta(atomId);
@@ -37,9 +46,16 @@ export class ExpressionSelector {
         if (evaluator(atomProxy, x, y, z, element, atomId, index)) {
           matchingAtomIds.push(atomId);
         }
-      } catch (_e) {
-        // Ignore errors
+        evaluated = true;
+      } catch (error) {
+        firstFailure ??= { error };
       }
+    }
+    if (onAllErrors === "throw" && !evaluated && firstFailure) {
+      const { error } = firstFailure;
+      throw new SelectionExpressionError(
+        error instanceof Error ? error.message : String(error),
+      );
     }
     return matchingAtomIds;
   }
@@ -116,7 +132,7 @@ export class ExpressionSelector {
       _cachedEvaluator = evaluator as ExpressionEvaluator;
       return evaluator as ExpressionEvaluator;
     } catch (_e) {
-      throw new Error(`Invalid expression: ${expression}`);
+      throw new SelectionExpressionError(`Invalid expression: ${expression}`);
     }
   }
 }

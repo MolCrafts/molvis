@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import mmap
 import sys
 import webbrowser
 from collections.abc import Callable, Sequence
@@ -181,6 +182,33 @@ def _load_single_frame(path: Path, atom_style: str) -> Frame:
     return reader(path)
 
 
+def _check_trr_tail(path: Path) -> None:
+    """Reject a partial next header that TrrReader treats as clean EOF."""
+    with (
+        path.open("rb") as source,
+        mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data,
+    ):
+        if len(data) % 4:
+            raise ValueError("truncated TRR: incomplete XDR word")
+        # Every TRR header starts with the same 24-byte magic/version field,
+        # then 13 XDR integers and two reals (up to 8 bytes each).
+        prefix = data[:24]
+        max_header_size = len(prefix) + 13 * 4 + 2 * 8
+        for length in range(4, max_header_size, 4):
+            if not data[-length:].startswith(prefix[:length]):
+                continue
+            # A coordinate can end in the magic word too. Only reject if
+            # molpy can still decode the preceding frame without this suffix.
+            start = data.rfind(prefix, 0, -length)
+            if start < 0:
+                continue
+            try:
+                mp.io.read_trr(data[start:-length])
+            except (OSError, ValueError):
+                continue
+            raise ValueError("truncated TRR: incomplete frame header")
+
+
 @_file_errors
 def _load_trajectory(path: Path) -> list[Frame]:
     """Read ``path`` as a multi-frame trajectory."""
@@ -208,9 +236,8 @@ def _load_trajectory(path: Path) -> list[Frame]:
             raise ValueError(
                 f"truncated DCD: expected {declared} frames, found {count}"
             )
-    if ext == ".trr" and path.stat().st_size % 4:
-        # A partial next header can otherwise look like EOF to the reader.
-        raise ValueError("truncated TRR: incomplete XDR word")
+    if ext == ".trr":
+        _check_trr_tail(path)
     return list(reader)
 
 

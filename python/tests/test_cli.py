@@ -169,6 +169,23 @@ def test_truncated_trr_header(stage, tmp_path, capsys):
     stage.set_trajectory.assert_not_called()
 
 
+@pytest.mark.parametrize("extra", range(0, 84, 4))
+def test_trr_magic_in_last_coordinate_and_partial_header(stage, tmp_path, extra):
+    path = tmp_path / "tail.trr"
+    data = bytearray()
+    mp.io.write_trr(data, mp.Frame({"atoms": {"x": [1.0], "y": [2.0], "z": [0.0]}}))
+    # The magic word is also a valid (subnormal) float in the final z field.
+    data[-4:] = data[:4]
+    path.write_bytes(data + data[:extra])
+    status = cli.main(["stage", str(path), "--no-browser"])
+    if extra:
+        assert status == 1
+        stage.set_trajectory.assert_not_called()
+    else:
+        assert status == 0
+        stage.set_trajectory.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ("suffix", "writer"),
     [

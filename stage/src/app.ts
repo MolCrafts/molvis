@@ -573,7 +573,7 @@ export class MolvisApp implements App {
    * so hover / pick keep resolving atom info, auto-attaches Draw modifiers
    * when structure appears for the first time, and rebuilds the GPU scene.
    */
-  public async commitScene(): Promise<void> {
+  public async commitScene(pendingPick = false): Promise<void> {
     // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
     // frame's box); the committed frame inherits it from `sourceFrame`.
     const sourceFrame = this._system.frame;
@@ -588,7 +588,10 @@ export class MolvisApp implements App {
     const sm = this._world.selectionManager;
     const prevAtoms = [...sm.getSelectedAtomIds()];
     const prevBonds = [...sm.getSelectedBondIds()];
-    if (prevAtoms.length > 0 || prevBonds.length > 0) {
+    if (
+      prevAtoms.some((id) => built.atomIdToFrameIndex.get(id) !== id) ||
+      prevBonds.some((id) => built.bondIdToFrameIndex.get(id) !== id)
+    ) {
       const nextAtoms = prevAtoms
         .map((id) => built.atomIdToFrameIndex.get(id))
         .filter((row): row is number => row !== undefined);
@@ -599,17 +602,22 @@ export class MolvisApp implements App {
     }
 
     commitSceneBox(this);
-    await this.installSceneFrame(saved);
+    await this.installSceneFrame(saved, pendingPick);
   }
 
   /** Install a scene commit or the frame retained by its undo history. */
-  private async installSceneFrame(saved: Frame): Promise<void> {
-    // The previous mask uses a different row space. Publish even an empty
-    // pick before the pipeline evaluates the manual region and its consumers.
+  private async installSceneFrame(
+    saved: Frame,
+    pendingPick = false,
+    restoreEdits?: () => void,
+  ): Promise<void> {
     const active = this._modifierPipeline
       .modifiers()
       .find((m) => m.id === this._activeSelectionId);
-    if (active instanceof SelectModifier && active.isManual) {
+    // A canvas write replaces a manual region. Ordinary saves must retain
+    // its operation and explicit bonds, even when more bonds are highlighted.
+    const manual = active instanceof SelectModifier && active.isManual;
+    if (pendingPick && manual) {
       const sm = this._world.selectionManager;
       active.setManualSelection(
         [...sm.getSelectedAtomIds()],
@@ -668,8 +676,13 @@ export class MolvisApp implements App {
       // committed frame.
       await this.applyPipeline({
         changeKind: "full",
-        preserveLiveSelection: true,
+        preserveLiveSelection: pendingPick || manual,
+        restoreEdits,
       });
+    } else if (restoreEdits) {
+      this._world.sceneIndex.topology.clear();
+      restoreEdits();
+      this.artist.applySceneIndexToMeshes();
     }
   }
 
@@ -1126,7 +1139,7 @@ export class MolvisApp implements App {
 
   private async writeLiveSelectionToActiveBody(): Promise<void> {
     if (this._world.sceneIndex.hasUnsavedChanges) {
-      await this.commitScene();
+      await this.commitScene(true);
     }
     const id = this.ensureEditableActiveSelection();
     const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
@@ -1172,8 +1185,11 @@ export class MolvisApp implements App {
     const { selectionManager } = this._world;
     const selection = selectionManager.getState();
     if (!selection.atoms.size && !selection.bonds.size) return;
-    const command = deleteSelectedCommand(this, selection, (frame) =>
-      this.installSceneFrame(frame),
+    const command = deleteSelectedCommand(
+      this,
+      selection,
+      (frame, restoreEdits) =>
+        this.installSceneFrame(frame, true, restoreEdits),
     );
 
     // Restore untinted buffers before the delete commands snapshot them.
@@ -1669,6 +1685,7 @@ export class MolvisApp implements App {
     changeKind?: FrameChangeKind;
     composed?: Frame;
     preserveLiveSelection?: boolean;
+    restoreEdits?: () => void;
   }): Promise<Frame | null> {
     const changeKind: FrameChangeKind =
       MolvisApp.resolvePipelineChangeKind(options);
@@ -1721,6 +1738,7 @@ export class MolvisApp implements App {
       if (layer && !layer.enabled && layer.matches(computed)) {
         await this.artist.drawBonds(computed, { radii: layer.radius });
       }
+      options?.restoreEdits?.();
     }
     this.artist.applySceneIndexToMeshes();
 
@@ -1736,7 +1754,12 @@ export class MolvisApp implements App {
     // there is no edit overlay — otherwise hasUnsavedChanges would lie and
     // get_selected / confirm would treat canvas as clean HEAD.
     const meta = this._world.sceneIndex.metaRegistry;
-    if (meta.atoms.edits.size === 0 && meta.bonds.edits.size === 0) {
+    if (
+      meta.atoms.edits.size === 0 &&
+      meta.bonds.edits.size === 0 &&
+      meta.atoms.deleted.size === 0 &&
+      meta.bonds.deleted.size === 0
+    ) {
       this._world.sceneIndex.markAllSaved();
     }
     this.events.emit("frame-rendered", {

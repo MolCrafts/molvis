@@ -269,6 +269,49 @@ describe("Select mode Delete / Backspace", () => {
     });
   }
 
+  it("restores sparse bonds, their render slots and prior deletions across a pick", async () => {
+    kit = fixture([0], []);
+    enableRebuilds(kit);
+    const { app, press, history, sceneIndex } = kit;
+    sceneIndex.promoteFrameToEditPool();
+    sceneIndex.unregisterEditBond(2, 5);
+    const matrix = Float32Array.from({ length: 32 }, (_, i) => i + 1);
+    sceneIndex.createBond(
+      {
+        bondId: 47,
+        atomId1: 3,
+        atomId2: 11,
+        bondType: 2,
+        bondNumber: 2,
+        start: sceneIndex.metaRegistry.atoms.getMeta(3)!.position,
+        end: sceneIndex.metaRegistry.atoms.getMeta(11)!.position,
+      },
+      new Map([["matrix", matrix]]),
+      2,
+    );
+    const before = snapshot(sceneIndex);
+    await press("Delete");
+    app.world.selectionManager.apply({ type: "replace", bonds: [47] });
+    await app.writeLiveSelectionToActive();
+    const committed = snapshot(sceneIndex);
+    for (let cycle = 0; cycle < 2; cycle++) {
+      expect(await history.undo()).toBe(true);
+      expect(snapshot(sceneIndex)).toEqual(before);
+      expect(sceneIndex.hasUnsavedChanges).toBe(true);
+      expect(sceneIndex.getSelectionKeysForBond(5)).toEqual([]);
+      expect(sceneIndex.getSelectionKeysForBond(47)).toHaveLength(2);
+      expect(
+        sceneIndex.meshRegistry.getBondState()?.readAll(47, "matrix"),
+      ).toEqual(matrix);
+      expect(app.world.selectionManager.getSelectedBondIds()).toEqual(
+        new Set([47]),
+      );
+      expect(kit.active.selectedBondIds).toEqual([47]);
+      expect(await history.redo()).toBe(true);
+      expect(snapshot(sceneIndex)).toEqual(committed);
+    }
+  });
+
   it("ordinary save reprojects an active expression after element changes", async () => {
     kit = fixture([0, 1, 2, 3], [], "element == 'O'");
     enableRebuilds(kit);

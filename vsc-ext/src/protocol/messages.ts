@@ -42,6 +42,8 @@ export type FileFormat =
   | "gro"
   | "mol2"
   | "poscar"
+  | "prmtop"
+  | "inpcrd"
   | "trr"
   | "xtc";
 

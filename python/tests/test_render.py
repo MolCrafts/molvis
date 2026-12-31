@@ -177,6 +177,25 @@ class TestLoadSpec:
             load_spec(path)
         assert str(error.value).startswith(f"panels[1].{field}:")
 
+    def test_existing_outputs_must_be_distinct_files(self, tmp_path):
+        path = write_spec(
+            tmp_path,
+            panels=[
+                {"structure": "a.pdb", "output": "a.png"},
+                {"structure": "b.pdb", "output": "b.png"},
+            ],
+        )
+        first, second = tmp_path / "a.png", tmp_path / "b.png"
+        first.write_bytes(b"previous image")
+        second.write_bytes(first.read_bytes())
+        assert [p.output for p in load_spec(path).panels] == [first, second]
+
+        second.unlink()
+        second.hardlink_to(first)
+        with pytest.raises(RenderSpecError, match=r"^panels\[1\]\.output:"):
+            load_spec(path)
+        assert first.read_bytes() == b"previous image"
+
     def test_cli_rejects_invalid_spec_before_starting_transport(
         self, tmp_path, monkeypatch, capsys
     ):
@@ -189,6 +208,30 @@ class TestLoadSpec:
 
 
 class TestRender:
+    @pytest.mark.parametrize(
+        ("filename", "contents"),
+        [("empty.data", ""), ("broken.xsf", "bad file\n")],
+    )
+    def test_reader_without_an_atoms_block_names_the_panel(
+        self, tmp_path, filename, contents
+    ):
+        (tmp_path / "oxygen.xyz").write_text("1\noxygen\nO 0 0 0\n")
+        (tmp_path / filename).write_text(contents)
+        spec = load_spec(
+            write_spec(
+                tmp_path,
+                panels=[
+                    {"structure": "oxygen.xyz", "output": "a.png"},
+                    {"structure": filename, "output": "b.png"},
+                ],
+            )
+        )
+        scene = FakeScene({1: 1.0})
+        with pytest.raises(RenderSpecError, match=r"^panels\[1\]\.structure:"):
+            render(spec, scene, lambda path: cli._load_single_frame(path, "full"))
+        assert scene.calls == []
+        assert not list(tmp_path.glob("*.png"))
+
     @pytest.mark.parametrize(
         "failure", [OSError("access denied"), ValueError("bad PDB")]
     )

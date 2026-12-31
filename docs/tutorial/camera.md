@@ -42,6 +42,10 @@ Atom labels and text annotations disappear when their anchors move behind the
 camera or outside its near and far clipping planes. They reappear when you bring
 the anchors back into view in either perspective or orthographic projection.
 
+In orthographic projection, resizing the viewer keeps the same vertical
+span and camera target. Opening a sidebar shows less of the scene on either
+side while atoms keep their proportions.
+
 ## Checkpoint
 
 If an atom appears in a different screen position after orbiting, ask whether

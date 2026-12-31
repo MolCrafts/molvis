@@ -39,6 +39,7 @@ import {
   CycleBondOrderCommand,
   MoveSelectionCommand,
   PlaceRingCommand,
+  RingValenceError,
   SetAtomElementCommand,
   SetBondOrderCommand,
   SetBondStereoCommand,
@@ -884,19 +885,7 @@ export class SketchBoard {
    * Size is always derived from DEFAULT_BOND_LENGTH (RDKit-style), not a free radius.
    */
   placeRingAt(cx: number, cy: number): void {
-    this.executeCommand(
-      new PlaceRingCommand(
-        this.graph,
-        this.ringSize,
-        cx,
-        cy,
-        DEFAULT_BOND_LENGTH,
-        this.ringKind,
-        -Math.PI / 2,
-        false,
-        this.activeColor(),
-      ),
-    );
+    this.placeRing(cx, cy, DEFAULT_BOND_LENGTH, -Math.PI / 2, false);
   }
 
   /**
@@ -2319,6 +2308,33 @@ export class SketchBoard {
     this.placeFragmentAt(doc.x, doc.y);
   }
 
+  private placeRing(
+    cx: number,
+    cy: number,
+    length: number,
+    firstAngle: number,
+    clockwise: boolean,
+  ): void {
+    try {
+      this.executeCommand(
+        new PlaceRingCommand(
+          this.graph,
+          this.ringSize,
+          cx,
+          cy,
+          length,
+          this.ringKind,
+          firstAngle,
+          clockwise,
+          this.activeColor(),
+        ),
+      );
+    } catch (error) {
+      // A rejected click leaves both history stacks and the drawing intact.
+      if (!(error instanceof RingValenceError)) throw error;
+    }
+  }
+
   private placeRingForHit(hit: BoardHit, doc: Point): void {
     if (hit.kind === "atom") {
       const data = this.graph.getMoleculeData();
@@ -2329,19 +2345,7 @@ export class SketchBoard {
       const cx = anchor.x + away.x * radius;
       const cy = anchor.y + away.y * radius;
       const anchorAngle = Math.atan2(anchor.y - cy, anchor.x - cx);
-      this.executeCommand(
-        new PlaceRingCommand(
-          this.graph,
-          this.ringSize,
-          cx,
-          cy,
-          DEFAULT_BOND_LENGTH,
-          this.ringKind,
-          anchorAngle,
-          false,
-          this.activeColor(),
-        ),
-      );
+      this.placeRing(cx, cy, DEFAULT_BOND_LENGTH, anchorAngle, false);
       return;
     }
 
@@ -2401,18 +2405,12 @@ export class SketchBoard {
         candidates[1].clearance > candidates[0].clearance
           ? candidates[1]
           : candidates[0];
-      this.executeCommand(
-        new PlaceRingCommand(
-          this.graph,
-          this.ringSize,
-          placement.cx,
-          placement.cy,
-          length,
-          this.ringKind,
-          placement.firstAngle,
-          placement.clockwise,
-          this.activeColor(),
-        ),
+      this.placeRing(
+        placement.cx,
+        placement.cy,
+        length,
+        placement.firstAngle,
+        placement.clockwise,
       );
       return;
     }

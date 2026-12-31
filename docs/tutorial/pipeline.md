@@ -86,6 +86,11 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
+In **Color by property**, choose a numeric column and select a **Color map**.
+**Reverse color map** swaps the endpoint colors while keeping the range fixed.
+The legend follows both settings. String and categorical properties use the
+categorical theme instead.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.

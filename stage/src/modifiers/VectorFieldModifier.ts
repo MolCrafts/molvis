@@ -14,6 +14,8 @@
  */
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { MolvisApp } from "../app";
+import type { VectorFieldProps } from "../overlays/types";
 import { VectorFieldOverlay } from "../overlays/vector_field";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
@@ -49,6 +51,8 @@ export class VectorFieldModifier extends BaseModifier {
 
   private _cfg: Required<VectorFieldModifierConfig>;
   private _overlayId: string | null = null;
+  private _app: MolvisApp | null = null;
+  private _pending: VectorFieldProps | null = null;
 
   constructor(id?: string, config?: Partial<VectorFieldModifierConfig>) {
     super(
@@ -103,101 +107,90 @@ export class VectorFieldModifier extends BaseModifier {
   }
 
   getCacheKey(): string {
-    const c = this._cfg;
-    return `${super.getCacheKey()}:${c.vxCol}:${c.vyCol}:${c.vzCol}:${c.scale}:${c.colorMode}`;
+    return `${super.getCacheKey()}:${JSON.stringify([this.selectionScopeId, this._cfg])}`;
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
-    if (!this.enabled) return input;
-
-    if (!input.has("atoms")) return input;
-    const atoms = input.get("atoms");
-
-    const {
-      xCol,
-      yCol,
-      zCol,
-      vxCol,
-      vyCol,
-      vzCol,
-      scale,
-      colorMode,
-      color,
-      maxArrows,
-      shaftRadius,
-    } = this._cfg;
-
-    const x =
-      atoms.has(xCol) && atoms.dtype(xCol) === DType.Float
-        ? (atoms.view(xCol) as Float64Array)
-        : undefined;
-    const y =
-      atoms.has(yCol) && atoms.dtype(yCol) === DType.Float
-        ? (atoms.view(yCol) as Float64Array)
-        : undefined;
-    const z =
-      atoms.has(zCol) && atoms.dtype(zCol) === DType.Float
-        ? (atoms.view(zCol) as Float64Array)
-        : undefined;
-    const vx =
-      atoms.has(vxCol) && atoms.dtype(vxCol) === DType.Float
-        ? (atoms.view(vxCol) as Float64Array)
-        : undefined;
-    const vy =
-      atoms.has(vyCol) && atoms.dtype(vyCol) === DType.Float
-        ? (atoms.view(vyCol) as Float64Array)
-        : undefined;
-    const vz =
-      atoms.has(vzCol) && atoms.dtype(vzCol) === DType.Float
-        ? (atoms.view(vzCol) as Float64Array)
-        : undefined;
-
-    if (!x || !y || !z || !vx || !vy || !vz) return input;
-
-    const n = Math.min(x.length, vx.length);
-    const positions = new Float32Array(n * 3);
-    const vectors = new Float32Array(n * 3);
-
-    for (let i = 0; i < n; i++) {
-      positions[i * 3] = x[i];
-      positions[i * 3 + 1] = y[i];
-      positions[i * 3 + 2] = z[i];
-      vectors[i * 3] = vx[i];
-      vectors[i * 3 + 1] = vy[i];
-      vectors[i * 3 + 2] = vz[i];
+    const { app, currentSelection } = context;
+    if (!this.enabled) {
+      this.applyVisibility(app, false);
+      return input;
     }
 
-    const app = context.app;
-    const overlayId = this._overlayId;
+    const { xCol, yCol, zCol, vxCol, vyCol, vzCol, ...style } = this._cfg;
+    const columns = [xCol, yCol, zCol, vxCol, vyCol, vzCol];
+    const atoms = input.has("atoms") ? input.get("atoms") : undefined;
+    if (
+      !atoms ||
+      !columns.every(
+        (key) => atoms.has(key) && atoms.dtype(key) === DType.Float,
+      )
+    ) {
+      this.cleanup(app);
+      return input;
+    }
 
+    const [x, y, z, vx, vy, vz] = columns.map(
+      (key) => atoms.view(key) as Float64Array,
+    );
+    const n = atoms.nRows;
+    const limit = Math.min(n, Math.max(0, Math.floor(style.maxArrows ?? n)));
+    const positions = new Float32Array(limit * 3);
+    const vectors = new Float32Array(limit * 3);
+
+    // A transform such as Replicate can grow the frame after the pipeline
+    // created its unscoped all-atoms mask.
+    const expanded =
+      this.selectionScopeId === null &&
+      currentSelection.size > 0 &&
+      currentSelection.size < n &&
+      currentSelection.isAll();
+    let used = 0;
+    for (let i = 0; i < n && used < positions.length; i++) {
+      if (!expanded && !currentSelection.isSelected(i)) continue;
+      positions[used] = x[i];
+      positions[used + 1] = y[i];
+      positions[used + 2] = z[i];
+      vectors[used] = vx[i];
+      vectors[used + 1] = vy[i];
+      vectors[used + 2] = vz[i];
+      // Check the actual Float32 values, including overflow on conversion.
+      if (
+        Number.isFinite(positions[used]) &&
+        Number.isFinite(positions[used + 1]) &&
+        Number.isFinite(positions[used + 2]) &&
+        Number.isFinite(vectors[used]) &&
+        Number.isFinite(vectors[used + 1]) &&
+        Number.isFinite(vectors[used + 2])
+      ) {
+        used += 3;
+      }
+    }
+
+    if (!used) {
+      this.cleanup(app);
+      return input;
+    }
+
+    const props = {
+      ...style,
+      positions: positions.subarray(0, used),
+      vectors: vectors.subarray(0, used),
+      name: `VectorField[${vxCol}]`,
+    };
+    this._app = app;
+    this._pending = props;
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
-        // Update existing overlay in-place
-        const existing = app.overlayManager.get(
-          overlayId,
-        ) as VectorFieldOverlay;
-        existing.update({
-          positions,
-          vectors,
-          scale,
-          colorMode,
-          color,
-          maxArrows,
-          shaftRadius,
-        });
+      // Removal or a newer frame can supersede this draw before it runs.
+      if (this._pending !== props || !this.enabled) return;
+      this._pending = null;
+      const existing =
+        this._overlayId && app.overlayManager.get(this._overlayId);
+      if (existing instanceof VectorFieldOverlay) {
+        existing.update(props);
         app.events.emit("overlay-changed", { overlay: existing });
       } else {
-        // Create new overlay
-        const overlay = VectorFieldOverlay.create(app.scene, {
-          positions,
-          vectors,
-          scale,
-          colorMode,
-          color,
-          maxArrows,
-          shaftRadius,
-          name: `VectorField[${this._cfg.vxCol}]`,
-        });
+        const overlay = VectorFieldOverlay.create(app.scene, props);
         this._overlayId = overlay.id;
         app.overlayManager.add(overlay);
         app.events.emit("overlay-added", { overlay });
@@ -207,14 +200,37 @@ export class VectorFieldModifier extends BaseModifier {
     return input;
   }
 
-  /**
-   * Clean up the overlay when the modifier is removed from the pipeline.
-   * Call this before removing the modifier.
-   */
+  applyVisibility(app: MolvisApp, visible: boolean): void {
+    if (!visible) this._pending = null;
+    if (!this._overlayId) return;
+    // A disabled or invalid selection producer skips apply altogether.
+    if (
+      visible &&
+      !this._pending &&
+      this.selectionScopeId !== null &&
+      app.selectionSet?.has(this.selectionScopeId) === false
+    ) {
+      this.cleanup(app);
+      return;
+    }
+    const overlay = app.overlayManager.get(this._overlayId);
+    if (overlay) overlay.visible = visible;
+  }
+
+  onRemoved(): void {
+    if (this._app) this.cleanup(this._app);
+  }
+
+  /** Discard both the current overlay and any queued replacement. */
   cleanup(app: { overlayManager: { remove(id: string): void } }): void {
-    if (this._overlayId) {
-      app.overlayManager.remove(this._overlayId);
-      this._overlayId = null;
+    const id = this._overlayId;
+    const owner = this._app;
+    this._pending = null;
+    this._overlayId = null;
+    this._app = null;
+    if (id) {
+      app.overlayManager.remove(id);
+      owner?.events.emit("overlay-removed", { id });
     }
   }
 }

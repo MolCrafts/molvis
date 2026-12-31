@@ -111,6 +111,12 @@ Use the eye control to mute a modifier without deleting its configuration.
 Drag to reorder. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z to undo and redo command
 history.
 
+**Vector field** draws arrows for all atoms unless you give it a selection
+scope. Only selected atoms with finite positions and vector components count
+toward the arrow limit. An empty selection or a frame missing any configured
+column clears the arrows. The eye control hides them, and removing the step
+removes its overlay.
+
 ## A prediction exercise
 
 Imagine selecting `element O`, assigning those atoms red, then hiding the same

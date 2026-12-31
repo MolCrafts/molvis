@@ -57,6 +57,42 @@ describe("portable frame wire for project files", () => {
     }
   });
 
+  it("preserves project metadata insertion order for numeric and named keys", () => {
+    const src = new Frame();
+    src.setMeta("title", "Run");
+    src.setMeta("10", 10.5);
+    src.setMeta("2", 42n);
+    src.setMeta("01", null);
+    src.setMeta("0", { samples: [1e300, null, -1e300] });
+    src.setMeta("__proto__", "literal key");
+    const portable = JSON.parse(JSON.stringify(frameToPortable(src)));
+    const dst = portableToFrame(portable, "project.dataSource[run].frames[0]");
+    try {
+      for (const key of src.metaKeys()) {
+        expect(dst.getMeta(key)).toEqual(src.getMeta(key));
+      }
+      expect(dst.metaKeys()).toEqual(src.metaKeys());
+    } finally {
+      dst.free();
+      src.free();
+    }
+  });
+
+  it.each([
+    "[1e400]",
+    '{"samples":[{"energy":-1e400}]}',
+  ])("rejects nonfinite numbers in project metadata JSON %s with the frame and key", (json) => {
+    const context = "project.dataSource[run].frames[3]";
+    const portable = {
+      blocks: {},
+      buffers: [],
+      meta: { run: { dtype: "json" as const, data: JSON.parse(json) } },
+    };
+    expect(() => portableToFrame(portable, context).free()).toThrow(
+      `${context}: meta.run`,
+    );
+  });
+
   it("loads an older project frame without metadata", () => {
     const frame = portableToFrame({ blocks: {}, buffers: [] }, "test");
     try {

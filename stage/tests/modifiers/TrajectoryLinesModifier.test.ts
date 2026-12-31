@@ -7,6 +7,7 @@ import type { MolvisApp } from "../../src/app";
 import { loadTextTrajectory } from "../../src/io/reader";
 import { TrajectoryLinesModifier } from "../../src/modifiers/TrajectoryLinesModifier";
 import { OverlayManager } from "../../src/overlays/overlay_manager";
+import { FileDataSource } from "../../src/pipeline/data_source";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
 import { Trajectory } from "../../src/system/trajectory";
@@ -36,14 +37,15 @@ function setup(trajectory: Trajectory) {
   const scene = new Scene(engine);
   const system = { trajectory };
   const overlayManager = new OverlayManager(scene);
+  const pipeline = new ModifierPipeline();
   const app = {
     scene,
     system,
     overlayManager,
+    modifierPipeline: pipeline,
     events: { emit() {} },
   } as unknown as MolvisApp;
   const modifier = new TrajectoryLinesModifier();
-  const pipeline = new ModifierPipeline();
   pipeline.addModifier(modifier);
   async function draw(input: Frame, selection?: SelectionMask) {
     const context = createDefaultContext(
@@ -137,6 +139,63 @@ describe("Generate trajectory lines", () => {
     expect(positions()).toEqual([1, 0, 0, 9, 0, 0]);
   });
 
+  it.each([
+    { source: "eager", topologyIds: [7, 42], selectedRow: 1 },
+    { source: "streamed", topologyIds: [42, 7], selectedRow: 0 },
+    { source: "explicit IDs", topologyIds: [42, 7], selectedRow: 0 },
+  ])("tracks a composed topology atom with $source coordinates", async ({
+    source,
+    topologyIds,
+    selectedRow,
+  }) => {
+    const topology = new Trajectory([frame([0, 0], topologyIds)]);
+    // Without IDs the coordinate rows are in increasing topology ID order.
+    const coords = (i: number) =>
+      source === "explicit IDs"
+        ? frame([40 + i, i], [42, 7])
+        : frame([i, 40 + i]);
+    const trajectory =
+      source === "eager"
+        ? new Trajectory([coords(0), coords(1), coords(2)])
+        : Trajectory.fromAsyncProvider({
+            length: 3,
+            get: async (i) => coords(i),
+          });
+    const { pipeline, draw, positions } = setup(trajectory);
+    pipeline.addSource(new FileDataSource(topology));
+    pipeline.addSource(new FileDataSource(trajectory));
+    const input = await pipeline.composeHead(0);
+    await draw(input, SelectionMask.fromIndices(2, [selectedRow]));
+    expect(positions()).toEqual([40, 0, 0, 41, 0, 0, 42, 0, 0]);
+  });
+
+  it("keeps a capped selection across row reordering until the selected IDs change", async () => {
+    const reads: number[] = [];
+    const trajectory = Trajectory.fromAsyncProvider({
+      length: 20,
+      async get(i) {
+        reads.push(i);
+        return i % 2
+          ? frame([40 + i, i, 99], [42, 7, 99])
+          : frame([i, 99, 40 + i], [7, 99, 42]);
+      },
+    });
+    const { draw, modifier, positions } = setup(trajectory);
+    modifier.setMaxAtoms(1);
+    const indices = Array.from({ length: 20 }, (_, i) => i);
+    await draw(await trajectory.frame(0), SelectionMask.fromIndices(3, [0, 2]));
+    expect(positions()).toEqual(indices.flatMap((i) => [i, 0, 0]));
+    trajectory.seek(19);
+    // Both selections contain IDs 7 and 42, now in the opposite order.
+    await draw(trajectory.currentFrame, SelectionMask.fromIndices(3, [0, 1]));
+    const readsAfterSeek = [...reads];
+    const positionsAfterSeek = positions();
+    await draw(trajectory.currentFrame, SelectionMask.fromIndices(3, [0]));
+    expect(positions()).toEqual(indices.flatMap((i) => [40 + i, 0, 0]));
+    expect(readsAfterSeek).toEqual(indices);
+    expect(positionsAfterSeek).toEqual(indices.flatMap((i) => [i, 0, 0]));
+  });
+
   it("reports the failing frame, clears stale paths and can retry", async () => {
     const input = frame([1]);
     const { system, draw, overlayManager } = setup(
@@ -167,6 +226,8 @@ describe("Generate trajectory lines", () => {
     );
     await expect(draw(input)).rejects.toThrow(/frame 1.*42/);
     const noIds = frame([1, 2]);
+    system.trajectory = new Trajectory([input, noIds, input]);
+    await expect(draw(input)).rejects.toThrow(/frame 1.*(atom|ID)/i);
     system.trajectory = new Trajectory([noIds, frame([3]), noIds]);
     await expect(draw(noIds)).rejects.toThrow(/frame 1.*atom/);
     system.trajectory = new Trajectory([noIds, new Frame(), noIds]);

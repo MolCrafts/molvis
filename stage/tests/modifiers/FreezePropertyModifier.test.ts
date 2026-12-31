@@ -10,8 +10,11 @@ import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
 import { loadTextTrajectory } from "../../src/io/reader";
+import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
 import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
 import { FreezePropertyModifier } from "../../src/modifiers/FreezePropertyModifier";
+import { SliceModifier } from "../../src/modifiers/SliceModifier";
+import { SmoothTrajectoryModifier } from "../../src/modifiers/SmoothTrajectoryModifier";
 import { UnwrapTrajectoriesModifier } from "../../src/modifiers/UnwrapTrajectoriesModifier";
 import { FileDataSource } from "../../src/pipeline/data_source";
 import { DrawBoxModifier } from "../../src/pipeline/draw_box";
@@ -40,6 +43,86 @@ function x(frame: Frame) {
 }
 
 describe("FreezePropertyModifier", () => {
+  test("reference evaluation leaves Slice visibility on the displayed frame", async () => {
+    const frames = [frame([9, 1]), frame([2, 6])];
+    for (const [index, input] of frames.entries()) {
+      input.get("atoms").set("y", Float64Array.of(index, index));
+      input.get("atoms").set("z", new Float64Array(2));
+    }
+    const trajectory = new Trajectory(frames);
+    const pipeline = new ModifierPipeline();
+    const app = { system: { trajectory } } as MolvisApp;
+    pipeline.addSource(new FileDataSource(trajectory));
+    const slice = new SliceModifier();
+    pipeline.addModifier(slice);
+    const freeze = new FreezePropertyModifier();
+    freeze.setColumn("y");
+    pipeline.addModifier(freeze);
+
+    const shown = await pipeline.compute(1, app);
+    expect(shown.get("atoms").view("y")[0]).toBe(0);
+    expect(x(shown)).toEqual([2, 6]);
+    expect(slice.visibilityMask).toEqual([false, true]);
+    expect(slice.bounds?.min[0]).toBe(2);
+    expect(slice.bounds?.max[0]).toBe(6);
+  });
+
+  test("reference evaluation keeps Boundary warnings on the displayed frame", async () => {
+    const bare = frame([1, 2]);
+    const bonded = frame([3, 4]);
+    bonded.box = new Box(
+      Cell.lengths(Float64Array.of(10, 10, 10)),
+      new Float64Array(3),
+      [true, true, true],
+    );
+    bonded.createBlock("bonds").set("atomi", BigUint64Array.of(0n));
+    bonded.get("bonds").set("atomj", BigUint64Array.of(1n));
+    const trajectory = new Trajectory([bare, bonded]);
+    const pipeline = new ModifierPipeline();
+    const app = { system: { trajectory } } as MolvisApp;
+    pipeline.addSource(new FileDataSource(trajectory));
+    const boundary = new BoundaryModifier();
+    pipeline.addModifier(boundary);
+    const freeze = new FreezePropertyModifier();
+    freeze.setColumn("x");
+    pipeline.addModifier(freeze);
+
+    expect(x(await pipeline.compute(1, app))).toEqual([1, 2]);
+    const warning = boundary.skipReason;
+    freeze.setReferenceFrame(1);
+    expect(x(await pipeline.compute(0, app))).toEqual([3, 4]);
+    expect([warning, boundary.skipReason]).toEqual([
+      expect.stringContaining("bonds"),
+      null,
+    ]);
+  });
+
+  test("freezing a smoothed reference is independent of the first streamed frame", async () => {
+    const results: number[] = [];
+    for (const first of [0, 1]) {
+      const trajectory = Trajectory.fromAsyncProvider({
+        length: 2,
+        async get(index) {
+          const input = frame([index === 0 ? 1 : 5]);
+          input.get("atoms").set("y", Float64Array.of(0));
+          input.get("atoms").set("z", Float64Array.of(0));
+          return input;
+        },
+      });
+      const pipeline = new ModifierPipeline();
+      const app = { system: { trajectory } } as MolvisApp;
+      pipeline.addSource(new FileDataSource(trajectory));
+      pipeline.addModifier(new SmoothTrajectoryModifier());
+      const freeze = new FreezePropertyModifier();
+      freeze.setColumn("x");
+      pipeline.addModifier(freeze);
+      await pipeline.compute(first, app);
+      results.push(x(await pipeline.compute(1, app))[0]);
+    }
+    // The default smoothing window at frame 0 covers frames 0 and 1.
+    expect(results).toEqual([3, 3]);
+  });
+
   test("evaluating a reference does not draw or advance playback history", async () => {
     const frames = [frame([9]), frame([1])];
     for (const [index, input] of frames.entries()) {

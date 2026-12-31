@@ -35,6 +35,43 @@ describe("browser storage groups", () => {
     expect(cleared).toEqual(["Files", "Thumbnails"]);
     expect(failed).toEqual([{ group: groups[1], reason: "access denied" }]);
   });
+
+  const unreadable = {
+    get message(): string {
+      throw new DOMException("Storage blocked", "SecurityError");
+    },
+  };
+  for (const [kind, error, expected] of [
+    ["an unreadable message", unreadable],
+    ["a non-string message", Object.assign(new Error(), { message: 403 })],
+    ["a blank reason", "   "],
+    ["a string", "offline", "offline"],
+    ["a readable message", { message: "locked" }, "locked"],
+  ] as const) {
+    it(`continues and supplies a displayable reason when a plugin rejects with ${kind}`, async () => {
+      const cleared: string[] = [];
+      const groups = ["Files", "Index", "Charts"].map(
+        (label): StorageGroup => ({
+          id: label,
+          label,
+          tier: "cache",
+          async describe() {
+            return "stored";
+          },
+          async clear() {
+            if (label === "Index") throw error;
+            cleared.push(label);
+          },
+        }),
+      );
+
+      const failed = await clearGroups(groups);
+      expect(cleared).toEqual(["Files", "Charts"]);
+      expect(failed).toEqual([
+        { group: groups[1], reason: expected ?? expect.stringMatching(/\S/) },
+      ]);
+    });
+  }
 });
 
 describe("host preferences", () => {

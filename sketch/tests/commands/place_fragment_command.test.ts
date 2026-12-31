@@ -98,6 +98,69 @@ const amidinium: FragmentTemplate = {
 };
 
 describe("custom fragment placement", () => {
+  it("preserves atom and bond properties exposed by template class getters", () => {
+    class Nitrogen {
+      element = "N";
+      x = 1;
+      y = 0;
+      get label() {
+        return "¹⁵N";
+      }
+      get charge() {
+        return 1;
+      }
+      get hydrogens() {
+        return 3;
+      }
+      get port() {
+        return "$R";
+      }
+      get color() {
+        return "#114488";
+      }
+    }
+    class Wedge {
+      i = 0;
+      j = 1;
+      order = 1;
+      get stereo() {
+        return "up" as const;
+      }
+      get color() {
+        return "#228855";
+      }
+    }
+    const data = {
+      atoms: [{ element: "C", x: 0, y: 0 }, new Nitrogen()],
+      bonds: [new Wedge()],
+    };
+    const original = new MoleculeGraph();
+    original.loadMoleculeData(data);
+    const graph = new MoleculeGraph();
+    const template = { ...amidinium, rootIndex: 0, data };
+    new PlaceFragmentCommand(graph, template, { x: 0, y: 0 }).do();
+    expect(graph.getMoleculeData()).toEqual(original.getMoleculeData());
+  });
+
+  it("redoes the same placement after the caller reuses the template and options", () => {
+    const graph = new MoleculeGraph();
+    graph.addAtomInternal({ element: "O", x: 0, y: 0 });
+    const before = graph.getMoleculeData();
+    const history = new CommandManager({ events: { emit: () => {} } });
+    const template = structuredClone(amidinium);
+    const options = { x: 0, y: 0, targetAtom: 0, bondDir: { x: 1, y: 0 } };
+    history.execute(new PlaceFragmentCommand(graph, template, options));
+    const placed = graph.getMoleculeData();
+
+    template.data.atoms[2].label = "N";
+    template.data.bonds[1].stereo = "up";
+    options.bondDir.x = -1;
+    history.undo();
+    expect(graph.getMoleculeData()).toEqual(before);
+    history.redo();
+    expect(graph.getMoleculeData()).toEqual(placed);
+  });
+
   for (const [mode, x, y] of [
     ["free", -1, 2],
     ["merge", 4, -2],

@@ -86,6 +86,15 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
+Where available, **Compute → Result → Download JSON** saves the complete
+result to `compute.json`, including values beyond the chart preview. For
+per-frame results the file contains every returned `{frameIndex, value}`
+entry, even when the slider shows one frame. Typed arrays become JSON arrays.
+The file keeps nested data, original field names and any `shape` and `shapes`
+fields. Big integers (including uint64 IDs) use exact decimal strings.
+Negative zero and non-finite numbers use the strings `"-0"`, `"NaN"`,
+`"Infinity"` and `"-Infinity"`.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.

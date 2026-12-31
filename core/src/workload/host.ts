@@ -46,8 +46,8 @@ export interface WorkloadHostOptions<
    * Hard deadline for the ready handshake, in milliseconds. When set and the
    * worker has not posted `{ type: "ready" }` within the window,
    * {@link WorkloadHost.whenReady} rejects with a `[name]`-prefixed timeout
-   * error and every in-flight job fails through the usual crash path
-   * (`failAll`) — the host is dead afterwards. **Unset (the default) means no
+   * error. The host rejects every pending job and terminates the worker,
+   * just as on a worker error. **Unset (the default) means no
    * timer at all**: `whenReady` stays pending as long as the worker does. The
    * timer is cleared the moment the handshake settles either way.
    */
@@ -59,7 +59,8 @@ export interface WorkloadHostOptions<
    * `transfer` forwarded as the postMessage transfer list (zero-copy for
    * byte payloads). If the handler throws — or none is configured — the host
    * replies `ok: false` with a `[name]`-prefixed error string so the
-   * worker-side promise rejects instead of hanging.
+   * worker-side promise rejects instead of hanging. After failure or
+   * disposal, the host ignores new calls and drops outstanding replies.
    */
   onHostCall?: (
     call: THostCall,
@@ -289,7 +290,7 @@ export class WorkloadHost<
   }
 
   private onMessage(raw: unknown): void {
-    if (!isWorkloadResponse(raw)) return;
+    if (this.dead || !isWorkloadResponse(raw)) return;
     const msg = raw as WorkloadResponse<TResult, TProgress, THostCall>;
 
     if (msg.type === "ready") {
@@ -354,6 +355,7 @@ export class WorkloadHost<
     }
     try {
       const { result, transfer } = await handler(call);
+      if (this.dead) return;
       const reply: WorkloadRequest<TJob, THostReply> = {
         type: "host-reply",
         callId,
@@ -366,6 +368,7 @@ export class WorkloadHost<
         this.worker.postMessage(reply);
       }
     } catch (err) {
+      if (this.dead) return;
       const message = err instanceof Error ? err.message : String(err);
       const reply: WorkloadRequest<TJob, THostReply> = {
         type: "host-reply",
@@ -402,14 +405,17 @@ export class WorkloadHost<
   }
 
   private failAll(err: Error): void {
+    if (this.dead) return;
+    this.dead = true;
     this.settleReady(err);
     for (const [id, p] of this.pending) {
-      if (p.cancelTimer != null) clearInterval(p.cancelTimer);
+      this.clearPending(id);
       p.rejectResult(err);
       p.rejectCompletion(err);
-      this.pending.delete(id);
     }
-    this.dead = true;
+    this.worker.onmessage = null;
+    this.worker.onerror = null;
+    this.worker.terminate();
   }
 
   /**
@@ -621,9 +627,7 @@ export class WorkloadHost<
    * build a new host, or let {@link createWorkloadSingleton} respawn one.
    */
   dispose(): void {
-    // failAll already marks the host dead.
     this.failAll(new Error(`[${this.name}] host disposed`));
-    this.worker.terminate();
   }
 }
 

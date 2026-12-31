@@ -57,6 +57,18 @@ export type EntityMeta = AtomMeta | BondMeta | BoxMeta;
 
 // ============ Unified Source Classes ============
 
+export function atomCoordinate(
+  id: number,
+  key: "x" | "y" | "z",
+  value: unknown,
+): number {
+  const coordinate = Number(value);
+  if (!Number.isFinite(coordinate)) {
+    throw new Error(`Invalid coordinate value for atom ${id}.${key}`);
+  }
+  return coordinate;
+}
+
 export class AtomSource {
   public frame: Frame | null = null;
   public edits = new Map<number, AtomMeta>();
@@ -136,11 +148,7 @@ export class AtomSource {
       this.edits.set(id, meta);
     }
     if (key === "x" || key === "y" || key === "z") {
-      const numericValue = Number(value);
-      if (!Number.isFinite(numericValue)) {
-        throw new Error(`Invalid coordinate value for atom ${id}.${key}`);
-      }
-      meta.position[key] = numericValue;
+      meta.position[key] = atomCoordinate(id, key, value);
       return;
     }
 

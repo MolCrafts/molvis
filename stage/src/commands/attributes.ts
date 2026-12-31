@@ -1,4 +1,6 @@
+import { toRowIndex } from "@molcrafts/molvis-core";
 import type { MolvisApp } from "../app";
+import { atomCoordinate } from "../entity_source";
 import { Command, command } from "./base";
 
 export interface SetAttributeArgs {
@@ -10,59 +12,61 @@ export interface SetAttributeArgs {
 
 @command("set_attribute")
 export class SetAttributeCommand extends Command<void> {
-  private previousValues = new Map<number, unknown>();
-  private executed = false;
+  private readonly type: "atom" | "bond";
+  private readonly key: string;
+  private readonly values = new Map<number, unknown>();
+  private previousValues?: Map<number, unknown>;
 
-  // Properties to hold args
-  private type: "atom" | "bond";
-  private ids: number[];
-  private key: string;
-  private value: unknown | Map<number, unknown>;
-
-  constructor(app: MolvisApp, args: SetAttributeArgs) {
+  constructor(app: MolvisApp, { type, ids, key, value }: SetAttributeArgs) {
     super(app);
-    this.type = args.type;
-    this.ids = args.ids;
-    this.key = args.key;
-    this.value = args.value;
+    this.type = type;
+    this.key = key;
+    for (const id of ids) {
+      if (value instanceof Map) {
+        if (value.has(id)) this.values.set(id, value.get(id));
+      } else {
+        this.values.set(id, value);
+      }
+    }
   }
 
   do(): void {
-    const sceneIndex = this.app.world.sceneIndex;
+    this.apply(this.values);
+  }
 
-    // Capture previous values if not already captured
-    // We capture BEFORE modification.
-    if (!this.executed) {
-      for (const id of this.ids) {
-        const prev = sceneIndex.getAttribute(this.type, id, this.key);
-        this.previousValues.set(id, prev);
+  undo(): void {
+    if (this.previousValues) this.apply(this.previousValues);
+  }
+
+  private apply(values: Map<number, unknown>): void {
+    const type = this.type;
+    const key = this.key;
+    const scene = this.app.world.sceneIndex;
+    const source =
+      type === "atom" ? scene.metaRegistry.atoms : scene.metaRegistry.bonds;
+    const previous = this.previousValues ?? new Map<number, unknown>();
+
+    // Resolve every target before writing, including when replaying history.
+    for (const [id, value] of values) {
+      const meta = source.getMeta(toRowIndex(id));
+      if (!meta) throw new Error(`set_attribute: unknown ${type} id ${id}`);
+      if (type === "atom" && (key === "x" || key === "y" || key === "z")) {
+        values.set(id, atomCoordinate(id, key, value));
+      }
+      if (!this.previousValues) {
+        // Frame-backed metadata (e.g. bondType) can differ from column names.
+        previous.set(
+          id,
+          Object.hasOwn(meta, key)
+            ? Reflect.get(meta, key)
+            : scene.getAttribute(type, id, key),
+        );
       }
     }
 
-    // Apply new values
-    const isMap = this.value instanceof Map;
-    for (const id of this.ids) {
-      const val = isMap
-        ? (this.value as Map<number, unknown>).get(id)
-        : this.value;
-      // If internal map has no value for this ID, what do we do? skip?
-      // If scalar, use scalar.
-      if (isMap && !(this.value as Map<number, unknown>).has(id)) continue;
-
-      sceneIndex.setAttribute(this.type, id, this.key, val);
+    for (const [id, value] of values) {
+      scene.setAttribute(type, id, key, value);
     }
-
-    this.executed = true;
-  }
-
-  undo(): Command {
-    // Return inverse command
-    // The inverse sets the attribute to `previousValues` map.
-    return new SetAttributeCommand(this.app, {
-      type: this.type,
-      ids: this.ids,
-      key: this.key,
-      value: this.previousValues,
-    });
+    this.previousValues = previous;
   }
 }

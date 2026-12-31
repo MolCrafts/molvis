@@ -21,7 +21,8 @@ export class DeleteSelectionCommand extends SketchCommand {
   do(): void {
     this.before = this.graph.getMoleculeData();
     const data = this.before;
-    const { atomSet, bondSet } = this;
+    const atomSet = this.atomSet;
+    const bondSet = this.bondSet;
     const atoms = data.atoms.filter((_, i) => !atomSet.has(i));
     const map = new Map<number, number>();
     let ni = 0;

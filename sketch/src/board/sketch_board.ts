@@ -725,7 +725,7 @@ export class SketchBoard {
 
   private transformSelection(transform: SelectionTransform): void {
     if (this.disabled || this.readonlyMode) return;
-    const atoms = this.atomsForSelectionMove();
+    const atoms = this.atomsIncludingBondEndpoints();
     if (atoms.length < 2) return;
     this.executeCommand(
       new TransformSelectionCommand(this.graph, atoms, transform),

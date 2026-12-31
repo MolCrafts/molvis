@@ -63,14 +63,19 @@ export class FreezePropertyModifier
 
   toProjectParams(): ProjectParams {
     const params: ProjectParams = { column: this._column };
-    if (this._referenceFrame !== 0) params.referenceFrame = this._referenceFrame;
+    if (this._referenceFrame !== 0)
+      params.referenceFrame = this._referenceFrame;
     return params;
   }
 
   fromProjectParams(params: ProjectParams): void {
     if (typeof params.column === "string") this.setColumn(params.column);
     const index = params.referenceFrame;
-    if (typeof index === "number" && Number.isSafeInteger(index) && index >= 0) {
+    if (
+      typeof index === "number" &&
+      Number.isSafeInteger(index) &&
+      index >= 0
+    ) {
       this.setReferenceFrame(index);
     }
   }

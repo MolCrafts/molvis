@@ -8,12 +8,14 @@ import {
 } from "@molcrafts/molvis-core/molrs";
 import { AtomColumnCarrier } from "../atom_columns";
 import { frameWithBox } from "../pipeline/draw_box";
+import { SelectionMask } from "../pipeline/types";
 import { BOND_TYPE_SINGLE } from "../utils/bond_order";
 
 /** Keep atom rows in source order. Only relation endpoints change identity. */
 export function filterAtoms(
   input: Frame,
   keep: (row: number) => boolean,
+  selectionCache?: Map<string, SelectionMask>,
 ): Frame {
   if (!input.has("atoms")) return input;
   const atoms = input.get("atoms");
@@ -44,6 +46,8 @@ export function filterAtoms(
       if (endpoints.length === 0) continue;
       remapTopology(result, name, block, endpoints, indexMap);
     }
+    if (changed && selectionCache)
+      SelectionMask.remapCache(selectionCache, indexMap, rows.length);
     return result ?? input;
   } catch (error) {
     result?.free();

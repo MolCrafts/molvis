@@ -22,11 +22,11 @@ const CLASH_DISTANCE = 0.6;
 const FRAGMENT_GAP = 1.5;
 
 /**
- * 2D depiction coordinates from a molecular graph — the fallback used when a
- * frame or topology carries no 2D coordinates of its own.
+ * 2D depiction coordinates for structure cleanup and for imports missing
+ * coordinates.
  *
- * Provided coordinates always win ({@link place} keeps them untouched); this
- * only runs when at least one atom has none. It is deliberately a classical
+ * On import, {@link place} keeps complete coordinates untouched. Explicit
+ * cleanup calls {@link compute} directly. It is deliberately a classical
  * depiction pass, not a force-directed optimizer:
  *
  * 1. Ring bonds are the non-bridges of the graph. Each ring system (a
@@ -50,8 +50,7 @@ const FRAGMENT_GAP = 1.5;
  * 4. Each fragment is turned so its long axis is horizontal, and fragments
  *    are set side by side, left to right, in atom order.
  *
- * A proper coordinate generator belongs upstream (molpy); when a frame brings
- * 2D coordinates, the sketch uses them and never calls this.
+ * A proper coordinate generator belongs upstream (molpy).
  */
 export class MoleculeLayout {
   constructor(private readonly bondLength: number = DEFAULT_BOND_LENGTH) {

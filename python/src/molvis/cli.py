@@ -233,9 +233,18 @@ def _write_png(path: str, data: bytes) -> None:
     target = Path(path).expanduser()
     # Publish only a complete image, even when replacing an earlier snapshot.
     try:
-        # Let the filesystem check every component before resolve folds "..".
-        target.parent.stat()
-        target = target.resolve()
+        # Check each parent before resolving "..", including paths stored in
+        # output symlinks. Only the final PNG itself may be missing.
+        seen: set[Path] = set()
+        while True:
+            target.parent.stat()
+            target = target.parent.resolve(strict=True) / target.name
+            if not target.is_symlink():
+                break
+            if target in seen:
+                raise OSError("Too many levels of symbolic links")
+            seen.add(target)
+            target = target.parent / target.readlink()
         mode = None
         if target.exists():
             if not target.is_file():

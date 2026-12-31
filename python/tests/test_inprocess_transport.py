@@ -263,6 +263,31 @@ def test_draw_bond_refuses_unawaited_frame_until_reset(bond_scene, reset) -> Non
     assert inv.calls[-1] == ("scene.draw_bond", {"atomi": 2, "atomj": 3})
 
 
+@pytest.mark.parametrize("i, j", [(1, 2), (2, 1), (0, 3), (3, 0)])
+def test_draw_bond_after_lost_clear_reply(bond_scene, i, j) -> None:
+    stage, frame, inv = bond_scene
+    inv.handlers["scene.draw_frame"] = lambda params: {"atomIds": [0, 1]}
+    stage.draw_frame(frame, wait=True)
+
+    def clear_and_lose_reply(params):
+        raise TimeoutError("No response from frontend for 'scene.clear'")
+
+    inv.handlers["scene.clear"] = clear_and_lose_reply
+    with pytest.raises(TimeoutError):
+        stage.clear(wait=True)
+
+    # The viewer applied the clear and reuses IDs starting at zero.
+    for x in range(3):
+        stage.draw_atom(element="C", x=x, y=0, z=0)
+    if 3 in (i, j):
+        with pytest.raises(IndexError):
+            stage.draw_bond(i, j)
+        assert not any(m == "scene.draw_bond" for m, _ in inv.calls)
+    else:
+        stage.draw_bond(i, j)
+        assert inv.calls[-1] == ("scene.draw_bond", {"atomi": i, "atomj": j})
+
+
 def test_molvis_rpc_error_from_inprocess() -> None:
     inv = CatalogInvoker()
     scene = Molvis(

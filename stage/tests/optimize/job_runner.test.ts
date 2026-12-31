@@ -1,4 +1,5 @@
-import { describe, expect, it } from "@rstest/core";
+import { type Pbc, PotentialCompiler } from "@molcrafts/molvis-core/molrs";
+import { describe, expect, it, rstest } from "@rstest/core";
 import { runOptimizeJob } from "../../src/optimize/job_runner";
 import type {
   OptimizeCoordsProgress,
@@ -154,6 +155,72 @@ describe("runOptimizeJob (worker compute body)", () => {
       "4-7",
     ]);
   }, 30_000);
+
+  it("perceives the cross-face C–C bond only when y is periodic", async () => {
+    const job = methylPairAcrossYFace();
+    const slab = await runOptimizeJob({ ...job, boxPbc: [true, false, true] });
+    const wire = await runOptimizeJob({ ...job, boxPbc: [false, true, false] });
+    const local = ["0-1", "0-2", "0-3", "4-5", "4-6", "4-7"];
+    expect(bondKeys(slab.bondI, slab.bondJ)).toEqual(local);
+    expect(bondKeys(wire.bondI, wire.bondJ)).toEqual([...local, "0-4"].sort());
+    expect(wire.energy).not.toBeCloseTo(slab.energy);
+  });
+
+  it("keeps the cell through hydrogen addition and typing for UFF neighbor search", async () => {
+    // Two ethane molecules 24 Å apart, beyond the UFF cutoff but only 4 Å
+    // apart through a periodic y face.
+    const job: OptimizeJobPayload = {
+      ...ethanolJob(),
+      x: Float64Array.of(3, 4.5, 3, 4.5),
+      y: Float64Array.of(2, 2, 26, 26),
+      z: Float64Array.of(3, 3, 3, 3),
+      elements: ["C", "C", "C", "C"],
+      bondI: Uint32Array.of(0, 2),
+      bondJ: Uint32Array.of(1, 3),
+      boxLengths: Float64Array.of(28, 28, 28),
+      addHydrogens: true,
+      maxSteps: 1,
+    };
+    const flags: Pbc[] = [
+      [true, true, true],
+      [true, false, true],
+      [false, true, false],
+    ];
+    const cells: (Pbc | undefined)[] = [];
+    const pairs: number[] = [];
+    const compile = PotentialCompiler.prototype.compileOver;
+    const spy = rstest
+      .spyOn(PotentialCompiler.prototype, "compileOver")
+      .mockImplementation(function (this: PotentialCompiler, frame, neighbors) {
+        const box = frame.box;
+        cells.push(box?.pbc());
+        box?.free();
+        pairs.push(neighbors.nPairs);
+        return compile.call(this, frame, neighbors);
+      });
+    try {
+      for (const boxPbc of flags) {
+        const result = await runOptimizeJob({ ...job, boxPbc });
+        expect(result.hydrogensAdded).toBe(12);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(cells).toEqual(flags);
+    // All 16 choose 2 pairs when periodic along y, otherwise two sets of 8 choose 2.
+    expect(pairs).toEqual([120, 56, 120]);
+  });
+
+  it("rejects incomplete or oversized periodic flag lists", async () => {
+    for (const flags of [
+      [true, false],
+      [true, true, false, false],
+    ]) {
+      const job = methylPairAcrossYFace();
+      job.boxPbc = flags as Pbc;
+      await expect(runOptimizeJob(job)).rejects.toThrow(/boxPbc.*three/);
+    }
+  });
 
   // --- coords beats (spec optimize-staging-04-live) ------------------------
   // The kernels already hold live coordinates every `reportEvery` steps

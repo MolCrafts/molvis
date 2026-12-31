@@ -108,6 +108,17 @@ When you already have a molrs `Frame`, call `app.renderFrame(frame)` after
 `start()`. For a navigable single-frame trajectory, use
 `await app.setTrajectory(frameToTrajectory(frame))`.
 
+### Structure optimization
+
+`await runOptimize(app, { potential: "uff" })` relaxes the committed structure
+and stages the result as one undoable edit. For UFF and MMFF, bond detection
+and neighbor searches respect each periodic axis of the source orthorhombic
+cell. For example, a slab periodic in x and y has no image contacts across z.
+The native UFF energy can still miss nonbonded interactions between neighbors
+on opposite faces when their unwrapped separation exceeds the cutoff. Missing
+cells and placeholders (any edge ≤ 1 Å) use free boundaries. Optimization
+rejects triclinic cells.
+
 ### Geometry, material and complete looks
 
 Representation controls geometry. Material controls surface shading. Coloring,

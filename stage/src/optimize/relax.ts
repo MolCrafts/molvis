@@ -692,6 +692,9 @@ export async function runLbfgsOptimize(
     if (!working.get("atoms").has("atomic_number")) fillAtomicNumbers(working);
     setupTypifier = newTypifier(input.potential);
     setupTyped = setupTypifier.typify(working);
+    // Typification rebuilds the molecule without its cell. Neighbor search
+    // and potential compilation both read the typed frame's boundaries.
+    if (hasPeriodicBox) setupTyped.box = working.box;
     await yieldUi();
     input.onStatus?.({
       phase: "prepare",

@@ -60,6 +60,7 @@ import {
   type FragmentTemplate,
   getFragmentTemplate,
 } from "../geometry/fragment_templates";
+import { centroid, distance } from "../geometry/plane";
 import { buildRingTemplate, type RingKind } from "../geometry/ring_template";
 import {
   type BondTarget,
@@ -228,6 +229,14 @@ export class SketchBoard {
   >();
 
   private activePointerId: number | null = null;
+  private readonly touches = new Map<number, Point>();
+  private pinch: { center: Point; scalePerPixel: number } | null = null;
+  private touchTap: Point | null = null;
+  private selectionBeforeTouch: {
+    atoms: number[];
+    bonds: number[];
+    annotations: number[];
+  } | null = null;
   private pointerDoc: Point | null = null;
   private hover: BoardHit = { kind: "none" };
   private bondGesture: BondGesture | null = null;
@@ -766,7 +775,7 @@ export class SketchBoard {
   }
 
   /**
-   * Read-only preview. Pointer drags pan and the wheel zooms. Drawing tools
+   * Read-only preview. Drag to pan, pinch or scroll to zoom. Drawing tools
    * and keyboard edits do nothing. Fit, export, and the other header actions
    * stay on the composer and call the board themselves.
    */
@@ -1255,7 +1264,19 @@ export class SketchBoard {
   }
 
   private handlePointerDown(e: PointerEvent): void {
-    if (!this.canvas || this.disabled) return;
+    if (!this.canvas || this.disabled || e.button === 2) return;
+    if (this.touches.size) {
+      if (
+        e.pointerType === "touch" &&
+        this.touches.size === 1 &&
+        !this.touches.has(e.pointerId)
+      ) {
+        e.preventDefault();
+        this.startPinch(e);
+      }
+      return;
+    }
+    if (this.activePointerId !== null) return;
     if (this.readonlyMode) {
       if (e.button !== 0 && e.button !== 1) return;
       e.preventDefault();
@@ -1265,7 +1286,6 @@ export class SketchBoard {
       this.updateCursor();
       return;
     }
-    if (this.activePointerId !== null || e.button === 2) return;
     this.canvas.focus();
     if (
       e.button === 1 ||
@@ -1296,8 +1316,6 @@ export class SketchBoard {
       this.markDirty();
       return;
     }
-    const hit = this.hitAt(doc);
-
     if (this.tool === "annotation") {
       this.capturePointer(e);
       this.annotationGesture = {
@@ -1309,6 +1327,26 @@ export class SketchBoard {
       return;
     }
 
+    if (
+      this.tool === "select" ||
+      this.tool === "bond" ||
+      this.tool === "chain"
+    ) {
+      this.startDrag(e, doc);
+      return;
+    }
+
+    // A tap may still become a pinch. Commit it at its original location on lift.
+    if (e.pointerType === "touch") {
+      this.capturePointer(e);
+      this.touchTap = doc;
+    } else {
+      this.applyTap(doc);
+    }
+  }
+
+  private applyTap(doc: Point): void {
+    const hit = this.hitAt(doc);
     if (this.tool === "ring") {
       this.placeRingForHit(hit, doc);
       return;
@@ -1344,25 +1382,6 @@ export class SketchBoard {
         }
         this.executeCommands(commands);
       }
-      return;
-    }
-
-    if (
-      (this.tool === "bond" && hit.kind !== "bond") ||
-      this.tool === "chain"
-    ) {
-      this.capturePointer(e);
-      this.bondGesture = {
-        startAtom:
-          hit.kind === "atom"
-            ? hit.index
-            : this.tool === "bond"
-              ? findAtom(this.graph, doc.x, doc.y)
-              : null,
-        start: doc,
-        current: doc,
-      };
-      this.markDirty();
       return;
     }
 
@@ -1411,60 +1430,142 @@ export class SketchBoard {
       } else if (hit.kind === "annotation") {
         this.removeAnnotation(hit.index);
       }
+    }
+  }
+
+  private startDrag(e: PointerEvent, doc: Point): void {
+    const hit = this.hitAt(doc);
+    if (
+      (this.tool === "bond" && hit.kind !== "bond") ||
+      this.tool === "chain"
+    ) {
+      this.capturePointer(e);
+      this.bondGesture = {
+        startAtom:
+          hit.kind === "atom"
+            ? hit.index
+            : this.tool === "bond"
+              ? findAtom(this.graph, doc.x, doc.y)
+              : null,
+        start: doc,
+        current: doc,
+      };
+      this.markDirty();
       return;
     }
 
-    if (
-      this.tool === "select" ||
-      (this.tool === "bond" && hit.kind === "bond")
-    ) {
-      if (hit.kind === "none") {
-        this.capturePointer(e);
-        this.marqueeGesture = { start: doc, current: doc };
-        if (!e.shiftKey) this.clearSelection();
-      } else {
-        const selection =
-          hit.kind === "atom"
-            ? this.selectedAtoms
-            : hit.kind === "bond"
-              ? this.selectedBonds
-              : this.selectedAnnotations;
-        if (e.shiftKey) {
-          if (!selection.delete(hit.index)) selection.add(hit.index);
-        } else {
-          const wasSelected = selection.has(hit.index);
-          if (!wasSelected) {
-            this.clearSelection();
-            selection.add(hit.index);
-          }
-          this.capturePointer(e);
-          this.moveGesture = {
-            start: doc,
-            current: doc,
-            atoms: this.atomsForSelectionMove(),
-            annotations: new Set(
-              [...this.selectedAnnotations].filter(
-                (index) => !this.annotations[index].locked,
-              ),
-            ),
-            selectedBondIndex:
-              wasSelected && hit.kind === "bond" ? hit.index : undefined,
-            snapSelection:
-              (hit.kind === "atom" || hit.kind === "bond") &&
-              this.selectedAtoms.size + this.selectedBonds.size === 1 &&
-              this.selectedAnnotations.size === 0
-                ? hit
-                : undefined,
-          };
-        }
-      }
-      this.emitState();
-      this.markDirty();
+    // Selection changes immediately for drag feedback. A pinch must undo it.
+    if (e.pointerType === "touch") {
+      this.selectionBeforeTouch = {
+        atoms: [...this.selectedAtoms],
+        bonds: [...this.selectedBonds],
+        annotations: [...this.selectedAnnotations],
+      };
     }
+    if (hit.kind === "none") {
+      this.capturePointer(e);
+      this.marqueeGesture = { start: doc, current: doc };
+      if (!e.shiftKey) this.clearSelection();
+    } else {
+      const selection =
+        hit.kind === "atom"
+          ? this.selectedAtoms
+          : hit.kind === "bond"
+            ? this.selectedBonds
+            : this.selectedAnnotations;
+      if (e.shiftKey) {
+        if (e.pointerType === "touch") this.capturePointer(e);
+        if (!selection.delete(hit.index)) selection.add(hit.index);
+      } else {
+        const wasSelected = selection.has(hit.index);
+        if (!wasSelected) {
+          this.clearSelection();
+          selection.add(hit.index);
+        }
+        this.capturePointer(e);
+        this.moveGesture = {
+          start: doc,
+          current: doc,
+          atoms: this.atomsForSelectionMove(),
+          annotations: new Set(
+            [...this.selectedAnnotations].filter(
+              (index) => !this.annotations[index].locked,
+            ),
+          ),
+          selectedBondIndex:
+            wasSelected && hit.kind === "bond" ? hit.index : undefined,
+          snapSelection:
+            (hit.kind === "atom" || hit.kind === "bond") &&
+            this.selectedAtoms.size + this.selectedBonds.size === 1 &&
+            this.selectedAnnotations.size === 0
+              ? hit
+              : undefined,
+        };
+      }
+    }
+    this.emitState();
+    this.markDirty();
+  }
+
+  private startPinch(e: PointerEvent): void {
+    this.capturePointer(e);
+    // Keep both captures, but discard the unfinished single-pointer edit.
+    const selection = this.selectionBeforeTouch;
+    this.clearPointerGesture();
+    this.updatePinch();
+    this.updateCursor();
+    if (selection) {
+      this.clearSelection();
+      for (const i of selection.atoms) this.selectedAtoms.add(i);
+      for (const i of selection.bonds) this.selectedBonds.add(i);
+      for (const i of selection.annotations) this.selectedAnnotations.add(i);
+      this.emitState();
+    }
+  }
+
+  private updatePinch(): void {
+    const points = [...this.touches.values()];
+    const center = centroid(points);
+    const span = distance(points[0], points[1]);
+    const scale = this.viewport.getScale();
+    if (this.pinch) {
+      const previous = this.pinch.center;
+      this.viewportCtrl.panByScreen(
+        center.x - previous.x,
+        center.y - previous.y,
+      );
+      const rect = this.canvas?.getBoundingClientRect();
+      if (rect && this.pinch.scalePerPixel > 0) {
+        this.viewportCtrl.zoomAtScreen(
+          center.x - rect.left,
+          center.y - rect.top,
+          (span * this.pinch.scalePerPixel) / scale,
+          this.annotations.length > 0 ? 0.1 : undefined,
+        );
+      }
+    }
+    // Use the initial span even when one finger temporarily hits a zoom limit.
+    // Coincident fingers establish the ratio only once they separate.
+    this.pinch = {
+      center,
+      scalePerPixel: this.pinch?.scalePerPixel || (span > 0 ? scale / span : 0),
+    };
+    this.markDirty();
   }
 
   private handlePointerMove(e: PointerEvent): void {
     if (this.disabled) return;
+    if (this.touches.size || e.pointerType === "touch") {
+      if (!this.touches.has(e.pointerId)) return;
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pinch) {
+        e.preventDefault();
+        this.updatePinch();
+        return;
+      }
+      // After a pinch, the remaining finger can join another pinch only.
+      if (this.activePointerId === null) return;
+    }
     if (this.activePointerId !== null && e.pointerId !== this.activePointerId) {
       return;
     }
@@ -1512,12 +1613,23 @@ export class SketchBoard {
 
   private handlePointerUp(e: PointerEvent): void {
     if (!this.canvas || this.disabled) return;
-    if (this.activePointerId !== null && e.pointerId !== this.activePointerId) {
+    if (e.pointerId !== this.activePointerId) {
+      if (this.touches.has(e.pointerId)) {
+        this.releasePointer(e.pointerId);
+        this.pinch = null;
+      }
       return;
     }
     e.preventDefault();
+    this.releasePointer(e.pointerId);
+    this.selectionBeforeTouch = null;
+    if (this.touchTap) {
+      const tap = this.touchTap;
+      this.touchTap = null;
+      this.applyTap(tap);
+      return;
+    }
     const doc = this.eventDoc(e);
-    this.releasePointer(e);
 
     if (this.panning) {
       this.panning = false;
@@ -1742,10 +1854,12 @@ export class SketchBoard {
   }
 
   private handlePointerCancel(e: PointerEvent): void {
-    if (this.activePointerId !== null && e.pointerId !== this.activePointerId) {
+    if (
+      e.pointerId !== this.activePointerId &&
+      !this.touches.has(e.pointerId)
+    ) {
       return;
     }
-    this.releasePointer(e);
     this.cancelTransientGesture();
     this.updateCursor();
     this.markDirty();
@@ -1753,6 +1867,9 @@ export class SketchBoard {
 
   private capturePointer(e: PointerEvent): void {
     this.activePointerId = e.pointerId;
+    if (e.pointerType === "touch") {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
     if (!this.canvas?.setPointerCapture) return;
     try {
       this.canvas.setPointerCapture(e.pointerId);
@@ -1761,25 +1878,26 @@ export class SketchBoard {
     }
   }
 
-  private releasePointer(e: PointerEvent): void {
-    if (
-      this.canvas?.releasePointerCapture &&
-      this.canvas.hasPointerCapture?.(e.pointerId)
-    ) {
-      this.canvas.releasePointerCapture(e.pointerId);
+  private releasePointer(id: number): void {
+    if (this.canvas?.hasPointerCapture?.(id)) {
+      this.canvas.releasePointerCapture?.(id);
     }
-    this.activePointerId = null;
+    this.touches.delete(id);
+    if (this.activePointerId === id) this.activePointerId = null;
   }
 
   private cancelTransientGesture(): void {
-    if (
-      this.canvas?.releasePointerCapture &&
-      this.activePointerId !== null &&
-      this.canvas.hasPointerCapture?.(this.activePointerId)
-    ) {
-      this.canvas.releasePointerCapture(this.activePointerId);
-    }
+    if (this.activePointerId !== null)
+      this.releasePointer(this.activePointerId);
+    for (const id of this.touches.keys()) this.releasePointer(id);
+    this.pinch = null;
+    this.clearPointerGesture();
+  }
+
+  private clearPointerGesture(): void {
     this.activePointerId = null;
+    this.touchTap = null;
+    this.selectionBeforeTouch = null;
     this.bondGesture = null;
     this.marqueeGesture = null;
     this.annotationGesture = null;

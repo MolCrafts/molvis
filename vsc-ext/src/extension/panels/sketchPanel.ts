@@ -10,7 +10,7 @@ import {
   handleDropUri,
   handleSaveFile,
   onWebviewMessage,
-  sendLoadedFile,
+  restorePanelFile,
   sendToWebview,
 } from "./messaging";
 
@@ -54,9 +54,7 @@ export function openSketchPanel(
       switch (message.type) {
         case "ready":
           sendToWebview(panel.webview, createInitMessage());
-          if (uri) {
-            await sendLoadedFile(panel.webview, uri, fileLoader, logger);
-          }
+          await restorePanelFile(panel.webview, uri, fileLoader, logger);
           break;
         case "dropUri":
           await handleDropUri(

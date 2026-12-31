@@ -22,6 +22,7 @@ import {
   SetBondOrderCommand,
 } from "../commands/draw";
 import { PlaceMoleculeCommand } from "../commands/place_molecule";
+import type { BondMeta } from "../entity_source";
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
@@ -131,8 +132,6 @@ class EditMode extends BaseMode {
   // State machine for left-button operations
   private startAtom: AbstractMesh | null = null;
   private startAtomIndex = -1; // Track thin instance index
-  private hoverAtom: AbstractMesh | null = null;
-  private hoverAtomIndex = -1; // Track thin instance index
   private pendingAtom = false;
   private clickedAtom: AbstractMesh | null = null;
   private clickedBond: AbstractMesh | null = null;
@@ -288,8 +287,6 @@ class EditMode extends BaseMode {
 
         this.clickedAtom = hit.mesh;
         this.world.camera.detachControl();
-        this.hoverAtom = null;
-        this.hoverAtomIndex = -1;
         return;
       }
 
@@ -331,19 +328,14 @@ class EditMode extends BaseMode {
     }
 
     const hit = await this.pickHit();
-    let hover: AbstractMesh | null = null;
-    let hoverIndex = -1;
-
-    const samePickedAtom = Boolean(
-      hit &&
-        hit.type === "atom" &&
-        hit.mesh === this.startAtom &&
-        (hit.thinInstanceIndex ?? -1) === this.startAtomIndex,
-    );
-
-    if (hit && hit.type === "atom" && hit.mesh && !samePickedAtom) {
-      hover = hit.mesh;
-      hoverIndex = hit.thinInstanceIndex ?? -1;
+    if (
+      hit?.type === "atom" &&
+      hit.mesh === this.startAtom &&
+      hit.thinInstanceIndex === this.startAtomIndex
+    ) {
+      this.previews.hideAtom();
+      this.previews.hideBond();
+      return;
     }
 
     // Resolve start color
@@ -357,29 +349,16 @@ class EditMode extends BaseMode {
       startColor = Color3.FromHexString(style.color);
     }
 
-    if (hover) {
-      this.hoverAtom = hover;
-      this.hoverAtomIndex = hoverIndex;
+    if (hit?.type === "atom") {
       this.previews.hideAtom();
-
-      const hoverPos = this.getAtomPosition(hover, hoverIndex);
-      const path = [startPos, hoverPos];
-
-      // Resolve hover color
-      let hoverColor = Color3.Gray();
-      const meta = this.world.sceneIndex.getMeta(
-        hover.uniqueId,
-        hoverIndex !== -1 ? hoverIndex : undefined,
+      const hoverPos = this.getAtomPosition(hit.mesh, hit.thinInstanceIndex);
+      const style = this.app.styleManager.getAtomStyle(hit.metadata.element);
+      this.previews.showBond(
+        [startPos, hoverPos],
+        startColor,
+        Color3.FromHexString(style.color),
       );
-      if (meta && meta.type === "atom") {
-        const style = this.app.styleManager.getAtomStyle(meta.element);
-        hoverColor = Color3.FromHexString(style.color);
-      }
-
-      this.previews.showBond(path, startColor, hoverColor);
     } else {
-      this.hoverAtom = null;
-      this.hoverAtomIndex = -1;
       this.previews.showAtom(xyz, this.element, 0.5);
       const path = [startPos, xyz];
 
@@ -430,26 +409,55 @@ class EditMode extends BaseMode {
         this.clickedBond.uniqueId,
         this.clickedBondIndex !== -1 ? this.clickedBondIndex : undefined,
       );
-      if (
-        meta?.type === "bond" &&
-        (meta.bondType !== this.bondOrder || meta.bondNumber !== this.bondOrder)
-      ) {
-        void this.app.commandManager.execute(
-          new SetBondOrderCommand(this.app, meta.bondId, this.bondOrder),
-        );
-      }
+      if (meta?.type === "bond") this.applyBondOrder(meta);
       this.clickedBond = null;
       this.clickedBondIndex = -1;
       return;
     }
 
     if (isLeft && this.startAtom) {
-      const startPos = this.getAtomPosition(
-        this.startAtom,
-        this.startAtomIndex,
-      );
-      const xyz = this.projectPointerOnScreenPlane(startPos);
-      if (!xyz) {
+      try {
+        const startPos = this.getAtomPosition(
+          this.startAtom,
+          this.startAtomIndex,
+        );
+        const xyz = this.projectPointerOnScreenPlane(startPos);
+        if (!xyz) return;
+
+        // A release can land on a different atom than the last move.
+        const hit = await this.pickHit();
+        if (!this.startAtom) return;
+        const index = this.world.sceneIndex;
+        const startMeta = index.getMeta(
+          this.startAtom.uniqueId,
+          this.startAtomIndex !== -1 ? this.startAtomIndex : undefined,
+        );
+        if (startMeta?.type === "atom" && hit?.type === "atom") {
+          this.connectAtoms(startMeta.atomId, startPos, hit);
+        } else if (startMeta?.type === "atom" && this._is_dragging) {
+          const atomName = makeId("atom");
+          const atomId = this.app.world.sceneIndex.getNextAtomId();
+
+          // 1. Prepare Atom Command
+          const atomCmd = new DrawAtomCommand(this.app, xyz, {
+            element: this.element,
+            name: atomName,
+            atomId,
+          });
+
+          // 2. Prepare Bond Command
+          const bondCmd = new DrawBondCommand(this.app, startPos, xyz, {
+            order: this.bondOrder,
+            atomId1: startMeta.atomId,
+            atomId2: atomId, // Use semantic ID
+          });
+
+          // 3. Execute Composite (working tree only — commitScene is Ctrl+S)
+          void this.app.commandManager.execute(
+            new CompositeCommand(this.app, [atomCmd, bondCmd]),
+          );
+        }
+      } finally {
         this.world.camera.attachControl(
           this.world.scene.getEngine().getRenderingCanvas(),
           true,
@@ -457,92 +465,8 @@ class EditMode extends BaseMode {
         this.previews.clear();
         this.startAtom = null;
         this.startAtomIndex = -1;
-        this.hoverAtom = null;
-        this.hoverAtomIndex = -1;
         this.clickedAtom = null;
-        return;
       }
-
-      if (this.hoverAtom) {
-        const endPos = this.getAtomPosition(
-          this.hoverAtom,
-          this.hoverAtomIndex,
-        );
-
-        // Resolve atom IDs using indices
-        const startIdx =
-          this.startAtomIndex !== -1 ? this.startAtomIndex : undefined;
-        const startMeta = this.world.sceneIndex.getMeta(
-          this.startAtom.uniqueId,
-          startIdx,
-        );
-        const startId =
-          startMeta?.type === "atom"
-            ? startMeta.atomId
-            : this.startAtom.uniqueId;
-
-        const endIdx =
-          this.hoverAtomIndex !== -1 ? this.hoverAtomIndex : undefined;
-        const endMeta = this.world.sceneIndex.getMeta(
-          this.hoverAtom.uniqueId,
-          endIdx,
-        );
-        const endId =
-          endMeta?.type === "atom" ? endMeta.atomId : this.hoverAtom.uniqueId;
-
-        void this.app.commandManager.execute(
-          new DrawBondCommand(this.app, startPos, endPos, {
-            order: this.bondOrder,
-            atomId1: startId,
-            atomId2: endId,
-          }),
-        );
-      } else if (this._is_dragging) {
-        const atomName = makeId("atom");
-        const atomId = this.app.world.sceneIndex.getNextAtomId();
-
-        // 1. Prepare Atom Command
-        const atomCmd = new DrawAtomCommand(this.app, xyz, {
-          element: this.element,
-          name: atomName,
-          atomId,
-        });
-
-        // Resolve start ID
-        const startIdx =
-          this.startAtomIndex !== -1 ? this.startAtomIndex : undefined;
-        const startMeta = this.world.sceneIndex.getMeta(
-          this.startAtom.uniqueId,
-          startIdx,
-        );
-        const startId =
-          startMeta?.type === "atom"
-            ? startMeta.atomId
-            : this.startAtom.uniqueId;
-
-        // 2. Prepare Bond Command
-        const bondCmd = new DrawBondCommand(this.app, startPos, xyz, {
-          order: this.bondOrder,
-          atomId1: startId,
-          atomId2: atomId, // Use semantic ID
-        });
-
-        // 3. Execute Composite (working tree only — commitScene is Ctrl+S)
-        void this.app.commandManager.execute(
-          new CompositeCommand(this.app, [atomCmd, bondCmd]),
-        );
-      }
-
-      this.world.camera.attachControl(
-        this.world.scene.getEngine().getRenderingCanvas(),
-        true,
-      );
-      this.previews.clear();
-      this.startAtom = null;
-      this.startAtomIndex = -1;
-      this.hoverAtom = null;
-      this.hoverAtomIndex = -1;
-      this.clickedAtom = null;
       return;
     }
 
@@ -552,6 +476,42 @@ class EditMode extends BaseMode {
       if (!this._is_dragging) this.placeAtPointer();
       this.pendingAtom = false;
     }
+  }
+
+  private connectAtoms(
+    startId: number,
+    startPos: Vector3,
+    target: Extract<SceneHit, { type: "atom" }>,
+  ): void {
+    const endId = target.metadata.atomId;
+    if (startId === endId) return;
+
+    const { topology, metaRegistry } = this.world.sceneIndex;
+    const bondId = topology
+      .incident(startId)
+      .find((id) => topology.endpoints(id)?.includes(endId));
+    if (bondId !== undefined) {
+      const bond = metaRegistry.bonds.getMeta(bondId);
+      if (bond) this.applyBondOrder(bond);
+      return;
+    }
+
+    const endPos = this.getAtomPosition(target.mesh, target.thinInstanceIndex);
+    void this.app.commandManager.execute(
+      new DrawBondCommand(this.app, startPos, endPos, {
+        order: this.bondOrder,
+        atomId1: startId,
+        atomId2: endId,
+      }),
+    );
+  }
+
+  private applyBondOrder(meta: BondMeta): void {
+    if (meta.bondType === this.bondOrder && meta.bondNumber === this.bondOrder)
+      return;
+    void this.app.commandManager.execute(
+      new SetBondOrderCommand(this.app, meta.bondId, this.bondOrder),
+    );
   }
 
   /**
@@ -630,14 +590,6 @@ class EditMode extends BaseMode {
     }
   }
 
-  _on_press_ctrl_z(): void {
-    void this.app.commandManager.undo();
-  }
-  _on_press_ctrl_y(): void {
-    void this.app.commandManager.redo();
-  }
-  // Ctrl+S → BaseMode._on_press_ctrl_s (global commitScene)
-
   /** Esc cancels a pending stamp; idle Esc returns to the active Select region. */
   protected override _on_press_escape(): void {
     const hadStamp =
@@ -646,8 +598,6 @@ class EditMode extends BaseMode {
       this.pendingMolecule_ !== null;
     this.startAtom = null;
     this.startAtomIndex = -1;
-    this.hoverAtom = null;
-    this.hoverAtomIndex = -1;
     this.clickedAtom = null;
     this.clickedBond = null;
     this.clickedBondIndex = -1;
@@ -672,8 +622,6 @@ class EditMode extends BaseMode {
       this.pendingMolecule_.free();
       this.pendingMolecule_ = null;
     }
-    this.hoverAtom = null;
-    this.hoverAtomIndex = -1;
     this.clickedAtom = null;
     this.clickedBond = null;
     this.clickedBondIndex = -1;

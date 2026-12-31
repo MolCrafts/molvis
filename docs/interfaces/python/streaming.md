@@ -54,7 +54,9 @@ or now starts differently — stops the follower with an error rather than
 drawing frames that no longer describe it. Have the writer flush each frame (LAMMPS: `dump_modify ID flush
 yes`) so frames appear as they are written. In Python the same follower is
 `molvis.follow.TrajectoryFollower(path).poll()`, which yields each new whole
-frame once, for `append_frame`.
+frame once, for `append_frame`. If you stop iterating early, call `poll()`
+again on the same follower to get the remaining frames in order, even if
+the file hasn't grown. `frames_read` counts only the frames yielded so far.
 
 ## The producer is somewhere else
 

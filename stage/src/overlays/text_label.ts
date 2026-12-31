@@ -16,6 +16,7 @@ import {
   Rectangle,
   TextBlock,
 } from "@babylonjs/gui";
+import { projectLabelAnchor } from "../camera/label_projection";
 import type { AtomAnchored, Overlay, TextLabelProps } from "./types";
 
 const DEFAULT_COLOR = "white";
@@ -129,28 +130,20 @@ export class TextLabelOverlay implements Overlay, AtomAnchored {
     const width = engine.getRenderWidth();
     const height = engine.getRenderHeight();
     const viewportMatrix = camera.viewport.toGlobal(width, height);
-    const transformMatrix = this._scene.getTransformMatrix();
-
-    // `_worldPos` is already in world space, so the world matrix MUST be
-    // identity; passing `transformMatrix` here would apply view*projection
-    // twice. See memory/project_babylon_project_api.md.
-    const projected = Vector3.Project(
+    const projected = projectLabelAnchor(
       this._worldPos,
-      Matrix.IdentityReadOnly,
-      transformMatrix,
+      camera,
       viewportMatrix,
     );
-
     const control = this._container ?? this._textBlock;
     if (control) {
-      // Guard against non-finite projection — see
-      // memory/project_babylon_project_api.md.
-      if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) {
+      if (!projected) {
         control.isVisible = false;
         return;
       }
       control.isVisible = true;
       if (segment) {
+        const transformMatrix = camera.getTransformationMatrix();
         const project = (point: Vector3) =>
           Vector3.Project(
             point,

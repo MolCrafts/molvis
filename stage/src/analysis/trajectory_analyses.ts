@@ -62,7 +62,7 @@ export interface RdfTrajectoryParams extends RdfParams {
 /** Per-frame histograms plus their average, and what was tracked to get them. */
 export interface RdfTrajectoryResult {
   /**
-   * Frame-averaged histogram: `gr`, `density` and `y` are means over the frames
+   * `gr`, `density`, `coordinationNumber` and `y` are means over the frames
    * that produced a histogram, while `counts` is their sum (total pair occupancy
    * across the range). `volume` is the mean over just those frames that had a
    * real reference volume, and `NaN` when none did.
@@ -104,18 +104,21 @@ function averageRdfResults(
   const gr = new Float64Array(first.nBins);
   const counts = new Float64Array(first.nBins);
   const density = new Float64Array(first.nBins);
+  const coordinationNumber = new Float64Array(first.nBins);
   const y = new Float64Array(first.nBins);
   for (const { result } of results) {
     for (let i = 0; i < first.nBins; i++) {
       gr[i] += result.gr[i];
       counts[i] += result.counts[i];
       density[i] += result.density[i];
+      coordinationNumber[i] += result.coordinationNumber[i];
       y[i] += result.y[i];
     }
   }
   for (let i = 0; i < first.nBins; i++) {
     gr[i] /= n;
     density[i] /= n;
+    coordinationNumber[i] /= n;
     y[i] /= n;
     // counts: keep total across frames (trajectory pair occupancy)
   }
@@ -134,6 +137,8 @@ function averageRdfResults(
   return {
     ...first,
     r: new Float64Array(first.r),
+    rUpper: new Float64Array(first.rUpper),
+    coordinationNumber,
     gr,
     counts,
     density,

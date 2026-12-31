@@ -207,6 +207,47 @@ describe("computeRdf", () => {
     const peakBin = Math.floor(2.0 / result!.dr);
     expect(result?.gr[peakBin]).toBeGreaterThan(1);
     expect(result?.y[peakBin]).toBe(result!.gr[peakBin]);
+    // Simple cubic lattice: 6 face neighbors at 2 Å, 12 more at √8 Å.
+    const secondShell = Math.floor(Math.sqrt(8) / result!.dr);
+    expect(result?.coordinationNumber[peakBin - 1]).toBe(0);
+    expect(result?.coordinationNumber[peakBin]).toBe(6);
+    expect(result?.coordinationNumber[secondShell - 1]).toBe(6);
+    expect(result?.coordinationNumber[secondShell]).toBe(18);
+    expect(result?.coordinationNumber.at(-1)).toBe(18);
+    expect(result?.rUpper[peakBin]).toBeCloseTo(2.04, 10);
+    expect(result?.rUpper.at(-1)).toBeCloseTo(3, 10);
+  });
+
+  it("counts B neighbors per A atom in either direction without a volume", () => {
+    const frame = makeFrame([
+      [0, 0, 0],
+      [10, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+      [11, 0, 0],
+      [10, 1, 0],
+      [10, 0, 1],
+    ]);
+    const a = [0, 1];
+    const b = [2, 3, 4, 5, 6, 7];
+    for (const representation of ["pair", "density"] as const) {
+      const params = { rMax: 1.5, nBins: 2, representation };
+      const ab = computeRdf(frame, { ...params, groupA: a, groupB: b });
+      const ba = computeRdf(frame, { ...params, groupA: b, groupB: a });
+      expect(ab?.rUpper).toEqual(Float64Array.of(0.75, 1.5));
+      expect(ab?.coordinationNumber).toEqual(Float64Array.of(0, 3));
+      expect(ba?.coordinationNumber).toEqual(Float64Array.of(0, 1));
+    }
+  });
+
+  it("reports zero coordination throughout an empty histogram", () => {
+    const frame = makeFrame([
+      [0, 0, 0],
+      [2, 0, 0],
+    ]);
+    const result = computeRdf(frame, { nBins: 3, rMax: 1 });
+    expect(result?.coordinationNumber).toEqual(new Float64Array(3));
   });
 
   it("rMin > 0 shifts bins and zeros out pairs below rMin", () => {
@@ -226,6 +267,9 @@ describe("computeRdf", () => {
     expect(result?.rMin).toBe(1);
     expect(result?.r[0]).toBeCloseTo(1 + (3 - 1) / 10 / 2, 6);
     expect(result?.counts[0]).toBeCloseTo(0, 10);
+    expect(result?.rUpper[0]).toBeCloseTo(1.2, 10);
+    expect(result?.coordinationNumber[0]).toBe(0);
+    expect(result?.coordinationNumber.at(-1)).toBe(2);
   });
 
   it("explicit volume overrides box volume", () => {
@@ -245,6 +289,10 @@ describe("computeRdf", () => {
     });
     expect(withBox?.volume).toBeCloseTo(1000, 6);
     expect(withOverride?.volume).toBeCloseTo(500, 6);
+    expect(withBox?.coordinationNumber.at(-1)).toBe(2);
+    expect(withOverride?.coordinationNumber).toEqual(
+      withBox?.coordinationNumber,
+    );
   });
 
   it("supports groupA self-histogram with pair mode (no volume)", () => {
@@ -263,6 +311,7 @@ describe("computeRdf", () => {
     expect(result).not.toBe(null);
     expect(result?.nParticles).toBe(2);
     expect(result?.representation).toBe("pair");
+    expect(result?.coordinationNumber.at(-1)).toBe(1);
   });
 
   it("supports groupA + groupB cross with explicit volume g(r)", () => {

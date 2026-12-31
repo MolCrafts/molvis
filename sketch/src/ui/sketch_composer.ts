@@ -465,6 +465,9 @@ export class SketchComposer {
       control.addEventListener(inline ? "click" : "change", action);
       this.commands.push([label, control]);
     };
+    addCommand(more.list, "Clean up structure", () =>
+      this.board.cleanUpStructure(),
+    );
     for (const [label, icon, shortcut, run] of [
       ["Undo", "undo", `${getModifierName()}+Z`, () => this.board.undo()],
       ["Redo", "redo", `${getModifierName()}+Shift+Z`, () => this.board.redo()],
@@ -1380,16 +1383,18 @@ export class SketchComposer {
           ? state.canUndo
           : name === "Redo"
             ? state.canRedo
-            : [
-                  "Clear",
-                  "Save Sketch document",
-                  "Export image…",
-                  "Zoom in",
-                  "Zoom out",
-                  "Fit",
-                ].includes(name)
-              ? this.board.hasContent()
-              : true;
+            : name === "Clean up structure"
+              ? state.atomCount > 0
+              : [
+                    "Clear",
+                    "Save Sketch document",
+                    "Export image…",
+                    "Zoom in",
+                    "Zoom out",
+                    "Fit",
+                  ].includes(name)
+                ? this.board.hasContent()
+                : true;
       item.toggleAttribute("disabled", state.disabled || !enabled);
     }
     const figure =

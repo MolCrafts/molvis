@@ -24,6 +24,19 @@ Manifest: `page/public/manifest.webmanifest`. Service worker:
 | --- | --- |
 | `https://<host>/?pdb=1CRN` | Fetch RCSB `1CRN.pdb` |
 | `https://<host>/?url=https://…/mol.pdb` | Fetch that URL (CORS required) |
+| `?background=%23112233` | Set the canvas colour with six or eight hex digits (RGBA with eight). Omit the leading `#` or encode it as `%23`. |
+| `?surface=preview` | Choose `full` (default), `preview` (read-only) or `canvas` (no controls). |
+| `?demo`, `?demo=1`, `?demo=true` | Show the dopamine demo on an empty canvas. Use `?demo=0` or `?demo=false` to disable it. |
+
+The page also checks these options in `window.__MOLVIS_VSCODE_INIT__.mount`.
+An invalid background or surface leaves that setting at its default and logs a
+console warning with the option name and value.
+
+For a four-character RCSB ID in a link or the **Open structure** dialog,
+MolVis tries the PDB file first. If RCSB returns HTTP 404, MolVis requests
+the same entry as mmCIF (`.cif`). This lets you open large entries available
+only as mmCIF. If a link contains an invalid ID or a URL that does not use
+HTTP or HTTPS, the error identifies the value to correct.
 
 ## Open a structure by platform
 

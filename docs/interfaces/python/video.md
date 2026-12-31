@@ -30,7 +30,9 @@ print(output)
 
 `png_frames` may be any iterable of complete PNG byte payloads, including
 frames captured with `scene.snapshot()` after your code updates trajectory or
-camera state. Frames are streamed into FFmpeg stdin, so the encoder does not
+camera state. Each item must contain exactly one complete PNG. An empty,
+split, or truncated payload raises `RuntimeError` with the frame number
+(starting at 1). Frames are streamed into FFmpeg stdin, so the encoder does not
 need to retain the entire uncompressed animation in memory.
 
 ## Browser-compatible defaults
@@ -47,6 +49,11 @@ write_video(
 )
 ```
 
-Invalid PNG data or encoder settings raise `RuntimeError` with FFmpeg stderr.
+MolVis asks FFmpeg to stop on decoding errors, even if only one frame is
+corrupt. Invalid PNG data, invalid encoder settings, or an early input pipe
+closure raise `RuntimeError` with the exit status and the last 64 KiB of
+FFmpeg stderr.
+If the frame iterable raises an exception, MolVis stops FFmpeg, waits for it
+to exit, and re-raises the original exception.
 If neither system nor bundled FFmpeg is available, MolVis raises
 `FfmpegNotFoundError` with installation guidance.

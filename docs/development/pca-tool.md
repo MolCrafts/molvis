@@ -44,6 +44,12 @@ Lazy/streaming trajectories skip aggregation to preserve on-demand loading.
 6. **Compute** — runs PCA (+ optional k-means) in molrs/WASM and renders the
    scatter.
 
+Each axis percentage shows the share of **total variance across all selected
+descriptors** explained by that component. PCA standardizes each descriptor
+to unit variance. With four uncorrelated descriptors, PC1 and PC2 each
+explain 25% and the map captures 50% of the total. If a descriptor is
+constant across frames, Compute names it so you can uncheck it and try again.
+
 From the map:
 
 - **Click a point** → the 3D canvas and timeline seek to that frame.

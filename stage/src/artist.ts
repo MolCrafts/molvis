@@ -1126,7 +1126,7 @@ export class Artist {
       field.cell,
       field.origin,
       style,
-      field.allPeriodic,
+      field.pbc ?? field.allPeriodic,
     );
     layer.setVisible(true);
   }

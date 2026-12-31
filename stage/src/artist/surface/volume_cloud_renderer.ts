@@ -20,6 +20,7 @@ import {
   ShaderMaterial,
   VertexData,
 } from "@babylonjs/core";
+import type { Pbc } from "@molcrafts/molvis-core/molrs";
 import { logger } from "../../utils/logger";
 
 export const CLOUD_MESH_NAME = "volume_cloud";
@@ -29,11 +30,11 @@ export interface VolumeCloudStyle {
   color: [number, number, number];
   /** 0..1, applied as sprite intensity rather than material alpha. */
   opacity: number;
-  /** Hide voxels with `|value| < threshold * max|v|`. */
+  /** Hide non-finite voxels and values below this fraction of the finite peak magnitude. */
   threshold: number;
   /** Sample every Nth voxel; larger is sparser. */
   stride: number;
-  /** Also draw the ±a, ±b, ±c images when the box is fully periodic. */
+  /** Include adjacent images along each periodic lattice vector. */
   showPbcImages: boolean;
 }
 
@@ -66,10 +67,11 @@ export class VolumeCloudRenderer {
     cell: Float64Array,
     origin: Float64Array,
     style: VolumeCloudStyle,
-    allPeriodic: boolean,
+    pbc: Pbc | boolean,
   ): void {
     this.dispose();
-    this.mesh = this.build(data, shape, cell, origin, style, allPeriodic);
+    const axes: Pbc = typeof pbc === "boolean" ? [pbc, pbc, pbc] : pbc;
+    this.mesh = this.build(data, shape, cell, origin, style, axes);
   }
 
   setVisible(visible: boolean): void {
@@ -90,18 +92,18 @@ export class VolumeCloudRenderer {
     cell: Float64Array,
     origin: Float64Array,
     style: VolumeCloudStyle,
-    allPeriodic: boolean,
+    pbc: Pbc,
   ): Mesh | null {
     const [nx, ny, nz] = shape;
 
     let maxAbs = 0;
     for (let i = 0; i < data.length; i++) {
       const v = Math.abs(data[i]);
-      if (v > maxAbs) maxAbs = v;
+      if (Number.isFinite(v) && v > maxAbs) maxAbs = v;
     }
     if (maxAbs === 0) {
       logger.warn(
-        "[Volume cloud] channel is identically zero, nothing to draw",
+        "[Volume cloud] channel has no finite nonzero values, nothing to draw",
       );
       return null;
     }
@@ -117,8 +119,9 @@ export class VolumeCloudRenderer {
 
     // PBC image offsets: the primary cell plus, optionally, every
     // adjacent image that the simbox declares periodic.
-    const imageOffsets: Array<[number, number, number]> =
-      style.showPbcImages && allPeriodic ? pbcImageOffsets() : [[0, 0, 0]];
+    const imageOffsets: Array<[number, number, number]> = style.showPbcImages
+      ? pbcImageOffsets(pbc)
+      : [[0, 0, 0]];
 
     const positions: number[] = [];
     const colors: number[] = [];
@@ -137,7 +140,7 @@ export class VolumeCloudRenderer {
           for (let iz = 0; iz < nz; iz += stride) {
             const v = data[at(ix, iy, iz)];
             const mag = Math.abs(v);
-            if (mag < threshold) continue;
+            if (!Number.isFinite(mag) || mag < threshold) continue;
 
             const fx = ix / nx;
             const fy = iy / ny;
@@ -233,12 +236,13 @@ export class VolumeCloudRenderer {
   }
 }
 
-/** Offsets for primary cell + 26 PBC neighbors (3×3×3 super-cell). */
-function pbcImageOffsets(): Array<[number, number, number]> {
+/** A nonperiodic axis contributes only the zero offset. */
+function pbcImageOffsets(pbc: Pbc): Array<[number, number, number]> {
+  const [a, b, c] = pbc.map(Number);
   const out: Array<[number, number, number]> = [];
-  for (let da = -1; da <= 1; da++) {
-    for (let db = -1; db <= 1; db++) {
-      for (let dc = -1; dc <= 1; dc++) {
+  for (let da = -a; da <= a; da++) {
+    for (let db = -b; db <= b; db++) {
+      for (let dc = -c; dc <= c; dc++) {
         out.push([da, db, dc]);
       }
     }

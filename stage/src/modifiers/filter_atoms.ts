@@ -27,21 +27,26 @@ export function filterAtoms(
       indexMap[row] = -1;
     }
   }
-  if (rows.length === indexMap.length) return input;
-
-  const result = frameWithBox(input, input.box);
+  // An unchanged frame still needs its topology checked, but no copy.
+  const changed = rows.length !== indexMap.length;
+  const result = changed ? frameWithBox(input, input.box) : undefined;
   try {
-    replaceRows(result, "atoms", atoms, rows);
+    if (result) replaceRows(result, "atoms", atoms, rows);
     for (const name of input.keys()) {
       if (name === "atoms" || name === "grid") continue;
       const block = input.get(name);
-      const endpoints = ENDPOINTS.filter((key) => block.has(key));
+      const endpoints = block.keys().filter((key) => {
+        const target = block.target(key);
+        return target === undefined
+          ? ENDPOINTS.some((endpoint) => endpoint === key)
+          : target === "atoms" || target === "/frame/atoms";
+      });
       if (endpoints.length === 0) continue;
       remapTopology(result, name, block, endpoints, indexMap);
     }
-    return result;
+    return result ?? input;
   } catch (error) {
-    result.free();
+    result?.free();
     throw error;
   }
 }
@@ -61,6 +66,7 @@ function replaceRows(
     return (
       dtype === "c64" ||
       dtype === "c128" ||
+      (dtype === "bool" && source.shape(key).includes(0)) ||
       source.validity(key) !== undefined ||
       source.precision(key) !== undefined ||
       source.target(key) !== undefined
@@ -77,8 +83,8 @@ function replaceRows(
   }
 }
 
-/** Block.set cannot write complex values or column declarations. Use MolRS's
- * lossless row-major wire data just for that block, never for the grid. */
+/** Block.set cannot write complex values, empty booleans or declarations.
+ * Use MolRS's lossless row-major wire data just for that block. */
 function replaceWireRows(
   result: Frame,
   name: string,
@@ -122,26 +128,30 @@ function replaceWireRows(
 }
 
 function remapTopology(
-  result: Frame,
+  result: Frame | undefined,
   name: string,
   source: Block,
   endpoints: string[],
   indexMap: Int32Array,
 ): void {
   const count = source.nRows;
-  const removed = new Uint8Array(count);
+  if (count === 0) return;
+  const removed = result && new Uint8Array(count);
   for (const key of endpoints) {
     const indices = source.view(key);
+    const width = indices.length / count;
     // Validate every endpoint, including rows already marked for removal.
-    for (let row = 0; row < count; row++) {
-      const atom = toRowIndex(indices[row]);
+    for (let i = 0; i < indices.length; i++) {
+      const row = Math.floor(i / width);
+      const atom = toRowIndex(indices[i]);
       if (atom >= indexMap.length)
         throw new RangeError(
           `${name}.${key}[${row}]: atom index ${atom} out of range for ${indexMap.length} atoms`,
         );
-      if (indexMap[atom] === -1) removed[row] = 1;
+      if (removed && indexMap[atom] === -1) removed[row] = 1;
     }
   }
+  if (!result || !removed) return;
 
   const rows: number[] = [];
   for (let row = 0; row < count; row++) {
@@ -152,9 +162,11 @@ function remapTopology(
   const block = result.get(name);
   // Only write through views of the freshly gathered output, one at a time.
   for (const key of endpoints) {
-    const column = block.view(key) as BigUint64Array;
-    for (let row = 0; row < rows.length; row++)
-      column[row] = BigInt(indexMap[toRowIndex(column[row])]);
+    const column = block.view(key);
+    for (let i = 0; i < column.length; i++) {
+      const mapped = indexMap[toRowIndex(column[i])];
+      column[i] = typeof column[i] === "bigint" ? BigInt(mapped) : mapped;
+    }
   }
 
   // Preserve the single-bond defaults for input with endpoints only.

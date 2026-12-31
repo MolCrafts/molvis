@@ -127,8 +127,12 @@ it("keeps zero-width boolean atom columns alongside populated columns", () => {
   const atoms = result.get("atoms");
   expect(atoms.shape("flags")).toEqual([2, 0]);
   expect(atoms.dtype("flags")).toBe("bool");
-  expect(atoms.copy("flags")).toEqual([]);
-  expect(atoms.copy("element")).toEqual(["C", "N"]);
+  expect(atoms.copy("flags")).toEqual(
+    Object.assign([], { shape: [2, 0], dtype: "bool" }),
+  );
+  expect(atoms.copy("element")).toEqual(
+    Object.assign(["C", "N"], { shape: [2], dtype: "string" }),
+  );
   expect(input.get("atoms").shape("flags")).toEqual([3, 0]);
 });
 

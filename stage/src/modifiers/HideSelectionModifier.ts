@@ -34,7 +34,6 @@ export class HideSelectionModifier extends BaseModifier {
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;
     this._lastCount = selection.count();
-    if (this._lastCount === 0) return input;
     return filterAtoms(input, (row) => !selection.isSelected(row));
   }
 

@@ -26,7 +26,6 @@ export class DeleteSelectedModifier extends BaseModifier {
 
   apply(input: Frame, context: PipelineContext): Frame {
     const selection = context.currentSelection;
-    if (selection.isEmpty()) return input;
     return filterAtoms(input, (row) => !selection.isSelected(row));
   }
 }

@@ -957,6 +957,17 @@
             "title": "Contributed blocks",
             "description": "Blocks the source contributes; empty for all",
             "default": []
+          },
+          "group": {
+            "type": ["string", "null"],
+            "title": "Group",
+            "description": "Sources of one group are alternatives: enabling one disables the others, and each can grow by scene.append_frame",
+            "default": null
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
           }
         },
         "required": ["frame"],
@@ -997,6 +1008,12 @@
             "title": "Follow",
             "description": "Seek to the new frame",
             "default": true
+          },
+          "source": {
+            "type": ["string", "null"],
+            "title": "Source",
+            "description": "Id of the trajectory source that grows; null for the primary",
+            "default": null
           }
         },
         "required": ["frame"],

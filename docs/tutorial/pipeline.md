@@ -34,12 +34,13 @@ wireframe to spacefill does not insert a modifier.
 MolVis models multi-file scenes as **several DataSources** composed at the head
 of the pipeline (not an OVITO-style “Combine datasets” modifier).
 
-| Concept         | Meaning                                                                                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Primary**     | First enabled DataSource. **Replace primary…** overwrites it (and its trajectory). Open / reset starts with an **empty pipeline** — no ghost Empty Scene row.            |
-| **Add source…** | Augment: extra sources compose into one working frame.                                                                                                                   |
-| **Enable**      | Checkbox mutes a source without deleting it.                                                                                                                             |
-| **Frame index** | Length-1 sources **broadcast** on every scrub. Multi-frame sources must share the same length as the timeline max; unequal multi-frame lengths error (not silent clamp). |
+| Concept         | Meaning                                                                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Primary**     | First enabled DataSource. **Replace primary…** overwrites it (and its trajectory). Open / reset starts with an **empty pipeline** — no ghost Empty Scene row.                                  |
+| **Add source…** | Augment: extra sources compose into one working frame.                                                                                                                                         |
+| **Enable**      | Checkbox mutes a source without deleting it.                                                                                                                                                   |
+| **Group**       | Sources added with a `group` (Python: `add_data_source(..., group="runs")`) are alternatives: ticking one unticks the others and the timeline follows it. `append_frame(source=id)` grows one. |
+| **Frame index** | Length-1 sources **broadcast** on every scrub. Multi-frame sources must share the same length as the timeline max; unequal multi-frame lengths error (not silent clamp).                       |
 
 **Compose merge (augment):** same-name blocks must share row counts and
 structural shapes. Columns union with later sources winning duplicate keys.

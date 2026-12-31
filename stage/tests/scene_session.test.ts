@@ -490,3 +490,65 @@ describe("emptying a connected scene", () => {
     expect(disconnects()).toBe(0);
   });
 });
+
+describe("grouped sources", () => {
+  function runs(session: SceneSession) {
+    const make = (filename: string, frames: number, enabled: boolean) =>
+      new FileDataSource(
+        new Trajectory(Array.from({ length: frames }, oneOxygenFrame)),
+        { filename, group: "runs", enabled },
+      );
+    const a = make("a", 1, true);
+    const b = make("b", 3, false);
+    return session
+      .addDataSource(a)
+      .then(() => session.addDataSource(b))
+      .then(() => ({ a, b }));
+  }
+
+  it("enabling one disables the others and moves the timeline to it", async () => {
+    const { host, system } = hostStub();
+    const session = new SceneSession(host);
+    const { a, b } = await runs(session);
+    // A disabled source does not take the timeline, however long it is.
+    expect(system.trajectory).toBe(a.trajectory);
+
+    await session.editPipeline(() => session.switchSource(b, true));
+    expect([a.enabled, b.enabled]).toEqual([false, true]);
+    expect(system.trajectory).toBe(b.trajectory);
+
+    await host.commandManager.undo();
+    expect([a.enabled, b.enabled]).toEqual([true, false]);
+    expect(system.trajectory).toBe(a.trajectory);
+  });
+
+  it("adding an enabled source to a group disables the others", async () => {
+    const { host, system } = hostStub();
+    const session = new SceneSession(host);
+    const { a } = await runs(session);
+    const c = new FileDataSource(new Trajectory([oneOxygenFrame()]), {
+      group: "runs",
+    });
+    await session.addDataSource(c);
+    expect(a.enabled).toBe(false);
+    expect(system.trajectory).toBe(c.trajectory);
+  });
+
+  it("appends to a source that is not shown without touching the timeline", async () => {
+    const { host, system } = hostStub();
+    const session = new SceneSession(host);
+    const { a, b } = await runs(session);
+    expect(session.appendToSource(b.id, oneOxygenFrame())).toEqual({
+      index: 3,
+      onTimeline: false,
+    });
+    expect(session.appendToSource(a.id, oneOxygenFrame())).toEqual({
+      index: 1,
+      onTimeline: true,
+    });
+    expect(system.trajectory.indexedLength).toBe(2);
+    expect(() => session.appendToSource("nope", oneOxygenFrame())).toThrow(
+      /nope/,
+    );
+  });
+});

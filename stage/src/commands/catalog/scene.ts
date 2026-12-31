@@ -4,7 +4,11 @@ import type { MolvisApp } from "../../app";
 import type { BackendStateSyncPipelineEntry } from "../../events";
 import { loadMeshOverlay } from "../../io";
 import { viewAtomCoords } from "../../io/atom_coords";
-import { MemoryDataSource } from "../../pipeline/data_source";
+import {
+  type DataSourceOptions,
+  FileDataSource,
+  MemoryDataSource,
+} from "../../pipeline/data_source";
 import {
   ParamError,
   type ParamSpec,
@@ -470,11 +474,20 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
         description: "Seek to the new frame",
         default: true,
       },
+      source: nullableString(
+        "Source",
+        "Id of the trajectory source that grows; null for the primary",
+      ),
     },
     run: async (app, p, buffers) => {
       const frame = normalizedFrame(
         decodeFrame(p.frame, buffers, "scene.append_frame frame"),
       );
+      if (p.source !== null) {
+        const added = app.appendToSource(p.source as string, frame, frame.box);
+        if (p.follow && added.onTimeline) await app.seekFrame(added.index);
+        return { success: true, index: added.index, nFrames: added.index + 1 };
+      }
       const { index, installedScene } = await app.appendFrame(
         frame,
         frame.box,
@@ -615,6 +628,11 @@ const SCENE_SOURCE_COMMANDS: readonly CommandSpec[] = [
         "Contributed blocks",
         "Blocks the source contributes; empty for all",
       ),
+      group: nullableString(
+        "Group",
+        "Sources of one group are alternatives: enabling one disables the others, and each can grow by scene.append_frame",
+      ),
+      enabled: { kind: "boolean", label: "Enabled", default: true },
     },
     run: async (app, p, buffers) => {
       if (p.filename === "") {
@@ -625,13 +643,19 @@ const SCENE_SOURCE_COMMANDS: readonly CommandSpec[] = [
         buffers,
         "scene.add_data_source frame",
       );
-      const ds = new MemoryDataSource(frame, {
+      const options: DataSourceOptions = {
         sourceType: "backend",
         filename:
           (p.filename as string | null) ??
           app.modifierPipeline.session()?.label,
         contributedBlocks: p.contributed_blocks as string[],
-      });
+        group: p.group as string | null,
+        enabled: p.enabled as boolean,
+      };
+      const ds =
+        p.group === null
+          ? new MemoryDataSource(frame, options)
+          : new FileDataSource(new Trajectory([frame], [frame.box]), options);
       try {
         await app.addDataSource(ds);
       } catch (error) {

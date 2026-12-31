@@ -44,6 +44,12 @@ export abstract class DataSource implements PipelineEntry {
    */
   public contributedBlocks: ReadonlyArray<string> = [];
 
+  /**
+   * Sources sharing a group are alternatives (several runs of one study):
+   * enabling one disables the others. `null` composes with every source.
+   */
+  public group: string | null = null;
+
   private _reference: SourceReference | null = null;
 
   /**
@@ -146,12 +152,16 @@ export interface DataSourceOptions {
   sourceType?: DataSource["sourceType"];
   contributedBlocks?: ReadonlyArray<string>;
   reference?: SourceReference;
+  group?: string | null;
+  enabled?: boolean;
 }
 
 function applyOptions(ds: DataSource, options: DataSourceOptions): void {
   if (options.reference !== undefined) ds.reference = options.reference;
   if (options.filename !== undefined) ds.filename = options.filename;
   if (options.sourceType !== undefined) ds.sourceType = options.sourceType;
+  if (options.group !== undefined) ds.group = options.group;
+  if (options.enabled !== undefined) ds.enabled = options.enabled;
   if (options.contributedBlocks !== undefined) {
     ds.contributedBlocks = options.contributedBlocks;
   }

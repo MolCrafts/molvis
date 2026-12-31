@@ -307,4 +307,21 @@ describe("DisplacementVectorsModifier with multiple sources", () => {
       /reference frame 0/i,
     );
   });
+
+  test("broadcast sources cannot supply a missing reference index", async () => {
+    const pipeline = new ModifierPipeline();
+    const trajectory = new Trajectory([pair(1, 5)]);
+    pipeline.addSource(new FileDataSource(trajectory));
+    pipeline.addSource(new FileDataSource(new Trajectory([pair(21, 25)])));
+    const modifier = new DisplacementVectorsModifier();
+    modifier.setReferenceFrame(1);
+    pipeline.addModifier(modifier);
+    const app = {
+      system: { trajectory },
+      modifierPipeline: pipeline,
+    } as MolvisApp;
+    await expect(pipeline.compute(0, app)).rejects.toThrow(
+      /reference frame 1/i,
+    );
+  });
 });

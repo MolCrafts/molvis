@@ -445,6 +445,7 @@ app.pipeline.setEnabled(id, false);
 
 `await displacement.apply(frame, context)` on a `DisplacementVectorsModifier`
 loads the trajectory frame selected by `setReferenceFrame(index)` (default 0).
+In a pipeline, `composeHead(index)` supplies the reference from enabled sources.
 The returned columns follow current atom order, matched by `id` or by row when
 both frames lack IDs. An unavailable or incompatible reference rejects the
 operation with the reference index and reason.

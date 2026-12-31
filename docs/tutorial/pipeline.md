@@ -119,6 +119,8 @@ the reference position to the current position in Å. MolVis uses the minimum
 image along periodic cell directions, including in tilted cells.
 Choose **Add Vector field (Displacement.\*)** to draw the arrows.
 
+MolVis composes the reference from the same enabled sources as the current
+frame, before applying modifiers. Disabling a source excludes it from both.
 MolVis matches atoms by unique `id` and keeps the current row order. If both
 frames lack IDs, their rows must be in the same order. If the reference
 cannot be read, coordinates are missing, atom counts differ, or IDs cannot

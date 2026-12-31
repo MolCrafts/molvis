@@ -50,13 +50,23 @@ export class DisplacementVectorsModifier extends BaseModifier {
   async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (!input.has("atoms")) return input;
     const index = this._referenceFrame;
-    const trajectory = context.app?.system?.trajectory;
+    const pipeline = context.app?.modifierPipeline;
     try {
-      if (!trajectory) throw new Error("no trajectory available");
-      // A streaming reference may have been evicted. Read it before borrowing
-      // any coordinate views, without changing the trajectory playhead.
-      const reference = await trajectory.frame(index);
-      if (!reference?.has("atoms")) throw new Error("missing atoms");
+      // composeHead broadcasts single-frame sources at any index. Require
+      // the requested frame to exist on the enabled timeline first.
+      if (
+        pipeline &&
+        !pipeline.sources().some((s) => s.enabled && index < s.frameCount)
+      ) {
+        throw new Error("index out of range for the enabled sources");
+      }
+      // The playback trajectory may be disabled or overlaid. Only standalone
+      // callers without a pipeline read it directly.
+      const reference = pipeline
+        ? await pipeline.composeHead(index)
+        : await context.app?.system?.trajectory?.frame(index);
+      if (!reference) throw new Error("no trajectory available");
+      if (!reference.has("atoms")) throw new Error("missing atoms");
       return displacementFrame(input, reference);
     } catch (cause) {
       throw toIoError(cause, `${this.name} — reference frame ${index}`);

@@ -1,4 +1,12 @@
-import { describe, expect, it } from "@rstest/core";
+import {
+  Camera,
+  FreeCamera,
+  NullEngine,
+  Scene,
+  Vector3,
+} from "@babylonjs/core";
+import { AdvancedDynamicTexture, type Control } from "@babylonjs/gui";
+import { describe, expect, it, rstest } from "@rstest/core";
 import {
   DEFAULT_LABEL_CONFIG,
   LabelRenderer,
@@ -102,4 +110,61 @@ it("updates existing label strokes without rebuilding controls", () => {
   expect(textBlock.outlineWidth).toBe(2);
   LabelRenderer.prototype.setOutlineWidth.call(host as never, 4);
   expect(textBlock.outlineWidth).toBe(4);
+});
+
+it.each([
+  Camera.PERSPECTIVE_CAMERA,
+  Camera.ORTHOGRAPHIC_CAMERA,
+])("clips atom labels by depth as the camera turns (mode %i)", (mode) => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const camera = new FreeCamera("camera", new Vector3(0, 0, 8), scene);
+  camera.mode = mode;
+  camera.minZ = 1;
+  camera.maxZ = 10;
+  camera.fov = Math.PI / 2;
+  camera.orthoTop = 4;
+  camera.orthoBottom = -4;
+
+  const controls: Control[] = [];
+  const texture = {
+    addControl: (control: Control) => controls.push(control),
+    dispose() {},
+  } as unknown as AdvancedDynamicTexture;
+  const factory = rstest
+    .spyOn(AdvancedDynamicTexture, "CreateFullscreenUI")
+    .mockReturnValue(texture);
+  const renderer = new LabelRenderer(scene);
+  try {
+    renderer.setConfig({ mode: "all" });
+    renderer.build({
+      count: 5,
+      elements: ["O", "C", "N", "H", "H"],
+      x: [0, 0, 0, 0, 0],
+      y: [1, 0, 0, 0, 0],
+      z: [12, Number.NaN, 8.5, 19, 4],
+    });
+    expect(controls.map((c) => c.isVisible)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(controls[0].topInPixels).toBeCloseTo(-engine.getRenderHeight() / 8);
+
+    camera.rotation.y = Math.PI;
+    renderer.updateScreenPositions();
+    expect(controls.map((c) => c.isVisible)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  } finally {
+    factory.mockRestore();
+    renderer.dispose();
+    engine.dispose();
+  }
 });

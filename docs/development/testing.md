@@ -12,13 +12,14 @@ npm run build
 npm run typecheck
 npm run test:core
 npm run test:stage
+npm run test:stage-viewer
 npm run test:sketch
 npm run test:sketch-viewer
 npm run test:plugin
 npm run test:page
 npm run test:vsc-ext
 npm run test:python
-npm run test:js       # core, stage, sketch, sketch-viewer, plugin, page
+npm run test:js       # core, stage, stage-viewer, sketch, sketch-viewer, plugin, page
 npm test              # JavaScript, Python, and VS Code suites
 ```
 

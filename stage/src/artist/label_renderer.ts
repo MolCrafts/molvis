@@ -5,8 +5,9 @@
  * controls positioned via manual 3D→screen projection each frame.
  */
 
-import { Matrix, type Scene, Vector3 } from "@babylonjs/core";
+import { type Scene, Vector3 } from "@babylonjs/core";
 import { AdvancedDynamicTexture, Control, TextBlock } from "@babylonjs/gui";
+import { projectLabelAnchor } from "../camera/label_projection";
 
 export type LabelMode = "none" | "all" | "selected";
 
@@ -196,24 +197,13 @@ export class LabelRenderer {
     const width = engine.getRenderWidth();
     const height = engine.getRenderHeight();
     const viewportMatrix = camera.viewport.toGlobal(width, height);
-    const transformMatrix = this.scene.getTransformMatrix();
 
     const tmpVec = new Vector3();
 
     for (const label of this.labels) {
       tmpVec.set(label.worldX, label.worldY, label.worldZ);
-      // Atom coordinates are already in world space; world matrix MUST be
-      // identity. Passing `transformMatrix` twice applies view*projection
-      // twice. See memory/project_babylon_project_api.md.
-      const projected = Vector3.Project(
-        tmpVec,
-        Matrix.IdentityReadOnly,
-        transformMatrix,
-        viewportMatrix,
-      );
-
-      // Guard against non-finite projection.
-      if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) {
+      const projected = projectLabelAnchor(tmpVec, camera, viewportMatrix);
+      if (!projected) {
         label.textBlock.isVisible = false;
         continue;
       }

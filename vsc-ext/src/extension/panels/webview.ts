@@ -1,5 +1,6 @@
 import type * as vscode from "vscode";
 import type { HostToWebviewMessage } from "../../protocol";
+import { isStlPath } from "../loading/pathUtils";
 
 type MessageTarget = Pick<vscode.Webview, "postMessage">;
 
@@ -20,5 +21,11 @@ export async function sendToWebview(
   sourceUri?: vscode.Uri,
 ): Promise<void> {
   const delivered = await webview.postMessage(message);
-  if (delivered && sourceUri) loadedUris.set(webview, sourceUri);
+  if (!delivered || !sourceUri) return;
+
+  // STL is additive in every load mode. Only use it as the reload source
+  // while the panel has no molecular data.
+  const current = loadedUris.get(webview);
+  if (current && !isStlPath(current.path) && isStlPath(sourceUri.path)) return;
+  loadedUris.set(webview, sourceUri);
 }

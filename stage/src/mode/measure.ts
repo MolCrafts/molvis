@@ -10,6 +10,7 @@ import { type Box, NDArray } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp as Molvis } from "../app";
 import { hasPendingSceneBox } from "../commands/scene_box";
 import { TextLabelOverlay } from "../overlays/text_label";
+import { DrawBoxModifier } from "../pipeline/draw_box";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
 import { DType } from "../utils/dtype";
@@ -150,11 +151,22 @@ class MeasureMode extends BaseMode {
     return new MeasureModeContextMenu(this.app, this);
   }
 
+  /** A pending source edit changes the measured cell only when the pipeline
+   * has no enabled manual lattice overriding that source. */
+  private usePendingSceneBox(): boolean {
+    if (!hasPendingSceneBox(this.app)) return false;
+    return !this.app.modifierPipeline
+      .modifiers()
+      .some(
+        (m) => m instanceof DrawBoxModifier && m.enabled && m.providesFrameBox,
+      );
+  }
+
   public override start(): void {
     super.start();
-    // Manual cells live on the drawn frame. A later scene edit updates HEAD
-    // without rebuilding that frame, and an absent box then means removal.
-    this.box = hasPendingSceneBox(this.app)
+    // An absent box on edited HEAD means removal, even if the registered
+    // atom frame still carries the previous cell.
+    this.box = this.usePendingSceneBox()
       ? this.app.system.frame.box
       : (this.world.sceneIndex.metaRegistry.atoms.frame?.box ??
         this.app.system.frame.box);
@@ -162,7 +174,7 @@ class MeasureMode extends BaseMode {
       // A seek changes HEAD before Draw has updated the impostors. Wait for
       // the completed pass to read coordinates and its (possibly derived) cell.
       this.app.events.on("frame-change", () => {
-        if (hasPendingSceneBox(this.app)) this.box = this.app.system.frame.box;
+        if (this.usePendingSceneBox()) this.box = this.app.system.frame.box;
       }),
       this.app.events.on("frame-rendered", ({ frame, box, changeKind }) => {
         this.box = box ?? frame.box;

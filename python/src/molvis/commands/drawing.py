@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import molpy as mp
 from molpy.core import keys
 
+from ..interrupt import check as check_interrupt
 from ..structure import frame_arg, frame_payload
 from .catalog import FrontendCommands
 
@@ -114,6 +115,8 @@ class DrawingCommandsMixin:
     _has_unawaited_frame: bool = False
 
     def _reset_bond_indices(self: Molvis) -> None:
+        # A pending interrupt stops send_cmd before the viewer sees the reset.
+        check_interrupt()
         # The viewer can clear and reuse IDs even if its reply is lost.
         self._atom_ids = []
         self._has_unawaited_frame = False

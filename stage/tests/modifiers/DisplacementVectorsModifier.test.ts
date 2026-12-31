@@ -8,6 +8,8 @@ import {
   DISPLACEMENT_Z,
   DisplacementVectorsModifier,
 } from "../../src/modifiers/DisplacementVectorsModifier";
+import { FileDataSource } from "../../src/pipeline/data_source";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
 import { Trajectory } from "../../src/system/trajectory";
 
@@ -227,5 +229,82 @@ describe("DisplacementVectorsModifier", () => {
         /atom id/i,
       );
     }
+  });
+});
+
+describe("DisplacementVectorsModifier with multiple sources", () => {
+  function pair(x1: number, x2: number, ids = [1n, 2n]) {
+    return frameAt(
+      [
+        [x1, 0, 0],
+        [x2, 0, 0],
+      ],
+      ids,
+    );
+  }
+
+  // For equal lengths the first file drives the playhead, but the last
+  // enabled file supplying coordinates wins in composition.
+  function compute(
+    reference: () => Frame,
+    firstEnabled = true,
+    secondEnabled = true,
+  ) {
+    const trajectory = new Trajectory([pair(1, 5), pair(2, 6)]);
+    const overlay = Trajectory.fromAsyncProvider({
+      length: 2,
+      get: async (index) => (index === 0 ? reference() : pair(21, 25)),
+    });
+    const first = new FileDataSource(trajectory);
+    const second = new FileDataSource(overlay);
+    first.enabled = firstEnabled;
+    second.enabled = secondEnabled;
+    const pipeline = new ModifierPipeline();
+    pipeline.addSource(first);
+    pipeline.addSource(second);
+    pipeline.addModifier(new DisplacementVectorsModifier());
+    const app = {
+      system: { trajectory },
+      modifierPipeline: pipeline,
+    } as MolvisApp;
+    return pipeline.compute(1, app);
+  }
+
+  test.each([
+    true,
+    false,
+  ])("a pure permutation gives zero with the timeline source enabled = %s", async (enabled) => {
+    const out = await compute(() => pair(25, 21, [2n, 1n]), enabled);
+    expectVectors(out, [
+      [0, 0, 0],
+      [0, 0, 0],
+    ]);
+  });
+
+  test("uses the overlaid reference for translations in current order", async () => {
+    const out = await compute(() => pair(27, 20, [2n, 1n]));
+    expectVectors(out, [
+      [1, 0, 0],
+      [-2, 0, 0],
+    ]);
+  });
+
+  test("reports an unreadable reference only when its source is enabled", async () => {
+    const unreadable = (): Frame => {
+      throw new Error("truncated second file");
+    };
+    expectVectors(await compute(unreadable, true, false), [
+      [1, 0, 0],
+      [1, 0, 0],
+    ]);
+    await expect(compute(unreadable)).rejects.toThrow(
+      /reference frame 0.*truncated second file/i,
+    );
+  });
+
+  test("refuses incompatible IDs in the overlaid reference", async () => {
+    await expect(compute(() => pair(21, 25, [1n, 3n]))).rejects.toThrow(
+      /reference frame 0/i,
+    );
   });
 });

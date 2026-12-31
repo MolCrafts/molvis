@@ -138,3 +138,65 @@ for (const chain of ["named", "blank", "blank alongside A"]) {
     });
   }
 }
+
+// Both source chains are continuous. Only a renderer-generated break label
+// may be removed when mapping a picked ribbon back to its atoms.
+for (const label of ["AB", "A__brk1", "A__brk_tail"]) {
+  it(`Shift-click selects the literal mmCIF chain ${label} without selecting A`, async () => {
+    const cif = `data_ribbons
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.pdbx_PDB_model_num
+ATOM 1 C CA ALA A 1 0.0 0.0 0.0 1.0 20.0 1
+ATOM 2 C CA GLY A 2 3.8 0.0 0.0 1.0 20.0 1
+ATOM 3 C CA ALA ${label} 1 0.0 9.0 0.0 1.0 20.0 1
+ATOM 4 C CA GLY ${label} 2 3.8 9.0 0.0 1.0 20.0 1
+`;
+    const [frame] = readFrames(cif, "chains.cif");
+    try {
+      new DrawRibbonModifier().apply(frame, {
+        app: { artist: { drawRibbon() {} } },
+      } as unknown as PipelineContext);
+      const picked = readBackboneBlock(frame).find(
+        (chain) => chain.residues[0].ca?.y === 9,
+      );
+      if (!picked) throw new Error("Missing second ribbon");
+      const sceneIndex = new SceneIndex();
+      sceneIndex.metaRegistry.atoms.setFrame(frame);
+      const sm = new SelectionManager(sceneIndex);
+      sm.apply({ type: "replace", atoms: [1] });
+      let active = sm.getState();
+      const app = {
+        system: { frame },
+        world: { sceneIndex, selectionManager: sm, scene: {} },
+        pickAtPointer: () => ({
+          type: "ribbon",
+          chainId: picked.chainId,
+          resSeq: picked.residues[0].resSeq,
+        }),
+        writeLiveSelectionToActive() {
+          active = sm.getState();
+        },
+      };
+      const mode: SelectMode = Object.create(SelectMode.prototype, {
+        _app: { value: app },
+      });
+      await mode._on_left_up({ event: { shiftKey: true } } as PointerInfo);
+      expect(sm.getSelectedAtomIds()).toEqual(new Set([1, 2]));
+      expect(active.atoms).toEqual(new Set([1, 2]));
+    } finally {
+      frame.free();
+    }
+  });
+}

@@ -1,6 +1,11 @@
+import { CommandManager } from "@molcrafts/molvis-core/command";
 import { describe, expect, it } from "@rstest/core";
+import { AddAtomCommand } from "../../src/commands/edit_commands";
 import { PlaceFragmentCommand } from "../../src/commands/place_fragment_command";
-import { getFragmentTemplate } from "../../src/geometry/fragment_templates";
+import {
+  type FragmentTemplate,
+  getFragmentTemplate,
+} from "../../src/geometry/fragment_templates";
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("PlaceFragmentCommand", () => {
@@ -55,4 +60,149 @@ describe("PlaceFragmentCommand", () => {
     expect(data.atoms).toHaveLength(6);
     expect(data.bonds.length).toBeGreaterThanOrEqual(6);
   });
+});
+
+const amidinium: FragmentTemplate = {
+  id: "amidinium",
+  label: "Amidinium",
+  category: "groups",
+  rootIndex: 1,
+  attachMode: "bond",
+  data: {
+    atoms: [
+      { element: "N", x: 2, y: 3, hydrogens: 2, charge: 1, color: "#aa1100" },
+      {
+        element: "C",
+        x: 1,
+        y: 3,
+        label: "¹³C",
+        port: "<",
+        hydrogens: 0,
+        color: "#223344",
+      },
+      {
+        element: "N",
+        x: 0.5,
+        y: 2.125,
+        label: "¹⁵N",
+        hydrogens: 2,
+        port: "$R",
+        color: "#cc2200",
+      },
+    ],
+    bonds: [
+      { i: 1, j: 0, order: 2, color: "#114488" },
+      { i: 2, j: 1, order: 1, stereo: "down", color: "#228855" },
+    ],
+  },
+};
+
+describe("custom fragment placement", () => {
+  for (const [mode, x, y] of [
+    ["free", -1, 2],
+    ["merge", 4, -2],
+    ["bond", 3.4, -1.2],
+  ] as const) {
+    it(`preserves chemistry and artwork in one reversible ${mode} edit`, () => {
+      const graph = new MoleculeGraph();
+      const before = {
+        atoms: [
+          { element: "C", x: 4, y: -2, label: "R", color: "#112233" },
+          { element: "C", x: 5, y: -2 },
+        ],
+        bonds: [{ i: 0, j: 1, order: 1 }],
+      };
+      graph.loadMoleculeData(before);
+      const history = new CommandManager({ events: { emit: () => {} } });
+      const template = structuredClone(amidinium);
+      if (mode === "merge") template.attachMode = "merge";
+      history.execute(
+        new PlaceFragmentCommand(graph, template, {
+          x: -1,
+          y: 2,
+          targetAtom: mode === "free" ? undefined : 0,
+          bondDir: { x: -3, y: 4 },
+        }),
+      );
+
+      const after = graph.getMoleculeData();
+      const root = mode === "merge" ? 0 : 3;
+      const [iminium, carbon, amine] = amidinium.data.atoms;
+      const expected = [
+        ...before.atoms,
+        { ...iminium, x: x + 1, y },
+        ...(mode === "merge" ? [] : [{ ...carbon, x, y }]),
+        { ...amine, x: x - 0.5, y: y - 0.875 },
+      ];
+      expect(after.atoms).toHaveLength(expected.length);
+      expected.forEach(({ x, y, ...fields }, index) => {
+        const { x: px, y: py, ...actual } = after.atoms[index];
+        expect(actual).toEqual(fields);
+        expect(px).toBeCloseTo(x, 9);
+        expect(py).toBeCloseTo(y, 9);
+      });
+      expect(after.bonds).toEqual([
+        ...before.bonds,
+        ...(mode === "bond" ? [{ i: 0, j: root, order: 1 }] : []),
+        { ...amidinium.data.bonds[0], i: root, j: 2 },
+        { ...amidinium.data.bonds[1], i: mode === "merge" ? 3 : 4, j: root },
+      ]);
+      expect(template.data).toEqual(amidinium.data);
+      history.undo();
+      expect(graph.getMoleculeData()).toEqual(before);
+      expect(history.canUndo()).toBe(false);
+      history.redo();
+      expect(graph.getMoleculeData()).toEqual(after);
+    });
+  }
+
+  it("overrides only inserted colors, including the attachment bond", () => {
+    const graph = new MoleculeGraph();
+    const target = { element: "N", x: 1, y: 2, color: "#aa5555" };
+    graph.addAtomInternal(target);
+    const color = "#009988";
+    new PlaceFragmentCommand(graph, structuredClone(amidinium), {
+      x: 0,
+      y: 0,
+      targetAtom: 0,
+      color,
+    }).do();
+    const { atoms, bonds } = graph.getMoleculeData();
+    expect(atoms[0]).toEqual(target);
+    expect(atoms.slice(1).map((a) => a.color)).toEqual([color, color, color]);
+    expect(bonds.map((b) => b.color)).toEqual([color, color, color]);
+  });
+
+  for (const [reason, collection, index, patch] of [
+    ["invalid last atom", "atoms", 2, { charge: 0.5 }],
+    ["invalid merged root", "atoms", 1, { hydrogens: -1 }],
+    ["out-of-range endpoint", "bonds", 1, { j: 3 }],
+    ["self-bond", "bonds", 1, { j: 2 }],
+    ["duplicate bond", "bonds", 1, { i: 0 }],
+    ["invalid stereo", "bonds", 1, { order: 2 }],
+    ["invalid overridden color", "bonds", 1, { color: "red" }],
+  ] as const) {
+    it(`leaves drawing and history unchanged for ${reason}`, () => {
+      const graph = new MoleculeGraph();
+      graph.addAtomInternal({ element: "C", x: 1, y: 2 });
+      const history = new CommandManager({ events: { emit: () => {} } });
+      history.execute(new AddAtomCommand(graph, { element: "F", x: 2, y: 2 }));
+      history.undo();
+      const before = graph.getMoleculeData();
+      const template = structuredClone(amidinium);
+      template.attachMode = "merge";
+      Object.assign(template.data[collection][index], patch);
+      const command = new PlaceFragmentCommand(graph, template, {
+        x: 0,
+        y: 0,
+        targetAtom: 0,
+        color: "#009988",
+      });
+      expect(() => history.execute(command)).toThrow();
+      expect(graph.getMoleculeData()).toEqual(before);
+      expect(history.canUndo()).toBe(false);
+      expect(history.redo()).toBe(true);
+      expect(graph.getAtom(1).element).toBe("F");
+    });
+  }
 });

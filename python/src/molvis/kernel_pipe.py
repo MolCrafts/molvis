@@ -411,16 +411,24 @@ class KernelClient:
         return reply
 
 
-def _legacy_kernel_listening(port: int) -> bool:
-    """Check older kernels without sending a token to a possibly reused port."""
+def _kernel_listening(port: int, *, may_be_busy: bool = True) -> bool:
+    """Probe an unlocked address without disclosing the token to another service."""
     try:
         with socket.create_connection((_HOST, port), timeout=_CONNECT_TIMEOUT) as probe:
             _write_message(probe, {"op": "probe"})
             try:
-                reply = json.loads(_read_message(probe))
+                first = probe.recv(1, socket.MSG_PEEK)
             except TimeoutError:
                 # A running cell delays even the token check.
-                return True
+                return may_be_busy
+            # Kernel replies start with a JSON object. A different protocol
+            # may send a prompt and wait indefinitely for input.
+            if first != b"{":
+                return False
+            try:
+                reply = json.loads(_read_message(probe))
+            except TimeoutError:
+                return False
     except (ConnectionError, ValueError, KernelError):
         return False
     except OSError as exc:
@@ -457,15 +465,24 @@ def _write_address(path: Path, fd: int, port: int, token: str) -> None:
             previous = 0
         if occupied and not previous:
             raise KernelError(f"kernel already starting at {path}")
-        # Only older kernels released their lock after writing the address.
-        if occupied or (
-            0 < previous <= 65535
-            and previous != port
-            and not old.get("lifetime_lock")
-            and _legacy_kernel_listening(previous)
-        ):
+        stat = os.fstat(fd)
+        identity = [stat.st_dev, stat.st_ino]
+        if not occupied and 0 < previous <= 65535 and previous != port:
+            # A lock belongs to the original file. A restored copy can still
+            # point to its busy kernel, just like a pre-lock address.
+            owner = old.get("lifetime_lock")
+            may_be_busy = not isinstance(owner, dict) or (
+                owner.get("port") == previous and owner.get("file") != identity
+            )
+            occupied = _kernel_listening(previous, may_be_busy=may_be_busy)
+        if occupied:
             raise KernelError(f"kernel already running at {_HOST}:{previous} ({path})")
-        info = {"host": _HOST, "port": port, "token": token, "lifetime_lock": True}
+        info = {
+            "host": _HOST,
+            "port": port,
+            "token": token,
+            "lifetime_lock": {"port": port, "file": identity},
+        }
         address.seek(0)
         address.write(json.dumps(info).encode("utf-8"))
         address.truncate()

@@ -15,7 +15,13 @@ import threading
 import pytest
 from IPython.core.interactiveshell import InteractiveShell
 from molvis.cli import main
-from molvis.kernel_pipe import KernelClient, KernelPipe, kernel_file
+from molvis.kernel_pipe import (
+    KernelBusy,
+    KernelClient,
+    KernelError,
+    KernelPipe,
+    kernel_file,
+)
 from molvis.scene import Molvis
 from molvis.sketch import Sketch
 
@@ -266,6 +272,26 @@ def test_serve_preserves_restored_live_address(
     error = capsys.readouterr().err
     assert f"127.0.0.1:{json.loads(original)['port']}" in error
     assert restored.read_bytes() == original
+
+
+def test_serve_preserves_restored_busy_address(running_kernel, tmp_path) -> None:
+    original = kernel_file().read_bytes()
+    restored = tmp_path / "restored.json"
+    restored.write_bytes(original)
+    release = threading.Event()
+    running_kernel.shell.user_ns["release"] = release
+    second = KernelPipe(running_kernel.shell)
+    second.stop()
+    client = KernelClient()
+    try:
+        with pytest.raises(KernelBusy):
+            client.call({"op": "exec", "code": "release.wait(10)"}, timeout=0.05)
+        with pytest.raises(KernelError, match="already running"):
+            second.serve(restored)
+        assert restored.read_bytes() == original
+    finally:
+        release.set()
+        client.call({"op": "sessions"})
 
 
 def test_unowned_address_is_replaced_even_when_reused_port_is_silent(

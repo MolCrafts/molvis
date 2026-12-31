@@ -7,8 +7,10 @@
 
 import type { SketchComposer } from "@molcrafts/molvis-sketch";
 import type { HostToWebviewMessage, WebviewToHostMessage } from "../protocol";
+import { reportError } from "./errorBoundary";
 import { tryParseMolV2000 } from "./mol_v2000";
 import { buildSketchOutline } from "./sketchOutline";
+import { sketchPreviewText } from "./sketchPreviewText";
 
 export type SketchHost = {
   postMessage: (message: WebviewToHostMessage) => void;
@@ -29,18 +31,6 @@ export const SKETCH_QUICK_VIEW_HOST_MESSAGE_TYPES = [
 ] as const;
 
 export { tryParseMolV2000 } from "./mol_v2000";
-
-function payloadToText(content: unknown): string | null {
-  if (typeof content === "string") return content;
-  if (content instanceof Uint8Array) {
-    try {
-      return new TextDecoder("utf-8", { fatal: false }).decode(content);
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
 
 function publishOutline(composer: SketchComposer, host: SketchHost): void {
   host.postMessage({
@@ -67,11 +57,17 @@ export function attachSketchQuickViewHost(
       case "applySettings":
         break;
       case "loadFile": {
-        const text = payloadToText(msg.content);
-        if (!text) break;
-        const data = tryParseMolV2000(text);
-        if (data) {
+        try {
+          const text = sketchPreviewText(msg);
+          const data = text && tryParseMolV2000(text);
+          if (!data) throw new Error("Check the first MOL or SDF record.");
           composer.board.loadMoleculeData(data);
+        } catch (error) {
+          reportError(
+            host,
+            `Cannot open ${msg.filename} in Sketch. A complete V2000 connection table is required${msg.sketchPrefix ? " within the first 16 MiB" : ""}`,
+            error,
+          );
         }
         break;
       }

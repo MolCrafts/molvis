@@ -14,6 +14,8 @@ export type SectionUpdates = ReadonlyMap<string, number>;
  */
 export interface FrameProvider {
   readonly length: number;
+  /** Check the provider's lifetime even for slots that bypass get(). */
+  assertReadable?(): void;
   get(index: number): Frame;
   /**
    * Optional index seam: the {@link SectionUpdates} of frame `index`, when
@@ -68,6 +70,7 @@ export class Trajectory {
   private _knownLength: number | null;
   private _indexComplete: boolean;
   private _providerOverrides = new Map<number, Frame>();
+  private _revision = 0;
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
     // Copy the caller's containers, sharing the Frame and Box handles.
@@ -161,10 +164,10 @@ export class Trajectory {
       );
     }
 
-    const override = this._providerOverrides.get(index);
-    if (override) return override;
-
     if (this._asyncProvider) {
+      const override = this._providerOverrides.get(index);
+      if (override) return override;
+
       const provider = this._asyncProvider;
       const cached = this._asyncCache.get(index);
       if (cached) {
@@ -254,6 +257,8 @@ export class Trajectory {
   }
 
   private _getFrame(index: number): Frame {
+    // Undo and appended slots can hold the same handles the reader released.
+    this._provider?.assertReadable?.();
     const override = this._providerOverrides.get(index);
     if (override) return override;
 
@@ -301,6 +306,11 @@ export class Trajectory {
    */
   get currentIndex(): number {
     return this._currentIndex;
+  }
+
+  /** Content changes within the retained window, independent of seeks and LRU churn. */
+  get revision(): number {
+    return this._revision;
   }
 
   /**
@@ -392,6 +402,7 @@ export class Trajectory {
    * Add a frame to the trajectory.
    */
   addFrame(frame: Frame, box?: Box): void {
+    this._revision++;
     this._setFrame(this._indexedLength, frame, box);
     this._indexedLength++;
     if (this._indexComplete) this._knownLength = this._indexedLength;
@@ -420,6 +431,7 @@ export class Trajectory {
    */
   dropOldestFrame(): boolean {
     if (this.isLazy || this._frames.length === 0) return false;
+    this._revision++;
     this._frames.splice(0, 1);
     this._boxes.delete(this._boxOffset);
     this._boxOffset++;
@@ -547,6 +559,7 @@ export class Trajectory {
     if (index < 0 || index >= this._indexedLength) {
       return false;
     }
+    this._revision++;
 
     this._setFrame(index, frame, box);
     return true;

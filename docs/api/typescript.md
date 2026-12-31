@@ -862,6 +862,12 @@ fractional strides reject before reading. Pass `signal: controller.signal` to
 cancel between frames. A failed read or write rejects with the original
 frame index and returns no partial file.
 
+With `loadTextTrajectory` and `loadBinaryTrajectory`, you can keep a `Frame`
+while reading other steps, even after it leaves the reader cache. Get a fresh
+`frame.get("atoms")` for each read. Once the scene has switched trajectories
+and all consumers have finished, call the returned `dispose()`. Repeated calls
+are safe. Further reads from the disposed reader throw an error.
+
 ### mrec stores
 
 An `*.mrec` store is a Zarr-v3 directory — or its packed single-file form,

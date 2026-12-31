@@ -71,6 +71,7 @@ const EXTENSIONS = [
   "exyz",
   "cif",
   "mmcif",
+  "xsf",
   "data",
   "lmp",
   "lammps",

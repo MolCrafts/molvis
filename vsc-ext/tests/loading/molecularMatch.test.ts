@@ -12,6 +12,7 @@ suite("molecularMatch", () => {
   test("isMolecularPath accepts registry extensions and VASP names", () => {
     assert.strictEqual(isMolecularPath("/tmp/1abc.pdb"), true);
     assert.strictEqual(isMolecularPath("/tmp/frame.extxyz"), true);
+    assert.strictEqual(isMolecularPath("/tmp/crystal.xsf"), true);
     assert.strictEqual(isMolecularPath("/tmp/CHGCAR"), true);
     assert.strictEqual(isMolecularPath("/tmp/POSCAR_relax"), true);
   });

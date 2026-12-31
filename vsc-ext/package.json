@@ -194,6 +194,9 @@
             "filenamePattern": "*.mmcif"
           },
           {
+            "filenamePattern": "*.xsf"
+          },
+          {
             "filenamePattern": "*.data"
           },
           {

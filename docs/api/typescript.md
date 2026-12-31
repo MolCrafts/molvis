@@ -642,6 +642,16 @@ const payload = writeFrame(frame, { filename: "out.pdb" });
 const xyz = writeFrame(frame, { format: "xyz" }).content;
 ```
 
+### XCrySDen XSF
+
+`loadTextTrajectory(text, "sample.xsf")` reads one structure. Each atom
+row in `PRIMCOORD` starts with an atomic number followed by Cartesian
+coordinates in ångströms. A `CRYSTAL` file supplies its periodic cell
+through `PRIMVEC`. A `MOLECULE` file has no cell. The reader does not
+support `ATOMS` sections or volumetric grids.
+
+`writeFrame(frame, { format: "xsf" }).content` returns XSF text.
+
 ### Large trajectories
 
 ```typescript

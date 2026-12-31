@@ -13,6 +13,7 @@ export type FileFormat =
   | "pdb"
   | "xyz"
   | "cif"
+  | "xsf"
   | "lammps"
   | "lammps-dump"
   | "sdf"
@@ -148,6 +149,17 @@ export const FILE_FORMAT_REGISTRY: readonly FileFormatDescriptor[] = [
     description:
       "IUCr CIF / mmCIF — atomic coordinates plus unit cell that becomes frame.box (.cif, .mmcif)",
     extensions: ["cif", "mmcif"],
+    payload: "text",
+    streaming: "eager-only",
+    ingest: "structure",
+    writable: true,
+  },
+  {
+    format: "xsf",
+    label: "XCrySDen XSF",
+    description:
+      "Crystal or molecule with atomic numbers and Cartesian coordinates (.xsf)",
+    extensions: ["xsf"],
     payload: "text",
     streaming: "eager-only",
     ingest: "structure",
@@ -553,7 +565,7 @@ export function canStream(
   format: FileFormat,
 ): format is Exclude<
   FileFormat,
-  "cif" | "cube" | "chgcar" | "gro" | "mol2" | "poscar"
+  "cif" | "xsf" | "cube" | "chgcar" | "gro" | "mol2" | "poscar"
 > {
   return describeFormat(format).streaming !== "eager-only";
 }

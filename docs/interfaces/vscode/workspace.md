@@ -18,6 +18,12 @@ a `.mol` / `.sdf` file to open Sketch. The view title bar has **Open
 Structure…** (picker, routed by format) and **Refresh**. Right-click a row for
 Quick look.
 
+The workspace tree applies each directory's `.gitignore` in order. Only a
+`#` in the first column starts a comment. For example, `\#a.xyz` hides
+`#a.xyz`, and `keep\*.xyz` hides the literal filename `keep*.xyz` while
+leaving `keep1.xyz` visible. A reversed range such as `[z-a]` skips only
+that rule.
+
 Empty workspace: **Open Structure…** from the welcome.
 
 ## Open Stage

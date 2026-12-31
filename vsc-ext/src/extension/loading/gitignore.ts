@@ -26,70 +26,118 @@ export interface IgnoreRule {
   readonly dirOnly: boolean;
   /** Directory the declaring `.gitignore` sits in, workspace-relative (`""` at the root). */
   readonly base: string;
-  readonly regex: RegExp;
+  matches(path: string): boolean;
   /** The line as written, for debugging a surprising hide. */
   readonly source: string;
 }
 
-/** Escape everything a regex treats specially except the glob metacharacters. */
-function escapeLiteral(text: string): string {
-  return text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+const star = Symbol("*");
+const globstar = Symbol("**");
+const directories = Symbol("**/");
+type Token =
+  | string
+  | RegExp
+  | typeof star
+  | typeof globstar
+  | typeof directories;
+
+function compilePattern(body: string, anchored: boolean): Token[] | undefined {
+  const tokens: Token[] = anchored ? [] : [directories];
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === "\\") {
+      i++;
+      if (i === body.length) return undefined;
+      tokens.push(body[i]);
+    } else if (c === "*") {
+      if (body[i + 1] !== "*") {
+        tokens.push(star);
+      } else {
+        while (body[i + 1] === "*") i++;
+        if (body[i + 1] === "/") {
+          i++;
+          tokens.push(directories);
+        } else {
+          tokens.push(globstar);
+        }
+      }
+    } else if (c === "?") {
+      tokens.push(/[^/]/);
+    } else if (c === "[") {
+      let j = i + 1;
+      const negate = body[j] === "!" || body[j] === "^";
+      if (negate) j++;
+      let set = "";
+      for (; j < body.length; j++) {
+        if (body[j] === "]" && set) break;
+        if (body[j] === "\\" && j + 1 < body.length) {
+          // A quoted letter is literal even when JS gives it a meaning (e.g. \d).
+          j++;
+          set += `\\u${body.charCodeAt(j).toString(16).padStart(4, "0")}`;
+        } else {
+          set += body[j] === "]" ? "\\]" : body[j];
+        }
+      }
+      if (j === body.length) {
+        tokens.push("[");
+        continue;
+      }
+      try {
+        tokens.push(new RegExp(`[${negate ? "^" : ""}${set}]`));
+      } catch {
+        // A reversed range invalidates only this rule.
+        return undefined;
+      }
+      i = j;
+    } else {
+      tokens.push(c);
+    }
+  }
+  return tokens;
 }
 
 /**
- * Translate one git pattern body into a regex over a path relative to the
- * declaring directory.
- *
- * `**` spans separators, `*` and `?` do not — the distinction is the whole
- * reason this cannot be a plain `RegExp` conversion of `*` to `.*`.
+ * reachable[i] means the tokens so far match the first i characters.
+ * Each token visits each position at most once, regardless of how many ways
+ * the stars could divide the same name.
  */
-function patternToRegex(body: string, anchored: boolean): RegExp {
-  let stars = 0;
-  for (const c of body) {
-    if (c === "*") stars += 1;
-  }
-  if (body.length > 256 || stars > 8) {
-    return /$^/;
-  }
-  let out = "";
-  for (let i = 0; i < body.length; i++) {
-    const c = body[i];
-    if (c === "*") {
-      if (body[i + 1] === "*") {
-        // `**/` swallows any number of leading segments, `**` alone spans them.
-        i++;
-        if (body[i + 1] === "/") {
-          i++;
-          out += "(?:.*/)?";
-        } else {
-          out += ".*";
+function matchesPath(tokens: readonly Token[], path: string): boolean {
+  const reachable = new Uint8Array(path.length + 1);
+  reachable[0] = 1;
+  for (const token of tokens) {
+    const start = reachable.indexOf(1);
+    if (start < 0) return false;
+    if (token === directories) {
+      // Skip zero or more whole directories.
+      for (let i = start; i < path.length; i++) {
+        if (path[i] === "/") reachable[i + 1] = 1;
+      }
+    } else if (token === star || token === globstar) {
+      for (let i = start; i < path.length; i++) {
+        if (reachable[i] && (token === globstar || path[i] !== "/")) {
+          reachable[i + 1] = 1;
         }
-      } else {
-        out += "[^/]*";
       }
-      continue;
-    }
-    if (c === "?") {
-      out += "[^/]";
-      continue;
-    }
-    if (c === "[") {
-      const close = body.indexOf("]", i + 1);
-      if (close > i) {
-        const set = body.slice(i + 1, close).replace(/\\/g, "\\\\");
-        out += `[${set.startsWith("!") ? `^${set.slice(1)}` : set}]`;
-        i = close;
-        continue;
+    } else {
+      // Walk backwards so a literal or class consumes exactly one character.
+      for (let i = path.length - 1; i >= start; i--) {
+        if (!reachable[i]) {
+          reachable[i + 1] = 0;
+          continue;
+        }
+        const match =
+          typeof token === "string"
+            ? path[i] === token
+            : path[i] !== "/" && token.test(path[i]);
+        reachable[i + 1] = Number(match);
       }
-      out += "\\[";
-      continue;
+      reachable[start] = 0;
     }
-    out += escapeLiteral(c);
   }
-  // An unanchored pattern matches at any depth; an anchored one starts here.
-  const prefix = anchored ? "" : "(?:.*/)?";
-  // A match on a directory also covers everything under it.
-  return new RegExp(`^${prefix}${out}(?:/.*)?$`);
+  // A matching directory covers all its descendants.
+  return reachable.some(
+    (hit, i) => !!hit && (i === path.length || path[i] === "/"),
+  );
 }
 
 /**
@@ -100,37 +148,33 @@ export function parseGitignore(text: string, base = ""): IgnoreRule[] {
   const rules: IgnoreRule[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/^﻿/, "");
-    // A comment or a blank line is not a rule. Trailing spaces are stripped
-    // unless escaped, which is git's rule and not a detail we can skip: a
-    // pattern that ends in an escaped space is a real filename.
-    if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    let body = line.replace(/(?<!\\)\s+$/, "");
-    if (!body) continue;
-
-    let negated = false;
-    if (body.startsWith("!")) {
-      negated = true;
-      body = body.slice(1);
-    } else if (body.startsWith("\\!")) {
-      body = body.slice(1);
+    if (line.startsWith("#")) continue;
+    // Skip quoted pairs so only unescaped trailing spaces are discarded.
+    let end = 0;
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === "\\") i++;
+      else if (line[i] === " ") continue;
+      end = i + 1;
     }
+    let body = line.slice(0, end);
 
-    let dirOnly = false;
-    if (body.endsWith("/")) {
-      dirOnly = true;
-      body = body.slice(0, -1);
-    }
+    const negated = body.startsWith("!");
+    if (negated) body = body.slice(1);
+    const dirOnly = body.endsWith("/");
+    if (dirOnly) body = body.slice(0, -1);
     if (!body) continue;
 
     // A slash anywhere but the end anchors the pattern to `base`.
     const anchored = body.includes("/");
     if (body.startsWith("/")) body = body.slice(1);
+    const tokens = compilePattern(body, anchored);
+    if (!tokens) continue;
 
     rules.push({
       negated,
       dirOnly,
       base,
-      regex: patternToRegex(body, anchored),
+      matches: (path) => matchesPath(tokens, path),
       source: line,
     });
   }
@@ -174,7 +218,7 @@ export class IgnoreStack {
       if (rule.dirOnly && !isDir) continue;
       const scoped = scopeTo(rule.base, relPath);
       if (scoped === undefined) continue;
-      if (rule.regex.test(scoped)) ignored = !rule.negated;
+      if (rule.matches(scoped)) ignored = !rule.negated;
     }
     return ignored;
   }

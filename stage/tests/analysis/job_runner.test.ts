@@ -556,6 +556,33 @@ describe("runAnalysisJob", () => {
     expect(series.means[2]).toBeCloseTo(4, 12);
   }, 30_000);
 
+  it("preserves periodicity when checking MSD across a cell boundary", async () => {
+    const frames = [pairFrame(19.5), pairFrame(0.5)];
+    const run = () =>
+      runAnalysisJob({
+        analysisId: MSD_ID,
+        params: {},
+        frames: frames.map(snapshotFrameForAnalysis),
+      });
+    try {
+      await expect(run()).rejects.toThrow(/wrapped.*Unwrap trajectories/);
+      for (const frame of frames) {
+        frame.box = new Box(
+          Cell.lengths(Float64Array.from(BOX_LENGTHS)),
+          Float64Array.from(BOX_ORIGIN),
+          [false, false, false],
+        );
+      }
+      // One atom stays still and one moves 19 Å.
+      expect(asMsdSeries((await run()).payload).means).toEqual([
+        0,
+        19 ** 2 / 2,
+      ]);
+    } finally {
+      for (const frame of frames) frame.free();
+    }
+  });
+
   it("runs coordinate-only MSD for nonchemical species labels", async () => {
     const result = await runAnalysisJob({
       analysisId: MSD_ID,

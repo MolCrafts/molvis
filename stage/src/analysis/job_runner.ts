@@ -166,17 +166,10 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
       )
         ? snapshot.boxTilts
         : undefined;
-      frame.box = tilts
-        ? new Box(
-            Cell.matrix(SnapshotTrajectory.hMatrix(snapshot.boxLengths, tilts)),
-            origin,
-            [true, true, true],
-          )
-        : new Box(Cell.lengths(snapshot.boxLengths), origin, [
-            true,
-            true,
-            true,
-          ]);
+      const cell = tilts
+        ? Cell.matrix(SnapshotTrajectory.hMatrix(snapshot.boxLengths, tilts))
+        : Cell.lengths(snapshot.boxLengths);
+      frame.box = new Box(cell, origin, snapshot.boxPbc ?? [true, true, true]);
     }
     return frame;
   }

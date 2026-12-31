@@ -292,6 +292,27 @@ describe("CatalogAccumulator", () => {
     expect(values[1]).toBeCloseTo((1 + 0.25) / 3, 12);
   });
 
+  it("checks the selected MSD positions against the periodic cell", () => {
+    const msd = definition("msd.mean_squared_displacement");
+    const wrapped = new CatalogAccumulator(msd, {});
+    const unwrapped = new CatalogAccumulator(msd, {});
+    const frames = [pairFrame(19.5), pairFrame(0.5), pairFrame(20.5)];
+    try {
+      wrapped.feed(frames[0], [1]);
+      wrapped.feed(frames[1], [1]);
+      expect(() => wrapped.result()).toThrow(/wrapped.*Unwrap trajectories/);
+      unwrapped.feed(frames[0], [1]);
+      unwrapped.feed(frames[2], [1]);
+      expect(Array.from(f64(record(unwrapped.result()).values))).toEqual([
+        0, 1,
+      ]);
+    } finally {
+      wrapped.dispose();
+      unwrapped.dispose();
+      for (const frame of frames) frame.free();
+    }
+  });
+
   it("follows only the atoms it is fed", () => {
     const accumulator = new CatalogAccumulator(
       definition("msd.mean_squared_displacement"),

@@ -86,6 +86,14 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
+**Mean squared displacement (MSD)** needs unwrapped positions. For a periodic
+trajectory, Compute stops if molrs detects a jump of more than half the box
+between sampled frames. The **Unwrap trajectories** modifier can restore
+continuous coordinates in the pipeline. Compute reads the source trajectory,
+so load unwrapped coordinates for MSD. If the sampling interval is large,
+try a smaller stride. Without a cell, MSD uses the supplied positions and
+cannot check for wrapping.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.

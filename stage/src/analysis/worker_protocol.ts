@@ -14,7 +14,7 @@ import { AtomSpecies } from "@molcrafts/molvis-core";
  * molrs objects from it.
  */
 
-import type { Block, Box, Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block, Box, Frame, Pbc } from "@molcrafts/molvis-core/molrs";
 import { CELL_TILT_EPS, lammpsCellFromBox } from "../io/box_lammps";
 import { DType } from "../utils/dtype";
 import type {
@@ -77,6 +77,8 @@ export interface AnalysisFrameSnapshot {
    * the source cell exactly.
    */
   boxLengths?: Float64Array;
+  /** Periodic axes. Older snapshots with a cell default to fully periodic. */
+  boxPbc?: Pbc;
   /** Cell origin `[ox, oy, oz]` (Å); `[0, 0, 0]` when omitted. */
   boxOrigin?: Float64Array;
   /**
@@ -258,6 +260,7 @@ function copyIdColumn(
 /** A cell as the LAMMPS `lx ly lz` / `xy xz yz` pair plus its origin (Å). */
 interface SnapshotCell {
   boxLengths: Float64Array;
+  boxPbc: Pbc;
   boxOrigin: Float64Array;
   /** Absent for an orthorhombic cell — see {@link AnalysisFrameSnapshot}. */
   boxTilts?: Float64Array;
@@ -270,13 +273,18 @@ interface SnapshotCell {
  * `box.lengths()` (vector norms). Orthorhombic snapshots omit tilts.
  */
 function describeSnapshotCell(box: Box): SnapshotCell {
-  const cell = lammpsCellFromBox(box);
-  const tilted = cell.tilts.some((value) => Math.abs(value) > CELL_TILT_EPS);
-  return {
-    boxLengths: Float64Array.from(cell.lengths),
-    boxOrigin: Float64Array.from(cell.origin),
-    boxTilts: tilted ? Float64Array.from(cell.tilts) : undefined,
-  };
+  try {
+    const cell = lammpsCellFromBox(box);
+    const tilted = cell.tilts.some((value) => Math.abs(value) > CELL_TILT_EPS);
+    return {
+      boxLengths: Float64Array.from(cell.lengths),
+      boxPbc: cell.pbc,
+      boxOrigin: Float64Array.from(cell.origin),
+      boxTilts: tilted ? Float64Array.from(cell.tilts) : undefined,
+    };
+  } finally {
+    box.free();
+  }
 }
 
 /**
@@ -288,9 +296,8 @@ function describeSnapshotCell(box: Box): SnapshotCell {
  * — never approximated by a right-angled box. A frame with no cell yields a
  * snapshot with no cell, which the worker runs at free boundary.
  *
- * The frame itself is only read: `get` and `box` hand back borrows of the
- * frame's own WebAssembly memory, so nothing here is freed and the caller keeps
- * owning the frame. Every array in the returned snapshot is a fresh JavaScript
+ * The caller owns the frame. Its atoms block is borrowed, while the box getter
+ * returns a copy released after reading. Every array is a fresh JavaScript
  * copy, which is what makes it safe to hand to
  * {@link analysisJobTransferList} and transfer away.
  *
@@ -311,8 +318,6 @@ export function snapshotFrameForAnalysis(
     throw new Error(`Analysis snapshot: frame ${frameIndex} has no atoms`);
   }
   const atoms = frame.get("atoms");
-  // `get` / `box` hand back borrows of the frame's own data — reading them
-  // is safe, freeing them would corrupt the frame.
   if (!new AtomSpecies(atoms).has()) {
     throw new Error(
       `Analysis snapshot: frame ${frameIndex} needs atomic_number or a string element column`,
@@ -330,6 +335,7 @@ export function snapshotFrameForAnalysis(
     elements,
     ids: copyIdColumn(atoms, frameIndex),
     boxLengths: cell?.boxLengths,
+    boxPbc: cell?.boxPbc,
     boxOrigin: cell?.boxOrigin,
     boxTilts: cell?.boxTilts,
   };

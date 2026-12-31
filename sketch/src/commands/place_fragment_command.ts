@@ -21,6 +21,9 @@ export interface PlaceFragmentOptions {
   color?: string;
 }
 
+type PlacementInputs = PlaceFragmentOptions &
+  Pick<FragmentTemplate, "data" | "rootIndex" | "attachMode">;
+
 /**
  * Insert a fragment template as one undo step.
  *
@@ -30,7 +33,7 @@ export interface PlaceFragmentOptions {
  */
 export class PlaceFragmentCommand extends SketchCommand {
   private before: MoleculeData | null = null;
-  private after: MoleculeData | null = null;
+  private inputs: PlacementInputs | null = null;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -40,16 +43,7 @@ export class PlaceFragmentCommand extends SketchCommand {
     super();
   }
 
-  do(): void {
-    const before = this.graph.getMoleculeData();
-    // Redo must replay the successful edit even if the caller reused its inputs.
-    const after = this.after ?? this.place(before);
-    this.graph.replaceAll(after);
-    this.before = before;
-    this.after = after;
-  }
-
-  private place(before: MoleculeData): MoleculeData {
+  private snapshotInputs(): PlacementInputs {
     const { rootIndex, attachMode } = this.template;
     // Validate and materialize all fields, including those exposed by getters.
     const fragment = new MoleculeGraph();
@@ -63,21 +57,38 @@ export class PlaceFragmentCommand extends SketchCommand {
       throw new Error(`fragment rootIndex out of range: ${rootIndex}`);
     }
 
+    const { x, y, targetAtom, color, bondDir } = this.options;
+    return {
+      data,
+      rootIndex,
+      attachMode,
+      x,
+      y,
+      targetAtom,
+      color,
+      bondDir: bondDir && { x: bondDir.x, y: bondDir.y },
+    };
+  }
+
+  do(): void {
+    // Replay the same fragment, resolving its target against the current drawing.
+    const inputs = this.inputs ?? this.snapshotInputs();
+    const { data, rootIndex, attachMode, targetAtom, color } = inputs;
     const root = data.atoms[rootIndex];
-    const { targetAtom, color } = this.options;
-    let { x, y } = this.options;
+    let { x, y } = inputs;
     if (targetAtom !== undefined) {
       const target = this.graph.getAtom(targetAtom);
       x = target.x;
       y = target.y;
       if (attachMode === "bond") {
-        const dir = this.options.bondDir ?? { x: 1, y: 0 };
+        const dir = inputs.bondDir ?? { x: 1, y: 0 };
         const len = Math.hypot(dir.x, dir.y) || 1;
         x += (dir.x / len) * DEFAULT_BOND_LENGTH;
         y += (dir.y / len) * DEFAULT_BOND_LENGTH;
       }
     }
 
+    const before = this.graph.getMoleculeData();
     const atoms = [...before.atoms];
     const bonds = [...before.bonds];
     const override = color ? { color } : {};
@@ -116,7 +127,9 @@ export class PlaceFragmentCommand extends SketchCommand {
       });
     }
 
-    return { atoms, bonds };
+    this.graph.replaceAll({ atoms, bonds });
+    this.before = before;
+    this.inputs = inputs;
   }
 
   undo(): void {

@@ -131,7 +131,6 @@ class DrawingCommandsMixin:
         )
         if clear:
             self._clear_mirror()
-            self._atom_ids = []
         if wait:
             self.list_modifiers()
         return self
@@ -146,6 +145,7 @@ class DrawingCommandsMixin:
         Fire-and-forget by default so an agent ``exec`` cannot stall the
         MCP plane waiting for a canvas ACK. Pass ``wait=True`` to block,
         collect session atom ids, and refresh the modifier pipeline mirror.
+        Use ``wait=True`` for every frame if you plan to call :meth:`draw_bond`.
 
         Parameters
         ----------
@@ -170,6 +170,8 @@ class DrawingCommandsMixin:
             if atom_ids:
                 self._atom_ids.extend(atom_ids)
             self.list_modifiers()
+        else:
+            self._has_unawaited_frame = True
         return self
 
     @frame_arg
@@ -287,9 +289,15 @@ class DrawingCommandsMixin:
 
         Indices refer to the order of prior :meth:`draw_atom` /
         :meth:`draw_frame` placements in this session (0-based). Both
-        endpoints must already exist. Does **not** write HEAD — call
-        :meth:`commit`.
+        endpoints must already exist. Each frame must have been drawn with
+        ``wait=True`` since the last :meth:`clear` or clearing :meth:`new_frame`.
+        Does **not** write HEAD — call :meth:`commit`.
         """
+        if self._has_unawaited_frame:
+            raise RuntimeError(
+                "draw_bond cannot resolve atom indices because a frame was not awaited. "
+                "Call clear() or new_frame(), then redraw with draw_frame(..., wait=True)."
+            )
         i, j = int(atomi), int(atomj)
         n = len(self._atom_ids)
         if not (0 <= i < n and 0 <= j < n):
@@ -326,7 +334,6 @@ class DrawingCommandsMixin:
         Fire-and-forget by default. Pass ``wait=True`` to block on the
         frontend ACK.
         """
-        self._atom_ids = []
         self.send_cmd(FrontendCommands.CLEAR.method, {}, wait_for_response=wait)
         self._clear_mirror()
         return self

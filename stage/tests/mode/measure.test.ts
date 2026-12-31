@@ -10,6 +10,7 @@ import {
 } from "../../src/artist/atom_buffer";
 import { StyleManager } from "../../src/artist/style_manager";
 import { CommandManager } from "../../src/commands/manager";
+import { SetSceneBoxCommand } from "../../src/commands/scene_box";
 import { EditPoolPositions } from "../../src/edit_pool_positions";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
 import { viewAtomCoords } from "../../src/io/atom_coords";
@@ -367,5 +368,53 @@ describe("live measurements", () => {
     expect(labels.size).toBe(0);
     expect(scene.meshes.map((m) => m.name)).toEqual([mesh.name]);
     expect(scene.getMaterialByName("measurement_line_mat")).toBeNull();
+  });
+
+  it.each([
+    { edge: 12, expected: "5.00 Å", end: 14 },
+    { edge: undefined, expected: "7.00 Å", end: 2 },
+  ])("uses a scene cell edited before mode entry (edge $edge) through undo and redo", async ({
+    edge,
+    expected,
+    end,
+  }) => {
+    fixture = new MeasureFixture();
+    const { mode, system, scene, index, labels } = fixture;
+    mode.finish();
+    const cell = (length: number) =>
+      new Box(
+        Cell.lengths(new Float64Array([length, length, length])),
+        new Float64Array(3),
+        [true, true, true],
+      );
+    system.updateCurrentFrame(frameWithBox(system.frame, cell(10)));
+    fixture.registerFrame(system.frame);
+    const app = Object.assign(fixture, {
+      modifierPipeline: { modifiers: () => [] },
+      styleManager: new StyleManager(scene),
+      artist: { drawBox: rstest.fn() },
+    }) as unknown as MolvisApp;
+    // Scene-cell commands change HEAD and the wireframe without rebuilding atoms.
+    const history = new CommandManager(app);
+    await history.execute(
+      new SetSceneBoxCommand(app, edge === undefined ? undefined : cell(edge)),
+    );
+    mode.start();
+    await fixture.click(0, 1);
+    const positions = new EditPoolPositions(index, app.styleManager);
+    positions.writeAtom(0, 9, 1, 1);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const values = [mode.readings[0].value];
+    const text = Array.from(labels, (label) => label.text);
+    const line = scene.getMeshByName("measurement_line")!;
+    const bounds = line.getHierarchyBoundingVectors();
+    await history.undo();
+    values.push(mode.readings[0].value);
+    await history.redo();
+    values.push(mode.readings[0].value);
+    expect(values).toEqual([expected, "3.00 Å", expected]);
+    expect(text).toEqual([expected]);
+    expect(bounds.min.x).toBeCloseTo(Math.min(9, end));
+    expect(bounds.max.x).toBeCloseTo(Math.max(9, end));
   });
 });

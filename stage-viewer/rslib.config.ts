@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { defineConfig } from "@rslib/core";
 import { rspack } from "@rspack/core";
 import { nativeIconAssets } from "../rslib.native-icons";
@@ -28,6 +29,7 @@ const BABYLON_BANNED = [
   "@babylonjs/loaders",
 ] as const;
 
+const require = createRequire(import.meta.url);
 const watching = process.argv.includes("--watch");
 
 export default defineConfig({
@@ -115,6 +117,35 @@ export default defineConfig({
               resourceRegExp: unusedMaterials,
             }),
           ];
+        },
+      },
+    },
+    // Rslib preserves the relative URLs in Stage's worker_spawner.js.
+    // Bundle the public worker entries at those URLs, outside the DOM graph.
+    {
+      format: "esm",
+      bundle: true,
+      autoExternal: false,
+      dts: false,
+      source: {
+        entry: {
+          "transport/trajectory_worker/worker": require.resolve(
+            "@molcrafts/molvis-stage/trajectory-worker",
+          ),
+          "compute/worker": require.resolve(
+            "@molcrafts/molvis-stage/compute-worker",
+          ),
+        },
+      },
+      output: {
+        target: "web",
+        cleanDistPath: false,
+      },
+      tools: {
+        rspack: {
+          experiments: { asyncWebAssembly: true },
+          output: { publicPath: "auto" },
+          optimization: { chunkIds: "named" },
         },
       },
     },

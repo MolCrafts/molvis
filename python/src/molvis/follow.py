@@ -164,9 +164,8 @@ class TrajectoryFollower:
             if not head.startswith(self._head):
                 self._rewritten("has a different start")
             self._head = head
-        elif self._head:
-            if fh.read(len(self._head)) != self._head:
-                self._rewritten("has a different start")
+        elif self._head and fh.read(len(self._head)) != self._head:
+            self._rewritten("has a different start")
 
     def _rewritten(self, why: str) -> None:
         raise TrajectoryRewritten(

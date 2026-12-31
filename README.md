@@ -75,7 +75,7 @@ WebAssembly and WebGL2. Headless rendering from Python additionally needs
 
 ## Building from source
 
-Node.js 22 is required. The WebAssembly kernels are taken from a molpy checkout
+Node.js 26 is required. The WebAssembly kernels are taken from a molpy checkout
 placed next to this repository and must be built before the dependencies are
 installed; this needs the Rust toolchain pinned by molpy, the
 `wasm32-unknown-unknown` target, `wasm-pack` and Binaryen.

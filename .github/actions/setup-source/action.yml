@@ -12,7 +12,7 @@ runs:
     - shell: bash
       run: molci partners
     # The `js` check of ci.toml caches the same build under the same key.
-    - uses: actions/cache@v5.1.0
+    - uses: actions/cache@v6.1.0
       with:
         path: .ci-cache
         key: js-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}

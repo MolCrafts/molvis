@@ -182,7 +182,7 @@ function validatePrmtop(frame: Frame, content: string): void {
     // With one residue, MolRS returns all-zero IDs even if the sole
     // pointer is absent. Require the explicit first atom (one-based).
     const firstResiduePointer =
-      /^%FLAG[ \t]+RESIDUE_POINTER\s+(?:%(?:FORMAT|COMMENT)[^\n]*\n\s*)*\+?0*1(?:\s|$)/m;
+      /^[ \t]*%FLAG[ \t]+RESIDUE_POINTER\s+(?:%(?:FORMAT|COMMENT)[^\n]*\n\s*)*\+?0*1(?:\s|$)/m;
     if (residues === 1n && !firstResiduePointer.test(content)) {
       throw new Error("Truncated topology: missing first residue pointer.");
     }

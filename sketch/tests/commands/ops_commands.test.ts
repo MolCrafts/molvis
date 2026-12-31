@@ -10,6 +10,7 @@ import {
   SetBondOrderCommand,
   SetBondStereoCommand,
 } from "../../src/commands/ops_commands";
+import { buildRingTemplate } from "../../src/geometry/ring_template";
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("ops commands", () => {
@@ -24,6 +25,51 @@ describe("ops commands", () => {
     expect(orders).toEqual([2, 1, 2, 1, 2, 1]);
     await h.undo();
     expect(g.atomCount()).toBe(0);
+  });
+
+  it("alternates around a shared single bond and preserves its stereo", () => {
+    const g = new MoleculeGraph();
+    const { vertices } = buildRingTemplate(6, 0, 0);
+    g.loadMoleculeData({
+      atoms: vertices.slice(0, 2).map((v) => ({ ...v, element: "C" })),
+      bonds: [{ i: 1, j: 0, order: 1, stereo: "up" }],
+    });
+    const before = g.getMoleculeData();
+    const command = new PlaceRingCommand(g, 6, 0, 0, undefined, "benzene");
+    command.do();
+    expect(g.atomCount()).toBe(6);
+    expect(g.getBond(0)).toEqual(before.bonds[0]);
+    expect(g.getMoleculeData().bonds.map((b) => b.order)).toEqual([
+      1, 2, 1, 2, 1, 2,
+    ]);
+    command.undo();
+    expect(g.getMoleculeData()).toEqual(before);
+
+    new PlaceRingCommand(g, 6, 0, 0, undefined, "aliphatic").do();
+    expect(g.getMoleculeData().bonds.map((b) => b.order)).toEqual([
+      1, 1, 1, 1, 1, 1,
+    ]);
+  });
+
+  it("fits doubles on both sides of two opposite carbonyl carbons", () => {
+    const g = new MoleculeGraph();
+    g.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: -1 },
+        { element: "O", x: 0, y: -2 },
+        { element: "C", x: 0, y: 1 },
+        { element: "O", x: 0, y: 2 },
+      ],
+      bonds: [
+        { i: 0, j: 1, order: 2 },
+        { i: 2, j: 3, order: 2 },
+      ],
+    });
+    new PlaceRingCommand(g, 6, 0, 0, undefined, "benzene").do();
+    expect(g.atomCount()).toBe(8);
+    expect(g.getMoleculeData().bonds.map((b) => b.order)).toEqual([
+      2, 2, 1, 2, 1, 1, 2, 1,
+    ]);
   });
 
   it("CycleBondOrderCommand cycles 1→2→3→1 and clears stereo", async () => {

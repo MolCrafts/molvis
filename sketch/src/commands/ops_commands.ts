@@ -4,6 +4,8 @@ import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { Bond2D, MoleculeData } from "../types";
 
+export class RingValenceError extends Error {}
+
 export class PlaceRingCommand extends SketchCommand {
   private before: MoleculeData | null = null;
 
@@ -27,8 +29,8 @@ export class PlaceRingCommand extends SketchCommand {
     super();
   }
 
+  /** Throws before editing if benzene's required bonds would overfill a carbon. */
   do(): void {
-    this.before = this.graph.getMoleculeData();
     const ring = buildRingTemplate(
       this.size,
       this.cx,
@@ -39,45 +41,88 @@ export class PlaceRingCommand extends SketchCommand {
       this.clockwise,
     );
     const mergeRadius = Math.min(SNAP_RADIUS, ring.bondLength * 0.42);
-    const indexMap: number[] = [];
-    for (const v of ring.vertices) {
-      const snap = findAtom(this.graph, v.x, v.y, mergeRadius);
-      if (snap !== null) {
-        indexMap.push(snap);
-      } else {
-        indexMap.push(
-          this.graph.addAtomInternal({
-            element: "C",
-            x: v.x,
-            y: v.y,
-            ...(this.color ? { color: this.color } : {}),
-          }),
-        );
-      }
-    }
-    // Benzene = Kekulé alternating single/double (edge 0,2,4 → double).
-    // Aliphatic rings = all single.
+    const snaps = ring.vertices.map((v) =>
+      findAtom(this.graph, v.x, v.y, mergeRadius),
+    );
+    const existing = ring.edges.map(([a, b]) => {
+      const i = snaps[a];
+      const j = snaps[b];
+      return i === null || j === null ? null : this.graph.findBondIndex(i, j);
+    });
+    const before = this.graph.getMoleculeData();
+    const doubles =
+      this.kind === "benzene"
+        ? this.doubleEdges(before, snaps, existing)
+        : new Set<number>();
+
+    this.before = before;
+    const indexMap = ring.vertices.map(
+      (v, index) =>
+        snaps[index] ??
+        this.graph.addAtomInternal({
+          element: "C",
+          ...v,
+          ...(this.color ? { color: this.color } : {}),
+        }),
+    );
     ring.edges.forEach(([a, b], edgeIdx) => {
-      const i = indexMap[a];
-      const j = indexMap[b];
-      const order = this.kind === "benzene" ? (edgeIdx % 2 === 0 ? 2 : 1) : 1;
-      const existingBond = this.graph.findBondIndex(i, j);
+      const existingBond = existing[edgeIdx];
       if (existingBond !== null) {
         if (this.color) {
           this.graph.setBondInternal(existingBond, {
-            ...this.graph.getBond(existingBond),
+            ...before.bonds[existingBond],
             color: this.color,
           });
         }
         return;
       }
       this.graph.addBondInternal({
-        i,
-        j,
-        order,
+        i: indexMap[a],
+        j: indexMap[b],
+        order: doubles.has(edgeIdx) ? 2 : 1,
         ...(this.color ? { color: this.color } : {}),
       });
     });
+  }
+
+  private doubleEdges(
+    before: MoleculeData,
+    snaps: (number | null)[],
+    existing: (number | null)[],
+  ): Set<number> {
+    const n = snaps.length;
+    // Edge k joins vertices k and k+1. Reserve each missing single first.
+    const available = snaps.map((atom, k) => {
+      if (atom === null) return true;
+      let valence = before.atoms[atom].hydrogens ?? 0;
+      let multiple = false;
+      for (const bond of before.bonds) {
+        if (bond.i !== atom && bond.j !== atom) continue;
+        valence += bond.order;
+        if (bond.order > 1) multiple = true;
+      }
+      if (existing[(k + n - 1) % n] === null) valence++;
+      if (existing[k] === null) valence++;
+      if (before.atoms[atom].element === "C" && valence > 4) {
+        throw new RingValenceError("Ring would exceed carbon valence four");
+      }
+      return !multiple && valence < 4;
+    });
+
+    // Start after a gap so each uninterrupted run takes its first edge and
+    // every other edge thereafter. With no gaps, start at edge zero.
+    const start =
+      existing.findIndex((bond, k) => bond !== null || !available[k]) + 1;
+    const doubles = new Set<number>();
+    for (let offset = 0; offset < n; offset++) {
+      const k = (start + offset) % n;
+      const next = (k + 1) % n;
+      if (existing[k] !== null || !available[k] || !available[next]) continue;
+      doubles.add(k);
+      available[k] = false;
+      available[next] = false;
+    }
+    return doubles;
   }
 
   undo(): void {

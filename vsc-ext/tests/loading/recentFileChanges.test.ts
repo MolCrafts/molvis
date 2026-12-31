@@ -8,11 +8,59 @@ function uri(path: string, scheme = "file", authority = ""): Uri {
     scheme,
     authority,
     with: (change: { path: string }) => uri(change.path, scheme, authority),
-    toString: () => `${scheme}://${authority}${path}`,
+    // VS Code normalizes hosts and drive letters when serializing for storage.
+    toString: () => {
+      const storedPath = path.replace(/^\/[A-Z]:\//, (s) => s.toLowerCase());
+      return `${scheme}://${authority.toLowerCase()}${storedPath}`;
+    },
   } as Uri;
 }
 
 suite("Recent file changes", () => {
+  for (const [name, stored, event, elsewhere] of [
+    ["drive", uri("/c:/data"), uri("/C:/data"), uri("/d:/data")],
+    [
+      "UNC host",
+      uri("/share/data", "file", "lab"),
+      uri("/share/data", "file", "LAB"),
+      uri("/share/data", "file", "other"),
+    ],
+    [
+      "remote host",
+      uri("/data", "vscode-remote", "ssh-remote+lab"),
+      uri("/data", "vscode-remote", "ssh-remote+LAB"),
+      uri("/Data", "vscode-remote", "ssh-remote+lab"),
+    ],
+  ] as const) {
+    test(`matches a live ${name} against its stored spelling`, () => {
+      const child = (folder: Uri, file: string) =>
+        folder.with({ path: `${folder.path}/${file}` });
+      const file = child(stored, "a.xyz");
+      const other = child(elsewhere, "a.xyz");
+      const recent = [file, other, child(stored, "sub/b.cif")];
+      const moved = stored.with({ path: `${stored.path}-moved` });
+      const oldFile = child(event, "a.xyz");
+      const newFile = child(stored, "new.xyz");
+      assert.equal(String(oldFile), String(file));
+      assert.deepEqual(
+        [
+          recentFilesAfterChanges(recent, [
+            { oldUri: oldFile, newUri: newFile },
+          ]),
+          recentFilesAfterChanges(recent, [{ oldUri: oldFile }]),
+          recentFilesAfterChanges(recent, [{ oldUri: event, newUri: moved }]),
+          recentFilesAfterChanges(recent, [{ oldUri: event }]),
+        ],
+        [
+          [newFile, other, recent[2]].map(String),
+          recent.slice(1).map(String),
+          [child(moved, "a.xyz"), other, child(moved, "sub/b.cif")].map(String),
+          [String(other)],
+        ],
+      );
+    });
+  }
+
   test("renames files in place using each original path once per batch", () => {
     const a = uri("/a.xyz");
     const b = uri("/b.xyz");

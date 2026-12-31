@@ -1,4 +1,4 @@
-"""Transport layer between :class:`Molvis` and a frontend host.
+"""Transport layer between :class:`Stage` and a frontend host.
 
 Exposes:
 

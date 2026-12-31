@@ -87,16 +87,16 @@ export function attachWebSocketBridge(
             bridge.disconnect();
           },
           {
+            label: opts.session,
             call: (method, params, buffers, options) =>
               bridge.call(method, params, buffers, options),
           },
         ),
       );
       opts.onConnected?.();
-      // Ask the controller for whatever it last pushed — the reply
-      // arrives as a ``scene.apply_state`` RPC which the router turns
-      // into a ``backend-state-sync`` event on the app bus.
-      bridge.sendEvent("event.request_state_sync", {});
+      // No request for the controller's scene: it sends one unasked as its
+      // first message after ``ready`` (``scene.apply_state``), ahead of any
+      // command, and the router turns it into a ``backend-state-sync`` event.
     })
     .catch((err) => {
       if (opts.onError) {

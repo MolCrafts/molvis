@@ -5,24 +5,26 @@ regardless of host (script, notebook, or CDN-hosted page).
 
 ## Scene
 
-### `draw_frame(frame, include_metadata=False)`
+### `draw_frame(frame, *, wait=False)`
 
-Draw a molecular frame, replacing the current scene content.
+Place a molecular frame in the edit working tree, beside what is already
+drawn. It is not a pipeline source until `commit()`; use
+`set_trajectory([frame])` to replace the scene instead.
 
-``` python
+```python
 scene.draw_frame(frame)
 ```
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `frame` | `mp.Frame` | required | Frame to render |
-| `include_metadata` | `bool` | `False` | Include frame metadata in the payload |
+| Parameter | Type       | Default  | Description                                    |
+| --------- | ---------- | -------- | ---------------------------------------------- |
+| `frame`   | `mp.Frame` | required | Frame to place; its box becomes the scene cell |
+| `wait`    | `bool`     | `False`  | Block until the page has placed it             |
 
 ### `draw_box(box)`
 
 Draw a simulation box wireframe.
 
-``` python
+```python
 scene.draw_box(box)
 ```
 
@@ -30,7 +32,7 @@ scene.draw_box(box)
 
 Draw individual atoms (without bonds).
 
-``` python
+```python
 scene.draw_atoms(atoms_frame)
 ```
 
@@ -42,7 +44,7 @@ state configured through `set_style()`.
 
 Clear all objects from the scene.
 
-``` python
+```python
 scene.clear()
 ```
 
@@ -50,7 +52,7 @@ scene.clear()
 
 Create an empty frame. If `clear=True`, clears the current scene.
 
-``` python
+```python
 scene.new_frame()
 ```
 
@@ -62,49 +64,49 @@ Change the single global visual style without reloading frame data. Drawing
 commands accept data only; representation, radii, theme, and color mapping are
 global scene state and remain active for all subsequent draws.
 
-``` python
+```python
 scene.set_style(style="spacefill")
 scene.set_style(atom_radius=0.5, bond_radius=0.1)
 scene.set_style(style="skeletal", outline=True)
 scene.draw_frame(frame)  # keeps the same global style
 ```
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `style` | `str \| None` | `None` | `ball-and-stick`, `flat`, `ball-and-tube`, `tube`, `metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal`, or `graph` |
-| `atom_radius` | `float \| None` | `None` | Atom radius scale factor |
-| `bond_radius` | `float \| None` | `None` | Bond radius scale factor |
-| `outline` | `bool \| None` | `None` | Toggle the optional heavy outer outline for `flat`, `skeletal`, and `graph` (enabled by default for those presets) |
+| Parameter     | Type            | Default | Description                                                                                                                 |
+| ------------- | --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `style`       | `str \| None`   | `None`  | `ball-and-stick`, `flat`, `ball-and-tube`, `tube`, `metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal`, or `graph` |
+| `atom_radius` | `float \| None` | `None`  | Atom radius scale factor                                                                                                    |
+| `bond_radius` | `float \| None` | `None`  | Bond radius scale factor                                                                                                    |
+| `outline`     | `bool \| None`  | `None`  | Toggle the optional heavy outer outline for `flat`, `skeletal`, and `graph` (enabled by default for those presets)          |
 
 ### `set_theme(theme)`
 
 Switch the color theme.
 
-``` python
+```python
 scene.set_theme("tab10")
 scene.set_theme("ovito")
 ```
 
-| Value | Description |
-|-------|-------------|
-| `"tab10"` | Tableau 10 cycle (natural-sorted keys) |
+| Value     | Description                                  |
+| --------- | -------------------------------------------- |
+| `"tab10"` | Tableau 10 cycle (natural-sorted keys)       |
 | `"ovito"` | OVITO type colours (element strip or id % 9) |
 
 ### `set_view_mode(mode)`
 
 Switch the interaction mode.
 
-``` python
+```python
 scene.set_view_mode("select")
 ```
 
-| Value | Description |
-|-------|-------------|
-| `"view"` | Camera orbit / pan / zoom |
-| `"select"` | Click to select atoms |
-| `"edit"` | Add / delete atoms |
+| Value          | Description               |
+| -------------- | ------------------------- |
+| `"view"`       | Camera orbit / pan / zoom |
+| `"select"`     | Click to select atoms     |
+| `"edit"`       | Add / delete atoms        |
 | `"manipulate"` | Transform selected groups |
-| `"measure"` | Distance, angle, dihedral |
+| `"measure"`    | Distance, angle, dihedral |
 
 ## Pipeline
 
@@ -120,7 +122,7 @@ indistinguishable from clicking it in the sidebar.
 
 Snapshot the current pipeline, in execution order.
 
-``` python
+```python
 for m in scene.list_modifiers():
     print(m.name, m.id, "enabled" if m.enabled else "off")
 ```
@@ -130,7 +132,7 @@ for m in scene.list_modifiers():
 List every modifier type registered in the frontend's `ModifierRegistry`.
 Use the `name` field with `add_modifier`.
 
-``` python
+```python
 for entry in scene.available_modifiers():
     print(entry.name, "—", entry.category)
 ```
@@ -140,7 +142,7 @@ for entry in scene.available_modifiers():
 Append a modifier to the pipeline. Returns **`self`** for chaining; the
 new entry is on `scene.last_modifier`.
 
-``` python
+```python
 scene.add_modifier("Hide Hydrogens")
 scene.add_modifier("Expression Select")
 sel = scene.last_modifier
@@ -155,20 +157,20 @@ ownership under a data source.
 
 Mutators return `self`. Removed ids land on `scene.last_removed_ids`.
 
-``` python
+```python
 scene.remove_modifier(mod.id)   # cascade-removes descendants
 scene.clear_pipeline()          # drop every modifier
 ```
 
 ### `reorder_modifier(id, new_index)`
 
-``` python
+```python
 scene.reorder_modifier(mod.id, 0)   # move to head
 ```
 
 ### `set_modifier_enabled(id, enabled)` / `set_modifier_selection_scope(id, selection_scope_id)` / `set_modifier_source_owner(id, source_owner_id)`
 
-``` python
+```python
 scene.set_modifier_enabled(mod.id, False)
 scene.set_modifier_selection_scope(mod.id, None)          # detach selection
 scene.set_modifier_selection_scope(mod.id, selector.id)   # consume selector
@@ -181,7 +183,7 @@ scene.set_modifier_source_owner(mod.id, source.id)         # tree ownership
 
 Return the current selection state.
 
-``` python
+```python
 selection = scene.get_selected()
 ```
 
@@ -189,7 +191,7 @@ selection = scene.get_selected()
 
 Select atoms by their indices.
 
-``` python
+```python
 scene.select_atom_by_id([0, 2, 5])
 ```
 
@@ -199,7 +201,7 @@ scene.select_atom_by_id([0, 2, 5])
 
 Capture the current view as PNG bytes.
 
-``` python
+```python
 png_data = scene.snapshot()
 
 with open("molecule.png", "wb") as f:
@@ -210,7 +212,7 @@ with open("molecule.png", "wb") as f:
 
 Read back the current frame data from the frontend.
 
-``` python
+```python
 frame_data = scene.export_frame()
 ```
 
@@ -218,7 +220,7 @@ frame_data = scene.export_frame()
 
 All commands communicate with the frontend via JSON-RPC. If the frontend rejects a command, Python raises `MolvisRPCError`:
 
-``` python
+```python
 try:
     scene.draw_frame(frame)
 except mv.MolvisRPCError as exc:

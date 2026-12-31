@@ -4,9 +4,10 @@ import {
   type PointerInfo,
   Vector3,
 } from "@babylonjs/core";
+import { DEPICTION_BOND_LENGTH } from "@molcrafts/molvis-core";
 import {
   assignKekuleBondOrders,
-  Conformer,
+  Depictor,
   type Frame,
   SmilesIr,
 } from "@molcrafts/molvis-core/molrs";
@@ -177,12 +178,19 @@ class EditMode extends BaseMode {
     this.app.events.emit("edit-tool-change", undefined);
   }
 
-  /** Generate a stamp from a sketch frame, taking ownership of the input. */
-  public placeConformer(frame2d: Frame): void {
-    let conformer: Conformer | undefined;
+  /**
+   * Arm a stamp of the SMILES string's molecule as a flat 2D depiction (x, y
+   * in Å, z = 0) with no hydrogens added: like a drawing, it becomes a 3D
+   * molecule through the scene pipeline's steps (add hydrogens, conformer,
+   * optimize) once it is part of the scene.
+   */
+  public placeSmiles(smiles: string): void {
+    const ir = SmilesIr.parse(smiles);
+    const depictor = new Depictor(DEPICTION_BOND_LENGTH);
+    let topology: Frame | undefined;
     try {
-      conformer = new Conformer();
-      const frame = conformer.generate(frame2d);
+      topology = ir.toFrame();
+      const frame = depictor.layout(topology);
       try {
         assignKekuleBondOrders(frame);
         this.pendingMolecule = frame;
@@ -191,17 +199,8 @@ class EditMode extends BaseMode {
         throw error;
       }
     } finally {
-      conformer?.free();
-      frame2d.free();
-    }
-  }
-
-  /** Generate a stamp from the SMILES string and arm it for placement. */
-  public placeSmiles(smiles: string): void {
-    const ir = SmilesIr.parse(smiles);
-    try {
-      this.placeConformer(ir.toFrame());
-    } finally {
+      topology?.free();
+      depictor.free();
       ir.free();
     }
   }

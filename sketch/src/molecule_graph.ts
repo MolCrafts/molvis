@@ -190,11 +190,36 @@ export class MoleculeGraph {
   }
 
   /**
-   * Export molrs Frame for `Conformer.generate` ({@link topologyFrame}: no
-   * x/y, the conformer embeds coords).
+   * The molecule as drawn, as a molrs Frame: the {@link topologyFrame}
+   * columns plus `x`, `y` in Å as drawn and `z` = 0 — a flat structure the
+   * 3D stage shows as it is, and a pipeline's steps add hydrogens to, embed
+   * or relax. The caller owns the frame.
    */
   toFrame(runtime = { Frame, fillAtomicNumbers }): Frame {
-    return topologyFrame({ atoms: this.atoms, bonds: this.bonds }, runtime);
+    const frame = topologyFrame(
+      { atoms: this.atoms, bonds: this.bonds },
+      runtime,
+    );
+    try {
+      const atoms = frame.get("atoms");
+      try {
+        atoms.set(
+          "x",
+          Float64Array.from(this.atoms, (atom) => atom.x),
+        );
+        atoms.set(
+          "y",
+          Float64Array.from(this.atoms, (atom) => atom.y),
+        );
+        atoms.set("z", new Float64Array(this.atoms.length));
+      } finally {
+        atoms.free();
+      }
+      return frame;
+    } catch (error) {
+      frame.free();
+      throw error;
+    }
   }
 
   /**

@@ -8,11 +8,7 @@ export type RepresentationId = string;
 
 export type RadiusMode = "theme" | "vdw" | "uniform";
 export type AtomVisibility =
-  | "all"
-  | "metals"
-  | "tube-joints"
-  | "metal-tube-joints"
-  | "none";
+  "all" | "metals" | "tube-joints" | "metal-tube-joints" | "none";
 export type BondColorMode = "theme" | "split";
 export type BondOrderMode = "multiple" | "single";
 export type RepresentationLabelMode = "none" | "skeletal";

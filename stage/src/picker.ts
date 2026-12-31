@@ -15,7 +15,7 @@ import type { MolecularObject } from "./scene/molecular_object";
 import { PICK_TARGET, PickLayers, type PickTarget } from "./scene/pick_layers";
 
 /**
- * Standard ray pick for protein cartoon meshes. Face → residue via the
+ * Standard ray pick for cartoon meshes. Face → residue via the
  * metadata stamped by {@link RibbonRenderer}.
  */
 function pickRibbonAt(
@@ -40,8 +40,8 @@ function pickRibbonAt(
   if (!object) return { type: "empty" };
   const step = Math.floor(hit.faceId / Math.max(1, meta.trisPerStep));
   const resIdx =
-    meta.residueOfPoint[
-      Math.min(Math.max(0, step), meta.residueOfPoint.length - 1)
+    meta.residueOfStep[
+      Math.min(Math.max(0, step), meta.residueOfStep.length - 1)
     ];
   const ri = Math.min(Math.max(0, resIdx), meta.resNames.length - 1);
   return {

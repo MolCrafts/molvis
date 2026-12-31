@@ -8,7 +8,7 @@ import { loadWater } from "./structure";
 async function nativeControl(
   page: Page,
   role: string,
-  name: string,
+  name: string | RegExp,
   element: Locator,
 ) {
   const cdp = await page.context().newCDPSession(page);
@@ -20,7 +20,9 @@ async function nativeControl(
           (node) =>
             !node.ignored &&
             node.role?.value === role &&
-            node.name?.value === name,
+            (typeof name === "string"
+              ? node.name?.value === name
+              : name.test(String(node.name?.value ?? ""))),
         );
       })
       .toBe(true);
@@ -30,10 +32,13 @@ async function nativeControl(
   return element;
 }
 
+/** The camera view button's name: the view it shows, then what it is. */
+const CAMERA_VIEW = /^\S.*, camera view$/;
+
+/** The 2D sketch, opened beside the 3D structure from the application bar. */
 async function sketch(page: Page) {
-  await page.getByRole("tab", { name: "Edit (3)", exact: true }).click();
   await page
-    .getByRole("button", { name: "Sketch", exact: true })
+    .getByRole("button", { name: "2D sketch", exact: true })
     .press("Enter");
   return page.getByRole("region", { name: "Molecule sketch composer" });
 }
@@ -65,8 +70,8 @@ async function keyboardControls(page: Page, composer: Locator) {
   const view = await nativeControl(
     page,
     "button",
-    "Camera view",
-    page.getByLabel("Camera view", { exact: true }),
+    CAMERA_VIEW,
+    page.getByLabel(CAMERA_VIEW),
   );
   await view.focus();
   await page.keyboard.press("Tab");
@@ -108,8 +113,8 @@ for (const theme of ["dark", "light"] as const) {
     const camera = await nativeControl(
       page,
       "button",
-      "Camera view",
-      page.getByLabel("Camera view", { exact: true }),
+      CAMERA_VIEW,
+      page.getByLabel(CAMERA_VIEW),
     );
     const box = await camera.boundingBox();
     if (!box) throw new Error("Missing projection control");
@@ -173,7 +178,7 @@ for (const theme of ["dark", "light"] as const) {
   });
 }
 
-test("C5.2 C5.3 sketch commands and their overflow menu stay accessible in the panel and pop-out", async ({
+test("C5.2 C5.3 sketch commands and their overflow menu stay accessible beside the 3D structure", async ({
   page,
   baseURL,
 }) => {
@@ -190,19 +195,11 @@ test("C5.2 C5.3 sketch commands and their overflow menu stay accessible in the p
     tools.getByRole("menu", { name: "More sketch commands" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  const linked = composer.getByRole("region", { name: "3D structure editor" });
-  await tools.getByLabel("Show 3D structure", { exact: true }).click();
-  await expect(linked.getByRole("heading", { name: "3D" })).toBeVisible();
-  const scene = linked.getByRole("img", { name: "3D molecular structure" });
+  await expect(tools.getByLabel(/^Undo \(.*Z\)$/)).toBeVisible();
+  // The 3D structure stays in view beside the sketch.
+  const scene = page.getByRole("img", { name: "3D molecular structure" });
   await expect(scene).toBeInViewport();
   expect((await scene.boundingBox())?.height).toBeGreaterThan(24);
-  await linked.getByLabel("Close 3D structure", { exact: true }).click();
-  await expect(linked).toBeHidden();
-  await composer.getByRole("button", { name: "Pop out sketch" }).click();
-  await expect(tools.getByLabel(/^Undo \(.*Z\)$/)).toBeVisible();
-  await expect(
-    tools.getByLabel("Export image…", { exact: true }),
-  ).toBeVisible();
 });
 
 test("C2.6 native sketch and stage controls remain operable in forced colors", async ({
@@ -242,12 +239,11 @@ test("C2.5 native controls register once and follow the page theme across notebo
     ).MolvisApp.mount(cell);
   });
   const notebook = page.getByRole("region", { name: "Notebook cell" });
-  await notebook.getByRole("tab", { name: "Edit (3)", exact: true }).click();
   await notebook
-    .getByRole("button", { name: "Sketch", exact: true })
+    .getByRole("button", { name: "2D sketch", exact: true })
     .press("Enter");
   const roots = [
-    notebook.getByLabel("Camera view", { exact: true }),
+    notebook.getByLabel(CAMERA_VIEW),
     notebook.getByLabel("Ring", { exact: true }),
   ];
   const colors = (root: Locator) =>

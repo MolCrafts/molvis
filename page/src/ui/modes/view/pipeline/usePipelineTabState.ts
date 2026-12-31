@@ -328,7 +328,7 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       // Bind consumers to the **active** selection region. Prefer active id;
       // fall back to latest producer only when nothing is active. Never
       // silently select-all. If live highlight exists without a region,
-      // materialise it as a manual Select first (one-shot migration).
+      // materialise it as a manual Select first.
       if (consumesSelection) {
         let scopeId = app.activeSelectionId;
         if (scopeId && !pipeline.modifiers().some((m) => m.id === scopeId)) {

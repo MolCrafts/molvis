@@ -19,7 +19,7 @@ Code window renders the WebGL canvas.
    Eager-only trajectories at or above 512 MiB are refused.
 
 Explorer drag-and-drop of a workspace uri still goes through the extension
-host. A file dropped *onto the webview* from the local machine uses the
+host. A file dropped _onto the webview_ from the local machine uses the
 browser `File` handle and can stream without a full host copy.
 
 ## Save flow

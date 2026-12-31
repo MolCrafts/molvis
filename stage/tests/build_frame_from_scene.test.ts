@@ -246,7 +246,7 @@ describe("buildFrameFromScene", () => {
     // x/y/z/element are written over it.
     const x = out?.view("x") as Float64Array;
     expect(x && Array.from(x)).toEqual([0, 1, 2, 9]);
-    expect([...(out?.copy("element") as string[])]).toEqual([
+    expect([...((out?.copy("element") ?? []) as string[])]).toEqual([
       "O",
       "H",
       "H",

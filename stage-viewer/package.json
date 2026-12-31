@@ -28,7 +28,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p bench/tsconfig.json",
     "test": "rstest run",
     "bench": "playwright test --config bench/playwright.config.ts",
-    "check:pack": "[ -s dist/main.js ] || { echo \"check:pack: dist/main.js missing or empty\"; exit 1; }; if grep -rlE '@babylonjs/(inspector|gui-editor|loaders)|babylon\\.guiEditor' --include='*.js' dist; then echo \"check:pack: banned Babylon debug package referenced above\"; exit 1; fi; if find dist \\( -name 'inspector*' -o -name 'gui-editor*' -o -name '1~inspector*' -o -name '1~gui-editor*' -o -name 'viewer.js' \\) | grep .; then echo \"check:pack: banned artifact name above\"; exit 1; fi; if find dist -maxdepth 1 -name '[0-9]*.js' | grep -E '/[0-9]+\\.js$'; then echo \"check:pack: purely-numeric chunk name above; chunkIds must stay named\"; exit 1; fi; echo \"check:pack ok\""
+    "check:pack": "[ -s dist/main.js ] || { echo \"check:pack: dist/main.js missing or empty\"; exit 1; }; if grep -rlE '@babylonjs/(inspector|gui-editor|loaders)|babylon\\.guiEditor' --include='*.js' dist; then echo \"check:pack: banned Babylon debug package referenced above\"; exit 1; fi; if find dist \\( -name 'inspector*' -o -name 'gui-editor*' -o -name '1~inspector*' -o -name '1~gui-editor*' -o -name 'viewer.js' \\) | grep .; then echo \"check:pack: banned artifact name above\"; exit 1; fi; if find dist -maxdepth 1 -name '[0-9]*.js' | grep -E '/[0-9]+\\.js$'; then echo \"check:pack: purely-numeric chunk name above; chunkIds must stay named\"; exit 1; fi; if find dist -maxdepth 1 -name '1~worker*.js' | grep .; then echo \"check:pack: worker bundled into the page's chunks above; it must stay dist/**/worker.js\"; exit 1; fi; echo \"check:pack ok\""
   },
   "repository": {
     "type": "git",
@@ -40,19 +40,19 @@
     "url": "https://github.com/MolCrafts/molvis/issues"
   },
   "dependencies": {
-    "@molcrafts/ui": "0.2.0-alpha.0",
+    "@molcrafts/ui": "0.2.0-alpha.1",
     "@molcrafts/molvis-core": "0.4.0"
   },
   "peerDependencies": {
     "@molcrafts/molvis-stage": "0.4.0"
   },
   "devDependencies": {
-    "@babylonjs/core": "^9.10.1",
-    "@babylonjs/gui": "^9.10.1",
-    "@babylonjs/materials": "^9.10.1",
+    "@babylonjs/core": "^9.40.0",
+    "@babylonjs/gui": "^9.40.0",
+    "@babylonjs/materials": "^9.40.0",
     "@molcrafts/molvis-stage": "0.4.0",
-    "@rslib/core": "^0.23.2",
-    "typescript": "^7.0.2"
+    "@rslib/core": "^1.1.3",
+    "typescript": "~7.1.2"
   },
   "author": "Roy Kid",
   "license": "BSD-3-Clause",

@@ -8,8 +8,6 @@
 
 import { Quaternion, Vector3 } from "@babylonjs/core";
 import { Frame } from "@molcrafts/molvis-core/molrs";
-import { ComputeBondsModifier } from "../modifiers/ComputeBondsModifier";
-import { CoordinationPolyhedraModifier } from "../modifiers/CoordinationPolyhedraModifier";
 import {
   DataSource,
   FileDataSource,
@@ -17,13 +15,11 @@ import {
 } from "../pipeline/data_source";
 import type { Modifier } from "../pipeline/modifier";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
-import { migrateParams, schemaVersion } from "../pipeline/param_schema";
 import { Session } from "../pipeline/session";
 import type { MolecularObject } from "../scene/molecular_object";
 import { NamedSelections } from "../scene/named_selections";
 import { RepresentationLayers } from "../scene/representation_layers";
 import { Trajectory } from "../system/trajectory";
-import { logger } from "../utils/logger";
 import { frameToPortable, portableToFrame } from "./portable_frame";
 import {
   contentFor,
@@ -107,7 +103,6 @@ function captureModifier(mod: Modifier): ProjectPipelineEntry {
   return {
     id: mod.id,
     type: mod.typeId,
-    version: schemaVersion(mod.schema),
     name: mod.name,
     enabled: mod.enabled,
     selection_scope_id: mod.selectionScopeId,
@@ -190,7 +185,6 @@ export async function prepareObject(
       }
       const playhead = playheadSource(sources);
       if (playhead) await object.system.setTrajectory(playhead.trajectory);
-      warnOrphanPolyhedra(modifiers.map(({ mod }) => mod));
       object.selections.restore(saved.selections);
       for (const layer of object.layers.list()) object.layers.remove(layer.id);
       for (const layer of saved.layers) object.layers.add(layer);
@@ -236,8 +230,8 @@ function applyTransform(
 }
 
 /**
- * The modifier a row records: built from its type, its parameters upgraded
- * from the version they were saved at and restored leniently. A type no
+ * The modifier a row records: built from its type, its parameters restored
+ * leniently. A type no
  * longer registered (a plugin not loaded, a remote step) is skipped with a
  * warning.
  */
@@ -256,35 +250,13 @@ function restoreModifier(entry: ProjectPipelineEntry): Modifier | null {
     mod.highlightColor = entry.highlightColor;
   }
   if (entry.params) {
-    const { params, problems } = migrateParams(
-      mod.schema,
-      entry.params,
-      entry.version ?? 1,
-    );
-    for (const problem of [...problems, ...mod.restoreParams(params)]) {
+    for (const problem of mod.restoreParams(entry.params)) {
       console.warn(
         `[molvis.project] ${label}: kept the default for ${problem}`,
       );
     }
   }
   return mod;
-}
-
-/**
- * `Coordination polyhedra` paints what its `Create bonds` producer finds.
- * Projects saved before it became that companion hold a standalone entry
- * (its own cutoff, never saved, so there is nothing to migrate from): it
- * loads without a producer and would draw nothing without a word.
- */
-function warnOrphanPolyhedra(loaded: readonly Modifier[]): void {
-  for (const mod of loaded) {
-    if (mod.typeId !== CoordinationPolyhedraModifier.TYPE) continue;
-    const owner = loaded.find((m) => m.id === mod.sourceOwnerId);
-    if (owner instanceof ComputeBondsModifier) continue;
-    logger.warn(
-      `[molvis.project] "${CoordinationPolyhedraModifier.NAME}" (${mod.id}) has no "Create bonds" step and draws nothing: it was saved by an older MolVis. Add "Create bonds" with "Element pairs" and tick polyhedra on a pair (A1 = centre, A2 = ligand), then remove this entry.`,
-    );
-  }
 }
 
 async function materializeSource(

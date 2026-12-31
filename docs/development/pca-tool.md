@@ -2,8 +2,8 @@
 
 The **PCA** tool projects per-frame numeric properties to a 2D scatter you
 can click to navigate the trajectory — a chemiscope-style "map of property
-space". It lives in the LeftSidebar analysis dropdown alongside *Radial
-distribution g(r)* and *Cluster analysis*.
+space". It lives in the LeftSidebar analysis dropdown alongside _Radial
+distribution g(r)_ and _Cluster analysis_.
 
 The guiding principle: **MolVis visualizes what the file provides.** The tool
 is not a feature-engineering surface — if a dataset carries no per-frame
@@ -56,13 +56,13 @@ trajectory changes, so switching the dropdown away and back keeps the map.
 
 ## Under the hood
 
-| Layer | Piece |
-|-------|-------|
-| WASM | `WasmPca2`, `WasmKMeans`, `frame.getMeta`/`metaKeys` (molrs) |
-| Loader | `aggregateFrameLabels(trajectory)` → `system.frameLabels` |
-| Orchestrator | `runExploration(frameLabels, config)` → `DatasetExploration` |
-| State | `System.frameLabels` / `System.exploration` (+ matching events) |
-| UI | `PCATool.tsx` (LeftSidebar panel), `@molcrafts/molplot` `ScatterChart` (standalone repo, Vega-Lite) |
+| Layer        | Piece                                                                                               |
+| ------------ | --------------------------------------------------------------------------------------------------- |
+| WASM         | `WasmPca2`, `WasmKMeans`, `frame.getMeta`/`metaKeys` (molrs)                                        |
+| Loader       | `aggregateFrameLabels(trajectory)` → `system.frameLabels`                                           |
+| Orchestrator | `runExploration(frameLabels, config)` → `DatasetExploration`                                        |
+| State        | `System.frameLabels` / `System.exploration` (+ matching events)                                     |
+| UI           | `PCATool.tsx` (LeftSidebar panel), `@molcrafts/molplot` `ScatterChart` (standalone repo, Vega-Lite) |
 
 `runExploration` stacks the selected label columns into a row-major matrix and
 hands it to molrs; it rejects any column containing a non-finite value with a

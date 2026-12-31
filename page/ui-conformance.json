@@ -9,7 +9,8 @@
     "react-resizable-panels": "Keyboard and pointer resizing of viewer panels",
     "@molcrafts/molplot": "Scientific plots for trajectory and analysis results",
     "@molcrafts/molvis-stage": "Molecular scene and trajectory rendering in the 3D canvas",
-    "@molcrafts/molvis-sketch": "Molecular drawing and editing on the 2D board"
+    "@molcrafts/molvis-sketch": "Molecular drawing and editing on the 2D board",
+    "dockview-react": "Panes of 2D and 3D documents in the workbench, through @molcrafts/ui/workspace"
   },
   "scientificColor": {
     "src/ui/layout/scene-backgrounds.ts": "Scientific colors for the scene background, screenshot, unit cell and selection highlight."

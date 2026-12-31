@@ -1,4 +1,4 @@
-"""``Molvis.capture`` options on the wire; the capture itself is the stage's."""
+"""``Stage.capture`` options on the wire; the capture itself is the stage's."""
 
 from __future__ import annotations
 
@@ -6,17 +6,17 @@ import base64
 from typing import Any
 
 import pytest
-from molvis import Molvis
+from molvis import Stage
 
 
 @pytest.fixture(autouse=True)
 def _reset_registry():
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
-def _stub(scene: Molvis) -> list[dict[str, Any]]:
+def _stub(scene: Stage) -> list[dict[str, Any]]:
     sent: list[dict[str, Any]] = []
 
     def send_cmd(method, params, buffers=None, wait_for_response=False, timeout=10.0):
@@ -28,7 +28,7 @@ def _stub(scene: Molvis) -> list[dict[str, Any]]:
 
 
 def test_samples_reach_the_stage_only_when_given() -> None:
-    scene = Molvis(name="snapshot-samples")
+    scene = Stage(name="snapshot-samples")
     sent = _stub(scene)
 
     scene.capture(axes=False, samples=32)
@@ -40,7 +40,7 @@ def test_samples_reach_the_stage_only_when_given() -> None:
 
 
 def test_snapshot_forwards_samples() -> None:
-    scene = Molvis(name="snapshot-forward")
+    scene = Stage(name="snapshot-forward")
     sent = _stub(scene)
 
     assert scene.snapshot(axes=False, samples=8) == b"png"

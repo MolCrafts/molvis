@@ -72,7 +72,7 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
       "Every modifier type the registry can create, with its category",
     params: {},
     run: () => ({
-      modifiers: ModifierRegistry.getAvailableModifiers().map((entry) => ({
+      modifiers: ModifierRegistry.types().map((entry) => ({
         type: entry.type,
         name: entry.name,
         category: entry.category,

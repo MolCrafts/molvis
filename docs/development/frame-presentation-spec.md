@@ -6,14 +6,14 @@ A host can hold a molecular sample fixed while moving a camera, restyle a select
 
 ## Ownership and units
 
-| Concern | Input → result | Owner and reuse decision |
-|---|---|---|
-| Molecular sample | Composed trajectory index → molecular frame with identity, topology and cell | Stage uses its existing DataSource composition, wrapping and frame classification. V1 accepts one zero-based integer on the existing composed timeline. The host maps physical or editorial time onto that index. |
-| Selection | Source identity and selection rule → membership on this sample | The existing pipeline evaluates selection producers and binds consumers by scope. Stable atom IDs and per-sample row masks have different lifetimes. Resolve identities on the current sample. Preserve the existing selector's missing-ID policy. |
-| Geometry | Sample, membership, representation parameters → drawable geometry | Pipeline transforms and geometry producers own dependencies. Reuse the paired producer and draw steps. Preserve existing periodic bond and cell rules. |
-| Appearance | Draw layer or scoped modifier and its parameters → visible treatment | Each owner defines the meaning of its fields, overlap order and invalidation. One selection may feed several consumers. V1 exposes a scoped opacity value on an existing Transparent node, including its current bond behavior. |
-| View | Camera pose → projection at a given viewport | Stage accepts an absolute pose. A host can sample the existing CameraTrack independently of molecular time. Output size belongs to the target. For a fixed aspect ratio, changing resolution preserves normalized framing. |
-| Timing and output | Output frame → overrides; presented canvas → optional pixels or encoding | The host owns FPS, easing, cuts, overlays and encoding. Stage owns scene evaluation and drawing. The existing snapshot and Python encoder remain independently callable. |
+| Concern           | Input → result                                                               | Owner and reuse decision                                                                                                                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Molecular sample  | Composed trajectory index → molecular frame with identity, topology and cell | Stage uses its existing DataSource composition, wrapping and frame classification. V1 accepts one zero-based integer on the existing composed timeline. The host maps physical or editorial time onto that index.                                  |
+| Selection         | Source identity and selection rule → membership on this sample               | The existing pipeline evaluates selection producers and binds consumers by scope. Stable atom IDs and per-sample row masks have different lifetimes. Resolve identities on the current sample. Preserve the existing selector's missing-ID policy. |
+| Geometry          | Sample, membership, representation parameters → drawable geometry            | Pipeline transforms and geometry producers own dependencies. Reuse the paired producer and draw steps. Preserve existing periodic bond and cell rules.                                                                                             |
+| Appearance        | Draw layer or scoped modifier and its parameters → visible treatment         | Each owner defines the meaning of its fields, overlap order and invalidation. One selection may feed several consumers. V1 exposes a scoped opacity value on an existing Transparent node, including its current bond behavior.                    |
+| View              | Camera pose → projection at a given viewport                                 | Stage accepts an absolute pose. A host can sample the existing CameraTrack independently of molecular time. Output size belongs to the target. For a fixed aspect ratio, changing resolution preserves normalized framing.                         |
+| Timing and output | Output frame → overrides; presented canvas → optional pixels or encoding     | The host owns FPS, easing, cuts, overlays and encoding. Stage owns scene evaluation and drawing. The existing snapshot and Python encoder remain independently callable.                                                                           |
 
 These are independently variable inputs to one evaluation. They do not require six new packages or independently flushed setters.
 
@@ -24,25 +24,34 @@ The API sketch specifies semantics. The proposed binding owns no clock. Stage ty
 ```ts
 // Proposed public shapes. A NodeRef belongs to a single binding.
 type NodeOverride =
-  | {kind: 'mask.ids'; node: NodeRef<'Select from mask'>; ids: readonly number[]}
-  | {kind: 'transparent.opacity'; node: NodeRef<'Transparent'>; value: number};
+  | {
+      kind: "mask.ids";
+      node: NodeRef<"Select from mask">;
+      ids: readonly number[];
+    }
+  | {
+      kind: "transparent.opacity";
+      node: NodeRef<"Transparent">;
+      value: number;
+    };
 
 type FrameOverrides = {
   sampleIndex?: number;
   camera?: CameraPose;
-  geometry?: Pick<RepresentationStyle, 'atomRadiusScale'>;
+  geometry?: Pick<RepresentationStyle, "atomRadiusScale">;
   nodes?: readonly NodeOverride[];
 };
 
-const binding = await renderer.app.bindPresentation({project});
+const binding = await renderer.app.bindPresentation({ project });
 try {
-  const focus = binding.node(savedMaskId, 'Select from mask');
+  const focus = binding.node(savedMaskId, "Select from mask");
   const shown = await binding.present({
-    sampleIndex: 12, camera: path.sample(0.4),
-    nodes: [{kind: 'mask.ids', node: focus, ids: [7, 19]}],
+    sampleIndex: 12,
+    camera: path.sample(0.4),
+    nodes: [{ kind: "mask.ids", node: focus, ids: [7, 19] }],
   });
   try {
-    const image = await shown.snapshot({width: 1920, height: 1080});
+    const image = await shown.snapshot({ width: 1920, height: 1080 });
   } finally {
     shown.release();
   }

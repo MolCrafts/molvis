@@ -292,7 +292,10 @@ describe("encodeFrame", () => {
     expect(
       Array.from((backAtoms?.copy("source_id") as Int32Array) ?? []),
     ).toEqual([-1, 4]);
-    expect([...(backAtoms?.copy("element") as string[])]).toEqual(["C", "O"]);
+    expect([...((backAtoms?.copy("element") ?? []) as string[])]).toEqual([
+      "C",
+      "O",
+    ]);
     expect(back.get("grid").structuralShape).toEqual([2, 2, 2]);
     expect(back.getMeta("step")).toBe(42);
     const h = back.box?.h().toCopy();

@@ -29,7 +29,7 @@ dependencies = [
     # a notebook kernel uses. The shell is the session; there is no second one.
     "ipython>=8",
     "numpy",
-    "websockets>=13.0",
+    "websockets>=15.0",
 ]
 
 [project.optional-dependencies]
@@ -88,7 +88,7 @@ molvis = [
 # On dev, molvis is built against the folded molpy package in the sibling
 # molpy checkout. MolCrafts/molrs is retired.
 # The path is relative to this file. CI checks out the same unified layout
-# at MOLPY_REF from .github/partners.env. pip ignores this table.
+# at the version in .github/ci.toml. pip ignores this table.
 # molpy depends on molcrafts-mollog and molcrafts-molcfg from PyPI.
 [tool.uv.sources]
 molcrafts-molpy = { path = "../../molpy/molpy", editable = true }

@@ -75,8 +75,8 @@ export interface BufferRef {
 export type WireColumn = {
   dtype: WireDType;
   data: NumericColumn | boolean[] | string[] | BufferRef;
-  /** Native column dimensions; absent only in legacy scalar payloads. */
-  shape?: number[];
+  /** Native column dimensions: `[nrows]` for a scalar column. */
+  shape: number[];
 };
 
 /**
@@ -277,8 +277,7 @@ function decodeColumn(
   column: WireColumn,
   buffers: readonly DataView[],
 ): void {
-  const shape =
-    column.shape === undefined ? undefined : toShape(path, column.shape);
+  const shape = toShape(path, column.shape);
   let data: Column;
   if (column.dtype === "string" || column.dtype === "bool") {
     if (
@@ -441,15 +440,11 @@ export function decodeFrame(
       }
     }
 
-    // Schema judgment lives in molrs. Prefer the bound method when the
-    // installed wasm exposes it; never re-check endpoint ranges here.
-    const validate = (frame as { validate?: () => void }).validate?.bind(frame);
-    if (validate) {
-      try {
-        validate();
-      } catch (error) {
-        throw new WireError("", messageOf(error));
-      }
+    // Schema judgment lives in molrs; never re-check endpoint ranges here.
+    try {
+      frame.validate();
+    } catch (error) {
+      throw new WireError("", messageOf(error));
     }
   } catch (error) {
     frame.free?.();

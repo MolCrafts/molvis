@@ -105,7 +105,6 @@ export const BondPairRows: React.FC<Props> = ({
           <span />
           {pairs.map((pair, index) => (
             // Rows have no identity beyond their position in the list.
-            // biome-ignore lint/suspicious/noArrayIndexKey: positional rows
             <Fragment key={index}>
               {elementSelect(index, "a1", "Central element A1")}
               {elementSelect(index, "a2", "Bonded element A2")}

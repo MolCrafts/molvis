@@ -278,7 +278,6 @@ function ListField({
       <legend className={styles.legend}>{label}</legend>
       {items.map((item, index) => (
         // Items have no identity of their own; order is the identity.
-        // biome-ignore lint/suspicious/noArrayIndexKey: positional list
         <div key={index} className={styles.item}>
           <div className={styles.itemBody}>
             <SchemaParamField

@@ -1,6 +1,6 @@
 """A 2D formula board with its own name registry.
 
-:class:`Sketch` is not a :class:`~molvis.scene.Molvis`. It does not draw
+:class:`Sketch` is not a :class:`~molvis.scene.Stage`. It does not draw
 through the stage pipeline, and it does not detect a notebook display
 surface. The same ``name`` may exist on a Stage and on a Sketch at once.
 """
@@ -85,10 +85,11 @@ class Sketch:
     headless
         ``True`` loads the board page in headless Chromium that molvis
         starts itself, so document methods and exports work with no
-        display (the ``molcrafts-molvis[headless]`` extra). ``None`` waits
-        for a page connected by hand via :attr:`connection_url` and falls
-        back to headless Chromium when none attaches in time. ``False``
-        never starts a browser. Omitted, it is ``True`` on a headless
+        display (the ``molcrafts-molvis[headless]`` extra). ``None`` opens
+        the board in a browser tab on a desktop (elsewhere it waits for a
+        page connected via :attr:`connection_url`) and falls back to
+        headless Chromium when none attaches in time. ``False`` does the
+        same without the fallback. Omitted, it is ``True`` on a headless
         surface (``MOLVIS_HEADLESS=1``, Linux with no display) and ``None``
         otherwise.
 
@@ -275,11 +276,13 @@ class Sketch:
                     f"sketch page bundle is missing: {index}. A source checkout "
                     "builds it with `npm run build:sketch-page`."
                 )
+            from .runtime import DisplaySurface, display_surface
             from .transport.websocket import WebSocketTransport
 
+            # Same rule as a Stage: a desktop script opens the board in a tab.
             self._transport = WebSocketTransport(
                 dist=bundle,
-                open_browser=False,
+                open_browser=display_surface() is DisplaySurface.BROWSER,
                 event_bus=None,
                 surface="full" if self.gui else "canvas",
                 session=self.name,

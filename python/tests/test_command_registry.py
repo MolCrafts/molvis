@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from molvis import Molvis
+from molvis import Stage
 from molvis.commands.registry import COMMANDS, CommandCallError, check_call
 from molvis.events import EventBus
 
@@ -35,10 +35,10 @@ class _RecordingTransport:
 
 @pytest.fixture
 def scene_with_fake_transport():
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     transport = _RecordingTransport()
-    yield Molvis(name="registry-test", transport=transport), transport.sent
-    Molvis._scene_registry.clear()
+    yield Stage(name="registry-test", transport=transport), transport.sent
+    Stage._scene_registry.clear()
 
 
 def test_bindings_cover_the_registry() -> None:

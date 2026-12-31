@@ -14,7 +14,7 @@ import pytest
 from IPython.core.interactiveshell import InteractiveShell
 from molvis.cli import main
 from molvis.kernel_pipe import KernelClient, KernelPipe, kernel_file
-from molvis.scene import Molvis
+from molvis.scene import Stage
 from molvis.sketch import Sketch
 
 
@@ -30,12 +30,12 @@ class _Transport:
 def shell():
     InteractiveShell.clear_instance()
     created = InteractiveShell.instance()
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     Sketch._registry.clear()
     yield created
-    Molvis.close_all()
+    Stage.close_all()
     Sketch.close_all()
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     Sketch._registry.clear()
     InteractiveShell.clear_instance()
 
@@ -105,14 +105,14 @@ def test_client_delivers_source_to_run_cell(shell, monkeypatch, tmp_path) -> Non
 
 def test_sessions_stamps_stage_and_reads_sketch(shell) -> None:
     pipe = KernelPipe(shell)
-    Molvis(name="view", transport=_Transport(), gui=True, width=10, height=10)
+    Stage(name="view", transport=_Transport(), gui=True, width=10, height=10)
     Sketch(name="board", transport=_Transport())
     reply = pipe.sessions()
     assert reply["success"] is True
     result = reply["result"]
     assert [row["name"] for row in result["stage"]] == ["view"]
     assert result["stage"][0]["surface"] == "stage"
-    assert "surface" not in Molvis.session_summary()[0]
+    assert "surface" not in Stage.session_summary()[0]
     assert result["sketch"][0]["surface"] == "sketch"
     assert result["sketch"][0]["name"] == "board"
     blob = json.dumps(result)
@@ -121,13 +121,13 @@ def test_sessions_stamps_stage_and_reads_sketch(shell) -> None:
 
 def test_close_unique_name_returns_the_surface(shell) -> None:
     pipe = KernelPipe(shell)
-    Molvis(name="view", transport=_Transport(), gui=True)
+    Stage(name="view", transport=_Transport(), gui=True)
     Sketch(name="board", transport=_Transport())
     stage = pipe.handle({"op": "close", "name": "view"})
     assert stage["success"] is True
     assert stage["result"] == {"surface": "stage", "name": "view"}
     assert stage["error_in_exec"] is None
-    assert Molvis.has_scene("view") is False
+    assert Stage.has_scene("view") is False
     assert Sketch.has("board") is True
     sketch = pipe.handle({"op": "close", "name": "board", "surface": None})
     assert sketch["result"] == {"surface": "sketch", "name": "board"}
@@ -137,7 +137,7 @@ def test_close_unique_name_returns_the_surface(shell) -> None:
 
 def test_close_collision_closes_neither(shell) -> None:
     pipe = KernelPipe(shell)
-    Molvis(name="board", transport=_Transport(), gui=True)
+    Stage(name="board", transport=_Transport(), gui=True)
     Sketch(name="board", transport=_Transport())
     reply = pipe.handle({"op": "close", "name": "board"})
     assert reply["success"] is False
@@ -146,13 +146,13 @@ def test_close_collision_closes_neither(shell) -> None:
         "molvis: 'board' is both a stage and a sketch; "
         "pass --surface stage or --surface sketch\n"
     )
-    assert Molvis.has_scene("board")
+    assert Stage.has_scene("board")
     assert Sketch.has("board")
 
 
 def test_close_miss_names_both_registries(shell) -> None:
     pipe = KernelPipe(shell)
-    Molvis(name="view", transport=_Transport(), gui=True)
+    Stage(name="view", transport=_Transport(), gui=True)
     reply = pipe.handle({"op": "close", "name": "missing"})
     assert reply["success"] is False
     assert reply["error_in_exec"] is None
@@ -161,12 +161,12 @@ def test_close_miss_names_both_registries(shell) -> None:
         "stages: view\n"
         "sketches: (none)\n"
     )
-    assert Molvis.has_scene("view")
+    assert Stage.has_scene("view")
 
 
 def test_close_surface_is_strict(shell) -> None:
     pipe = KernelPipe(shell)
-    Molvis(name="shared", transport=_Transport(), gui=True)
+    Stage(name="shared", transport=_Transport(), gui=True)
     Sketch(name="other", transport=_Transport())
     miss = pipe.handle({"op": "close", "name": "shared", "surface": "sketch"})
     assert miss["success"] is False
@@ -174,11 +174,11 @@ def test_close_surface_is_strict(shell) -> None:
     assert miss["stderr"] == (
         "molvis: no sketch named 'shared'\nsketches: other\n"
     )
-    assert Molvis.has_scene("shared")
+    assert Stage.has_scene("shared")
     assert Sketch.has("other")
     closed = pipe.handle({"op": "close", "name": "shared", "surface": "stage"})
     assert closed["result"] == {"surface": "stage", "name": "shared"}
-    assert Molvis.has_scene("shared") is False
+    assert Stage.has_scene("shared") is False
     assert Sketch.has("other")
     left = pipe.handle({"op": "close", "name": "other", "surface": "stage"})
     assert left["stderr"] == "molvis: no stage named 'other'\nstages: (none)\n"

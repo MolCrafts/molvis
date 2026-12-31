@@ -118,15 +118,6 @@ export class ClusterModifier extends BaseModifier {
     return this._colorScene;
   }
 
-  /** @deprecated always 1 — one atom is a cluster. */
-  get minClusterSize(): number {
-    return 1;
-  }
-  /** @deprecated sorting is a table concern, not compute. */
-  get sortBySize(): boolean {
-    return false;
-  }
-
   setSlot(slot: number): void {
     if (!Number.isFinite(slot)) return;
     this._slot = Math.max(1, Math.floor(slot));

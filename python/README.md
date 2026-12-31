@@ -1,7 +1,7 @@
 # molvis
 
 Python package for MolVis molecular visualization and agent control. A single
-`mv.Molvis()` class works from both plain Python scripts (opens a
+`mv.Stage()` class works from both plain Python scripts (opens a
 browser tab) and Jupyter notebooks (mounts the page bundle inline in
 the cell, isolated by Shadow DOM — no iframe). Both hosts drive the
 same page bundle over a local WebSocket.
@@ -20,7 +20,7 @@ pip install molcrafts-molvis
 import molvis as mv
 import molpy as mp
 
-viewer = mv.Molvis()          # starts a local WebSocket + opens a browser tab
+viewer = mv.Stage()          # starts a local WebSocket + opens a browser tab
 viewer.draw_frame(frame)
 viewer.snapshot()             # PNG screenshot
 ```
@@ -29,7 +29,7 @@ viewer.snapshot()             # PNG screenshot
 
 ```python
 import molvis as mv
-scene = mv.Molvis(name="protein")
+scene = mv.Stage(name="protein")
 scene.draw_frame(frame)
 scene                          # mounts the viewer inline in the cell
 ```
@@ -93,7 +93,7 @@ into Python. Selection is a shared state — canvas clicks are observable
 from Python without polling.
 
 ```python
-viewer = mv.Molvis()
+viewer = mv.Stage()
 
 # Subscribe to a frontend event (callback runs on the WS thread)
 handle = viewer.on("selection_changed",
@@ -114,13 +114,13 @@ viewer.refresh_state()
 
 ## Transport
 
-`mv.Molvis()` auto-creates a `WebSocketTransport`. Outside Jupyter it
+`mv.Stage()` auto-creates a `WebSocketTransport`. Outside Jupyter it
 opens the page in the default browser; inside Jupyter the cell mounts
 the bundle inline. For advanced setups (CDN-hosted page, explicit port,
 CORS …) pass your own transport:
 
 ```python
-viewer = mv.Molvis(transport=mv.WebSocketTransport(
+viewer = mv.Stage(transport=mv.WebSocketTransport(
     page_base_url="https://molvis.dev/app",   # host page on a CDN
     port=8765,                                # fixed port instead of OS-assigned
     open_browser=False,
@@ -133,21 +133,21 @@ token that the frontend must echo back in its hello handshake.
 ## Scene registry
 
 ```python
-a = mv.Molvis()                # default scene
-b = mv.Molvis()
+a = mv.Stage()                # default scene
+b = mv.Stage()
 assert a is b                  # same instance
 
-protein = mv.Molvis(name="protein")
-ligand  = mv.Molvis(name="ligand")
-mv.Molvis.list_scenes()
-mv.Molvis.get_scene("protein")
+protein = mv.Stage(name="protein")
+ligand  = mv.Stage(name="ligand")
+mv.Stage.list_scenes()
+mv.Stage.get_scene("protein")
 protein.close()                # stop transport + drop from registry
 ```
 
 ## Drawing API
 
 ```python
-scene = mv.Molvis()
+scene = mv.Stage()
 scene.set_style(style="ball-and-stick")  # one global representation
 scene.draw_frame(frame)
 scene.draw_box(box)
@@ -194,8 +194,8 @@ npm run dev:python
 cd python && python -m pytest tests/ -v
 ```
 
-The package ships a single ``dist/`` tree (``index.html`` + ``js/`` / ``css/`` /
-``wasm/``). There is no nested ``dist/static/``.
+The package ships a single `dist/` tree (`index.html` + `js/` / `css/` /
+`wasm/`). There is no nested `dist/static/`.
 
 ## Packaging
 

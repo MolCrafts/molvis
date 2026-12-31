@@ -8,14 +8,12 @@ repo_name = "MolCrafts/molvis"
 docs_dir = "docs"
 site_dir = "site"
 copyright = "Copyright &copy; 2024-2026 MolCrafts"
-# Live-reload when the staged npm packages change (workspace links).
 # Formatters stage from node_modules/@molcrafts/*/dist only — never
 # monorepo-relative engine paths. The 3D custom elements live on
-# Viewer CDN packages, not the engine libraries.
-watch = [
-  "node_modules/@molcrafts/molvis-stage-viewer/dist",
-  "node_modules/@molcrafts/molvis-sketch-viewer/dist",
-]
+# Viewer CDN packages, not the engine libraries. Those dist folders are not
+# watched: zensical refuses a watch path that does not exist, and the docs
+# build without the UI (MOLVIS_SKIP_UI_BUILD). Restart `zensical serve`
+# after rebuilding the viewers.
 
 # Prefer the workspace-linked stage package via molvis-elements.js; CDN is fallback.
 # MathJax config + document$ re-typeset are injected by the theme — only the library is needed.

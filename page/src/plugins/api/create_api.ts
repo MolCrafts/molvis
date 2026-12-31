@@ -18,6 +18,7 @@ import {
 } from "@molcrafts/molvis-stage/io";
 import { openPluginDialog } from "../contributions/dialog_host";
 import { registerModifierPanel } from "../contributions/modifier_panels";
+import { tabPluginModes } from "../contributions/plugin_modes";
 import {
   registerAnalysis,
   registerDialog,
@@ -125,6 +126,7 @@ export function createPluginAPI(
         }
         const namespaced = ns(pluginId, id);
         track(mm.registerPluginMode(namespaced, factory));
+        track(tabPluginModes.register(namespaced, factory));
         if (options?.panel) {
           const panelId = ns(pluginId, options.panel.id);
           track(

@@ -21,18 +21,18 @@ The source is the 3-D conformer for
 
 ## What each preset emphasizes
 
-| ID | Atom treatment | Bond treatment | Best used for |
-|---|---|---|---|
-| `ball-and-stick` | Lit element-sized spheres | Split-color, multiple bond order | General molecular inspection |
-| `flat` | Flat-shaded outlined spheres | Flat, split-color | Diagram-like teaching figures |
-| `ball-and-tube` | Illustrative spheres | Thick closed single tubes | Soft graphic depth cues |
-| `tube` | Only endpoint joints | Continuous tubes | Backbone/connectivity emphasis |
-| `metal-tube` | Metal-aware joints | Continuous tubes | Coordination environments |
-| `wireframe` | Minimal joints | Very thin tubes | Dense structural overview |
-| `bubble` | Large illustrative spheres | Hidden | Atom-centered volume comparison |
-| `spacefill` | Van der Waals spheres | Hidden | Steric shape and molecular surface |
-| `skeletal` | Carbon atoms suppressed | Multiple bonds and heteroatom labels | Organic line-angle reading |
-| `graph` | Uniform nodes | Uniform single links | Topology independent of element size |
+| ID               | Atom treatment               | Bond treatment                       | Best used for                        |
+| ---------------- | ---------------------------- | ------------------------------------ | ------------------------------------ |
+| `ball-and-stick` | Lit element-sized spheres    | Split-color, multiple bond order     | General molecular inspection         |
+| `flat`           | Flat-shaded outlined spheres | Flat, split-color                    | Diagram-like teaching figures        |
+| `ball-and-tube`  | Illustrative spheres         | Thick closed single tubes            | Soft graphic depth cues              |
+| `tube`           | Only endpoint joints         | Continuous tubes                     | Backbone/connectivity emphasis       |
+| `metal-tube`     | Metal-aware joints           | Continuous tubes                     | Coordination environments            |
+| `wireframe`      | Minimal joints               | Very thin tubes                      | Dense structural overview            |
+| `bubble`         | Large illustrative spheres   | Hidden                               | Atom-centered volume comparison      |
+| `spacefill`      | Van der Waals spheres        | Hidden                               | Steric shape and molecular surface   |
+| `skeletal`       | Carbon atoms suppressed      | Multiple bonds and heteroatom labels | Organic line-angle reading           |
+| `graph`          | Uniform nodes                | Uniform single links                 | Topology independent of element size |
 
 Outlines are configured independently in Settings → Lighting & effects. Their
 geometry expands outside the original silhouette and adapts its ink color to
@@ -52,11 +52,10 @@ request a subset, for example
 `representations="flat skeletal graph"`. Use `rotation-speed="0"` for still
 figures.
 
-
 ## Configure one layer at a time
 
 ```python
-stage.set_style("ball-and-stick")       # legacy complete-look entry
+stage.set_style("ball-and-stick")       # complete look
 stage.set_material("atom", "glossy")
 stage.set_material("bond", "matte")
 stage.set_representation("spacefill")   # geometry changes; materials stay
@@ -78,8 +77,8 @@ For declarative PNG renders, `materials` is accepted globally and per panel:
 ```json
 {
   "style": "ball-and-stick",
-  "materials": {"atom": {"preset": "glossy", "specularPower": 48}},
-  "panels": [{"structure": "aspirin.sdf", "output": "aspirin.png"}]
+  "materials": { "atom": { "preset": "glossy", "specularPower": 48 } },
+  "panels": [{ "structure": "aspirin.sdf", "output": "aspirin.png" }]
 }
 ```
 

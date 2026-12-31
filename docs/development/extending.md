@@ -9,15 +9,15 @@ This page shows how to add your own behavior without forking the core.
 
 Most compile-time extensions fall into one of four buckets:
 
-| I want to… | Add a… |
-|---|---|
-| transform frame data before render (hide atoms, recolor, slice) | **Modifier** |
-| make an action undoable (a new menu item, a button) | **Command** |
-| introduce a new interaction paradigm (like Measure, but for X) | **Mode** |
-| draw something new on the canvas (arrows, forces, labels) | **Artist** plugin |
+| I want to…                                                      | Add a…            |
+| --------------------------------------------------------------- | ----------------- |
+| transform frame data before render (hide atoms, recolor, slice) | **Modifier**      |
+| make an action undoable (a new menu item, a button)             | **Command**       |
+| introduce a new interaction paradigm (like Measure, but for X)  | **Mode**          |
+| draw something new on the canvas (arrows, forces, labels)       | **Artist** plugin |
 
-Pick the lowest layer that fits — a *modifier* is cheaper and safer
-than a *mode*, and a *command* composes better than direct mutation.
+Pick the lowest layer that fits — a _modifier_ is cheaper and safer
+than a _mode_, and a _command_ composes better than direct mutation.
 
 ## Modifiers
 
@@ -105,10 +105,14 @@ Register it at startup:
 import { ModifierRegistry } from "@molcrafts/molvis-stage";
 
 // register(name, category, factory, options?) — category is required.
-ModifierRegistry.register("scale-x", "Modification", () => new ScaleXModifier());
+ModifierRegistry.register(
+  "scale-x",
+  "Modification",
+  () => new ScaleXModifier(),
+);
 ```
 
-Now it shows up in the pipeline's *Add modifier* menu. Pass
+Now it shows up in the pipeline's _Add modifier_ menu. Pass
 `{ userAddable: false }` as the fourth argument to keep a modifier resolvable
 by load / RPC paths while omitting it from that menu.
 
@@ -172,7 +176,12 @@ commands.register({
   title: "Spin camera",
   description: "Rotate the orbit camera about the vertical axis",
   params: {
-    angle: { kind: "number", label: "Angle", default: Math.PI / 4, unit: "rad" },
+    angle: {
+      kind: "number",
+      label: "Angle",
+      default: Math.PI / 4,
+      unit: "rad",
+    },
   },
   run: (app, { angle }) => {
     app.world.camera.alpha += angle as number;
@@ -246,7 +255,9 @@ export class HighlightMode implements Mode {
     ctx.world.canvas.removeEventListener("pointermove", this.onMove);
   }
 
-  private onMove = (ev: PointerEvent) => { /* … */ };
+  private onMove = (ev: PointerEvent) => {
+    /* … */
+  };
 }
 
 // register during app init
@@ -289,11 +300,22 @@ import type { AtomAnchored, Overlay } from "@molcrafts/molvis-stage";
 class ComMarker implements Overlay, AtomAnchored {
   readonly type = "com-marker";
   visible = true;
-  constructor(readonly id: string, private atomId: number /* , mesh … */) {}
-  get props() { return { atomId: this.atomId }; }
-  getAnchorAtomId() { return this.atomId; }
-  syncToAtomPosition(x: number, y: number, z: number) { /* move mesh */ }
-  dispose() { /* mesh.dispose() */ }
+  constructor(
+    readonly id: string,
+    private atomId: number /* , mesh … */,
+  ) {}
+  get props() {
+    return { atomId: this.atomId };
+  }
+  getAnchorAtomId() {
+    return this.atomId;
+  }
+  syncToAtomPosition(x: number, y: number, z: number) {
+    /* move mesh */
+  }
+  dispose() {
+    /* mesh.dispose() */
+  }
 }
 
 app.overlayManager.add(new ComMarker("com", 0));
@@ -318,7 +340,13 @@ const unregister = registerOverlayType<{ atomId: number }>({
   type: "com-marker",
   label: "COM marker",
   params: {
-    atomId: { kind: "number", label: "Atom", default: 0, integer: true, required: true },
+    atomId: {
+      kind: "number",
+      label: "Atom",
+      default: 0,
+      integer: true,
+      required: true,
+    },
   },
   create: (app, props) => new ComMarker(`com_${props.atomId}`, props.atomId),
 });
@@ -368,14 +396,23 @@ import {
 } from "@molcrafts/molvis-stage";
 
 const disposers = [
-  registerRepresentation({ ...BALL_AND_STICK, id: "dots", name: "Dots", showBonds: false }),
+  registerRepresentation({
+    ...BALL_AND_STICK,
+    id: "dots",
+    name: "Dots",
+    showBonds: false,
+  }),
   registerElementPalette({
     id: "mono",
     label: "Monochrome",
     colors: { O: "#d03c3c" }, // element symbol → #rrggbb
-    fallback: "#b0b0b0",      // every unlisted element
+    fallback: "#b0b0b0", // every unlisted element
   }),
-  registerCategoricalTheme({ id: "pair", label: "Pair", colors: ["#1f77b4", "#ff7f0e"] }),
+  registerCategoricalTheme({
+    id: "pair",
+    label: "Pair",
+    colors: ["#1f77b4", "#ff7f0e"],
+  }),
 ];
 ```
 

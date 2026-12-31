@@ -21,7 +21,7 @@ import {
   labelMask,
   planBondMarks,
 } from "../style/depiction-tokens";
-import { isLabeledElement } from "../style/element_colors";
+import { type ElementColors, isLabeledElement } from "../style/element_colors";
 import { defaultCanvasTheme } from "../style/tokens";
 import type { MoleculeData } from "../types";
 import type { ViewportCoords } from "./coords";
@@ -33,8 +33,9 @@ export interface SketchRenderTheme {
   bondStroke: string;
   /** Selection / hover / marquee. */
   selectionStroke: string;
-  /** Fallback label fill. */
+  /** Label fill, except for the elements in `elementColors`. */
   labelFill: string;
+  elementColors: ElementColors;
   /** Port (attachment point) markers. */
   portStroke: string;
 }
@@ -124,7 +125,7 @@ export class SketchRenderer {
       data.atoms[editing.index].label = editing.text || " ";
     }
     const scale = viewport.getScale();
-    const ink = depictionInk(scale);
+    const ink = depictionInk(viewport.getBondPx());
     const fontPx = ink.fontPx;
 
     const labeled = data.atoms.map((atom) =>
@@ -299,7 +300,7 @@ export class SketchRenderer {
         for (const run of label.runs(fontPx)) {
           ctx.font = `${run.weight} ${run.size}px ${ink.fontFamily}`;
           ctx.textAlign = run.anchor === "middle" ? "center" : "left";
-          ctx.fillStyle = label.colorForRun(run.role, this.theme.labelFill);
+          ctx.fillStyle = label.colorForRun(run.role, this.theme);
           ctx.fillText(
             run.text,
             p.x + run.dx,
@@ -308,7 +309,7 @@ export class SketchRenderer {
         }
         const charge = label.chargeMark(fontPx);
         if (charge) {
-          ctx.strokeStyle = label.colorForRun("charge", this.theme.labelFill);
+          ctx.strokeStyle = label.colorForRun("charge", this.theme);
           ctx.lineWidth = ink.lineWidth;
           ctx.lineCap = "round";
           ctx.beginPath();

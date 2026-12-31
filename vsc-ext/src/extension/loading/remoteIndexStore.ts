@@ -8,7 +8,6 @@
 
 import {
   type CachedIndex,
-  type CachedIndexInput,
   decodeMolidx,
   encodeMolidx,
 } from "@molcrafts/molvis-stage/io";
@@ -61,7 +60,7 @@ export class RemoteIndexStore {
   async save(
     sourceUri: string,
     filename: string,
-    input: CachedIndexInput,
+    input: CachedIndex,
   ): Promise<RemoteIndexPlacement> {
     const bytes = new Uint8Array(encodeMolidx(input));
     try {

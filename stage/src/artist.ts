@@ -1067,17 +1067,18 @@ export class Artist {
   }
 
   /**
-   * Drive the ribbon renderer from a frame's `residues` block. Owned
-   * by `DrawRibbonModifier` — the artist no longer reads any
-   * representation-level ribbon flag, so attach/detach of the
-   * modifier is the sole visibility control. A frame without a
-   * `residues` block produces no mesh (RibbonRenderer is no-op safe).
+   * Drive the ribbon renderer from a frame's `residues` block and its
+   * nucleic `strands`. Owned by `DrawRibbonModifier` — the artist no
+   * longer reads any representation-level ribbon flag, so attach/detach
+   * of the modifier is the sole visibility control. Without either it
+   * produces no mesh (RibbonRenderer is no-op safe).
    */
   public drawRibbon(
     frame: Frame,
     style?: import("./artist/ribbon/ribbon_style").RibbonStyle,
+    strands?: import("./artist/ribbon/nucleic").Nucleotide[][],
   ): void {
-    this.ribbonRenderer.syncFromFrame(frame, style);
+    this.ribbonRenderer.syncFromFrame(frame, style, strands);
     this.ribbonRenderer.setVisible(true);
   }
 

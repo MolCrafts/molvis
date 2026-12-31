@@ -13,8 +13,7 @@ export type SelectionOptionMap = Map<string, AnalysisAtomSelection>;
 
 /** An atom group as plain wire data — no live `SelectionMask` handle. */
 export type WireAtomSelection =
-  | { kind: "all" }
-  | { kind: "indices"; indices: readonly number[] };
+  { kind: "all" } | { kind: "indices"; indices: readonly number[] };
 
 /**
  * The same atom group, packed for a worker analysis job.

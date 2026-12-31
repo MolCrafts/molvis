@@ -1,24 +1,24 @@
 # Page plugins
 
 MolVis loads third-party ESM plugins at runtime (Settings UI, VS Code
-`molvis.plugins`, or Python `Molvis(plugins=[…])`).
+`molvis.plugins`, or Python `Stage(plugins=[…])`).
 
 ## Domain-oriented contributions
 
 Plugins extend **domains**. UI for a domain is registered **with that domain**
 — there is no free-floating `api.ui` bag.
 
-| Domain | Logic | UI (owned by the domain) |
-|--------|--------|---------------------------|
-| `modifiers` | pipeline factory | property panel (`register(..., { panel })`) |
-| `modes` | interaction mode | tools panel (`register(..., { panel })` / `registerToolsPanel`) |
-| `analysis` | compute | left Analysis picker + params + result (`register(spec)`) |
-| `commands` | named action | optional toolbar (`register(..., { toolbar })`) |
-| `panels` | workbench | bottom panel tab (`register({ position: "bottom", … })`) |
-| `overlays` | scene decoration | — |
-| `settings` | plugin prefs | Settings section for *this* plugin |
-| `project` | state saved in project files | — |
-| `rpc` | JSON-RPC | — |
+| Domain      | Logic                        | UI (owned by the domain)                                        |
+| ----------- | ---------------------------- | --------------------------------------------------------------- |
+| `modifiers` | pipeline factory             | property panel (`register(..., { panel })`)                     |
+| `modes`     | interaction mode             | tools panel (`register(..., { panel })` / `registerToolsPanel`) |
+| `analysis`  | compute                      | left Analysis picker + params + result (`register(spec)`)       |
+| `commands`  | named action                 | optional toolbar (`register(..., { toolbar })`)                 |
+| `panels`    | workbench                    | bottom panel tab (`register({ position: "bottom", … })`)        |
+| `overlays`  | scene decoration             | —                                                               |
+| `settings`  | plugin prefs                 | Settings section for _this_ plugin                              |
+| `project`   | state saved in project files | —                                                               |
+| `rpc`       | JSON-RPC                     | —                                                               |
 
 When a plugin contributes a bottom panel, **Open bottom panel** appears in the
 viewer toolbar. Drag the separator or focus it and use the up and down arrows.
@@ -44,7 +44,11 @@ api.analysis.register({
   id: "my-rdf",
   label: "My RDF",
   params: [{ name: "bins", label: "Bins", kind: "int", default: 50 }],
-  run: async ({ app, params }) => ({ data: { /* … */ } }),
+  run: async ({ app, params }) => ({
+    data: {
+      /* … */
+    },
+  }),
   resultKind: "scalar",
   // optional: renderResult: ({ result }) => <… />,
 });
@@ -89,7 +93,7 @@ Users only ever type a **GitHub repo** — never a release download URL.
 1. **Settings → Plugins** — `owner/repo` (→ **latest Release**) or
    `owner/repo@v1.2.3`. Local debug only: `http://127.0.0.1:4173/`.
 2. **VS Code** — `"molvis.plugins": ["owner/repo@v1.2.3"]` then reload view.
-3. **Python** — `Molvis(plugins=["owner/repo@v1.2.3"])` or URL `?plugins=…`.
+3. **Python** — `Stage(plugins=["owner/repo@v1.2.3"])` or URL `?plugins=…`.
 
 **What the host does:** short key → GitHub Release base
 (`…/releases/download/{tag}/`) → fetch `molvis.plugin.json` → resolve relative
@@ -165,6 +169,7 @@ import error names both rules when a bundle breaks one. Non-module assets
 (workers, wheels) sit next to `plugin.js` on the same Release; the module
 body finds them through `globalThis.__MOLVIS_PLUGIN_ENTRY__`, the entry's
 network URL while the body runs.
+
 ## Build rules
 
 Every module the host shares must be **external** in your bundle. Do not
@@ -216,14 +221,18 @@ npx molvis-plugin create my-plugin --id com.acme.demo --name "Acme Demo" -y
 Import from the SDK package:
 
 ```ts
-import { MolvisPlugin, type PluginAPI, pluginExternals } from "@molcrafts/molvis-plugin";
+import {
+  MolvisPlugin,
+  type PluginAPI,
+  pluginExternals,
+} from "@molcrafts/molvis-plugin";
 import { Button } from "@fluentui/react-components";
 ```
 
-| Path | Contents |
-|------|----------|
-| `@molcrafts/molvis-plugin` | `MolvisPlugin` base, contract types, `pluginExternals` |
-| `@molcrafts/molvis-plugin/testing` | `fakePluginAPI`, `mapStorage` for unit tests |
+| Path                               | Contents                                               |
+| ---------------------------------- | ------------------------------------------------------ |
+| `@molcrafts/molvis-plugin`         | `MolvisPlugin` base, contract types, `pluginExternals` |
+| `@molcrafts/molvis-plugin/testing` | `fakePluginAPI`, `mapStorage` for unit tests           |
 
 The umbrella re-exports the same values under `@molcrafts/molvis/plugin*`, but
 prefer the scoped spelling above: it is the package that is actually

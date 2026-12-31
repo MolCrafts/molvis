@@ -1,6 +1,8 @@
 import { toDomainUint } from "@molcrafts/molvis-core";
 import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
+import type { Nucleotide } from "../../src/artist/ribbon/nucleic";
+import { loadTextTrajectory, readFrames } from "../../src/io/reader";
 import { DrawRibbonModifier } from "../../src/pipeline/draw_ribbon";
 import { PipelineOutputs } from "../../src/pipeline/outputs";
 import { type PipelineContext, SelectionMask } from "../../src/pipeline/types";
@@ -325,6 +327,112 @@ describe("DrawRibbonModifier.apply", () => {
     if (!residues) return;
     const chains = residues.copy("chain_id") as string[];
     expect(chains.every((c) => c === "A")).toBe(true);
+  });
+});
+
+/** `count` nucleotides 6 Å apart along x, as `[name, dx, dy]` atoms each. */
+function strandFrame(count: number, resName: string): Frame {
+  const residue: [string, number, number][] = [
+    ["C1'", 0, 1],
+    ["C4'", 0, 0],
+    ["N1", 0, 2],
+    ["C2", 1, 3],
+    ["N3", 1, 4],
+    ["C4", 0, 5],
+    ["C5", -1, 4],
+    ["C6", -1, 3],
+  ];
+  const atoms = Array.from({ length: count }, (_, r) =>
+    residue.map(([name, dx, dy]) => ({ name, x: 6 * r + dx, y: dy, r })),
+  ).flat();
+  return pdbShapedFrame(
+    {
+      x: atoms.map((a) => a.x),
+      y: atoms.map((a) => a.y),
+      z: atoms.map(() => 0),
+    },
+    {
+      name: atoms.map((a) => a.name),
+      res_name: atoms.map(() => resName),
+      res_id: atoms.map((a) => a.r + 1),
+      chain: atoms.map(() => "B"),
+    },
+  );
+}
+
+describe("DrawRibbonModifier on nucleic acids", () => {
+  it("draws a strand of modified bases, and no protein residues", () => {
+    const frame = strandFrame(3, "PSU");
+    const modifier = new DrawRibbonModifier();
+    expect(modifier.matches(frame)).toBe(true);
+    let drawn: Nucleotide[][] = [];
+    const ctx = testContext();
+    const object = {
+      artist: {
+        drawRibbon: (_f: Frame, _s: unknown, strands: Nucleotide[][]) => {
+          drawn = strands;
+        },
+      },
+    } as unknown as PipelineContext["object"];
+    const out = modifier.apply(frame, { ...ctx, object });
+    expect(out.has("residues")).toBe(false);
+    expect(drawn.map((s) => s.map((n) => n.resSeq))).toEqual([[1, 2, 3]]);
+    expect(drawn[0][1].trace).toEqual({ x: 6, y: 0, z: 0 });
+  });
+});
+
+const HEADER = [
+  "HELIX    1   1 ALA A    1  ALA A    2  1                                   2",
+  "SHEET    1   A 1 ALA A   4  ALA A   5  0",
+];
+
+/** Five CA atoms on a line: geometry alone calls every one a coil. */
+function straightTrace(): string[] {
+  return [1, 2, 3, 4, 5].map(
+    (r) =>
+      `ATOM  ${String(r).padStart(5)}  CA  ALA A${String(r).padStart(4)}    ${(3.8 * r).toFixed(3).padStart(8)}   0.000   0.000  1.00  0.00           C`,
+  );
+}
+
+function cartoonOf(frame: Frame): string[] {
+  const out = new DrawRibbonModifier().apply(frame, testContext());
+  return [...(out.get("residues").copy("ss") as string[])];
+}
+
+describe("DrawRibbonModifier takes the file's secondary structure", () => {
+  const stated = ["helix", "helix", "coil", "sheet", "sheet"];
+
+  it("from a PDB's HELIX and SHEET, in every model", () => {
+    const models = [1, 2].flatMap((m) => [
+      `MODEL     ${String(m).padStart(4)}`,
+      ...straightTrace(),
+      "ENDMDL",
+    ]);
+    const text = [...HEADER, ...models, "END", ""].join("\n");
+    const { trajectory, dispose } = loadTextTrajectory(text, "nmr.pdb");
+    try {
+      expect(trajectory.length).toBe(2);
+      for (const i of [0, 1]) {
+        const frame = trajectory.get(i);
+        if (!frame) throw new Error(`no frame ${i}`);
+        expect(cartoonOf(frame)).toEqual(stated);
+      }
+    } finally {
+      dispose();
+    }
+  });
+
+  it("and computes it for a file that states none beside one that does", () => {
+    const read = (lines: string[]) =>
+      readFrames([...lines, "END", ""].join("\n"), "x.pdb")[0];
+    const withRecords = read([...HEADER, ...straightTrace()]);
+    const without = read(
+      straightTrace().map((l) => l.replace("ALA A", "ALA B")),
+    );
+    expect(cartoonOf(Frame.concat([withRecords, without]))).toEqual([
+      ...stated,
+      ...Array(5).fill("coil"),
+    ]);
   });
 });
 

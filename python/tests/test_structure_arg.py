@@ -108,7 +108,7 @@ def test_frame_payload_states_dtypes_from_the_molrs_registry() -> None:
 
 
 def test_native_perception_keeps_the_input_graph_and_atom_properties() -> None:
-    graph = mp.io.smiles.read_smiles("[c:7]1ccccc1").to_atomistic()
+    graph = mp.io.smiles.read_smiles("[cH:7]1ccccc1").to_atomistic()
     before = graph.to_frame()
     frame = coerce_to_frame(graph)
     after = graph.to_frame()

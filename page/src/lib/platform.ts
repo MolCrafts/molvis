@@ -6,11 +6,7 @@
 import { isWeChatBrowser, isWeChatIOS } from "./wechat";
 
 export type ClientPlatform =
-  | "wechat-ios"
-  | "wechat-android"
-  | "ios"
-  | "android"
-  | "desktop";
+  "wechat-ios" | "wechat-android" | "ios" | "android" | "desktop";
 
 export function detectClientPlatform(
   userAgent: string = typeof navigator !== "undefined"

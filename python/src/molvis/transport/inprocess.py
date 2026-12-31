@@ -9,13 +9,13 @@ JSON-RPC 2.0 response envelopes ``{result}`` / ``{error}``.
 
 Typical wiring from a page plugin::
 
-    from molvis import Molvis
+    from molvis import Stage
     from molvis.transport import InProcessTransport
 
     # ``call`` is a JS function (Promise-returning) registered by the host:
     #   (method: str, params: dict) -> Promise<result>
     transport = InProcessTransport(js_rpc_call)
-    viewer = Molvis(
+    viewer = Stage(
         name="pyodide",
         transport=transport,
         serve_page=False,

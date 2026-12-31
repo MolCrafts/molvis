@@ -4,7 +4,11 @@ Authoring SDK for MolVis page plugins. Import this package — never monorepo
 `page/` paths:
 
 ```ts
-import { MolvisPlugin, type PluginAPI, pluginExternals } from "@molcrafts/molvis-plugin";
+import {
+  MolvisPlugin,
+  type PluginAPI,
+  pluginExternals,
+} from "@molcrafts/molvis-plugin";
 import { Button, Checkbox } from "@fluentui/react-components";
 ```
 
@@ -17,8 +21,8 @@ Scaffold a new plugin from
 
 ## Exports
 
-| Path | Contents |
-|------|----------|
+| Path                       | Contents                                          |
+| -------------------------- | ------------------------------------------------- |
 | `@molcrafts/molvis-plugin` | `MolvisPlugin`, contract types, `pluginExternals` |
 
 Import controls and tokens from `@fluentui/react-components` 9.75.3. The host supplies this module through `pluginExternals` and renders contributions under its active provider.

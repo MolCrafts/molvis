@@ -131,8 +131,26 @@ export function warmComputeWorker(): Promise<void> {
 
 /**
  * Terminate the process-wide compute worker, if one was spawned.
- * Idempotent — safe to call from {@link MolvisApp.destroy} and tests.
+ * Idempotent. A viewer calls the release from {@link retainComputeRuntime}
+ * instead: other viewers on the page share the worker.
  */
 export function disposeComputeRuntime(): void {
   singleton.setForTests(null);
+}
+
+let viewers = 0;
+
+/**
+ * Count a viewer as a user of the shared worker. The returned release lets
+ * go of it once; the last release terminates the worker.
+ */
+export function retainComputeRuntime(): () => void {
+  viewers++;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    viewers--;
+    if (viewers === 0) disposeComputeRuntime();
+  };
 }

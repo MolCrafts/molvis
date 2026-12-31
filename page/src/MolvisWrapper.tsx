@@ -50,9 +50,15 @@ import {
 import { reportStatus } from "@/lib/status-report";
 import { isViewportHidden } from "@/lib/viewport-visibility";
 
-interface MolvisWrapperProps {
+export interface MolvisWrapperProps {
   onMount?: (app: Molvis) => void;
-  openFile: React.RefObject<(() => void) | null>;
+  /**
+   * Whether structures sent to the page itself — a deep link, a shared file,
+   * a file opened with the installed app — load here.
+   */
+  ownsPage: boolean;
+  /** Receives the command that asks for a file to open here. */
+  openFile?: React.RefObject<(() => void) | null>;
   linkOpen: boolean;
   onLinkOpenChange: (open: boolean) => void;
   /**
@@ -116,6 +122,7 @@ function mergeUiConfig(
  */
 const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
   onMount,
+  ownsPage,
   openFile,
   linkOpen,
   onLinkOpenChange,
@@ -299,7 +306,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
 
   // Deep link (?pdb= / ?url=), share-target hand-off, File Handling API.
   useEffect(() => {
-    if (!viewerReady || openIngressDoneRef.current) return;
+    if (!ownsPage || !viewerReady || openIngressDoneRef.current) return;
     openIngressDoneRef.current = true;
 
     const unbindLaunch = bindLaunchQueue((file) => {
@@ -345,7 +352,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
     return () => {
       unbindLaunch();
     };
-  }, [viewerReady, enqueueOrLoadFile, reportOpenFailure]);
+  }, [ownsPage, viewerReady, enqueueOrLoadFile, reportOpenFailure]);
 
   const handleOpenFromLink = useCallback(
     (request: OpenStructureRequest) => {

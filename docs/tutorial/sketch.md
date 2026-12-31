@@ -9,13 +9,13 @@ document.
 
 ## The editor layout
 
-| Region | Contents |
-|---|---|
-| Command bar, above the drawing | **Open Sketch document**, **Save Sketch document**, **Export image**, **Undo**, **Redo**, **Figure properties**, and a menu that holds **Clear** |
-| Tool rail, on the left | Three groups: View (**Select**, **Pan**), Molecule (**Bond**, **Chain**, **Ring**, **Atom**, **Charge**, **Stereo**, **Erase**) and Figure (**Text**, **Rectangle**, **Circle or ellipse**, **Repeat brackets**) |
-| Options bar, between the command bar and the drawing | The options of the active tool, or of the selected figure object |
-| Zoom controls, lower-right corner of the drawing | **Zoom out**, the zoom level, **Zoom in** and **Fit** |
-| Properties panel, on the right | Labels, geometry and stroke of a figure object, opened with **Figure properties** |
+| Region                                               | Contents                                                                                                                                                                                                         |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command bar, above the drawing                       | **Open Sketch document**, **Save Sketch document**, **Export image**, **Undo**, **Redo**, **Figure properties**, and a menu that holds **Clear**                                                                 |
+| Tool rail, on the left                               | Three groups: View (**Select**, **Pan**), Molecule (**Bond**, **Chain**, **Ring**, **Atom**, **Charge**, **Stereo**, **Erase**) and Figure (**Text**, **Rectangle**, **Circle or ellipse**, **Repeat brackets**) |
+| Options bar, between the command bar and the drawing | The options of the active tool, or of the selected figure object                                                                                                                                                 |
+| Zoom controls, lower-right corner of the drawing     | **Zoom out**, the zoom level, **Zoom in** and **Fit**                                                                                                                                                            |
+| Properties panel, on the right                       | Labels, geometry and stroke of a figure object, opened with **Figure properties**                                                                                                                                |
 
 The Bond and Ring buttons and the three figure shapes carry a menu of variants.
 Hold the button, or focus it and press Alt+Down, to open the menu. The Ring menu
@@ -23,15 +23,15 @@ contains the fragment library, grouped as Groups, Rings and Fused rings.
 
 ## Draw the structure
 
-| Tool | Default input | What changes |
-|---|---|---|
-| Bond | Drag from an atom or from empty canvas | One bond of the order chosen in the options bar, ending on a carbon atom at a fixed length or on the atom the drag reaches |
-| Chain | Drag from an atom or from empty canvas | A zig-zag of carbon atoms joined by single bonds of fixed length, with 120° internal angles |
-| Ring | Click empty canvas, an atom or a bond | A ring of 3 to 8 members, or a benzene ring: free-standing, attached at the atom, or sharing the bond |
-| Atom | Click empty canvas or an atom | A new atom of the chosen element, or the element of the clicked atom |
-| Charge | Click an atom | The formal charge, raised or lowered by one |
-| Stereo | Click a single bond | A solid wedge, a hashed wedge, or no stereo mark |
-| Erase | Click an atom, a bond or a figure object | The object is removed |
+| Tool   | Default input                            | What changes                                                                                                               |
+| ------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Bond   | Drag from an atom or from empty canvas   | One bond of the order chosen in the options bar, ending on a carbon atom at a fixed length or on the atom the drag reaches |
+| Chain  | Drag from an atom or from empty canvas   | A zig-zag of carbon atoms joined by single bonds of fixed length, with 120° internal angles                                |
+| Ring   | Click empty canvas, an atom or a bond    | A ring of 3 to 8 members, or a benzene ring: free-standing, attached at the atom, or sharing the bond                      |
+| Atom   | Click empty canvas or an atom            | A new atom of the chosen element, or the element of the clicked atom                                                       |
+| Charge | Click an atom                            | The formal charge, raised or lowered by one                                                                                |
+| Stereo | Click a single bond                      | A solid wedge, a hashed wedge, or no stereo mark                                                                           |
+| Erase  | Click an atom, a bond or a figure object | The object is removed                                                                                                      |
 
 A chain needs at least two bonds: a longer drag adds segments, and a drag
 shorter than two bond lengths draws nothing. A fragment chosen from the Ring
@@ -53,15 +53,15 @@ or resets the selection as one undo step.
 
 ## Select, move and edit
 
-| Action | Default input | What changes |
-|---|---|---|
-| Select | Click an atom, a bond or a figure object with **Select** | The selection is replaced by that object |
-| Extend the selection | Shift+click | The object is added to the selection or removed from it |
-| Marquee | Drag from empty canvas with **Select** | Atoms inside the rectangle, bonds between them and figure objects that lie entirely inside are selected |
-| Move | Drag a selected object | Selected atoms and figure objects move; position-locked figure objects stay |
-| Cycle the bond order | Click a bond that is already selected, with **Select** or **Bond** | single → double → triple → single |
-| Edit an atom label | Double-click an atom with **Select** | The display text of the atom |
-| Delete | Delete or Backspace | The selection is removed |
+| Action               | Default input                                                      | What changes                                                                                            |
+| -------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Select               | Click an atom, a bond or a figure object with **Select**           | The selection is replaced by that object                                                                |
+| Extend the selection | Shift+click                                                        | The object is added to the selection or removed from it                                                 |
+| Marquee              | Drag from empty canvas with **Select**                             | Atoms inside the rectangle, bonds between them and figure objects that lie entirely inside are selected |
+| Move                 | Drag a selected object                                             | Selected atoms and figure objects move; position-locked figure objects stay                             |
+| Cycle the bond order | Click a bond that is already selected, with **Select** or **Bond** | single → double → triple → single                                                                       |
+| Edit an atom label   | Double-click an atom with **Select**                               | The display text of the atom                                                                            |
+| Delete               | Delete or Backspace                                                | The selection is removed                                                                                |
 
 An atom label is saved with Enter or a click outside the field, and left
 unchanged with Escape. Clearing the text restores the element symbol. A custom
@@ -76,12 +76,12 @@ structure and to the figure objects alike.
 
 ## Add figure objects
 
-| Tool | Variants | Shortcut |
-|---|---|---|
-| Text | None | `T` |
-| Rectangle | Rectangle, Rounded rectangle | `R` |
-| Circle or ellipse | Ellipse, Circle | `O` |
-| Repeat brackets | Square brackets, Parentheses, Curly braces, No brackets | None |
+| Tool              | Variants                                                | Shortcut |
+| ----------------- | ------------------------------------------------------- | -------- |
+| Text              | None                                                    | `T`      |
+| Rectangle         | Rectangle, Rounded rectangle                            | `R`      |
+| Circle or ellipse | Ellipse, Circle                                         | `O`      |
+| Repeat brackets   | Square brackets, Parentheses, Curly braces, No brackets | None     |
 
 Drag to place a shape; a click places it at its default size. Hold Shift while
 dragging to make the width and the height equal. Sketch selects the shape on
@@ -117,11 +117,11 @@ labels that have text remain.
 
 ## Navigate the drawing
 
-| Action | Default input | What changes |
-|---|---|---|
-| Zoom | Mouse wheel, or **Zoom in** and **Zoom out** | The scale of the drawing on screen |
-| Pan | Hold Space and drag, drag with the middle button, or drag with **Pan** | The part of the drawing in view |
-| Fit | **Fit** or Shift+1 | Scale and position, so that the structure and all figure objects are in view |
+| Action | Default input                                                          | What changes                                                                 |
+| ------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Zoom   | Mouse wheel, or **Zoom in** and **Zoom out**                           | The scale of the drawing on screen                                           |
+| Pan    | Hold Space and drag, drag with the middle button, or drag with **Pan** | The part of the drawing in view                                              |
+| Fit    | **Fit** or Shift+1                                                     | Scale and position, so that the structure and all figure objects are in view |
 
 None of these operations changes the document.
 
@@ -130,26 +130,26 @@ None of these operations changes the document.
 The shortcuts act while the drawing has keyboard focus; a click on the drawing
 gives it focus.
 
-| Key | Action |
-|---|---|
-| Ctrl/Cmd+Z | Undo |
-| Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y | Redo |
-| Delete or Backspace | Delete the selection |
-| Escape | Clear the selection; return to **Select** from a figure tool, **Pan** or **Erase**; otherwise cancel the gesture in progress |
-| `1`, `2`, `3` | Bond order of the bonds drawn next |
-| `B`, `C`, `N`, `O`, `H`, `P`, `S`, `F`, `I` | Choose the element and switch to **Atom** |
-| `C` `L`, `B` `R`, `S` `I` in quick succession | Choose Cl, Br or Si and switch to **Atom** |
-| `A` | **Atom** |
-| `V` | **Select** |
-| `E` | **Erase** |
-| `T` | **Text** |
-| `H`, `R`, `O` | **Pan**, **Rectangle**, **Circle or ellipse**, while **Select**, **Pan**, **Erase** or a figure tool is active |
-| `Q` | Lock or unlock the figure tool |
-| Shift+1 | Fit the whole drawing |
-| Enter | With **Select**: edit the text of the selected figure object, or the label of the single selected atom |
-| Ctrl/Cmd+D | Duplicate the selected figure objects |
-| Space, held | Pan while dragging |
-| Alt+Down, on a tool button with variants | Open the menu of variants |
+| Key                                           | Action                                                                                                                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Ctrl/Cmd+Z                                    | Undo                                                                                                                         |
+| Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y                | Redo                                                                                                                         |
+| Delete or Backspace                           | Delete the selection                                                                                                         |
+| Escape                                        | Clear the selection; return to **Select** from a figure tool, **Pan** or **Erase**; otherwise cancel the gesture in progress |
+| `1`, `2`, `3`                                 | Bond order of the bonds drawn next                                                                                           |
+| `B`, `C`, `N`, `O`, `H`, `P`, `S`, `F`, `I`   | Choose the element and switch to **Atom**                                                                                    |
+| `C` `L`, `B` `R`, `S` `I` in quick succession | Choose Cl, Br or Si and switch to **Atom**                                                                                   |
+| `A`                                           | **Atom**                                                                                                                     |
+| `V`                                           | **Select**                                                                                                                   |
+| `E`                                           | **Erase**                                                                                                                    |
+| `T`                                           | **Text**                                                                                                                     |
+| `H`, `R`, `O`                                 | **Pan**, **Rectangle**, **Circle or ellipse**, while **Select**, **Pan**, **Erase** or a figure tool is active               |
+| `Q`                                           | Lock or unlock the figure tool                                                                                               |
+| Shift+1                                       | Fit the whole drawing                                                                                                        |
+| Enter                                         | With **Select**: edit the text of the selected figure object, or the label of the single selected atom                       |
+| Ctrl/Cmd+D                                    | Duplicate the selected figure objects                                                                                        |
+| Space, held                                   | Pan while dragging                                                                                                           |
+| Alt+Down, on a tool button with variants      | Open the menu of variants                                                                                                    |
 
 `H` and `O` are element keys as well. While a molecular drawing tool is active
 they choose hydrogen and oxygen; in **Select**, **Pan**, **Erase** and the

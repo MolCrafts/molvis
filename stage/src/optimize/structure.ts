@@ -7,7 +7,7 @@
  * tree as one undoable edit instead of overwriting the DataSource HEAD.
  */
 import { AtomSpecies, toRowIndex } from "@molcrafts/molvis-core";
-import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import {
   type OptimizeStagePlan,
@@ -24,6 +24,7 @@ import {
   defaultOptimizeReportEvery,
   formatOptimizeError,
   isMolrsPotential,
+  type OptimizePair,
   type OptimizerKind,
   type OptimizeStatusCallback,
   type PotentialKind,
@@ -272,6 +273,103 @@ function materializeWorkingFromSource(source: Frame): WorkingSnapshot {
   return { cell, x, y, z, elements, bonds, bondTypes };
 }
 
+/**
+ * The worker payload for `working` under `pair`: refused when the system is
+ * too large for the potential or its cell is triclinic. Bonds are perceived
+ * in the worker only when `options.ensureBonds` asks and the snapshot has none.
+ */
+function jobFor(
+  working: WorkingSnapshot,
+  pair: OptimizePair,
+  options: OptimizeOptions & { maxSteps: number; forceTol: number },
+): OptimizeJobPayload {
+  const { potential, optimizer } = pair;
+  const risk = assessOptimizeSize(working.elements.length, potential, {
+    bondCount: working.bonds.length,
+  });
+  if (risk.level === "hard_block" || risk.level === "soft_block") {
+    throw new Error(risk.message);
+  }
+  if (working.cell && isTriclinic(working.cell)) {
+    // The job payload carries edge lengths only, so a tilted cell would ship
+    // as a squared one and the minimizer would use the wrong periodicity.
+    // Refuse rather than relax against a cell the user never asked for.
+    throw new Error(
+      "Optimize does not support triclinic cells yet " +
+        `(tilts xy/xz/yz = ${working.cell.tilts.map((t) => t.toFixed(3)).join(", ")} Å). ` +
+        "Convert the cell to orthorhombic first.",
+    );
+  }
+  return workingToJob(working, {
+    potential,
+    optimizer,
+    maxSteps: options.maxSteps,
+    forceTol: options.forceTol,
+    fixedIndices: options.fixedIndices ?? [],
+    ensureBonds: options.ensureBonds === true && working.bonds.length === 0,
+    addHydrogens: options.addHydrogens === true,
+    reportEvery:
+      options.reportEvery ??
+      defaultOptimizeReportEvery(working.elements.length, potential),
+  });
+}
+
+/**
+ * `frame`'s blocks and cell with its atoms moved to `x`, `y`, `z` (Å); the
+ * coordinate columns are found as the frame names them.
+ */
+function withCoordinates(
+  frame: Frame,
+  x: Float64Array,
+  y: Float64Array,
+  z: Float64Array,
+): Frame {
+  const result = new Frame();
+  for (const name of frame.keys()) result.set(name, frame.get(name));
+  const atoms = result.get("atoms");
+  atoms.set("x", x);
+  atoms.set("y", y);
+  atoms.set("z", z);
+  const box = frame.box;
+  if (box) result.box = box;
+  return result;
+}
+
+/**
+ * `frame` relaxed on the compute worker: a new frame with `frame`'s blocks
+ * and cell and the minimizer's final coordinates — the pipeline's geometry
+ * optimization, beside {@link runOptimize}, which relaxes the scene's
+ * committed structure in place. Hydrogens are never added here (that is its
+ * own pipeline step), so the atoms keep their rows.
+ *
+ * @throws Error when `potential` and `optimizer` do not pair, the frame has
+ *   no atoms or no x/y/z, the system is too large for the potential, its cell
+ *   is triclinic, or the worker job fails
+ */
+export async function optimizeFrame(
+  frame: Frame,
+  options: OptimizeOptions = {},
+): Promise<Frame> {
+  const pair = resolveOptimizePair(
+    options.potential ?? "uff",
+    options.optimizer,
+  );
+  const job = jobFor(materializeWorkingFromSource(frame), pair, {
+    ...options,
+    maxSteps: options.maxSteps ?? 200,
+    forceTol: options.forceTol ?? 0.05,
+    fixedIndices: [],
+    ensureBonds:
+      options.ensureBonds !== false && isMolrsPotential(pair.potential),
+    addHydrogens: false,
+  });
+  const result = await runOptimizeOnWorker(job, {
+    onStatus: options.onStatus,
+    shouldCancel: options.shouldCancel,
+  });
+  return withCoordinates(frame, result.x, result.y, result.z);
+}
+
 /** Pack a snapshot + resolved settings into the handle-free worker payload. */
 function workingToJob(
   working: WorkingSnapshot,
@@ -421,7 +519,7 @@ export async function runOptimize(
     options.potential ?? "uff",
     options.optimizer,
   );
-  const { potential, optimizer } = pair;
+  const { potential } = pair;
   const maxSteps = options.maxSteps ?? 200;
   const forceTol = options.forceTol ?? 0.05;
   const fixedIndices = options.fixedIndices ?? [];
@@ -453,37 +551,13 @@ export async function runOptimize(
     });
     await yieldForPaint();
 
-    const risk = assessOptimizeSize(working.elements.length, potential, {
-      bondCount: working.bonds.length,
-    });
-    if (risk.level === "hard_block" || risk.level === "soft_block") {
-      throw new Error(risk.message);
-    }
-
-    if (working.cell && isTriclinic(working.cell)) {
-      // The job payload carries edge lengths only, so a tilted cell would ship
-      // as a squared one and the minimizer would use the wrong periodicity.
-      // Refuse rather than relax against a cell the user never asked for.
-      throw new Error(
-        "Optimize does not support triclinic cells yet " +
-          `(tilts xy/xz/yz = ${working.cell.tilts.map((t) => t.toFixed(3)).join(", ")} Å). ` +
-          "Convert the cell to orthorhombic first.",
-      );
-    }
-
-    const reportEvery =
-      options.reportEvery ??
-      defaultOptimizeReportEvery(working.elements.length, potential);
-
-    const job = workingToJob(working, {
-      potential,
-      optimizer,
+    const job = jobFor(working, pair, {
+      ...options,
       maxSteps,
       forceTol,
       fixedIndices,
-      ensureBonds: wantEnsureBonds && working.bonds.length === 0,
+      ensureBonds: wantEnsureBonds,
       addHydrogens: wantHydrogens,
-      reportEvery,
     });
 
     status?.({

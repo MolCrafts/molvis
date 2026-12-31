@@ -8,53 +8,55 @@ name: release
 #   release / vsc-ext  the VSIX on the VS Marketplace and Open VSX
 # Each surface first builds and dry-runs in its `*-build` job, which runs
 # anywhere on workflow_dispatch (the dry run) and enters no environment. The
-# upload jobs gate on ci-context's `publish` (a `v*` tag pushed to MolCrafts),
-# wait for every build, and enter the environment named after their registry:
+# upload jobs run for a `v*` tag pushed to MolCrafts, wait for `guard` and every
+# build, and enter the environment named after their registry:
 # npm, pypi, vscode-marketplace (VSCE_PAT, OVSX_PAT).
-'on':
+"on":
   push:
     tags:
-    - v*
+      - v*
   workflow_dispatch: null
 
 permissions:
   contents: read
 
 # One group per file, workflow, event and ref; a release is never cancelled.
-# The canonical block: actions/check-workflows.
 concurrency:
   group: release-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # Where this run happens, decided once: MolCrafts/molcrafts-ci/actions/ci-context.
-  context:
+  # On a tag: it is the version, it is on master, and the checks passed there.
+  guard:
+    name: release / guard
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    name: release
-    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@f545bed45f7b6314d81b926fdb7e819f040eeafd
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: MolCrafts/molcrafts-ci/actions/setup-molci@v1
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: molci release-ready --version "$(node -p 'require("./package.json").version')"
+      # A source-built MolWASM blocks a release; a dry run only reports it.
+      - run: npm run check:molrs-release
+        continue-on-error: ${{ github.event_name != 'push' }}
 
   npm-build:
     name: release / npm-build
-    needs: context
-    if: needs.context.outputs.skip-pr != 'true' && (github.event_name == 'workflow_dispatch' || needs.context.outputs.upstream == 'true')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-source
       - run: npm run check:versions
-      - name: The tag is the package version
-        if: github.event_name == 'push'
-        run: |
-          version=$(node -p "require('./package.json').version")
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME is not v$version"; exit 1; }
       - run: npm run build:packages
       - run: npm run check:pack
       - name: Pack core, engines, viewers, plugin SDK and the umbrella
-        # Source-built MolRS is a development dependency, not a registry release.
         run: |
           set -euo pipefail
-          npm run check:molrs-release
           mkdir -p npm-dist
           i=0
           for w in @molcrafts/molvis-core @molcrafts/molvis-stage @molcrafts/molvis-stage-viewer \
@@ -65,7 +67,7 @@ jobs:
           done
           mkdir -p npm-dist/7
           npm pack --pack-destination npm-dist/7
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-dist
           path: npm-dist/
@@ -73,19 +75,17 @@ jobs:
 
   python-build:
     name: release / python-build
-    needs: context
-    if: needs.context.outputs.skip-pr != 'true' && (github.event_name == 'workflow_dispatch' || needs.context.outputs.upstream == 'true')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-source
-      - uses: MolCrafts/molcrafts-ci/actions/setup-python@f545bed45f7b6314d81b926fdb7e819f040eeafd
+      - uses: MolCrafts/molcrafts-ci/actions/setup-python@v1
       # The page bundle goes into python/src/molvis/dist/ and the sketch page
       # into python/src/molvis/sketch_dist/; the build backend then finds both
       # fresh and does not rebuild them.
       - run: npm run build:page
       - run: uv build --project python --out-dir python/dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: python-dist
           path: python/dist/
@@ -93,17 +93,15 @@ jobs:
 
   vsc-ext-build:
     name: release / vsc-ext-build
-    needs: context
-    if: needs.context.outputs.skip-pr != 'true' && (github.event_name == 'workflow_dispatch' || needs.context.outputs.upstream == 'true')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-source
       # vsce invokes vscode:prepublish, which builds the extension once.
       - run: npm run build:engines
       - working-directory: vsc-ext
         run: npx vsce package --no-dependencies -o molvis.vsix
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: vsix
           path: vsc-ext/molvis.vsix
@@ -112,8 +110,8 @@ jobs:
   # Publish the exact tarballs produced above, in dependency order.
   npm:
     name: release / npm
-    needs: [context, npm-build, python-build, vsc-ext-build]
-    if: needs.context.outputs.publish == 'true'
+    needs: [guard, npm-build, python-build, vsc-ext-build]
+    if: github.event_name == 'push' && github.repository_owner == 'MolCrafts'
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -125,13 +123,13 @@ jobs:
     env:
       NODE_AUTH_TOKEN: ""
     steps:
-      - uses: actions/checkout@v7
-      - uses: MolCrafts/molcrafts-ci/actions/setup-node@f545bed45f7b6314d81b926fdb7e819f040eeafd
+      - uses: actions/checkout@v7.0.1
+      - uses: MolCrafts/molcrafts-ci/actions/setup-node@v1
         with:
-          node-version: "24"
+          node-version: "26"
           install: "false"
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: npm-dist
           path: npm-dist/
@@ -146,40 +144,40 @@ jobs:
 
   python:
     name: release / python
-    needs: [context, npm-build, python-build, vsc-ext-build]
-    if: needs.context.outputs.publish == 'true'
+    needs: [guard, npm-build, python-build, vsc-ext-build]
+    if: github.event_name == 'push' && github.repository_owner == 'MolCrafts'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: python-dist
           path: python/dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           packages-dir: python/dist/
 
   vsc-ext:
     name: release / vsc-ext
-    needs: [context, npm-build, python-build, vsc-ext-build]
-    if: needs.context.outputs.publish == 'true'
+    needs: [guard, npm-build, python-build, vsc-ext-build]
+    if: github.event_name == 'push' && github.repository_owner == 'MolCrafts'
     runs-on: ubuntu-latest
     environment: vscode-marketplace
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: vsix
           path: vsc-ext/
-      - uses: HaaLeo/publish-vscode-extension@v2
+      - uses: HaaLeo/publish-vscode-extension@v2.2.0
         with:
           pat: ${{ secrets.VSCE_PAT }}
           registryUrl: https://marketplace.visualstudio.com
           extensionFile: vsc-ext/molvis.vsix
           skipDuplicate: true
-      - uses: HaaLeo/publish-vscode-extension@v2
+      - uses: HaaLeo/publish-vscode-extension@v2.2.0
         with:
           pat: ${{ secrets.OVSX_PAT }}
           registryUrl: https://open-vsx.org

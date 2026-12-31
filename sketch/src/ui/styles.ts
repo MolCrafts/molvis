@@ -1,4 +1,7 @@
+import { exportPaperStyles } from "./export-paper";
+
 export const composerStyles = `
+${exportPaperStyles}
 .molvis-sketch-composer {
   container-type: size;
   flex: 1 1 auto;
@@ -43,6 +46,12 @@ export const composerStyles = `
   );
   background: var(--colorNeutralBackground1);
   border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+}
+/* A control keeps its width: a narrow board scrolls the row instead of
+   squeezing buttons until their labels overlap. */
+.molvis-sketch-composer__common > *,
+.molvis-sketch-composer__assoc > * {
+  flex-shrink: 0;
 }
 .molvis-sketch-composer__common {
   grid-row: 1;
@@ -281,15 +290,7 @@ export const composerStyles = `
   place-items: center;
   background: var(--colorNeutralBackground3);
 }
-.molvis-export-preview[data-opaque="false"] {
-  background-image: repeating-conic-gradient(
-    color-mix(in srgb, white 92%, black) 0% 25%,
-    transparent 0% 50%
-  );
-  background-size: 16px 16px;
-}
 .molvis-export-preview {
-  background-color: white;
   position: relative;
   display: grid;
   place-items: center;

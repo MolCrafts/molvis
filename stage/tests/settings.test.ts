@@ -2,47 +2,33 @@ import { expect, it } from "@rstest/core";
 import type { MolvisApp } from "../src/app";
 import { defaultMolvisSettings, Settings } from "../src/settings";
 
-it("normalizes legacy graphics effects with explicit new values taking precedence", () => {
+it("merges partial settings over the defaults and refuses unknown keys", () => {
   const defaults = defaultMolvisSettings();
   expect(defaults.effects.ssao).toBe(false);
   expect(defaults.graphics.fxaa).toBe(true);
-  const input = {
-    graphics: { fxaa: true, hardwareScaling: 1, ssao: true, dof: true },
-    effects: { ssao: false },
-  };
-  const normalized = defaultMolvisSettings(
-    input as unknown as Parameters<typeof defaultMolvisSettings>[0],
-  );
-  expect(normalized.effects.ssao).toBe(false);
-  expect(normalized.effects.dof).toBe(true);
-  expect(normalized.graphics).toEqual({ fxaa: true, hardwareScaling: 1 });
-  expect(
-    defaultMolvisSettings({
-      graphics: { shadows: true },
-    } as unknown as Parameters<typeof defaultMolvisSettings>[0]).effects
-      .shadows,
-  ).toBe(true);
+  const merged = defaultMolvisSettings({
+    graphics: { fxaa: false, hardwareScaling: 1 },
+    effects: { dof: true },
+  } as Parameters<typeof defaultMolvisSettings>[0]);
+  expect(merged.effects.ssao).toBe(false);
+  expect(merged.effects.dof).toBe(true);
+  expect(merged.graphics).toEqual({ fxaa: false, hardwareScaling: 1 });
   expect(() =>
     defaultMolvisSettings({
       graphics: { bloom: true },
     } as unknown as Parameters<typeof defaultMolvisSettings>[0]),
-  ).toThrow(/not supported/);
+  ).toThrow(/Unknown graphics parameter 'bloom'/);
   expect(() =>
     defaultMolvisSettings({ graphics: { hardwareScaling: -1 } }),
   ).toThrow(/quality/);
 });
 
-it("migrates legacy highlights once and rolls back unavailable effects", () => {
-  const assigned: [string, unknown][] = [];
+it("rolls back unavailable effects", () => {
   let fail = false;
   let stroke = 2;
   let checkStroke = false;
   const applied: boolean[] = [];
   const app = {
-    styleManager: {
-      setMaterial: (target: string, value: unknown) =>
-        assigned.push([target, value]),
-    },
     events: {
       emit(name: string, value: { outlineEnabled: boolean }) {
         if (name === "effects-change") stroke = value.outlineEnabled ? 4 : 2;
@@ -66,16 +52,8 @@ it("migrates legacy highlights once and rolls back unavailable effects", () => {
       lightDir: [0, 0, -1],
       ambient: 0.4,
       diffuse: 0.4,
-      specular: 0.7,
-      specularPower: 48,
     },
   } as unknown as Parameters<typeof defaultMolvisSettings>[0]);
-  expect(assigned.map(([target]) => target)).toEqual(["atom", "bond"]);
-  expect(assigned[0][1]).toEqual({
-    shading: "lit",
-    specular: 0.7,
-    specularPower: 48,
-  });
   expect(settings.getLighting()).toEqual({
     lightDir: [0, 0, -1],
     ambient: 0.4,

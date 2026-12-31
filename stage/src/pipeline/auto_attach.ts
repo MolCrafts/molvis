@@ -46,7 +46,7 @@ export function applyAutoAttach(
 
   // Idempotent: file load / renderer / replaceScene may all call this on the
   // same pipeline. Skip types already present so we never stack a second
-  // Particles / Bonds layer — or a second Isosurface for its legacy name.
+  // Particles / Bonds layer.
   const present = new Set(pipeline.modifiers().map((m) => m.typeId));
 
   const attached: string[] = [];

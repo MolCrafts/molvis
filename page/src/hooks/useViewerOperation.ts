@@ -28,8 +28,7 @@ export interface ViewerOperationOptions {
 }
 
 export type ViewerOperationResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: unknown };
+  { ok: true; value: T } | { ok: false; error: unknown };
 
 function afterNextPaint(): Promise<void> {
   if (typeof requestAnimationFrame === "undefined") return Promise.resolve();

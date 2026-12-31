@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 
 import pytest
-from molvis import Molvis, Selection
+from molvis import Selection, Stage
 from molvis.events import EventBus
 
 
@@ -41,13 +41,13 @@ class _FakeTransport:
 
 @pytest.fixture(autouse=True)
 def _reset_registry() -> None:
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
 def test_selection_is_empty_on_fresh_viewer() -> None:
-    viewer = Molvis(name="sel-empty", transport=_FakeTransport())
+    viewer = Stage(name="sel-empty", transport=_FakeTransport())
     assert viewer.selection == Selection()
     assert viewer.current_mode == "view"
     assert viewer.current_frame == 0
@@ -55,7 +55,7 @@ def test_selection_is_empty_on_fresh_viewer() -> None:
 
 
 def test_select_atom_by_id_fills_selection_before_return() -> None:
-    viewer = Molvis(name="sel-by-id", transport=_FakeTransport())
+    viewer = Stage(name="sel-by-id", transport=_FakeTransport())
     calls: list[dict] = []
 
     def stub(method, params, buffers=None, wait_for_response=False, timeout=10.0):
@@ -78,7 +78,7 @@ def test_select_atom_by_id_fills_selection_before_return() -> None:
 
 
 def test_selection_reflects_pushed_event() -> None:
-    viewer = Molvis(name="sel-push", transport=_FakeTransport())
+    viewer = Stage(name="sel-push", transport=_FakeTransport())
     viewer.events.dispatch(
         "event.selection_changed",
         {"atom_ids": [1, 2, 3], "bond_ids": [7]},
@@ -87,7 +87,7 @@ def test_selection_reflects_pushed_event() -> None:
 
 
 def test_on_selection_callback_fires() -> None:
-    viewer = Molvis(name="sel-cb", transport=_FakeTransport())
+    viewer = Stage(name="sel-cb", transport=_FakeTransport())
     seen: list[dict] = []
     handle = viewer.on("selection_changed", lambda ev: seen.append(ev))
 
@@ -100,7 +100,7 @@ def test_on_selection_callback_fires() -> None:
 
 
 def test_wait_for_selection_blocks_until_dispatched() -> None:
-    viewer = Molvis(name="sel-wait", transport=_FakeTransport())
+    viewer = Stage(name="sel-wait", transport=_FakeTransport())
 
     def fire() -> None:
         import time
@@ -126,7 +126,7 @@ def test_refresh_state_fires_state_get_and_primes_cache() -> None:
         "frame_index": 4,
         "total_frames": 10,
     }
-    viewer = Molvis(name="sel-refresh", transport=fake)
+    viewer = Stage(name="sel-refresh", transport=fake)
     snap = viewer.refresh_state()
 
     assert fake.sent[0][0] == "state.get"
@@ -137,7 +137,7 @@ def test_refresh_state_fires_state_get_and_primes_cache() -> None:
 
 
 def test_mode_and_frame_cache_update_from_events() -> None:
-    viewer = Molvis(name="mode-cache", transport=_FakeTransport())
+    viewer = Stage(name="mode-cache", transport=_FakeTransport())
     viewer.events.dispatch("event.mode_changed", {"mode": "measure"})
     viewer.events.dispatch("event.frame_changed", {"index": 7, "total": 20})
     assert viewer.current_mode == "measure"

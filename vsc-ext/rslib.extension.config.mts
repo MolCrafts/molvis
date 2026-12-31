@@ -14,13 +14,13 @@ export default defineConfig({
     {
       format: "cjs",
       bundle: true,
-      autoExternal: false,
       autoExtension: false,
       source: {
         entry: { extension: "./src/extension/activate.ts" },
         define: sharedDefine,
       },
       output: {
+        autoExternal: false,
         target: "node",
         distPath: { root: "out" },
         cleanDistPath: false,

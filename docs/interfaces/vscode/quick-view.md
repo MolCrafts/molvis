@@ -31,12 +31,12 @@ frame all stay as they are, and the file is never read twice.
 Right-click a `.mol` / `.sdf` file → **Quick look (Sketch)** for a
 lightweight **2D** peek. For a longer 2D session, use **MolVis: Open Sketch**.
 
-| Surface | Engine | Use when |
-|---|---|---|
-| Quick look (Stage) | 3D canvas, interface hidden | Inspect coordinates / trajectory / cell |
-| Quick look (Sketch) | 2D sketch | Peek or edit a connection table |
-| Stage | 3D editor tab | Longer 3D session |
-| Sketch | 2D editor tab | Longer 2D session |
+| Surface             | Engine                      | Use when                                |
+| ------------------- | --------------------------- | --------------------------------------- |
+| Quick look (Stage)  | 3D canvas, interface hidden | Inspect coordinates / trajectory / cell |
+| Quick look (Sketch) | 2D sketch                   | Peek or edit a connection table         |
+| Stage               | 3D editor tab               | Longer 3D session                       |
+| Sketch              | 2D editor tab               | Longer 2D session                       |
 
 Sketch Quick look loads V2000 MOL/SDF connection tables when possible; other
 formats open an empty sketch board without failing the host handshake. For

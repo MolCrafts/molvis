@@ -1,6 +1,7 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
+import { SliceModifier } from "../../src/modifiers/SliceModifier";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import { MolecularObject } from "../../src/scene/molecular_object";
 import { services } from "../scene/scene_fixture";
@@ -39,10 +40,10 @@ describe("Artist writes atom rows into their slots", () => {
 
   it("hides the rows a slice mask hides", async () => {
     const object = await shifted();
-    object.artist["applySliceVisibility"](
-      [true, true, true, false, true],
-      new Frame(),
-    );
+    const slice = new SliceModifier();
+    slice.visibilityMask = [true, true, true, false, true];
+    object.pipeline.addModifier(slice);
+    object.artist.applySliceMaskIfPresent(new Frame());
     expect(alphas(object)).toEqual([1, 0, 1]);
   });
 

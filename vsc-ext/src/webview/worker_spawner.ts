@@ -31,12 +31,11 @@ import { spawnWebviewWorkerLoadingWasm } from "./spawnWebviewWorker";
 export async function spawnTrajectoryWorker(
   format: Format,
 ): Promise<TrajectoryRuntime> {
-  // Non-literal path: bundlers must not treat this as a worker entry to fold
-  // into the main graph. Resolves relative to this module's chunk URL
+  // Not a module the bundler builds: the worker is its own build. The URL
+  // resolves at run time relative to this module's chunk
   // (`…/chunks/shared.js` → `…/chunks/worker.js`).
-  const workerScript = "./worker.js";
   const worker = await spawnWebviewWorkerLoadingWasm(
-    new URL(workerScript, import.meta.url).href,
+    new URL(/* webpackIgnore: true */ "./worker.js", import.meta.url).href,
     `trajectory-${format}`,
   );
   return new TrajectoryRuntime(worker as WorkerLike, format);
@@ -47,9 +46,9 @@ export async function spawnComputeWorker(): Promise<Worker> {
   // calls warmComputeWorker(); the old FromHref blob (`import` CDN script,
   // worker-side wasm fetch) is trap #2 and can kill the webview when that
   // rail mounts. Full FromHref retirement remains worker-arch-unify-04.
-  const workerScript = "./compute-worker.js";
   return spawnWebviewWorkerLoadingWasm(
-    new URL(workerScript, import.meta.url).href,
+    new URL(/* webpackIgnore: true */ "./compute-worker.js", import.meta.url)
+      .href,
     "molvis-compute",
   );
 }

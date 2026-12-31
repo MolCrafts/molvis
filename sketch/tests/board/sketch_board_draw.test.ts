@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@rstest/core";
+import { DEFAULT_BOND_SCREEN_PX } from "../../src/board/coords";
 import { SketchBoard } from "../../src/board/sketch_board";
 
 describe("SketchBoard draw verbs", () => {
@@ -289,5 +290,45 @@ describe("Sketch figure documents", () => {
     board.fitToView();
     expect(board.viewport.docToScreen(0, 0).x).toBeGreaterThan(40);
     expect(board.viewport.docToScreen(45, 0).x).toBeLessThan(200);
+  });
+});
+
+describe("Document unit: the ångström", () => {
+  const bondLengths = (board: SketchBoard) => {
+    const { atoms, bonds } = board.getMoleculeData();
+    return bonds.map(({ i, j }) => {
+      const a = board.viewport.docToScreen(atoms[i].x, atoms[i].y);
+      const b = board.viewport.docToScreen(atoms[j].x, atoms[j].y);
+      return {
+        doc: Math.hypot(atoms[j].x - atoms[i].x, atoms[j].y - atoms[i].y),
+        px: Math.hypot(b.x - a.x, b.y - a.y),
+      };
+    });
+  };
+
+  it("draws default bonds 1.54 Å long and 30 px on screen at the default zoom", () => {
+    const chain = new SketchBoard();
+    chain.drawChain(0, 0, 10, 0);
+    const ring = new SketchBoard();
+    ring.placeRingAt(0, 0);
+    for (const board of [chain, ring]) {
+      const lengths = bondLengths(board);
+      expect(lengths.length).toBeGreaterThan(1);
+      for (const { doc, px } of lengths) {
+        expect(doc).toBeCloseTo(1.54, 9);
+        expect(px).toBeCloseTo(DEFAULT_BOND_SCREEN_PX, 9);
+      }
+    }
+  });
+
+  it("keeps the atom hit radius at 12.6 px on screen at the default zoom", () => {
+    const board = new SketchBoard();
+    board.setTool("select");
+    board.drawAtom({ element: "C", x: 0, y: 0 });
+    const origin = board.viewport.docToScreen(0, 0);
+    const at = (px: number) =>
+      board.hitAt(board.viewport.screenToDoc(origin.x + px, origin.y));
+    expect(at(12)).toEqual({ kind: "atom", index: 0 });
+    expect(at(13.5)).toEqual({ kind: "none" });
   });
 });

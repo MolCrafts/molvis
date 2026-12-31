@@ -1,7 +1,7 @@
 # Python API Reference
 
 The `molvis` Python package drives the same page bundle that powers the
-standalone web app. A single `mv.Molvis()` class works from both plain
+standalone web app. A single `mv.Stage()` class works from both plain
 scripts and Jupyter notebooks — in the former it opens a browser tab,
 in the latter it mounts the same page bundle inline in the cell output
 (via a Shadow DOM root for style isolation, no iframe). In both cases
@@ -25,7 +25,7 @@ separate frontend installation is needed.
 ### Constructor
 
 ```python
-mv.Molvis(
+mv.Stage(
     name: str = "default",
     *,
     transport: Transport | None = None,
@@ -50,7 +50,7 @@ mv.Molvis(
 ```python
 scene.draw_frame(frame)                 # render a single frame
 scene.draw_box(box)                     # add a simulation box
-scene.set_style(style="spacefill")      # legacy complete-look selection
+scene.set_style(style="spacefill")      # complete look
 scene.set_style(style="skeletal", outline=True)
 scene.set_material("atom", "glossy", specular=0.2)
 scene.set_material("bond", "matte")
@@ -60,8 +60,8 @@ scene.snapshot()                         # → PNG bytes
 
 `style` accepts `ball-and-stick`, `flat`, `ball-and-tube`, `tube`,
 `metal-tube`, `wireframe`, `bubble`, `spacefill`, `skeletal`, or `graph`.
-`set_style` retains its legacy geometry, shading, outline and bond-color
-selection behavior while preserving current highlight coefficients. Use
+`set_style` picks geometry, shading, outline and bond color together and keeps
+the current highlight coefficients. Use
 `set_representation` for geometry alone and `set_material` for one surface.
 `scene.REPRESENTATION` lists geometry IDs (without `flat`), and `scene.MATERIAL`
 lists `matte`, `glossy`, `illustrative`, `unlit`. A complete custom material uses
@@ -135,8 +135,8 @@ steps](../interfaces/python/modifiers.md).
 ### Registry
 
 ```python
-mv.Molvis.list_scenes()          # -> ['default', 'protein', ...]
-mv.Molvis.get_scene("protein")   # -> existing Molvis
+mv.Stage.list_scenes()          # -> ['default', 'protein', ...]
+mv.Stage.get_scene("protein")   # -> existing Molvis
 scene.close()                     # stop transport + drop from registry
 ```
 
@@ -197,7 +197,7 @@ frame = mp.Frame(
     positions=[(0, 0, 0), (0.9572, 0, 0), (-0.2399, 0.9266, 0)],
 )
 
-scene = mv.Molvis(name="water", width=600, height=400)
+scene = mv.Stage(name="water", width=600, height=400)
 scene.draw_frame(frame)
 scene.set_view_mode("select")
 scene

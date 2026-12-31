@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@rstest/core";
 import {
-  type CachedIndexInput,
+  type CachedIndex,
   decideMolidxUse,
   decodeMolidx,
   encodeMolidx,
@@ -8,10 +8,12 @@ import {
   STAGE_INDEXER_VERSION,
 } from "../../../src/io/cache/molidx_codec";
 
-function fixture(): CachedIndexInput {
+function fixture(): CachedIndex {
   return {
     format: "lammps-dump",
-    totalBytes: 4096,
+    fileSize: 4096,
+    indexerVersion: STAGE_INDEXER_VERSION,
+    complete: true,
     entries: [
       { byteOffset: 0, byteLen: 1024 },
       { byteOffset: 1024, byteLen: 1024 },
@@ -27,21 +29,14 @@ describe("molidx_codec", () => {
     const decoded = decodeMolidx(encoded);
     expect(decoded).not.toBeNull();
     expect(decoded?.format).toBe(original.format);
-    expect(decoded?.totalBytes).toBe(original.totalBytes);
     expect(decoded?.entries).toEqual(original.entries);
-    expect(decoded?.molidxVersion).toBe(MOLIDX_VERSION);
     expect(decoded?.complete).toBe(true);
-    expect(decoded?.fileSize).toBe(original.totalBytes);
-  });
-
-  it("writes version word 2", () => {
-    const encoded = encodeMolidx(fixture());
-    expect(new DataView(encoded).getUint32(4, true)).toBe(2);
+    expect(decoded?.fileSize).toBe(original.fileSize);
   });
 
   it("returns null for a previous-layout version word", () => {
     const encoded = encodeMolidx(fixture());
-    new DataView(encoded).setUint32(4, 1, true);
+    new DataView(encoded).setUint32(4, MOLIDX_VERSION - 1, true);
     expect(decodeMolidx(encoded)).toBeNull();
   });
 
@@ -63,6 +58,7 @@ describe("molidx_codec", () => {
     const encoded = encodeMolidx({
       format: "xyz",
       fileSize: 4096,
+      indexerVersion: STAGE_INDEXER_VERSION,
       complete: false,
       entries: [
         { byteOffset: 0, byteLen: 1024 },
@@ -82,6 +78,7 @@ describe("molidx_codec", () => {
       encodeMolidx({
         format: "xyz",
         fileSize: 2048,
+        indexerVersion: STAGE_INDEXER_VERSION,
         complete: false,
         entries: [
           { byteOffset: 0, byteLen: 1024 },
@@ -99,14 +96,22 @@ describe("molidx_codec", () => {
     expect(decideMolidxUse(null, 4096, "lammps-dump").action).toBe("miss");
   });
 
-  it("pins STAGE_INDEXER_VERSION at 1", () => {
-    expect(STAGE_INDEXER_VERSION).toBe(1);
+  it("decideMolidxUse misses a table another indexer built", () => {
+    const cached = decodeMolidx(
+      encodeMolidx({
+        ...fixture(),
+        indexerVersion: STAGE_INDEXER_VERSION + 1,
+      }),
+    );
+    expect(decideMolidxUse(cached, 4096, "lammps-dump").action).toBe("miss");
   });
 
   it("encodes empty entries", () => {
     const encoded = encodeMolidx({
       format: "xyz",
-      totalBytes: 0,
+      fileSize: 0,
+      indexerVersion: STAGE_INDEXER_VERSION,
+      complete: true,
       entries: [],
     });
     const decoded = decodeMolidx(encoded);
@@ -119,7 +124,9 @@ describe("molidx_codec", () => {
     const offset = 5 * 1024 * 1024 * 1024 + 17;
     const encoded = encodeMolidx({
       format: "pdb",
-      totalBytes: offset + 256,
+      fileSize: offset + 256,
+      indexerVersion: STAGE_INDEXER_VERSION,
+      complete: true,
       entries: [{ byteOffset: offset, byteLen: 256 }],
     });
     const decoded = decodeMolidx(encoded);
@@ -150,7 +157,9 @@ describe("molidx_codec", () => {
       encodeMolidx({
         // biome-ignore lint/suspicious/noExplicitAny: deliberate bad input
         format: "gromacs" as any,
-        totalBytes: 0,
+        fileSize: 0,
+        indexerVersion: STAGE_INDEXER_VERSION,
+        complete: true,
         entries: [],
       }),
     ).toThrow(/unknown format/);

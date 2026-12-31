@@ -87,7 +87,7 @@ describe("mrec gateway", () => {
     const partial = {
       get: () => null,
       size: () => null,
-    } as unknown as import("../src/molrs").MrecStoreHost;
+    } as unknown as import("../src/molrs").MrecStorageHost;
     expect(() => new MrecReader(partial)).toThrow(/lacks list/);
   });
 

@@ -299,13 +299,6 @@ class SelectMode extends BaseMode {
 
   override _on_pointer_pick(_pointerInfo: PointerInfo): void {}
 
-  /**
-   * @deprecated Hosts should call {@link MolvisApp.writeLiveSelectionToActive}.
-   */
-  async confirmPendingSelection(): Promise<void> {
-    await this.app.writeLiveSelectionToActive();
-  }
-
   /** Clear active region content (keep list row). */
   clearPending(): void {
     void this.app.clearActiveSelectionContent();

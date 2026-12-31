@@ -1,6 +1,5 @@
 import { Vector3 } from "@babylonjs/core";
 import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
-import { frameHasStructure } from "../../analysis/requirements";
 import type { MolvisApp } from "../../app";
 import type { BackendStateSyncPipelineEntry } from "../../events";
 import { loadMeshOverlay } from "../../io";
@@ -51,15 +50,6 @@ function sceneAtomId(label: string): ParamSpec {
     min: 0,
     required: true,
   };
-}
-
-/**
- * Label for a backend data source, anchored to the trajectory length (when
- * above one) so the pipeline shows `backend · 250 frames` after a push.
- */
-function sessionLabel(app: MolvisApp, frameCount?: number): string {
-  const n = frameCount ?? app.system.trajectory?.length ?? 0;
-  return n > 1 ? `backend · ${n} frames` : "backend";
 }
 
 /** Replace the scene with one empty frame and frame the camera on it. */
@@ -150,7 +140,7 @@ function stateEntry(
   return {
     id,
     name,
-    category: (entry.category as string | null) ?? undefined,
+    category: entry.category as string,
     capabilities: entry.capabilities as string[],
     enabled: entry.enabled as boolean,
     selection_scope_id: entry.selection_scope_id as string | null,
@@ -185,7 +175,12 @@ const STATE_ENTRY: ParamSpec = {
   fields: {
     id: { kind: "string", label: "Id", default: "", required: true },
     name: { kind: "string", label: "Name", default: "", required: true },
-    category: nullableString("Category"),
+    category: {
+      kind: "string",
+      label: "Category",
+      default: "",
+      required: true,
+    },
     capabilities: stringList("Capabilities", "Modifier capability names"),
     enabled: { kind: "boolean", label: "Enabled", default: true },
     selection_scope_id: nullableString("Selection scope"),
@@ -206,7 +201,6 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
     title: "New frame",
     description: "Replace the scene with one empty frame unless clear is false",
     params: {
-      name: nullableString("Name", "Frame name; not kept"),
       clear: {
         kind: "boolean",
         label: "Clear",
@@ -340,7 +334,9 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
     params: {},
     shortcut: "Mod+S",
     palette: true,
-    available: (app) => frameHasStructure(app.system.frame),
+    // The working tree is what gets saved: a draw_frame stamp has atoms on
+    // the canvas while system.frame is still empty.
+    available: (app) => app.world.sceneIndex.atomCount > 0,
     run: async (app) => {
       await app.commitScene();
       return { success: true };
@@ -451,7 +447,7 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
       const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
       await app.setTrajectory(new Trajectory(frames, boxes), {
         sourceType: "backend",
-        filename: sessionLabel(app, frames.length),
+        filename: app.modifierPipeline.session()?.label,
       });
       await app.applyPipeline({ fullRebuild: true });
       app.world.fit();
@@ -482,7 +478,10 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
       const { index, installedScene } = await app.appendFrame(
         frame,
         frame.box,
-        { sourceType: "backend", filename: sessionLabel(app) },
+        {
+          sourceType: "backend",
+          filename: app.modifierPipeline.session()?.label,
+        },
       );
       if (installedScene) {
         // First frame of the stream: nothing on screen, camera never framed.
@@ -628,7 +627,9 @@ const SCENE_SOURCE_COMMANDS: readonly CommandSpec[] = [
       );
       const ds = new MemoryDataSource(frame, {
         sourceType: "backend",
-        filename: (p.filename as string | null) ?? sessionLabel(app),
+        filename:
+          (p.filename as string | null) ??
+          app.modifierPipeline.session()?.label,
         contributedBlocks: p.contributed_blocks as string[],
       });
       try {

@@ -16,19 +16,19 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from molvis import Molvis
+from molvis import Stage
 from molvis.commands import AvailableModifier, ModifierInfo
 
 
 @pytest.fixture(autouse=True)
 def _reset_registry() -> None:
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
 def _wire_send_cmd(
-    scene: Molvis,
+    scene: Stage,
     responses: dict[str, Any],
 ) -> list[dict[str, Any]]:
     """Replace ``scene.send_cmd`` with a stub driven by *responses*.
@@ -57,7 +57,7 @@ def _pipeline_list_response(modifiers: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def test_list_modifiers_decodes_response_and_updates_mirror() -> None:
-    scene = Molvis(name="pipeline-list")
+    scene = Stage(name="pipeline-list")
     modifiers_payload = [
         {
             "id": "data-source-1",
@@ -106,7 +106,7 @@ def test_list_modifiers_decodes_response_and_updates_mirror() -> None:
 
 
 def test_list_modifiers_tolerates_missing_category() -> None:
-    scene = Molvis(name="pipeline-list-partial")
+    scene = Stage(name="pipeline-list-partial")
     _wire_send_cmd(
         scene,
         {
@@ -127,7 +127,7 @@ def test_list_modifiers_tolerates_missing_category() -> None:
 
 
 def test_available_modifiers_decodes_response() -> None:
-    scene = Molvis(name="pipeline-available")
+    scene = Stage(name="pipeline-available")
     _wire_send_cmd(
         scene,
         {
@@ -155,7 +155,7 @@ def test_available_modifiers_decodes_response() -> None:
 
 
 def test_add_modifier_sends_name_and_optional_scope() -> None:
-    scene = Molvis(name="pipeline-add")
+    scene = Stage(name="pipeline-add")
     added_info = {
         "id": "hide-sel-1",
         "name": "Hide Selection",
@@ -190,7 +190,7 @@ def test_add_modifier_sends_name_and_optional_scope() -> None:
 
 
 def test_add_modifier_omits_unset_params() -> None:
-    scene = Molvis(name="pipeline-add-min")
+    scene = Stage(name="pipeline-add-min")
     modifier = {
         "id": "slice-1",
         "name": "Slice",
@@ -213,7 +213,7 @@ def test_add_modifier_omits_unset_params() -> None:
 
 
 def test_remove_modifier_returns_cascade_ids() -> None:
-    scene = Molvis(name="pipeline-remove")
+    scene = Stage(name="pipeline-remove")
     calls = _wire_send_cmd(
         scene,
         {
@@ -232,7 +232,7 @@ def test_remove_modifier_returns_cascade_ids() -> None:
 
 
 def test_reorder_modifier_sends_integer_index() -> None:
-    scene = Molvis(name="pipeline-reorder")
+    scene = Stage(name="pipeline-reorder")
     calls = _wire_send_cmd(
         scene,
         {
@@ -248,7 +248,7 @@ def test_reorder_modifier_sends_integer_index() -> None:
 
 
 def test_set_modifier_selection_scope_allows_null() -> None:
-    scene = Molvis(name="pipeline-scope")
+    scene = Stage(name="pipeline-scope")
     calls = _wire_send_cmd(
         scene,
         {
@@ -263,7 +263,7 @@ def test_set_modifier_selection_scope_allows_null() -> None:
 
 
 def test_clear_pipeline_has_no_params_and_wipes_mirror() -> None:
-    scene = Molvis(name="pipeline-clear")
+    scene = Stage(name="pipeline-clear")
     scene._mirror_pipeline = [
         ModifierInfo(
             id="m1",
@@ -288,7 +288,7 @@ def _surface_entry(mid: str, name: str = "Molecular surface") -> dict[str, Any]:
 
 
 def test_get_modifier_by_name_then_set_params() -> None:
-    scene = Molvis(name="pipeline-params")
+    scene = Stage(name="pipeline-params")
     accepted = {"algorithm": "ses", "solvent": {"domain": "cell", "caps": True}}
     calls = _wire_send_cmd(
         scene,
@@ -313,7 +313,7 @@ def test_get_modifier_by_name_then_set_params() -> None:
 
 
 def test_set_params_keeps_the_report_on_the_handle() -> None:
-    scene = Molvis(name="pipeline-report")
+    scene = Stage(name="pipeline-report")
     pores = {"voidFraction": 0.04, "count": 12, "largestDimension": 1}
     _wire_send_cmd(
         scene,
@@ -335,7 +335,7 @@ def test_set_params_keeps_the_report_on_the_handle() -> None:
 
 
 def test_get_modifier_prefers_id_and_refuses_ambiguous_or_missing_names() -> None:
-    scene = Molvis(name="pipeline-lookup")
+    scene = Stage(name="pipeline-lookup")
     _wire_send_cmd(
         scene,
         {

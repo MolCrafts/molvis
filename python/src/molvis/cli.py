@@ -18,7 +18,7 @@ stage. It opens the board in the browser and blocks until the page is
 closed, or with ``--output`` renders headless and writes a PNG or SVG.
 
 ``stage`` (and its alias ``open``) reads the file with :mod:`molpy`, pushes
-it to a fresh :class:`~molvis.Molvis` viewer, then blocks until the page is
+it to a fresh :class:`~molvis.Stage` viewer, then blocks until the page is
 closed or ``Ctrl+C``. ``--output`` loads the page in headless Chromium
 instead of a tab, writes one PNG and exits — it works on a machine with no
 display (the ``molcrafts-molvis[headless]`` extra).
@@ -237,7 +237,7 @@ def _cmd_follow(args: argparse.Namespace, path: Path) -> int:
         surface="full",
         appearance=getattr(args, "theme", None),
     )
-    scene = mv.Molvis(name=args.name, transport=transport, gui=True)
+    scene = mv.Stage(name=args.name, transport=transport, gui=True)
     _attend(scene, no_browser=args.no_browser)
     print(f"molvis: following {path} — frames are drawn as they are written; Ctrl+C to stop", flush=True)
     status = 0
@@ -322,7 +322,7 @@ def _cmd_open(args: argparse.Namespace) -> int:
         appearance=getattr(args, "theme", None),
         title=path.name if preview else None,
     )
-    scene = mv.Molvis(name=args.name, transport=transport, gui=output is None)
+    scene = mv.Stage(name=args.name, transport=transport, gui=output is None)
 
     def send() -> None:
         if is_stl:
@@ -396,7 +396,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
         surface="canvas",
         appearance=spec.theme,
     )
-    scene = mv.Molvis(name=args.name, transport=transport, gui=False)
+    scene = mv.Stage(name=args.name, transport=transport, gui=False)
     try:
         report = render(
             spec,

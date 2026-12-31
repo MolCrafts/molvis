@@ -1,6 +1,5 @@
 import { SketchComposer, type SketchMode } from "@molcrafts/molvis-sketch";
 import { createSketchPreview, type SketchPreview } from "./preview";
-import { SketchEditor } from "./python/sketch_editor";
 
 function parseMode(value: string | null): SketchMode {
   if (value === null || value.trim() === "") return "readonly";
@@ -60,18 +59,13 @@ export class MolvisSketchElement extends HTMLElement {
     this.style.overflow = "hidden";
   }
 
-  private editor: SketchEditor | null = null;
-
   private mount(): void {
     if (this.composer) return;
     const mode = parseMode(this.getAttribute("mode"));
     this.dataset.mode = mode;
     const gui = this.getAttribute("gui") !== "false";
     this.composer = new SketchComposer({ gui, mode });
-    if (gui && mode === "edit") {
-      this.editor = new SketchEditor(this.composer);
-      this.editor.mount(this);
-    } else this.composer.mount(this);
+    this.composer.mount(this);
     this.preview = createSketchPreview(this.composer, {
       title: this.getAttribute("label") ?? undefined,
       startDrawing: () => this.setAttribute("mode", "edit"),
@@ -79,8 +73,6 @@ export class MolvisSketchElement extends HTMLElement {
   }
 
   private teardown(): void {
-    void this.editor?.destroy();
-    this.editor = null;
     this.preview?.destroy();
     this.preview = null;
     this.composer?.unmount();

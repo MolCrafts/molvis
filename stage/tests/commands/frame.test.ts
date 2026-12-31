@@ -83,7 +83,11 @@ describe("ExportFrameCommand", () => {
     expect(Array.from((out?.copy("x") as Float64Array) ?? [])).toEqual([
       0, 1, 0,
     ]);
-    expect([...(out?.copy("element") as string[])]).toEqual(["O", "H", "H"]);
+    expect([...((out?.copy("element") ?? []) as string[])]).toEqual([
+      "O",
+      "H",
+      "H",
+    ]);
   });
 
   // ── Domain: column integrity, the thing the docstring promises ──────────

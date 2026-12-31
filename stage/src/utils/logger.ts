@@ -33,8 +33,7 @@ function hasConsole(): boolean {
 }
 
 /**
- * Create a named logger. Methods mirror the old tslog surface so call sites
- * keep working: `logger.info(…)`, `logger.error(msg, err)`, etc.
+ * Create a named logger. `logger.info(…)`, `logger.error(msg, err)`, etc.
  */
 export function createLogger(name: string): MolvisLogger {
   const tag = `[${name}]`;

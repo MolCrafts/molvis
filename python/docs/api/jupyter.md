@@ -1,6 +1,6 @@
 # Molvis in Jupyter
 
-The same `mv.Molvis()` class used in scripts also renders inline in
+The same `mv.Stage()` class used in scripts also renders inline in
 Jupyter. Under the hood, a local WebSocket server is started and the
 cell mounts the shared page bundle directly into the cell output (a
 Shadow DOM root keeps the page's CSS from leaking into the notebook —
@@ -8,8 +8,8 @@ no iframe involved).
 
 ## Constructor
 
-``` python
-scene = mv.Molvis(
+```python
+scene = mv.Stage(
     name: str = "default",
     *,
     transport: Transport | None = None,
@@ -18,19 +18,19 @@ scene = mv.Molvis(
 )
 ```
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `name` | `str` | `"default"` | Scene name; identical names return the cached instance |
-| `transport` | `Transport \| None` | `None` | Override the default `WebSocketTransport` |
-| `width` | `int` | `1200` | Cell-host width in CSS pixels |
-| `height` | `int` | `800` | Cell-host height in CSS pixels |
+| Parameter   | Type                | Default     | Description                                            |
+| ----------- | ------------------- | ----------- | ------------------------------------------------------ |
+| `name`      | `str`               | `"default"` | Scene name; identical names return the cached instance |
+| `transport` | `Transport \| None` | `None`      | Override the default `WebSocketTransport`              |
+| `width`     | `int`               | `1200`      | Cell-host width in CSS pixels                          |
+| `height`    | `int`               | `800`       | Cell-host height in CSS pixels                         |
 
 ## Display
 
 Return the scene object at the end of a cell to render it:
 
-``` python
-scene = mv.Molvis(name="demo")
+```python
+scene = mv.Stage(name="demo")
 scene.draw_frame(frame)
 scene
 ```
@@ -47,16 +47,16 @@ renders the React app and dials back to the Python-hosted WebSocket.
 
 Retrieve a previously created scene by name.
 
-``` python
-scene = mv.Molvis.get_scene("protein_view")
+```python
+scene = mv.Stage.get_scene("protein_view")
 ```
 
 ### `Molvis.list_scenes()`
 
 List all named scenes in the current Python process.
 
-``` python
-names = mv.Molvis.list_scenes()  # ["default", "protein", "ligand"]
+```python
+names = mv.Stage.list_scenes()  # ["default", "protein", "ligand"]
 ```
 
 ### `scene.close()`
@@ -67,7 +67,7 @@ Stop the transport and drop the scene from the registry.
 
 Command mixins are unchanged:
 
-``` python
+```python
 scene.set_style(style="ball-and-stick")
 scene.draw_frame(frame)
 scene.draw_box(box)
@@ -82,7 +82,7 @@ scene.select_atom_by_id([0, 2])
 
 ## Event channel
 
-``` python
+```python
 scene.on("selection_changed",
          lambda ev: print(ev["atom_ids"]))
 scene.wait_for("frame_changed", timeout=10.0)

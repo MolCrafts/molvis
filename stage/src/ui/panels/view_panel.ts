@@ -38,7 +38,6 @@ export class ViewPanel implements GUIComponent {
     panel.setAttribute("size", "small");
     panel.setAttribute("appearance", "transparent");
     panel.setAttribute("role", "button");
-    panel.setAttribute("aria-label", "Camera view");
     panel.setAttribute("aria-haspopup", "menu");
     panel.setAttribute("aria-expanded", "false");
 
@@ -154,6 +153,9 @@ export class ViewPanel implements GUIComponent {
   private updateDisplay(): void {
     const label = this.viewLabel();
     if (label !== this.element.textContent) this.element.textContent = label;
+    // The name starts with what the button shows (WCAG 2.5.3), so speaking
+    // the visible view selects it.
+    this.element.setAttribute("aria-label", `${label}, camera view`);
   }
 
   private viewLabel(): string {

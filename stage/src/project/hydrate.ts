@@ -8,7 +8,7 @@ import type { MolvisApp } from "../app";
 import { setCameraPose, setCameraProjection } from "../camera/control";
 import { bootstrapEmptyPipeline } from "../pipeline/empty_scene";
 import { ModifierRegistry } from "../pipeline/modifier_registry";
-import { upgradeProject } from "./migrate";
+import { checkProject } from "./check";
 import { prepareObject } from "./object_state";
 import { restoreOverlays } from "./overlay_state";
 import { restoreProjectStates } from "./plugin_state";
@@ -33,7 +33,7 @@ export async function hydrateProject(
   options?: HydrateOptions,
 ): Promise<void> {
   ModifierRegistry.initialize();
-  const project = upgradeProject(document);
+  const project = checkProject(document);
   const read = await readReferencedSources(
     project.objects.flatMap((object) => object.pipeline),
     options?.readSource,

@@ -30,10 +30,10 @@ await loadFileContent(app, pdbText, "structure.pdb");
 
 Entry points:
 
-| Import | Role |
-|--------|------|
-| `@molcrafts/molvis-stage` | Application, rendering, analysis, pipeline, types |
-| `@molcrafts/molvis-stage/io` | Format loaders, trajectory sources, writers |
+| Import                                | Role                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| `@molcrafts/molvis-stage`             | Application, rendering, analysis, pipeline, types                         |
+| `@molcrafts/molvis-stage/io`          | Format loaders, trajectory sources, writers                               |
 | `@molcrafts/molvis-stage/export-gltf` | Binary glTF (`.glb`) export (`exportFrameToGLB`). Not on the root barrel. |
 
 Custom elements live in `@molcrafts/molvis-stage-viewer` (`dist/main.js` CDN,
@@ -59,14 +59,14 @@ npm run release:check -w @molcrafts/molvis-stage
 
 ## Related packages
 
-| Package | Role |
-|---------|------|
-| `@molcrafts/molvis-stage` | This package — 3D engine |
-| `@molcrafts/molvis-stage-viewer` | 3D CDN custom elements (`molvis-viewer`) |
-| `@molcrafts/molvis-sketch-viewer` | 2D CDN custom element (`molvis-sketch`) |
-| `@molcrafts/molvis-sketch` | 2D sketcher |
-| `@molcrafts/molvis` | Root umbrella (stage + sketch re-exports) |
-| `@molcrafts/molvis-core` | Shared molrs gateway + element data (transitive) |
+| Package                           | Role                                             |
+| --------------------------------- | ------------------------------------------------ |
+| `@molcrafts/molvis-stage`         | This package — 3D engine                         |
+| `@molcrafts/molvis-stage-viewer`  | 3D CDN custom elements (`molvis-viewer`)         |
+| `@molcrafts/molvis-sketch-viewer` | 2D CDN custom element (`molvis-sketch`)          |
+| `@molcrafts/molvis-sketch`        | 2D sketcher                                      |
+| `@molcrafts/molvis`               | Root umbrella (stage + sketch re-exports)        |
+| `@molcrafts/molvis-core`          | Shared molrs gateway + element data (transitive) |
 
 ## License
 

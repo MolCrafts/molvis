@@ -5,6 +5,7 @@
 import path from "node:path";
 import { pluginReact } from "@rsbuild/plugin-react";
 import { defineConfig } from "@rslib/core";
+import { relativeNewUrls } from "../rslib.inline-icons";
 import { nativeIconAssets } from "../rslib.native-icons";
 
 const sharedDefine = {
@@ -16,7 +17,6 @@ export default defineConfig({
     {
       format: "esm",
       bundle: true,
-      autoExternal: false,
       autoExtension: false,
       source: {
         entry: {
@@ -25,6 +25,7 @@ export default defineConfig({
         define: sharedDefine,
       },
       output: {
+        autoExternal: false,
         target: "web",
         distPath: { root: "out" },
         filename: { js: "[name].js", css: "chunks/page-styles.css" },
@@ -71,6 +72,7 @@ export default defineConfig({
   },
 
   tools: {
+    bundlerChain: relativeNewUrls,
     rspack(config) {
       config.node = { ...(config.node || {}), __dirname: "mock" };
       config.module = {

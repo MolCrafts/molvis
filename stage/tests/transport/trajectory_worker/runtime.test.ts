@@ -666,13 +666,13 @@ describe("TrajectoryRuntime.openStore (mrec)", () => {
     );
     expect(run).toBeDefined();
     const job = (
-      run?.msg as {
-        job: { kind: string; format: string; source: { kind: string } };
-      }
-    ).job;
-    expect(job.kind).toBe("open");
-    expect(job.format).toBe("mrec");
-    expect(job.source.kind).toBe("mrec-files");
+      run?.msg as
+        | { job: { kind: string; format: string; source: { kind: string } } }
+        | undefined
+    )?.job;
+    expect(job?.kind).toBe("open");
+    expect(job?.format).toBe("mrec");
+    expect(job?.source.kind).toBe("mrec-files");
     expect(run?.transfer).toEqual([a, b]);
     expect(await runtime.whenIndexComplete).toEqual(opened);
     await runtime.close();

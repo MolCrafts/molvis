@@ -717,13 +717,14 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    * Clear every entry from the pipeline. Disposes each {@link DataSource} so
    * its WASM resources (and any streaming worker / OPFS handles owned by a
    * wrapped trajectory) are released deterministically rather than waiting
-   * for GC.
+   * for GC. `keepSession` keeps the Session row (removing it disconnects);
+   * `keepMeshOverlays` keeps the mesh overlays and their draws.
    */
-  clear(options?: { keepMeshOverlays?: boolean }): void {
+  clear(options?: { keepSession?: boolean; keepMeshOverlays?: boolean }): void {
     const keepIds = new Set<string>();
+    const session = this.session();
+    if (session && options?.keepSession) keepIds.add(session.id);
     if (options?.keepMeshOverlays) {
-      const session = this.session();
-      if (session) keepIds.add(session.id);
       for (const m of this.modifiers()) {
         if (!(m instanceof MeshOverlayModifier)) continue;
         keepIds.add(m.id);

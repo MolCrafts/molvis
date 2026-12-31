@@ -46,11 +46,11 @@ atoms/bonds (Sketch). Click a node to select those atoms on that tab.
 
 ## Related commands
 
-| Command | Role |
-|---------|------|
-| Quick look | 3D peek beside the source file |
-| Quick look (Sketch) | 2D peek beside a MOL/SDF file |
-| Open Structure… | Pick a file; Stage or Sketch by format |
-| Reload View | Rebuild the active Stage or Sketch tab |
+| Command             | Role                                   |
+| ------------------- | -------------------------------------- |
+| Quick look          | 3D peek beside the source file         |
+| Quick look (Sketch) | 2D peek beside a MOL/SDF file          |
+| Open Structure…     | Pick a file; Stage or Sketch by format |
+| Reload View         | Rebuild the active Stage or Sketch tab |
 
 Continue with [configuration](configuration.md).

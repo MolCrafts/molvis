@@ -1,6 +1,6 @@
 # Browser-backed Python scripts
 
-Outside a notebook, `Molvis()` starts a local page/WebSocket server and opens
+Outside a notebook, `Stage()` starts a local page/WebSocket server and opens
 the page in the default browser. The command API is the same as in Jupyter; only
 the display surface changes.
 
@@ -9,7 +9,7 @@ the display surface changes.
 ```python
 import molvis as mv
 
-scene = mv.Molvis(name="analysis")
+scene = mv.Stage(name="analysis")
 scene.draw_frame(frame)
 scene.set_style(style="spacefill")
 
@@ -33,7 +33,7 @@ transport = mv.WebSocketTransport(
     port=8765,
     open_browser=False,
 )
-scene = mv.Molvis(name="service", transport=transport)
+scene = mv.Stage(name="service", transport=transport)
 print(scene.connection_url)
 ```
 
@@ -43,9 +43,9 @@ the page. Tokens are generated automatically unless explicitly configured.
 ## Named-scene registry
 
 ```python
-mv.Molvis.list_scenes()
-mv.Molvis.get_scene("analysis")
-mv.Molvis.session_summary()
+mv.Stage.list_scenes()
+mv.Stage.get_scene("analysis")
+mv.Stage.session_summary()
 ```
 
 A duplicate name must use compatible width, height, GUI, and transport options.

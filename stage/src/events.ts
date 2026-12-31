@@ -107,17 +107,13 @@ export interface MolvisEventMap extends AppEventMap {
 export interface BackendStateSyncPipelineEntry {
   id: string;
   name: string;
-  /** Pipeline category label (e.g. Data Source). Preferred DS discriminator. */
-  category?: string;
+  /** Pipeline category label; `Data Source` marks a data source entry. */
+  category: string;
   capabilities: string[];
   enabled: boolean;
   selection_scope_id: string | null;
   source_owner_id: string | null;
-  /**
-   * DataSource acquisition kind (`file` | `memory` | …) when serialized from
-   * core, or legacy multi-DS labels (`trajectory` | `frame`). Presence or
-   * `category === "Data Source"` identifies a data source entry.
-   */
+  /** DataSource acquisition kind (`file` | `memory` | …) of a data source entry. */
   kind?: string;
   filename?: string;
   source_type?: "file" | "empty" | "backend";

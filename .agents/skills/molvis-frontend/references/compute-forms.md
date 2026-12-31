@@ -19,12 +19,12 @@ Use one shared run bar rather than a custom footer for every panel.
 
 ## Field layout
 
-| Input | Layout |
-|---|---|
-| Select or long value | Full-width `ParamStack` |
-| Exactly two peer short scalars | Two equal columns |
-| Exactly three peer short scalars | Three equal columns |
-| Derived value | Muted metadata line, not a disabled input |
+| Input                            | Layout                                    |
+| -------------------------------- | ----------------------------------------- |
+| Select or long value             | Full-width `ParamStack`                   |
+| Exactly two peer short scalars   | Two equal columns                         |
+| Exactly three peer short scalars | Three equal columns                       |
+| Derived value                    | Muted metadata line, not a disabled input |
 
 Do not leave orphan grid cells. Auto placeholders are short (`Auto` or `0`);
 estimates belong in `ParamStack.caption` or the run summary. Put units in

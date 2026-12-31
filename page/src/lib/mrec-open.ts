@@ -112,7 +112,7 @@ export async function collectMrecFilesFromHandle(
   return files;
 }
 
-// --- Legacy drag-and-drop entries (`webkitGetAsEntry`) ---
+// --- Drag-and-drop entries (`webkitGetAsEntry`): browsers without file system handles ---
 
 /** What every entry exposes before its kind is known (`FileSystemEntry`). */
 export interface EntryLike {

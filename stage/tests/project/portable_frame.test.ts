@@ -2,12 +2,12 @@ import { toDomainUint } from "@molcrafts/molvis-core";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
-import { BALL_AND_STICK } from "../../src/artist/representation";
-import { upgradeProject } from "../../src/project";
+import { checkProject } from "../../src/project";
 import {
   frameToPortable,
   portableToFrame,
 } from "../../src/project/portable_frame";
+import { v3Project } from "./project_fixture";
 
 function waterFrame(): Frame {
   const frame = new Frame();
@@ -41,57 +41,16 @@ describe("portable frame wire for project files", () => {
   });
 });
 
-describe("upgradeProject", () => {
-  it("upgrades v1 documents", () => {
-    expect(
-      upgradeProject({
-        format: "molvis.project/v1",
-        version: 1,
-        createdAt: new Date().toISOString(),
-        view: {
-          camera: {
-            alpha: 0,
-            beta: 0,
-            radius: 10,
-            target: [0, 0, 0],
-            position: [0, 0, 10],
-            up: [0, 1, 0],
-          },
-          representation: {
-            ...BALL_AND_STICK,
-            atomShading: "lit",
-            bondShading: "lit",
-            atomOutline: 0,
-            bondOutline: 0,
-            outlineEnabled: false,
-            bondColorMode: "split",
-          },
-          showBox: true,
-        },
-        pipeline: [
-          {
-            id: "ds0",
-            type: "DataSource",
-            enabled: true,
-            selection_scope_id: null,
-            source_owner_id: null,
-            dataSource: {
-              typeName: "MemoryDataSource",
-              filename: "Scene",
-              sourceType: "backend",
-              contributedBlocks: [],
-              frames: [],
-            },
-          },
-        ],
-      }).objects[0].pipeline.map((entry) => entry.type),
-    ).toEqual(["data-source"]);
-  });
-
-  it("rejects garbage", () => {
-    expect(() => upgradeProject(null)).toThrow(/not a JSON object/);
-    expect(() => upgradeProject({ format: "nope" })).toThrow(
+describe("checkProject", () => {
+  it("rejects garbage and a format this MolVis does not write", () => {
+    expect(() => checkProject(null)).toThrow(/not a JSON object/);
+    expect(() => checkProject({ format: "nope" })).toThrow(
       /unsupported format "nope"/,
+    );
+    expect(() =>
+      checkProject({ ...v3Project(), format: "molvis.project/v2", version: 2 }),
+    ).toThrow(
+      /unsupported format "molvis.project\/v2" version 2; this MolVis reads molvis.project\/v3/,
     );
   });
 });

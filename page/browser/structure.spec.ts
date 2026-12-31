@@ -358,8 +358,9 @@ test("C5.1 C8.2 the Edit tools arm molecular stamps from SMILES and a PubChem re
   const smiles = page.getByRole("textbox", { name: "SMILES string" });
   await smiles.fill("CO");
   await smiles.press("Enter");
+  // A SMILES string enters flat; the pipeline's modifiers make it 3D.
   await expect(
-    page.getByRole("status").filter({ hasText: "3D structure ready" }),
+    page.getByRole("status").filter({ hasText: "Molecule ready" }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Download", exact: true })

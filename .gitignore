@@ -29,6 +29,8 @@ site/
 
 # python
 __pycache__/
+# resolved against the local ../molpy checkout, which differs per machine and from the CI pin
+python/uv.lock
 
 # Logs
 logs
@@ -205,3 +207,6 @@ umbrella/src/**/*.js
 /page/test-results/
 /stage-viewer/bench/results/
 /stage-viewer/test-results/
+
+# what .github/scripts/setup-molpy.sh keeps between CI runs
+/.ci-cache/

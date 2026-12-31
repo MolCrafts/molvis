@@ -94,10 +94,7 @@ export {
   normalizeSketchColor,
 } from "./style/custom_color";
 export { DEPICTION_TOKENS, depictionInk } from "./style/depiction-tokens";
-export {
-  colorForElement,
-  SKETCH_ELEMENT_COLORS,
-} from "./style/element_colors";
+export { ELEMENT_COLORS, type ElementColors } from "./style/element_colors";
 
 export type {
   Atom2D,

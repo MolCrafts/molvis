@@ -5,6 +5,7 @@
  */
 
 export * from "./atom_species";
+export * from "./depiction";
 export * from "./domain_uint";
 export * from "./elements";
 export * from "./molrs";

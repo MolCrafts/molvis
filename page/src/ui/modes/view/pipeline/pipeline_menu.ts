@@ -51,12 +51,7 @@ export const WRAP_PBC_ID = "flag:wrap-pbc";
 export const WRAP_PBC_LABEL = "Wrap PBC";
 
 export type PipelineAddKind =
-  | "open"
-  | "add-source"
-  | "extend"
-  | "stream"
-  | "modifier"
-  | "wrap";
+  "open" | "add-source" | "extend" | "stream" | "modifier" | "wrap";
 
 export interface PipelineAddItem {
   id: string;

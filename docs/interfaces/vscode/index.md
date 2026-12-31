@@ -7,13 +7,13 @@ VS Code–specific host protocol for files and settings.
 
 ## Choose a surface
 
-| Surface | Use it when |
-|---|---|
-| Stage | 3D session in an editor tab |
-| Sketch | 2D session in an editor tab |
-| Quick look | Light 3D peek beside the source text |
-| Files | Workspace molecular files and recent paths |
-| Stage outline | Hierarchy of the open Stage tab (hidden until loaded) |
+| Surface        | Use it when                                                  |
+| -------------- | ------------------------------------------------------------ |
+| Stage          | 3D session in an editor tab                                  |
+| Sketch         | 2D session in an editor tab                                  |
+| Quick look     | Light 3D peek beside the source text                         |
+| Files          | Workspace molecular files and recent paths                   |
+| Stage outline  | Hierarchy of the open Stage tab (hidden until loaded)        |
 | Sketch outline | Atoms and bonds of the open Sketch tab (hidden until loaded) |
 
 ## Read this section

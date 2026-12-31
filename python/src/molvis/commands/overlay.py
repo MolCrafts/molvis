@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..scene import Molvis
+    from ..scene import Stage
 
 Vec3 = Sequence[float]
 
@@ -30,10 +30,10 @@ __all__ = ["OverlayCommandsMixin"]
 
 
 class OverlayCommandsMixin:
-    """Atom-marker overlays for :class:`~molvis.scene.Molvis`."""
+    """Atom-marker overlays for :class:`~molvis.scene.Stage`."""
 
     def mark_atom(
-        self: Molvis,
+        self: Stage,
         atom_id: int,
         *,
         label: str | None = None,
@@ -45,7 +45,7 @@ class OverlayCommandsMixin:
         label_offset: Vec3 | None = None,
         name: str | None = None,
         wait_for_response: bool = False,
-    ) -> Molvis:
+    ) -> Stage:
         """
         Mark an atom with a halo and/or text label.
 
@@ -104,7 +104,7 @@ class OverlayCommandsMixin:
             self.last_mark_id = str(result.get("id", ""))  # type: ignore[attr-defined]
         return self
 
-    def unmark_atom(self: Molvis, overlay_id: str) -> Molvis:
+    def unmark_atom(self: Stage, overlay_id: str) -> Stage:
         """
         Remove a mark by id.
 

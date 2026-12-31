@@ -162,7 +162,7 @@ def test_output_png_snapshots_and_does_not_wait(
 
     monkeypatch.setattr(cli, "_load_single_frame", lambda _path, _style: {"ok": True})
     monkeypatch.setattr(cli.mv, "WebSocketTransport", transport)
-    monkeypatch.setattr(cli.mv, "Molvis", stage)
+    monkeypatch.setattr(cli.mv, "Stage", stage)
 
     code = cli.main(
         ["stage", str(pdb), "--output", str(shot), "--width", "640", "--height", "480"]
@@ -193,7 +193,7 @@ def test_open_alias_follows_stage_and_prints_the_alias(
     scene = _Scene()
     monkeypatch.setattr(cli, "_load_single_frame", lambda _path, _style: {"ok": True})
     monkeypatch.setattr(cli.mv, "WebSocketTransport", lambda **_kwargs: _Transport())
-    monkeypatch.setattr(cli.mv, "Molvis", lambda **_kwargs: scene)
+    monkeypatch.setattr(cli.mv, "Stage", lambda **_kwargs: scene)
 
     code = cli.main(["open", str(pdb), "--output", str(shot)])
     captured = capsys.readouterr()
@@ -224,7 +224,7 @@ def test_output_dash_writes_png_bytes_to_stdout(
     stdout = _Stdout()
     monkeypatch.setattr(cli, "_load_single_frame", lambda _path, _style: {"ok": True})
     monkeypatch.setattr(cli.mv, "WebSocketTransport", lambda **_kwargs: _Transport())
-    monkeypatch.setattr(cli.mv, "Molvis", lambda **_kwargs: scene)
+    monkeypatch.setattr(cli.mv, "Stage", lambda **_kwargs: scene)
     monkeypatch.setattr(cli.sys, "stdout", stdout)
 
     code = cli.main(["stage", str(pdb), "--output", "-"])
@@ -271,7 +271,7 @@ def test_interactive_stage_never_starts_a_headless_browser(
     opened: list[str] = []
     monkeypatch.setattr(cli, "_load_single_frame", lambda _path, _style: {"ok": True})
     monkeypatch.setattr(cli.mv, "WebSocketTransport", transport)
-    monkeypatch.setattr(cli.mv, "Molvis", lambda **_kwargs: scene)
+    monkeypatch.setattr(cli.mv, "Stage", lambda **_kwargs: scene)
     monkeypatch.setattr(cli.webbrowser, "open", lambda url: opened.append(url) or True)
 
     assert cli.main(["stage", str(pdb)]) == 0
@@ -292,7 +292,7 @@ def test_interactive_stage_prints_the_page_address_and_survives_no_browser(
     scene = _Scene()
     monkeypatch.setattr(cli, "_load_single_frame", lambda _path, _style: {"ok": True})
     monkeypatch.setattr(cli.mv, "WebSocketTransport", lambda **_kwargs: _Transport())
-    monkeypatch.setattr(cli.mv, "Molvis", lambda **_kwargs: scene)
+    monkeypatch.setattr(cli.mv, "Stage", lambda **_kwargs: scene)
     monkeypatch.setattr(cli.webbrowser, "open", lambda url: False)
 
     assert cli.main(["stage", str(pdb)]) == 0
@@ -502,7 +502,7 @@ def test_stage_preview_resends_to_every_page_and_frames_it(
 
     monkeypatch.setattr(cli, "_load_single_frame", lambda _path, _style: {"ok": True})
     monkeypatch.setattr(cli.mv, "WebSocketTransport", transport)
-    monkeypatch.setattr(cli.mv, "Molvis", lambda **_kwargs: scene)
+    monkeypatch.setattr(cli.mv, "Stage", lambda **_kwargs: scene)
 
     code = cli.main(["stage", str(pdb), "--preview", "--theme", "light"])
 

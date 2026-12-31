@@ -1,3 +1,4 @@
+import { AddHydrogensModifier } from "../modifiers/AddHydrogensModifier";
 import { AffineTransformationModifier } from "../modifiers/AffineTransformationModifier";
 import { AssignColorModifier } from "../modifiers/AssignColorModifier";
 import { AtomColorModifier } from "../modifiers/AtomColorModifier";
@@ -16,10 +17,12 @@ import { EditTypesModifier } from "../modifiers/EditTypesModifier";
 import { ExpandSelectionModifier } from "../modifiers/ExpandSelectionModifier";
 import { ExpressionSelectionModifier } from "../modifiers/ExpressionSelectionModifier";
 import { FreezePropertyModifier } from "../modifiers/FreezePropertyModifier";
+import { GenerateConformerModifier } from "../modifiers/GenerateConformerModifier";
 import { HideHydrogensModifier } from "../modifiers/HideHydrogensModifier";
 import { HideSelectionModifier } from "../modifiers/HideSelectionModifier";
 import { InvertSelectionModifier } from "../modifiers/InvertSelectionModifier";
 import { MolecularSurfaceModifier } from "../modifiers/MolecularSurfaceModifier";
+import { OptimizeGeometryModifier } from "../modifiers/OptimizeGeometryModifier";
 import { RadiusOfGyrationModifier } from "../modifiers/RadiusOfGyrationModifier";
 import { ReplicateModifier } from "../modifiers/ReplicateModifier";
 import { SelectMaskModifier } from "../modifiers/SelectMaskModifier";
@@ -93,11 +96,6 @@ export interface RegistryEntry {
    * from the page Add-modifier menu. Default true.
    */
   readonly userAddable?: boolean;
-  /**
-   * A former name of a type registered under another: resolvable by name,
-   * never listed for its type, never in the menu or auto-attached.
-   */
-  readonly legacy?: boolean;
 }
 
 /**
@@ -113,34 +111,14 @@ export function nextModifierId(prefix: string): string {
   return `${prefix}-${++_idCounter}`;
 }
 
-/**
- * Surface modifiers that were absorbed into {@link MolecularSurfaceModifier}.
- * `Gaussian density surface` and OVITO's `Construct surface mesh` were the
- * same Gaussian-density code path with different default grids; they survive
- * as named presets rather than as separate classes.
- */
-const LEGACY_SURFACE_PRESETS = [
-  {
-    name: "Gaussian density surface",
-    idPrefix: "gaussian-density-surface",
-    gaussian: { resolution: 0.6, sigma: 1 },
-  },
-  {
-    name: "Construct surface mesh",
-    idPrefix: "construct-surface",
-    gaussian: { resolution: 0.4, sigma: 1.2 },
-  },
-] as const;
-
 // biome-ignore lint/complexity/noStaticOnlyClass: ModifierRegistry is a singleton registry pattern used across the app
 export class ModifierRegistry {
   private static entries: RegistryEntry[] = [];
   private static _defaultsRegistered = false;
 
   /**
-   * Add `entry`, replacing the one of the same type (or, for a legacy name,
-   * the same name) so a plugin reload is idempotent. A name is one type's:
-   * claiming another type's name throws.
+   * Add `entry`, replacing the one of the same type so a plugin reload is
+   * idempotent. A name is one type's: claiming another type's name throws.
    */
   static register(entry: RegistryEntry): void {
     const owner = ModifierRegistry.byName(entry.name);
@@ -149,21 +127,18 @@ export class ModifierRegistry {
         `modifier name "${entry.name}" belongs to type "${owner.type}", not "${entry.type}"`,
       );
     }
-    const same = (e: RegistryEntry) =>
-      entry.legacy
-        ? e.legacy === true && e.name === entry.name
-        : !e.legacy && e.type === entry.type;
     const normalized: RegistryEntry = {
       ...entry,
-      userAddable: !entry.legacy && (entry.userAddable ?? true),
-      legacy: entry.legacy ?? false,
+      userAddable: entry.userAddable ?? true,
     };
-    const index = ModifierRegistry.entries.findIndex(same);
+    const index = ModifierRegistry.entries.findIndex(
+      (e) => e.type === entry.type,
+    );
     if (index >= 0) ModifierRegistry.entries[index] = normalized;
     else ModifierRegistry.entries.push(normalized);
   }
 
-  /** Remove a type and its legacy names. */
+  /** Remove a type. */
   static unregister(type: string): boolean {
     const before = ModifierRegistry.entries.length;
     ModifierRegistry.entries = ModifierRegistry.entries.filter(
@@ -174,22 +149,17 @@ export class ModifierRegistry {
 
   /** The entry that builds `type`. */
   static byType(type: string): RegistryEntry | undefined {
-    return ModifierRegistry.entries.find((e) => !e.legacy && e.type === type);
+    return ModifierRegistry.entries.find((e) => e.type === type);
   }
 
-  /** The entry a display name, current or legacy, resolves to. */
+  /** The entry a display name resolves to. */
   static byName(name: string): RegistryEntry | undefined {
     return ModifierRegistry.entries.find((e) => e.name === name);
   }
 
-  /** Every entry, legacy names included. */
-  static getAvailableModifiers(): ReadonlyArray<RegistryEntry> {
-    return ModifierRegistry.entries;
-  }
-
-  /** One entry per type, without legacy names. */
+  /** Every registered type, one entry each. */
   static types(): ReadonlyArray<RegistryEntry> {
-    return ModifierRegistry.entries.filter((e) => !e.legacy);
+    return ModifierRegistry.entries;
   }
 
   /** Entries shown in the page Add-modifier menu (excludes auto-attach-only). */
@@ -335,6 +305,29 @@ export class ModifierRegistry {
       category: "Modification",
       factory: () => new HideHydrogensModifier(),
     });
+    // The structure a drawing or a SMILES string enters the pipeline as is
+    // flat and has no explicit hydrogens; these steps make it a 3D molecule,
+    // in the order the user lists them.
+    ModifierRegistry.register({
+      type: AddHydrogensModifier.TYPE,
+      name: AddHydrogensModifier.NAME,
+      category: "Modification",
+      factory: () => new AddHydrogensModifier(nextModifierId("add-hydrogens")),
+    });
+    ModifierRegistry.register({
+      type: GenerateConformerModifier.TYPE,
+      name: GenerateConformerModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new GenerateConformerModifier(nextModifierId("generate-conformer")),
+    });
+    ModifierRegistry.register({
+      type: OptimizeGeometryModifier.TYPE,
+      name: OptimizeGeometryModifier.NAME,
+      category: "Modification",
+      factory: () =>
+        new OptimizeGeometryModifier(nextModifierId("optimize-geometry")),
+    });
 
     // ── Coloring ────────────────────────────────────────────────────
     ModifierRegistry.register({
@@ -433,25 +426,6 @@ export class ModifierRegistry {
       factory: () =>
         new MolecularSurfaceModifier(nextModifierId("molecular-surface")),
     });
-    // Legacy names for what are now two presets of Molecular surface. Kept
-    // so backend state-sync and RPC calls that name them still resolve;
-    // projects record the type and parameters instead.
-    for (const preset of LEGACY_SURFACE_PRESETS) {
-      ModifierRegistry.register({
-        type: MolecularSurfaceModifier.TYPE,
-        name: preset.name,
-        category: "Visualization",
-        factory: () => {
-          const modifier = new MolecularSurfaceModifier(
-            nextModifierId(preset.idPrefix),
-          );
-          modifier.setAlgorithm("gaussian");
-          modifier.setGaussianParams(preset.gaussian);
-          return modifier;
-        },
-        legacy: true,
-      });
-    }
     // Create bonds' draw companion: element-pair specs with `polyhedra` set
     // produce the polyhedra it paints. Registered (out of the Add menu) so
     // saved projects and state-sync rebuild it; an orphan would paint nothing.
@@ -507,15 +481,6 @@ export class ModifierRegistry {
       name: IsosurfaceModifier.NAME,
       category: "Visualization",
       factory: () => new IsosurfaceModifier(nextModifierId("isosurface")),
-    });
-    // The name this step carried before it was split into producer + draw,
-    // still accepted by backend state-sync and RPC.
-    ModifierRegistry.register({
-      type: IsosurfaceModifier.TYPE,
-      name: "Create isosurface",
-      category: "Visualization",
-      factory: () => new IsosurfaceModifier(nextModifierId("isosurface")),
-      legacy: true,
     });
     // An imported triangle mesh. Not user-addable: an empty one has no
     // geometry to paint, and geometry arrives only with a file

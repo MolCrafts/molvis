@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..scene import Molvis
+    from ..scene import Stage
 
 logger = logging.getLogger("molvis")
 
@@ -39,10 +39,10 @@ class Capture:
 
 
 class SnapshotCommandsMixin:
-    """Mixin class providing snapshot commands for Molvis widget."""
+    """Mixin class providing snapshot commands for Stage widget."""
 
     def snapshot(
-        self: Molvis,
+        self: Stage,
         timeout: float = 5.0,
         *,
         scale: float = 1.0,
@@ -65,7 +65,7 @@ class SnapshotCommandsMixin:
         ).png
 
     def capture(
-        self: Molvis,
+        self: Stage,
         timeout: float = 5.0,
         *,
         scale: float = 1.0,

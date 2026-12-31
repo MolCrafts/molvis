@@ -26,18 +26,18 @@ event loop.
 
 ## Choose which events arrive
 
-| Event | Sent | Carries |
-|---|---|---|
-| `hello_state` | on connect | selection, mode, frame index and count |
-| `selection_changed` | by default | `atom_ids`, `bond_ids` |
-| `mode_changed` | by default | `mode` |
-| `frame_changed` | by default | `index`, `total` |
-| `status_message` | by default | `text`, `type` |
-| `pipeline_changed` | by default | `change` (`added`, `removed`, `reordered`, `scope`, `owner`, `cleared`, `restored`) and the entry or the whole list |
-| `data_source_added`, `data_source_removed` | by default | `entry`, `index` |
-| `object_added`, `object_removed` | by default | `id` (and `name` when added) |
-| `history_changed` | by default | `can_undo`, `can_redo` |
-| `camera_changed` | after `subscribe` | `alpha`, `beta`, `radius`, `target`, `position`, `up` |
+| Event                                      | Sent              | Carries                                                                                                             |
+| ------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `hello_state`                              | on connect        | selection, mode, frame index and count                                                                              |
+| `selection_changed`                        | by default        | `atom_ids`, `bond_ids`                                                                                              |
+| `mode_changed`                             | by default        | `mode`                                                                                                              |
+| `frame_changed`                            | by default        | `index`, `total`                                                                                                    |
+| `status_message`                           | by default        | `text`, `type`                                                                                                      |
+| `pipeline_changed`                         | by default        | `change` (`added`, `removed`, `reordered`, `scope`, `owner`, `cleared`, `restored`) and the entry or the whole list |
+| `data_source_added`, `data_source_removed` | by default        | `entry`, `index`                                                                                                    |
+| `object_added`, `object_removed`           | by default        | `id` (and `name` when added)                                                                                        |
+| `history_changed`                          | by default        | `can_undo`, `can_redo`                                                                                              |
+| `camera_changed`                           | after `subscribe` | `alpha`, `beta`, `radius`, `target`, `position`, `up`                                                               |
 
 ```python
 scene.subscribe("camera_changed")          # many per second while it moves

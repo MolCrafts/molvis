@@ -1,5 +1,6 @@
+import { DEFAULT_BOND_LENGTH } from "../geometry/snap";
 import {
-  DEFAULT_BOND_SCREEN_PX,
+  DEFAULT_SCALE,
   MAX_SCALE,
   MIN_SCALE,
   type ViewportCoords,
@@ -69,7 +70,7 @@ export class ViewportController {
     figure = false,
   ): void {
     if (atoms.length === 0) {
-      this.coords.setScale(DEFAULT_BOND_SCREEN_PX);
+      this.coords.setScale(DEFAULT_SCALE);
       this.coords.setPan(0, 0);
       return;
     }
@@ -84,10 +85,11 @@ export class ViewportController {
       maxY = Math.max(maxY, a.y);
     }
     // Pad by half a bond so labels/halos aren't clipped
-    minX -= 0.5;
-    minY -= 0.5;
-    maxX += 0.5;
-    maxY += 0.5;
+    const pad = 0.5 * DEFAULT_BOND_LENGTH;
+    minX -= pad;
+    minY -= pad;
+    maxX += pad;
+    maxY += pad;
 
     const { width, height } = this.coords.getCssSize();
     const dx = Math.max(maxX - minX, 1e-3);
@@ -99,7 +101,7 @@ export class ViewportController {
     const fitted = Math.min(usableW / dx, usableH / dy);
     const scale = Math.min(MAX_SCALE, Math.max(figure ? 0 : MIN_SCALE, fitted));
     // Prefer default bond screen size when molecule is tiny
-    this.coords.setScale(Math.min(scale, DEFAULT_BOND_SCREEN_PX));
+    this.coords.setScale(Math.min(scale, DEFAULT_SCALE));
     this.coords.setPan((minX + maxX) / 2, (minY + maxY) / 2);
   }
 }

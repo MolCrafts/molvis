@@ -24,6 +24,7 @@ import {
   ArrowRedoRegular,
   ArrowUndoRegular,
   CameraRegular,
+  DrawShapeRegular,
   FolderOpenRegular,
   FullScreenMaximizeRegular,
   MoreHorizontalRegular,
@@ -82,6 +83,10 @@ interface ViewerToolbarProps {
   toolsOpen: boolean;
   onToggleCompute?: () => void;
   onToggleTools?: () => void;
+  /** Whether the 2D sketch document is open beside the 3D structure. */
+  sketchOpen?: boolean;
+  /** Open or close the sketch document; omitted, the toolbar offers none. */
+  onToggleSketch?: () => void;
   bottomOpen: boolean;
   onToggleBottom?: () => void;
   app: Molvis | null;
@@ -102,6 +107,8 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
   toolsOpen,
   onToggleCompute,
   onToggleTools,
+  sketchOpen = false,
+  onToggleSketch,
   bottomOpen,
   onToggleBottom,
   narrow = false,
@@ -251,6 +258,17 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
               />
             </Tooltip>
           </>
+        )}
+        {onToggleSketch && (
+          // A toggle keeps one name; `aria-pressed` says whether it is open.
+          <Tooltip relationship="label" content="2D sketch">
+            <ToolbarButton
+              aria-label="2D sketch"
+              aria-pressed={sketchOpen}
+              icon={<DrawShapeRegular />}
+              onClick={onToggleSketch}
+            />
+          </Tooltip>
         )}
         {onToggleCompute && (
           <Tooltip

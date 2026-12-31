@@ -7,7 +7,7 @@ from typing import ClassVar
 
 import molpy as mp
 import pytest
-from molvis import DisplaySurface, InProcessTransport, Molvis, MolvisRPCError
+from molvis import DisplaySurface, InProcessTransport, MolvisRPCError, Stage
 
 
 class CatalogInvoker:
@@ -98,7 +98,7 @@ def test_send_request_propagates_error_envelope() -> None:
 
 def test_molvis_camera_uses_catalog_methods() -> None:
     inv = CatalogInvoker()
-    scene = Molvis(
+    scene = Stage(
         name="inprocess-cam",
         transport=InProcessTransport(inv),
         serve_page=False,
@@ -119,7 +119,7 @@ def test_molvis_draw_frame_routes_scene_draw_frame() -> None:
     import numpy as np
 
     inv = CatalogInvoker()
-    scene = Molvis(
+    scene = Stage(
         name="inprocess-draw",
         transport=InProcessTransport(inv),
         serve_page=False,
@@ -147,7 +147,7 @@ def test_molvis_draw_frame_routes_scene_draw_frame() -> None:
 def test_draw_atom_uses_edit_command_rpc() -> None:
     """draw_atom goes through scene.draw_atom (Edit DrawAtomCommand), not frame merge."""
     inv = CatalogInvoker()
-    scene = Molvis(
+    scene = Stage(
         name="inprocess-draw-atom",
         transport=InProcessTransport(inv),
         serve_page=False,
@@ -171,7 +171,7 @@ def test_draw_atom_uses_edit_command_rpc() -> None:
 def test_draw_atom_accepts_mapping_row() -> None:
     """Plugin demos pass atoms[i] (a field→value mapping) positionally."""
     inv = CatalogInvoker()
-    scene = Molvis(
+    scene = Stage(
         name="inprocess-draw-atom-row",
         transport=InProcessTransport(inv),
         serve_page=False,
@@ -190,7 +190,7 @@ def test_draw_atom_accepts_molrs_key_mapping_row() -> None:
     from molpy.core import keys
 
     inv = CatalogInvoker()
-    scene = Molvis(
+    scene = Stage(
         name="inprocess-draw-atom-key-row",
         transport=InProcessTransport(inv),
         serve_page=False,
@@ -207,7 +207,7 @@ def test_draw_atom_accepts_molrs_key_mapping_row() -> None:
 
 def test_molvis_rpc_error_from_inprocess() -> None:
     inv = CatalogInvoker()
-    scene = Molvis(
+    scene = Stage(
         name="inprocess-err",
         transport=InProcessTransport(inv),
         serve_page=False,

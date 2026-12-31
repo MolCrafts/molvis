@@ -1,10 +1,11 @@
 import { type Point, rotate } from "./geometry/plane";
+import { DEFAULT_BOND_LENGTH } from "./geometry/snap";
 import { normalizeSketchColor } from "./style/custom_color";
 import type { MoleculeData } from "./types";
 
 export interface AnnotationLabel {
   text: string;
-  /** Font size in document units. Each line is centred vertically as a block. */
+  /** Font size in document units (Å). Each line is centred vertically as a block. */
   size: number;
   color?: string;
   family?: "sans-serif" | "serif" | "monospace";
@@ -26,7 +27,7 @@ interface AnnotationShape extends AnnotationOrigin {
   /** Clockwise degrees around the shape centre. Default zero. */
   rotation?: number;
   stroke?: string;
-  /** Stroke width in document units. Zero hides the stroke. */
+  /** Stroke width in document units (Å). Zero hides the stroke. */
   strokeWidth?: number;
 }
 
@@ -110,11 +111,11 @@ export const DEFAULT_TEXT_ANNOTATION = {
   kind: "text",
   x: 0,
   y: 0,
-  label: { text: "Text", size: 0.65 },
+  label: { text: "Text", size: 0.65 * DEFAULT_BOND_LENGTH },
 } as const satisfies SketchAnnotation;
 
 export const DEFAULT_BRACKET_LABEL = {
-  size: 0.53,
+  size: 0.53 * DEFAULT_BOND_LENGTH,
   family: "serif",
   italic: true,
 } as const;
@@ -271,12 +272,18 @@ function nonnegative(value: number, label: string): number {
 }
 
 export const DEFAULT_ANNOTATION_FILL = "#e6e6e6";
-export const DEFAULT_ANNOTATION_STROKE = 0.06;
+export const DEFAULT_ANNOTATION_STROKE = 0.06 * DEFAULT_BOND_LENGTH;
+/** Corner radius (Å) of a rectangle that does not state one. */
+export const DEFAULT_ANNOTATION_RADIUS = 0.25 * DEFAULT_BOND_LENGTH;
 
 export function annotationRadius(
   item: Extract<SketchAnnotation, { kind: "rectangle" }>,
 ): number {
-  return Math.min(item.radius ?? 0.25, item.width / 2, item.height / 2);
+  return Math.min(
+    item.radius ?? DEFAULT_ANNOTATION_RADIUS,
+    item.width / 2,
+    item.height / 2,
+  );
 }
 
 export function annotationFont(label: AnnotationLabel, scale: number): string {

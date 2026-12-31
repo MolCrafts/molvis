@@ -16,7 +16,7 @@ import types
 from importlib.metadata import EntryPoint
 
 import pytest
-from molvis import Molvis, extensions
+from molvis import Stage, extensions
 
 
 class FakeTransport:
@@ -31,9 +31,9 @@ class FakeTransport:
 
 @pytest.fixture(autouse=True)
 def _fresh_registry():
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
     yield
-    Molvis._scene_registry.clear()
+    Stage._scene_registry.clear()
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, **attrs: object) -> list[EntryPoint]:
@@ -54,8 +54,8 @@ def _install(monkeypatch: pytest.MonkeyPatch, **attrs: object) -> list[EntryPoin
     return points
 
 
-def _stage(**kwargs: object) -> Molvis:
-    return Molvis(name="ext", transport=FakeTransport(), serve_page=False, **kwargs)
+def _stage(**kwargs: object) -> Stage:
+    return Stage(name="ext", transport=FakeTransport(), serve_page=False, **kwargs)
 
 
 def test_every_new_stage_runs_the_installed_extensions(monkeypatch) -> None:
@@ -70,7 +70,7 @@ def test_every_new_stage_runs_the_installed_extensions(monkeypatch) -> None:
     assert seen == ["alpha:ext", "zeta:ext"]
     assert stage.extensions == ["alpha", "zeta"]
     # A reused stage is not set up again.
-    assert Molvis(name="ext") is stage
+    assert Stage(name="ext") is stage
     assert len(seen) == 2
 
 
@@ -83,14 +83,14 @@ def test_extensions_false_skips_them(monkeypatch) -> None:
 
 
 def test_a_broken_extension_fails_loudly_naming_itself(monkeypatch) -> None:
-    def setup(stage: Molvis) -> None:
+    def setup(stage: Stage) -> None:
         raise ValueError("needs a GPU")
 
     _install(monkeypatch, gpu=setup)
     with pytest.raises(extensions.ExtensionError, match=r"'gpu'.*needs a GPU"):
         _stage()
     # The half-built stage is not left in the registry.
-    assert "ext" not in Molvis._scene_registry
+    assert "ext" not in Stage._scene_registry
 
 
 def test_an_entry_point_must_name_a_callable(monkeypatch) -> None:

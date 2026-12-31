@@ -137,8 +137,11 @@ describe("SurfaceMeshRenderer", () => {
       linearRgb: true,
     });
     const floatOf = (mesh: typeof picked) =>
-      (mesh?.material as unknown as { _floats: Record<string, number> })._floats
-        .linearRgb;
+      (
+        mesh?.material as unknown as
+          | { _floats: Record<string, number> }
+          | undefined
+      )?._floats.linearRgb;
     expect(floatOf(picked)).toBe(0);
     expect(floatOf(linear)).toBe(1);
 

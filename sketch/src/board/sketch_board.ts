@@ -89,6 +89,13 @@ import {
 } from "./sketch_renderer";
 import { ViewportController } from "./viewport";
 
+/** Zoom floor (CSS px per Å) while figures are present: a 0.1 px bond. */
+const FIGURE_MIN_SCALE = 0.1 / DEFAULT_BOND_LENGTH;
+/** Smallest figure width or height (Å). */
+const MIN_FIGURE_SIZE = 0.08 * DEFAULT_BOND_LENGTH;
+/** Offset (Å) of a duplicated figure from its original, along x and −y. */
+const DUPLICATE_OFFSET = 0.55 * DEFAULT_BOND_LENGTH;
+
 /** Active drawing tool. */
 export type SketchTool =
   | "atom"
@@ -104,13 +111,13 @@ export type SketchTool =
   | "annotation";
 
 export interface SketchBoardOptions {
-  /** Atom hit radius at the default zoom. Default SNAP_RADIUS (0.42). */
+  /** Atom hit radius (Å) at the default zoom. Default SNAP_RADIUS (0.42 bond). */
   atomRadiusDoc?: number;
   /** Omit letter "C" on carbon atoms. Default true. */
   omitCarbonLabel?: boolean;
-  /** Chain bond length in document units. Default 1.0. */
+  /** Chain bond length (Å). Default DEFAULT_BOND_LENGTH (1.54 Å). */
   bondChainStep?: number;
-  /** CSS pixels per drawing unit allowed for zoom gestures in a host view. */
+  /** CSS pixels per Å allowed for zoom gestures in a host view. */
   zoomRange?: readonly [min: number, max: number];
   /** Let an editor collect the text before a placement enters history. */
   onPlaceText?: (item: Extract<SketchAnnotation, { kind: "text" }>) => void;
@@ -176,7 +183,7 @@ type FigureTransformGesture = FigureHandle &
 /**
  * Canvas-backed 2D molecule sketch board.
  *
- * Coordinates: document units are Å-like; pointer events use CSS pixels.
+ * Coordinates: document units are Å; pointer events use CSS pixels.
  * Chain drags place a 120° carbon zig-zag at {@link bondChainStep} spacing as
  * one undo step.
  */
@@ -279,7 +286,7 @@ export class SketchBoard {
       e.clientX - rect.left,
       e.clientY - rect.top,
       factor,
-      this.annotations.length > 0 ? 0.1 : undefined,
+      this.annotations.length > 0 ? FIGURE_MIN_SCALE : undefined,
     );
     this.markDirty();
   };
@@ -582,7 +589,11 @@ export class SketchBoard {
       return;
     const copies = this.annotations
       .filter((_, index) => this.selectedAnnotations.has(index))
-      .map((item) => ({ ...item, x: item.x + 0.55, y: item.y - 0.55 }));
+      .map((item) => ({
+        ...item,
+        x: item.x + DUPLICATE_OFFSET,
+        y: item.y - DUPLICATE_OFFSET,
+      }));
     this.clearSelection();
     for (let index = 0; index < copies.length; index++) {
       this.selectedAnnotations.add(this.annotations.length + index);
@@ -883,7 +894,10 @@ export class SketchBoard {
     for (const atom of data.atoms) {
       if (!atom.label) continue;
       const reach =
-        atomLabelWidth(atom.label, DEPICTION_TOKENS.fontSizeRatio) / 2;
+        atomLabelWidth(
+          atom.label,
+          DEPICTION_TOKENS.fontSizeRatio * DEFAULT_BOND_LENGTH,
+        ) / 2;
       fitPoints.push(
         { x: atom.x - reach, y: atom.y },
         { x: atom.x + reach, y: atom.y },
@@ -920,7 +934,7 @@ export class SketchBoard {
       rect.width / 2,
       rect.height / 2,
       factor,
-      this.annotations.length > 0 ? 0.1 : undefined,
+      this.annotations.length > 0 ? FIGURE_MIN_SCALE : undefined,
     );
     this.markDirty();
   }
@@ -1122,8 +1136,9 @@ export class SketchBoard {
   hitAt(doc: Point): BoardHit {
     // Keep hit areas roughly constant in CSS pixels while zooming.
     const scale = this.viewport.getScale();
-    const zoomRatio = DEFAULT_BOND_SCREEN_PX / scale;
-    const ink = depictionInk(scale);
+    const bondPx = this.viewport.getBondPx();
+    const zoomRatio = DEFAULT_BOND_SCREEN_PX / bondPx;
+    const ink = depictionInk(bondPx);
     const hit = new HitTester(
       this.atomRadiusDoc * zoomRatio,
       this.atomRadiusDoc * 0.55 * zoomRatio,
@@ -1164,8 +1179,8 @@ export class SketchBoard {
     const dy = end.y - start.y;
     const square = Math.max(Math.abs(dx), Math.abs(dy));
     const useSquare = constrain || this.constrainAnnotation;
-    const width = Math.max(0.08, useSquare ? square : Math.abs(dx));
-    const height = Math.max(0.08, useSquare ? square : Math.abs(dy));
+    const width = Math.max(MIN_FIGURE_SIZE, useSquare ? square : Math.abs(dx));
+    const height = Math.max(MIN_FIGURE_SIZE, useSquare ? square : Math.abs(dy));
     return {
       ...item,
       x: start.x + (dx < 0 ? -width : width) / 2,
@@ -1239,11 +1254,11 @@ export class SketchBoard {
     const localStart = annotationPoint(item, start, "local");
     const localEnd = annotationPoint(item, end, "local");
     let width = Math.max(
-      0.08,
+      MIN_FIGURE_SIZE,
       item.width + signX * (localEnd.x - localStart.x),
     );
     let height = Math.max(
-      0.08,
+      MIN_FIGURE_SIZE,
       item.height + signY * (localEnd.y - localStart.y),
     );
     if (constrain) {
@@ -1953,7 +1968,7 @@ export class SketchBoard {
       dx,
       dy,
       pointer,
-      depictionInk(scale).fontPx / scale,
+      depictionInk(this.viewport.getBondPx()).fontPx / scale,
       8 / scale,
     );
   }

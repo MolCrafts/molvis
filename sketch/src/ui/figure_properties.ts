@@ -10,6 +10,8 @@ import {
   type AnnotationLabel,
   annotationLabel,
   DEFAULT_ANNOTATION_FILL,
+  DEFAULT_ANNOTATION_RADIUS,
+  DEFAULT_ANNOTATION_STROKE,
   DEFAULT_BRACKET_LABEL,
   DEFAULT_TEXT_ANNOTATION,
   type SketchAnnotation,
@@ -245,7 +247,8 @@ export function renderFigureProperties(
   if (rotation) fields.lastElementChild?.classList.add("molvis-figure-wide");
   if (shape) fields = section("Stroke");
   const stroke = shape && color("Color", shape.stroke ?? theme.bondStroke);
-  const strokeWidth = shape && number("Width", shape.strokeWidth ?? 0.06, 0);
+  const strokeWidth =
+    shape && number("Width", shape.strokeWidth ?? DEFAULT_ANNOTATION_STROKE, 0);
   const fillToggle =
     filledShape && checkbox("Fill shape", filledShape.fill !== undefined);
   const fill =
@@ -259,7 +262,7 @@ export function renderFigureProperties(
   }
   const radius =
     item.kind === "rectangle" &&
-    number("Corner radius", item.radius ?? 0.25, 0);
+    number("Corner radius", item.radius ?? DEFAULT_ANNOTATION_RADIUS, 0);
 
   host.append(form, error);
   if (textInput) activateSketchTextArea(textInput);

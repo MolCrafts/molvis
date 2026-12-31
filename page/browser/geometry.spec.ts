@@ -18,7 +18,7 @@ test("C2.1 C5.2 a menu and its portal leave the workbench exposed outside the me
   await expect(
     page.getByRole("menu", { name: "Pipeline add menu" }),
   ).toBeVisible();
-  const camera = page.getByLabel("Camera view", { exact: true });
+  const camera = page.getByLabel(/, camera view$/);
   const pointHitsCamera = () =>
     camera.evaluate((button) => {
       const rect = button.getBoundingClientRect();
@@ -112,9 +112,7 @@ async function shareOfDialogHeight(content: Locator) {
   });
 }
 
-test("C3.7 C4.3 popped-out charts and sketch boards use the dialog height", async ({
-  page,
-}) => {
+test("C3.7 C4.3 popped-out charts use the dialog height", async ({ page }) => {
   // MolPlot paints on a canvas; record the font each canvas is asked to draw with.
   await page.addInitScript(() => {
     const painted = new WeakMap<HTMLCanvasElement, Set<string>>();
@@ -166,14 +164,6 @@ test("C3.7 C4.3 popped-out charts and sketch boards use the dialog height", asyn
     })
     .toBe(true);
   expect(await shareOfDialogHeight(plot)).toBeGreaterThan(0.7);
-  await chart.getByRole("button", { name: "Close chart" }).click();
-  await page.getByRole("tab", { name: "Edit (3)", exact: true }).click();
-  await page.getByRole("button", { name: "Sketch", exact: true }).click();
-  await page.getByRole("button", { name: "Pop out sketch" }).click();
-  const sketch = page.getByRole("dialog", { name: "2D molecule sketch" });
-  const board = sketch.locator("canvas").first();
-  await expect(board).toBeVisible();
-  expect(await shareOfDialogHeight(board)).toBeGreaterThan(0.65);
 });
 
 test("C4.3 stage command menus stay at the pointer in Edit and Measure", async ({
@@ -270,6 +260,32 @@ test("C7.4 the workbench reports and dismisses a viewer runtime failure", async 
   ).toBeVisible();
   await bar.getByRole("button", { name: "Dismiss" }).click();
   await expect(bar).toHaveCount(0);
+});
+
+test("C7.4 the stage's own status panel discloses and dismisses a failure", async ({
+  page,
+  baseURL,
+}) => {
+  // An embedded stage has no workbench around it and reports in its own panel.
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __MOLVIS_VSCODE_INIT__: {
+        config: { ui: { showStatusPanel: true } },
+        mount: { chrome: { statusBar: false } },
+      },
+    });
+  });
+  const url = new URL("/broken.xyz", baseURL).href;
+  await page.route(url, (route) =>
+    route.fulfill({ contentType: "text/plain", body: "this is not xyz\n" }),
+  );
+  await page.goto(`/?${new URLSearchParams({ url })}`);
+  const panel = page.locator(".molvis-status-panel");
+  const diagnostic = panel.getByText(/invalid atom count line/);
+  await panel.getByRole("button", { name: "Details" }).click();
+  await expect(diagnostic).toBeVisible();
+  await panel.getByLabel("Dismiss", { exact: true }).click();
+  await expect(panel).toBeHidden();
 });
 
 test("C7.4 correcting the SMILES input clears its parser error", async ({

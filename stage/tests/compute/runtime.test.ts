@@ -18,6 +18,7 @@ import {
   awaitComputeHostReady,
   type ComputeWorkloadHost,
   disposeComputeRuntime,
+  retainComputeRuntime,
   setComputeRuntimeForTests,
 } from "../../src/compute/runtime";
 
@@ -150,5 +151,30 @@ describe("disposeComputeRuntime", () => {
 
     disposeComputeRuntime();
     expect(disposed).toBe(true);
+  });
+});
+
+describe("retainComputeRuntime", () => {
+  afterEach(() => {
+    disposeComputeRuntime();
+  });
+
+  it("keeps the shared worker until the last viewer lets go of it", () => {
+    let disposed = 0;
+    setComputeRuntimeForTests({
+      whenReady: () => Promise.resolve(),
+      dispose: () => {
+        disposed++;
+      },
+      isDead: false,
+    } as unknown as ComputeWorkloadHost);
+
+    const releaseFirst = retainComputeRuntime();
+    const releaseSecond = retainComputeRuntime();
+    releaseFirst();
+    releaseFirst(); // a repeated destroy does not count twice
+    expect(disposed).toBe(0);
+    releaseSecond();
+    expect(disposed).toBe(1);
   });
 });

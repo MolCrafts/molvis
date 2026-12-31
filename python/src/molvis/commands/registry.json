@@ -1024,9 +1024,8 @@
                   "title": "Name"
                 },
                 "category": {
-                  "type": ["string", "null"],
-                  "title": "Category",
-                  "default": null
+                  "type": "string",
+                  "title": "Category"
                 },
                 "capabilities": {
                   "type": "array",
@@ -1079,7 +1078,7 @@
                   "default": []
                 }
               },
-              "required": ["id", "name"],
+              "required": ["id", "name", "category"],
               "additionalProperties": false
             },
             "title": "Pipeline",
@@ -1292,12 +1291,6 @@
       "params": {
         "type": "object",
         "properties": {
-          "name": {
-            "type": ["string", "null"],
-            "title": "Name",
-            "description": "Frame name; not kept",
-            "default": null
-          },
           "clear": {
             "type": "boolean",
             "title": "Clear",
@@ -1701,7 +1694,7 @@
     {
       "name": "view.set_style",
       "title": "Set style",
-      "description": "Apply a legacy visual preset with optional radius and outline tweaks in one rebuild",
+      "description": "Apply a visual preset with optional radius and outline tweaks in one rebuild",
       "params": {
         "type": "object",
         "properties": {

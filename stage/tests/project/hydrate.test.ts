@@ -2,7 +2,7 @@ import { expect, it, rstest } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
 import { BALL_AND_STICK } from "../../src/artist/representation";
 import { hydrateProject } from "../../src/project/hydrate";
-import { fakeApp } from "./project_fixture";
+import { fakeApp, v3Project } from "./project_fixture";
 
 rstest.mock("../../src/camera/control", () => ({
   setCameraPose: (camera: { saved?: unknown }, pose: unknown) => {
@@ -15,10 +15,7 @@ rstest.mock("../../src/camera/control", () => ({
 
 function document() {
   return {
-    format: "molvis.project/v2",
-    version: 2,
-    createdAt: "2026-11-20T00:00:00Z",
-    pipeline: [],
+    ...v3Project(),
     view: {
       camera: {
         alpha: 0,

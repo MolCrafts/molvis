@@ -4,7 +4,7 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import { hydrateProject } from "../../src/project/hydrate";
 import { serializeProject } from "../../src/project/serialize";
-import { emptyProject, fakeApp, v3Project } from "./project_fixture";
+import { fakeApp, v3Project } from "./project_fixture";
 
 /** Three argon atoms, an L of 2 Å legs, drawn by an auto-attached Draw. */
 async function threeAtoms() {
@@ -47,10 +47,10 @@ describe("project measurements", () => {
     ]);
   });
 
-  it("loads a project saved before measurements were kept with none", async () => {
+  it("loads a project with no measurements with none", async () => {
     const { app } = fakeApp();
     app.measurements.add("distance", [0, 1], undefined);
-    await hydrateProject(app, emptyProject());
+    await hydrateProject(app, v3Project());
     expect(app.measurements.items).toEqual([]);
   });
 

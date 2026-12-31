@@ -7,7 +7,7 @@ import {
 import { SliceModifier } from "../../src/modifiers/SliceModifier";
 import { hydrateProject } from "../../src/project/hydrate";
 import { serializeProject } from "../../src/project/serialize";
-import { addArgon, emptyProject, fakeApp, modifiers } from "./project_fixture";
+import { addArgon, fakeApp, modifiers, v3Project } from "./project_fixture";
 
 afterEach(() => {
   rstest.restoreAllMocks();
@@ -37,10 +37,10 @@ describe("project named selections", () => {
     ]);
   });
 
-  it("loads a project saved without named selections with none", async () => {
+  it("loads a project with no named selections with none", async () => {
     const { app } = fakeApp();
     app.primary.selections.create("stale", { kind: "atoms", atoms: [] });
-    await hydrateProject(app, emptyProject());
+    await hydrateProject(app, v3Project());
     expect(app.primary.selections.list()).toEqual([]);
   });
 });
@@ -64,7 +64,7 @@ describe("project camera projection", () => {
   it("loads a project saved without a projection as perspective", async () => {
     const { app } = fakeApp();
     setCameraProjection(app, "orthographic");
-    await hydrateProject(app, emptyProject());
+    await hydrateProject(app, v3Project());
     expect(getCameraProjection(app)).toBe("perspective");
   });
 
@@ -72,7 +72,7 @@ describe("project camera projection", () => {
     const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
     const { app } = fakeApp();
     setCameraProjection(app, "orthographic");
-    const project = emptyProject();
+    const project = v3Project();
     project.view.projection = "fisheye";
     await hydrateProject(app, project);
     expect(getCameraProjection(app)).toBe("perspective");
@@ -82,62 +82,22 @@ describe("project camera projection", () => {
   });
 });
 
-describe("project Coordination polyhedra entry", () => {
-  const entry = (id: string, type: string, owner: string | null = null) => ({
-    id,
-    type,
-    enabled: true,
-    selection_scope_id: null,
-    source_owner_id: owner,
-  });
-
-  it("warns that a standalone entry from an older MolVis draws nothing", async () => {
-    const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
-    const { app } = fakeApp();
-    await hydrateProject(
-      app,
-      emptyProject([entry("old-cp", "Coordination polyhedra")]),
-    );
-    expect(modifiers(app).map((m) => m.name)).toEqual([
-      "Coordination polyhedra",
-    ]);
-    expect(warn.mock.calls.flat().join(" ")).toMatch(
-      /Coordination polyhedra.*no "Create bonds" step and draws nothing/,
-    );
-  });
-
-  it("stays quiet for the companion of a Create bonds step", async () => {
-    const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
-    const { app } = fakeApp();
-    await hydrateProject(
-      app,
-      emptyProject([
-        entry("bonds", "Create bonds"),
-        entry("cp", "Coordination polyhedra", "bonds"),
-      ]),
-    );
-    expect(modifiers(app).map((m) => m.name)).toEqual([
-      "Create bonds",
-      "Coordination polyhedra",
-    ]);
-    expect(warn.mock.calls.flat().join(" ")).not.toMatch(/draws nothing/);
-  });
-});
-
 describe("project modifier parameters", () => {
   it("restores saved parameters, keeping the default for a broken field", async () => {
     const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
     const { app } = fakeApp();
     await hydrateProject(
       app,
-      emptyProject([
+      v3Project([
         {
           id: "cut",
-          type: "Slice",
+          type: "slice",
+          name: "Slice",
           enabled: true,
           selection_scope_id: null,
           source_owner_id: null,
-          params: { offset: 4, slabThickness: -2, highlightColor: "#ff0000" },
+          highlightColor: "#ff0000",
+          params: { offset: 4, slabThickness: -2 },
         },
       ]),
     );

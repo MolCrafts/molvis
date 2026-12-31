@@ -24,13 +24,13 @@ Requires VS Code 1.120.0 or newer.
 2. Or run **MolVis: Open Stage** / **Open Sketch** / **Open Page**, or
    right-click in Explorer.
 
-| Surface | Command | Use it when |
-|---------|---------|-------------|
-| **Stage** | `MolVis: Open Stage` | 3D session in an editor tab |
-| **Sketch** | `MolVis: Open Sketch` | 2D session in an editor tab |
-| **Page** | `MolVis: Open Page` | Full product shell (same as the web app) |
-| **Quick look** | `Quick look` | 3D peek beside the source file |
-| **Files** | Activity Bar | Workspace + recent files |
+| Surface        | Command               | Use it when                              |
+| -------------- | --------------------- | ---------------------------------------- |
+| **Stage**      | `MolVis: Open Stage`  | 3D session in an editor tab              |
+| **Sketch**     | `MolVis: Open Sketch` | 2D session in an editor tab              |
+| **Page**       | `MolVis: Open Page`   | Full product shell (same as the web app) |
+| **Quick look** | `Quick look`          | 3D peek beside the source file           |
+| **Files**      | Activity Bar          | Workspace + recent files                 |
 
 Same engines as the web product. Each command opens one surface.
 

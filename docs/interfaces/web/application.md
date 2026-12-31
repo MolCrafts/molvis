@@ -66,4 +66,17 @@ Keep ownership clear: the code that mounts the app should also call
 `removeModeListener()`, remove its other event listeners, and call
 `app.destroy()`.
 
+## Clear stored data in the MolVis app
+
+Open the command palette with **Ctrl+Shift+P** or **⌘+Shift+P**.
+**Clear cache** removes cached files and caches declared by active plugins.
+**Reset MolVis…** lets you choose groups before restarting the viewer. Select
+**Appearance & settings** to remove the saved theme, viewer settings and panel
+layout. Plugin installation records are a separate choice.
+
+An **unreadable** group can still be cleared. Both commands try every selected
+group and report any failures. If reset fails, the viewer stays open and only
+the failed groups remain checked for retry. Canceling leaves already cleared
+data erased.
+
 Continue with [Web Components](components.md) for declarative embeds.

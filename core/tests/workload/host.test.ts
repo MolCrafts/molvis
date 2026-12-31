@@ -1,7 +1,8 @@
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import {
   createWorkloadSingleton,
   isWorkloadResponse,
+  WorkloadCancelledError,
   WorkloadHost,
   type WorkloadRequest,
   type WorkloadResponse,
@@ -420,6 +421,86 @@ describe("WorkloadHost.submit", () => {
 });
 
 describe("WorkloadHost cancelMode", () => {
+  it("keeps rejected jobs and their buffers local until and across ready", async () => {
+    class TransferringWorker extends ManualFakeWorker {
+      override postMessage(msg: unknown, transfer?: Transferable[]): void {
+        super.postMessage(structuredClone(msg, { transfer }));
+      }
+    }
+    const fake = new TransferringWorker();
+    const host = new WorkloadHost<Uint8Array, number>({
+      name: "reject-before-ready",
+      createWorker: () => fake as unknown as Worker,
+    });
+    const bytes = new Uint8Array([1, 2, 3]);
+    const first = host.submit(bytes, {
+      cancelMode: "reject",
+      transfer: [bytes.buffer],
+    });
+    host.cancel(first.id);
+    host.cancel(first.id);
+    await expect(first.result).rejects.toBeInstanceOf(WorkloadCancelledError);
+    await expect(first.completion).rejects.toBeInstanceOf(
+      WorkloadCancelledError,
+    );
+
+    // Ready can resolve before postJob resumes on the next microtask.
+    const second = host.submit(bytes, { cancelMode: "reject" });
+    fake.emit({ type: "ready" });
+    host.cancel(second.id);
+    await flush();
+    expect([...bytes]).toEqual([1, 2, 3]);
+    expect(fake.posted).toEqual([]);
+
+    const retry = host.submit(bytes, { transfer: [bytes.buffer] });
+    await flush();
+    expect(bytes.byteLength).toBe(0);
+    expect(fake.postedOfType("run")).toEqual([
+      { type: "run", id: retry.id, job: new Uint8Array([1, 2, 3]) },
+    ]);
+    fake.emit({ type: "done", id: retry.id, result: 3 });
+    await expect(retry.result).resolves.toBe(3);
+    host.dispose();
+  });
+
+  it("polls during startup and sends a partial cancellation once before run", async () => {
+    rstest.useFakeTimers();
+    const fake = new ManualFakeWorker();
+    const host = new WorkloadHost<number, number>({
+      name: "cancel-poll",
+      createWorker: () => fake as unknown as Worker,
+      cancelPollMs: 5,
+    });
+    try {
+      const shouldCancel = rstest.fn(() => true);
+      const rejected = host.submit(1, { shouldCancel, cancelMode: "reject" });
+      const partial = host.submit(2, { shouldCancel });
+      await rstest.advanceTimersByTimeAsync(5);
+      await expect(rejected.result).rejects.toBeInstanceOf(
+        WorkloadCancelledError,
+      );
+      host.cancel(partial.id);
+      expect(fake.posted).toEqual([]);
+
+      fake.emit({ type: "ready" });
+      await rstest.advanceTimersByTimeAsync(10);
+      host.cancel(partial.id);
+      expect(shouldCancel).toHaveBeenCalledTimes(2);
+      expect(fake.posted.map(({ msg }) => msg)).toEqual([
+        { type: "cancel", id: partial.id },
+        { type: "run", id: partial.id, job: 2 },
+      ]);
+      fake.emit({ type: "done", id: partial.id, result: 7 });
+      await expect(partial.result).resolves.toBe(7);
+      await expect(partial.completion).resolves.toBe(7);
+      host.cancel(partial.id);
+      expect(fake.postedOfType("cancel")).toHaveLength(1);
+    } finally {
+      host.dispose();
+      rstest.useRealTimers();
+    }
+  });
+
   it('"reject" rejects result and completion with WorkloadCancelledError', async () => {
     const fake = new ManualFakeWorker();
     const host = new WorkloadHost<{ n: number }, { doubled: number }>({

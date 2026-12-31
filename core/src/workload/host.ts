@@ -113,12 +113,11 @@ export interface WorkloadRunOptions<TProgress = unknown, TResult = unknown> {
   /** Called for each `progress` message the worker streams for this job. */
   onProgress?: (progress: TProgress) => void;
   /**
-   * Polled from the moment the job is posted until it settles (see
-   * {@link WorkloadRunOptions.cancelPollMs}) — including while it waits its turn
-   * in the worker's queue, so a job can be cancelled before it ever starts.
+   * Polled from submission, including during startup and while the job
+   * waits in the worker's queue (see {@link WorkloadRunOptions.cancelPollMs}).
    *
-   * The first `true` posts exactly one `cancel` for this job and stops the
-   * poll. What the promises do next follows
+   * The first `true` calls {@link WorkloadHost.cancel} and stops the poll.
+   * What the promises do next follows
    * {@link WorkloadRunOptions.cancelMode}: under the default
    * `"resolve-partial"` the job still settles through its own `done` /
    * `error` message, so cancelling does not reject
@@ -149,8 +148,8 @@ export interface WorkloadRunOptions<TProgress = unknown, TResult = unknown> {
    *   with {@link WorkloadCancelledError} (a `result` already settled via
    *   `earlyResolve` stays settled) and the job leaves the pending
    *   map; a late `done` / `error` from the worker is dropped by the
-   *   unknown-id rule. The cancel message is still posted so the worker
-   *   stops wasting cycles.
+   *   unknown-id rule. Before dispatch, cancellation skips the job entirely
+   *   and leaves its transfer buffers attached.
    */
   cancelMode?: "resolve-partial" | "reject";
 }
@@ -164,6 +163,7 @@ type Pending<TResult, TProgress> = {
   resultSettled: boolean;
   earlyResolve?: (p: TProgress) => TResult | undefined;
   cancelMode: "resolve-partial" | "reject";
+  state: "waiting" | "posted" | "cancelled";
   onProgress?: (p: TProgress) => void;
   cancelTimer: ReturnType<typeof setInterval> | null;
 };
@@ -428,7 +428,7 @@ export class WorkloadHost<
    *
    * Cancellation is cooperative: when
    * {@link WorkloadRunOptions.shouldCancel} is given it is polled, and the
-   * first `true` posts one `cancel` and stops the poll. Under the default
+   * first `true` cancels the job and stops the poll. Under the default
    * {@link WorkloadRunOptions.cancelMode} `"resolve-partial"` the promise is
    * left to settle through the worker's own reply, so a cancelled job
    * normally *resolves* with whatever partial result the job chose to
@@ -517,6 +517,7 @@ export class WorkloadHost<
       resultSettled: false,
       earlyResolve: options.earlyResolve,
       cancelMode: options.cancelMode ?? "resolve-partial",
+      state: "waiting",
       onProgress: options.onProgress,
       cancelTimer: null,
     };
@@ -525,15 +526,7 @@ export class WorkloadHost<
     if (options.shouldCancel) {
       const ms = options.cancelPollMs ?? this.defaultCancelPollMs;
       pending.cancelTimer = setInterval(() => {
-        if (options.shouldCancel?.()) {
-          // One cancel per job — the worker exits at its next cooperative
-          // checkpoint; re-posting every tick is protocol noise.
-          if (pending.cancelTimer != null) {
-            clearInterval(pending.cancelTimer);
-            pending.cancelTimer = null;
-          }
-          this.cancel(id);
-        }
+        if (options.shouldCancel?.()) this.cancel(id);
       }, ms);
     }
 
@@ -556,53 +549,68 @@ export class WorkloadHost<
     } catch {
       return;
     }
-    if (this.dead) return;
+    const p = this.pending.get(id);
+    if (this.dead || !p) return;
     const req: WorkloadRequest<TJob, THostReply> = { type: "run", id, job };
     try {
+      if (p.state === "cancelled") {
+        // Only partial-result jobs survive cancellation. The worker remembers
+        // the flag by id, so send it before run for the very first checkpoint.
+        this.worker.postMessage({
+          type: "cancel",
+          id,
+        } satisfies WorkloadRequest);
+      } else {
+        p.state = "posted";
+      }
       if (transfer && transfer.length > 0) {
         this.worker.postMessage(req, transfer);
       } else {
         this.worker.postMessage(req);
       }
     } catch (err) {
-      const p = this.pending.get(id);
       this.clearPending(id);
-      if (p) {
-        const e = err instanceof Error ? err : new Error(String(err));
-        p.rejectResult(e);
-        p.rejectCompletion(e);
-      }
+      const e = err instanceof Error ? err : new Error(String(err));
+      p.rejectResult(e);
+      p.rejectCompletion(e);
     }
   }
 
   /**
    * Ask the worker to stop job `id` at its next cooperative checkpoint.
    *
-   * The cancel message is always posted so the worker stops wasting cycles;
-   * what happens to the job's promises follows the
-   * {@link WorkloadRunOptions.cancelMode} it was submitted with:
+   * Once posted, a job receives one cooperative cancel. Before dispatch,
+   * {@link WorkloadRunOptions.cancelMode} determines whether it still runs:
    *
    * - `"resolve-partial"` (default): fire-and-forget — the promises are left
-   *   alone and the job is expected to answer `done` with a partial result
+   *   alone and the job still runs to answer `done` with a partial result
    *   (the optimize job returns its last coordinates and `cancelled: true`).
    * - `"reject"`: both ticket promises reject immediately with
    *   {@link WorkloadCancelledError} (an already-settled `result` keeps its
-   *   value) and the job leaves the pending map; a late `done` / `error` is
-   *   dropped by the unknown-id rule.
+   *   value). An unposted job never reaches the worker. Late replies for
+   *   a posted job are ignored.
    *
    * Cancelling an unknown or already-finished id is harmless, and a cancel for
    * a job still queued in the worker survives until that job starts, which then
    * sees the flag on its first poll.
    */
   cancel(id: number): void {
-    const req: WorkloadRequest = { type: "cancel", id };
-    this.worker.postMessage(req);
     const p = this.pending.get(id);
-    if (p && p.cancelMode === "reject") {
+    if (!p || p.state === "cancelled") return;
+    const posted = p.state === "posted";
+    p.state = "cancelled";
+    if (p.cancelTimer != null) {
+      clearInterval(p.cancelTimer);
+      p.cancelTimer = null;
+    }
+    if (p.cancelMode === "reject") {
       this.clearPending(id);
       const err = new WorkloadCancelledError(this.name, id);
       p.rejectResult(err);
       p.rejectCompletion(err);
+    }
+    if (posted) {
+      this.worker.postMessage({ type: "cancel", id } satisfies WorkloadRequest);
     }
   }
 

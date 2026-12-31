@@ -9,6 +9,7 @@ import {
   MeshBuilder,
   type Scene,
   StandardMaterial,
+  Vector3,
 } from "@babylonjs/core";
 import type { Overlay, Vec3 } from "./types";
 
@@ -43,11 +44,21 @@ export interface PointMarkersProps {
   name?: string;
 }
 
+interface MarkerInstance {
+  position: Vector3;
+  radius: number;
+  color: Color3;
+  inputIndex: number;
+  distanceSquared: number;
+}
+
 export class PointMarkersOverlay implements Overlay {
   readonly id: string;
   readonly type = "point_markers" as const;
   private readonly _mesh: Mesh;
   private readonly _material: StandardMaterial;
+  private readonly _markers: MarkerInstance[] = [];
+  private _sortedFrom: Vector3 | undefined;
   private _matrices = new Float32Array(0);
   private _colors = new Float32Array(0);
   private _visible = true;
@@ -65,6 +76,7 @@ export class PointMarkersOverlay implements Overlay {
     // The standard shader multiplies the emissive term by the instance color.
     this._material.emissiveColor = Color3.White();
     this._mesh.material = this._material;
+    this._mesh.onBeforeRenderObservable.add(() => this._syncInstances(false));
     this.update(props);
   }
 
@@ -78,44 +90,72 @@ export class PointMarkersOverlay implements Overlay {
     const defaultColor = hexToColor3(props.color ?? "#ff6644");
     this._mesh.name = `${this.id}_${props.name ?? "PointMarkers"}`;
     this._material.alpha = props.opacity ?? 0.95;
-    if (this._matrices.length !== points.length * 16) {
-      this._matrices = new Float32Array(points.length * 16);
-      this._colors = new Float32Array(points.length * 4);
-    }
 
-    const matrix = new Matrix();
-    let count = 0;
+    this._markers.length = 0;
     for (const point of points) {
       const [x, y, z] = point.position;
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
         continue;
       }
-      const r = point.radius ?? radius;
-      Matrix.ScalingToRef(r, r, r, matrix);
-      matrix
-        .setTranslationFromFloats(x, y, z)
-        .copyToArray(this._matrices, count * 16);
-      const color =
-        point.color == null ? defaultColor : hexToColor3(point.color);
-      color.toArray(this._colors, count * 4);
-      this._colors[count * 4 + 3] = 1;
-      count++;
+      this._markers.push({
+        position: new Vector3(x, y, z),
+        radius: point.radius ?? radius,
+        color: point.color == null ? defaultColor : hexToColor3(point.color),
+        inputIndex: this._markers.length,
+        distanceSquared: 0,
+      });
+    }
+    this._syncInstances(true);
+    this._mesh.setEnabled(this._visible && this._markers.length > 0);
+  }
+
+  private _syncInstances(pointsChanged: boolean): void {
+    const count = this._markers.length;
+    const eye =
+      count > 1 && this._material.alpha < 1
+        ? this._mesh.getScene().activeCamera?.globalPosition
+        : undefined;
+    if (!pointsChanged && (!eye || this._sortedFrom?.equals(eye))) return;
+
+    // Babylon sorts transparent meshes by camera distance, but a thin-instance
+    // batch is one mesh. Keep equal-distance ties in the original point order.
+    this._sortedFrom = eye?.clone();
+    if (eye) {
+      for (const marker of this._markers) {
+        marker.distanceSquared = Vector3.DistanceSquared(marker.position, eye);
+      }
+      this._markers.sort(
+        (a, b) =>
+          b.distanceSquared - a.distanceSquared || a.inputIndex - b.inputIndex,
+      );
     }
 
-    // Rebind only the populated prefix so bounds and cached matrices stay current.
+    if (this._matrices.length !== count * 16) {
+      this._matrices = new Float32Array(count * 16);
+      this._colors = new Float32Array(count * 4);
+    }
+    const matrix = new Matrix();
+    for (let i = 0; i < count; i++) {
+      const { position, radius, color } = this._markers[i];
+      Matrix.ScalingToRef(radius, radius, radius, matrix);
+      matrix.setTranslation(position).copyToArray(this._matrices, i * 16);
+      color.toArray(this._colors, i * 4);
+      this._colors[i * 4 + 3] = 1;
+    }
+
+    // Rebinding refreshes both the bounds and Babylon's cached world matrices.
     this._mesh.thinInstanceSetBuffer(
       "matrix",
-      count ? this._matrices.subarray(0, count * 16) : null,
+      count ? this._matrices : null,
       16,
       false,
     );
     this._mesh.thinInstanceSetBuffer(
       "color",
-      count ? this._colors.subarray(0, count * 4) : null,
+      count ? this._colors : null,
       4,
       false,
     );
-    this._mesh.setEnabled(this._visible && count > 0);
   }
 
   get visible(): boolean {

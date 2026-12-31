@@ -116,6 +116,11 @@ so load unwrapped coordinates for MSD. If the sampling interval is large,
 try a smaller stride. Without a cell, MSD uses the supplied positions and
 cannot check for wrapping.
 
+In **Color by property**, choose a numeric column and select a **Color map**.
+**Reverse color map** swaps the endpoint colors while keeping the range fixed.
+The legend follows both settings. String and categorical properties use the
+categorical theme instead.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.

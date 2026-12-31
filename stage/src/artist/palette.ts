@@ -3,10 +3,10 @@
  * - element lookups (`cpk`, `vivid`, `vesta`); internal OVITO CPK is
  *   `ovito-elements`
  * - categorical type colors (`ovito`, nine OVITO default type swatches)
+ * - continuous ramps for numeric properties (see {@link listContinuousColorMaps})
  *
  * Tab10 / Ovito assignment algorithms live in {@link Tab10Strategy} /
- * {@link OvitoStrategy}. Numeric property coloring uses a single internal
- * continuous ramp (`viridis`).
+ * {@link OvitoStrategy}.
  */
 
 import {
@@ -44,8 +44,6 @@ export interface PaletteSummary {
 export interface PaletteDefinition extends PaletteSummary {
   entries: PaletteEntry[];
 }
-
-const INTERNAL_NUMERIC_COLOR_MAP = "viridis";
 
 // ============================================================================
 // Inline palette data
@@ -999,10 +997,16 @@ registerLookup(
 // elements fall back to a bright neutral grey rather than white.
 registerLookup("vivid", VIVID_RECORD, "#CDD2DA", ELEMENT_ORDER);
 
-// Register viridis (internal, continuous, not public)
+// Numeric property ramps use linear RGB stops.
+register(ColorMap.fromLUT("grayscale", lut([0, 0, 0, 1, 1, 1])), {
+  public: true,
+});
+register(ColorMap.fromLUT("blue-white-red", lut([0, 0, 1, 1, 1, 1, 1, 0, 0])), {
+  public: true,
+});
 register(
   ColorMap.fromLUT(
-    INTERNAL_NUMERIC_COLOR_MAP,
+    "viridis",
     lut([
       0.058, 0.0, 0.089, 0.062, 0.004, 0.116, 0.065, 0.009, 0.145, 0.065, 0.017,
       0.173, 0.063, 0.027, 0.202, 0.059, 0.039, 0.223, 0.054, 0.053, 0.239,
@@ -1016,5 +1020,5 @@ register(
       0.018,
     ]),
   ),
-  { public: false },
+  { public: true },
 );

@@ -187,6 +187,17 @@ expressions support comparisons, arithmetic, logic and Math functions.
 Invalid settings keep their defaults. If a modifier type is unavailable,
 MolVis skips it and lists all skipped types in one `status-message` warning.
 
+## Compute a property
+
+Add **Modification → Compute property** before **Color by property**.
+For example, name the output `oxygen` and enter `element === "O"` to give
+oxygen atoms a value of 1 and all other atoms 0. Coordinates work without
+species. In that case `element` is `undefined`.
+
+An expression error or a text result stops the calculation before it writes
+the column. Check the reported atom row and cause. Infinite values and
+`NaN` are stored as `NaN`, with one console warning giving the count.
+
 ## A prediction exercise
 
 Imagine selecting `element O`, assigning those atoms red, then hiding the same

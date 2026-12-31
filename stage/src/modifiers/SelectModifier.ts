@@ -12,6 +12,8 @@ export type SelectModifierMode = "replace" | "add" | "remove" | "toggle";
  * and bond IDs.
  */
 export class SelectModifier extends BaseModifier {
+  private readonly selector = new ExpressionSelector();
+
   /** When false, the pipeline selection will not trigger visual highlighting. */
   public highlight = true;
 
@@ -76,7 +78,7 @@ export class SelectModifier extends BaseModifier {
     return this.id;
   }
 
-  validate(input: Frame, _context: PipelineContext): ValidationResult {
+  validate(input: Frame, context: PipelineContext): ValidationResult {
     if (Array.isArray(this._expression)) {
       // Validate indices
       const atomsBlock = input.has("atoms") ? input.get("atoms") : undefined;
@@ -93,18 +95,7 @@ export class SelectModifier extends BaseModifier {
       return { valid: true };
     }
 
-    if (!this._expression?.trim()) {
-      return { valid: true };
-    }
-    try {
-      ExpressionSelector.compile(this._expression);
-    } catch (e) {
-      return {
-        valid: false,
-        errors: [`Invalid expression syntax: ${(e as Error).message}`],
-      };
-    }
-    return { valid: true };
+    return this.selector.validate(input, this._expression, context);
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
@@ -116,18 +107,15 @@ export class SelectModifier extends BaseModifier {
     if (Array.isArray(this._expression)) {
       // Selection by indices
       mask = SelectionMask.fromIndices(atomCount, this._expression);
-    } else if (!this._expression?.trim()) {
-      mask = SelectionMask.fromIndices(atomCount, []);
     } else {
-      let indices: number[] = [];
       try {
-        ExpressionSelector.compile(this._expression);
-        indices = ExpressionSelector.selectFromFrame(input, this._expression);
-      } catch {
-        // Invalid syntax: never silent select-all.
-        indices = [];
+        const indices = this.selector.indices(input, this._expression, context);
+        mask = SelectionMask.fromIndices(atomCount, indices);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        // Direct callers historically clear an uncompilable selection.
+        mask = SelectionMask.none(atomCount);
       }
-      mask = SelectionMask.fromIndices(atomCount, indices);
     }
 
     let nextMask = mask;

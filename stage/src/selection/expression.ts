@@ -1,26 +1,77 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { resolveAtomCoordColumns } from "../io/atom_coords";
+import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import type { SceneIndex } from "../scene_index";
 
-/**
- * Parses and evaluates boolean expressions for atom selection.
- */
 type ExpressionEvaluator = (...args: unknown[]) => boolean;
+type EvaluatorFactory = (this: object) => ExpressionEvaluator;
 
-/** Single-entry cache for compiled expression evaluators. */
-let _cachedExpression: string | null = null;
-let _cachedEvaluator: ExpressionEvaluator | null = null;
+// Cache code only. A frame's columns and their values belong to a single pass.
+let cached:
+  | { expression: string; scoped: boolean; factory: EvaluatorFactory }
+  | undefined;
 
-// biome-ignore lint/complexity/noStaticOnlyClass: ExpressionSelector groups related static methods for selection evaluation
+/** Copy only referenced columns. A later WASM allocation can detach an earlier view. */
+function columnReader(atoms: Block, name: string) {
+  const values = atoms.copy(name);
+  const valid = atoms.validity(name);
+  return (row: number) => {
+    if (valid?.[row] === 0) return null;
+    if ("real" in values)
+      return { real: values.real[row], imag: values.imag[row] };
+    const value = values[row];
+    if (typeof value !== "bigint") return value;
+    const number = Number(value);
+    return Number.isSafeInteger(number) ? number : value;
+  };
+}
+
 export class ExpressionSelector {
+  // Validation evaluates all rows, including conditional references. Hand the
+  // result to apply once, within the same pipeline pass, without re-evaluating.
+  private readonly prepared = new WeakMap<
+    PipelineContext,
+    { frame: Frame; expression: string; indices: number[] }
+  >();
+
+  validate(
+    frame: Frame,
+    expression: string,
+    context: PipelineContext,
+  ): ValidationResult {
+    this.prepared.delete(context);
+    if (!expression?.trim()) return { valid: true };
+    try {
+      const indices = ExpressionSelector.selectFromFrame(frame, expression);
+      this.prepared.set(context, { frame, expression, indices });
+      return { valid: true };
+    } catch (error) {
+      return { valid: false, errors: [(error as Error).message] };
+    }
+  }
+
+  indices(
+    frame: Frame,
+    expression: string,
+    context: PipelineContext,
+  ): number[] {
+    const result = this.prepared.get(context);
+    this.prepared.delete(context);
+    if (result?.frame === frame && result.expression === expression)
+      return result.indices;
+    return expression?.trim()
+      ? ExpressionSelector.selectFromFrame(frame, expression)
+      : [];
+  }
+
   /**
    * Select atoms based on a boolean expression from SceneIndex.
    * returns logical atom ids.
    */
   static select(sceneIndex: SceneIndex, expression: string): number[] {
     const matchingAtomIds: number[] = [];
-    const evaluator = ExpressionSelector.createEvaluator(expression);
+    const evaluator = ExpressionSelector.compile(expression);
 
     const atomSource = sceneIndex.metaRegistry.atoms;
 
@@ -44,79 +95,109 @@ export class ExpressionSelector {
     return matchingAtomIds;
   }
 
-  /**
-   * Select atoms based on a boolean expression from a Frame.
-   * returns atom indices.
-   */
+  /** Evaluate against the current atoms block and return zero-based row indices. */
   static selectFromFrame(frame: Frame, expression: string): number[] {
-    const indices: number[] = [];
-    const evaluator = ExpressionSelector.createEvaluator(expression);
-
-    if (!frame.has("atoms")) return [];
-    const atomsBlock = frame.get("atoms");
-
-    const count = atomsBlock.nRows;
-    const coords = viewAtomCoords(atomsBlock);
-    const xCol = coords?.x;
-    const yCol = coords?.y;
-    const zCol = coords?.z;
-    const elCol = new AtomSpecies(atomsBlock).has()
-      ? new AtomSpecies(atomsBlock).symbols()
-      : undefined;
-
-    if (!xCol || !yCol || !zCol || !elCol) return [];
-
-    for (let i = 0; i < count; i++) {
-      const x = xCol[i];
-      const y = yCol[i];
-      const z = zCol[i];
-      const element = elCol[i];
-      // Proxy is limited for frame unless we construct full object,
-      // but for perf we might skip if not needed by expression?
-      // For consistency let's provide basic props
-      const atomProxy = { x, y, z, element, atomId: i };
-
-      try {
-        if (evaluator(atomProxy, x, y, z, element, i, i)) {
-          indices.push(i);
+    if (!frame.has("atoms")) {
+      ExpressionSelector.compile(expression);
+      return [];
+    }
+    const atoms = frame.get("atoms");
+    const count = atoms.nRows;
+    const names = atoms.keys().filter((key) => atoms.shape(key).length === 1);
+    const coords = resolveAtomCoordColumns(atoms);
+    const species = new AtomSpecies(atoms);
+    let symbols: string[] | undefined;
+    let row = 0;
+    const symbolAtRow = () => {
+      symbols ??= species.symbols();
+      return symbols[row];
+    };
+    const fields: Record<string, unknown> = {
+      get atomId() {
+        return row;
+      },
+      get x() {
+        return coords?.x === "xu" ? fields.xu : undefined;
+      },
+      get y() {
+        return coords?.y === "yu" ? fields.yu : undefined;
+      },
+      get z() {
+        return coords?.z === "zu" ? fields.zu : undefined;
+      },
+      get element() {
+        return symbolAtRow();
+      },
+    };
+    for (const name of names) {
+      let read: ReturnType<typeof columnReader> | undefined;
+      Object.defineProperty(fields, name, {
+        enumerable: true,
+        get: () => {
+          read ??= columnReader(atoms, name);
+          return read(row);
+        },
+      });
+    }
+    const atom = new Proxy(fields, {
+      get(target, key) {
+        if (typeof key === "string" && !(key in target)) {
+          throw new ReferenceError(`Unknown atom column "${key}"`);
         }
-      } catch (_e) {
-        // Ignore
+        return Reflect.get(target, key);
+      },
+    });
+    // Bare element uses the canonical species. atom["element"] can still
+    // read a raw label when the file also supplies atomic numbers.
+    const scope = Object.create(fields);
+    if (atoms.has("atomic_number")) {
+      Object.defineProperty(scope, "element", { get: symbolAtRow });
+    }
+    const evaluator = ExpressionSelector.createEvaluator(expression, scope);
+    const indices: number[] = [];
+    try {
+      for (; row < count; row++) {
+        if (evaluator(atom, row, row)) indices.push(row);
       }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Expression failed at row ${row}: ${message}. Available columns: ${names.join(", ") || "(none)"}`,
+      );
     }
     return indices;
   }
 
-  /**
-   * Compile an expression, throwing on syntax error. Exposed so the pipeline's
-   * {@link ExpressionSelectionModifier} validates through the *exact same*
-   * compile path used for evaluation — a separate validation compile could
-   * accept an expression that then throws at eval time (or vice versa).
-   */
+  /** Compile the positional evaluator used by Compute Property and scene selection. */
   static compile(expression: string): ExpressionEvaluator {
     return ExpressionSelector.createEvaluator(expression);
   }
 
-  private static createEvaluator(expression: string): ExpressionEvaluator {
-    if (_cachedExpression === expression && _cachedEvaluator) {
-      return _cachedEvaluator;
+  private static createEvaluator(
+    expression: string,
+    fields?: object,
+  ): ExpressionEvaluator {
+    const scoped = fields !== undefined;
+    if (cached?.expression !== expression || cached.scoped !== scoped) {
+      try {
+        // Bind columns in an outer scope so file-supplied names never enter
+        // source code. Strict parameters keep precedence over same-named fields.
+        const params = scoped
+          ? "atom, id, index"
+          : "atom, x, y, z, element, id, index";
+        const factory = new Function(`
+          ${scoped ? "with (this)" : ""} {
+            return function(${params}) {
+              "use strict";
+              return (${expression});
+            }
+          }
+        `) as EvaluatorFactory;
+        cached = { expression, scoped, factory };
+      } catch {
+        throw new SyntaxError(`Invalid expression: ${expression}`);
+      }
     }
-    try {
-      const evaluator = new Function(
-        "atom",
-        "x",
-        "y",
-        "z",
-        "element",
-        "id",
-        "index",
-        `"use strict"; return (${expression});`,
-      );
-      _cachedExpression = expression;
-      _cachedEvaluator = evaluator as ExpressionEvaluator;
-      return evaluator as ExpressionEvaluator;
-    } catch (_e) {
-      throw new Error(`Invalid expression: ${expression}`);
-    }
+    return cached.factory.call(fields ?? {});
   }
 }

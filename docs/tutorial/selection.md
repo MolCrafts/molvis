@@ -45,6 +45,29 @@ selected atoms or assign them a fixed color. Manipulate mode can translate the
 same set as a rigid group. Python event handlers can receive the selected atom
 IDs without polling.
 
+## Select atoms by column
+
+Add **Expression select** to the [pipeline](pipeline.md). MolVis evaluates a
+JavaScript expression for each row of the current `atoms` block. For example,
+`charge > 0.5 && type === '2'` selects atoms with a positive charge above
+0.5 and a string type of `2`. Place the selector after **Compute property**
+to use its output, for example `atom["height squared"] > 4`.
+
+- Use any scalar column with a JavaScript identifier as its name directly,
+  such as `mol_id === 7`. Use `atom["name"]` for the exact column name,
+  including spaces, punctuation, reserved words and names that overlap the
+  variables below.
+- `x`, `y`, `z` are coordinates, with `xu`, `yu`, `zu` as a fallback.
+  `element` is the species symbol when available. Coordinates and other
+  columns work without species.
+- `id` and `index` both mean the zero-based row at this pipeline step.
+  `atom.atomId` also gives the row unless a column has that name.
+  Use `atom["id"]` for the file's atom ID when present.
+
+Integers compare with ordinary numbers. Values outside JavaScript's safe
+integer range stay exact as `BigInt`. Null cells give `null`. Reading an
+unknown name reports the name and the available scalar columns.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

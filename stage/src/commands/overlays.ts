@@ -8,6 +8,7 @@
 import type { MolvisApp } from "../app";
 import { Arrow2DOverlay } from "../overlays/arrow2d";
 import { Arrow3DOverlay } from "../overlays/arrow3d";
+import { copyLines, LineSystemOverlay } from "../overlays/line_system";
 import { MarkAtomOverlay } from "../overlays/mark_atom";
 import { TextLabelOverlay } from "../overlays/text_label";
 import type {
@@ -18,7 +19,7 @@ import type {
   VectorFieldProps,
 } from "../overlays/types";
 import { VectorFieldOverlay } from "../overlays/vector_field";
-import { Command, command } from "./base";
+import { Command, type CommandExecution, command } from "./base";
 
 // ── Factory helper ────────────────────────────────────────────────────────────
 //
@@ -63,28 +64,31 @@ function removeOverlay(app: MolvisApp, id: string): void {
 export class AddOverlaySnapshotCommand<
   T extends Overlay = Overlay,
 > extends Command<T> {
-  private create?: () => Overlay;
+  private create: () => Overlay;
   private id?: string;
   private visible = true;
   private index?: number;
 
   constructor(app: MolvisApp, source: T | (() => T)) {
     super(app);
-    if (typeof source === "function") this.create = source;
-    else this.capture(source);
+    this.create = typeof source === "function" ? source : this.capture(source);
   }
 
-  private capture(overlay: Overlay): void {
+  private capture(
+    overlay: Overlay,
+    index = this.app.overlayManager.list().indexOf(overlay),
+  ): () => Overlay {
+    const create = overlay.snapshotForRemoval?.();
+    if (typeof create !== "function") {
+      throw new Error(`Overlay ${overlay.id} has no restoration factory`);
+    }
     this.id = overlay.id;
     this.visible = overlay.visible;
-    this.index = this.app.overlayManager.list().indexOf(overlay);
-    this.create = overlay.snapshotForRemoval?.();
+    this.index = index;
+    return create;
   }
 
-  do(): T {
-    if (!this.create) {
-      throw new Error(`Overlay ${this.id} has no restoration factory`);
-    }
+  do(execution: CommandExecution = "history"): T {
     if (this.id !== undefined && this.app.overlayManager.get(this.id)) {
       throw new Error(`Overlay ${this.id} is already registered`);
     }
@@ -95,6 +99,10 @@ export class AddOverlaySnapshotCommand<
       }
       overlay.visible = this.visible;
       this.app.syncAnchoredOverlay(overlay);
+      // A registry removal can dispose the instance before the first undo.
+      if (execution === "history" && this.id === undefined) {
+        this.create = this.capture(overlay, this.app.overlayManager.size);
+      }
     } catch (error) {
       overlay.dispose();
       throw error;
@@ -109,7 +117,7 @@ export class AddOverlaySnapshotCommand<
     if (this.id === undefined) return;
     const overlay = this.app.overlayManager.get(this.id);
     if (!overlay) return;
-    this.capture(overlay);
+    this.create = this.capture(overlay);
     removeOverlay(this.app, this.id);
   }
 }
@@ -140,15 +148,22 @@ export class RemoveOverlayCommand extends Command<void> {
     return true;
   }
 
-  do(): void {
+  do(execution: CommandExecution = "history"): void {
     // A no-op must stay harmless if a later registry call adds this ID.
     if (this.restore === null) return;
     const overlay = this.app.overlayManager.get(this.id);
-    if (!overlay || !this.matches(overlay)) {
+    if (!overlay) {
+      // Keep the original undo snapshot if a registry removal preceded redo.
+      this.restore ??= null;
+      return;
+    }
+    if (!this.matches(overlay)) {
       this.restore = null;
       return;
     }
-    this.restore = new AddOverlaySnapshotCommand(this.app, overlay);
+    if (execution === "history") {
+      this.restore = new AddOverlaySnapshotCommand(this.app, overlay);
+    }
     removeOverlay(this.app, this.id);
   }
 
@@ -162,11 +177,22 @@ type UpdatableOverlay = Overlay & {
   update(patch: object): void;
 };
 
+function copyProps(overlay: Overlay | undefined, props: object): object {
+  if (
+    overlay instanceof LineSystemOverlay &&
+    "lines" in props &&
+    Array.isArray(props.lines)
+  ) {
+    return { ...props, lines: copyLines(props.lines) };
+  }
+  return structuredClone(props);
+}
+
 /** Update existing props in place, including on a newly restored instance. */
 @command("update_overlay")
 export class UpdateOverlayCommand extends Command<void> {
   private readonly id: string;
-  private readonly patch: Record<string, unknown>;
+  private readonly patch: object;
   private previous?: object;
 
   constructor(
@@ -179,7 +205,7 @@ export class UpdateOverlayCommand extends Command<void> {
   ) {
     super(app);
     this.id = args.id;
-    this.patch = structuredClone(args.patch);
+    this.patch = copyProps(app.overlayManager.get(this.id), args.patch);
   }
 
   do(): void {
@@ -195,7 +221,8 @@ export class UpdateOverlayCommand extends Command<void> {
       | UpdatableOverlay
       | undefined;
     if (!overlay) return;
-    const previous = structuredClone(
+    const previous = copyProps(
+      overlay,
       overlay instanceof MarkAtomOverlay ? overlay.historyProps : overlay.props,
     );
     const visible = overlay.visible;

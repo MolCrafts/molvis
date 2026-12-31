@@ -85,8 +85,8 @@ export class VectorFieldOverlay implements Overlay {
     this.id = id;
     this._props = props;
     this._scene = scene;
-    this._shaftMat = this._buildMaterial(`${id}_shaft_mat`);
-    this._coneMat = this._buildMaterial(`${id}_cone_mat`);
+    this._shaftMat = new StandardMaterial(`${id}_shaft_mat`, scene);
+    this._coneMat = new StandardMaterial(`${id}_cone_mat`, scene);
     this._build();
   }
 
@@ -129,14 +129,6 @@ export class VectorFieldOverlay implements Overlay {
 
   // ── Private ──────────────────────────────────────────────────────────────
 
-  private _buildMaterial(name: string): StandardMaterial {
-    const mat = new StandardMaterial(name, this._scene);
-    const c = hexToColor3(this._props.color);
-    mat.diffuseColor = c;
-    mat.emissiveColor = c.scale(0.4);
-    return mat;
-  }
-
   private _disposeMeshes(): void {
     if (this._shaftMesh) {
       this._shaftMesh.dispose();
@@ -160,6 +152,12 @@ export class VectorFieldOverlay implements Overlay {
       color,
     } = this._props;
 
+    const uniformColor = hexToColor3(color);
+    for (const material of [this._shaftMat, this._coneMat]) {
+      material.diffuseColor.copyFrom(uniformColor);
+      uniformColor.scaleToRef(0.4, material.emissiveColor);
+    }
+
     const n = Math.min(positions.length / 3, vectors.length / 3, maxArrows);
     if (n === 0) return;
 
@@ -174,8 +172,6 @@ export class VectorFieldOverlay implements Overlay {
         if (mag > maxMag) maxMag = mag;
       }
     }
-
-    const uniformColor = hexToColor3(color);
 
     // Base meshes (1 instance to start, will be replaced by thin instances)
     const shaftBase = MeshBuilder.CreateCylinder(

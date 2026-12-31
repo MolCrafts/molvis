@@ -391,7 +391,7 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
       this._createLabel(next);
       return;
     }
-    this._labelBillboard.update(next);
+    this._labelBillboard.update(next, this._labelFontSizeAuto);
   }
 }
 
@@ -425,7 +425,7 @@ class _LabelBillboard {
     this._build();
   }
 
-  update(next: ResolvedLabel): void {
+  update(next: ResolvedLabel, autoSize = false): void {
     const textChanged = next.text !== this._props.text;
     const styleChanged =
       next.color !== this._props.color ||
@@ -438,8 +438,11 @@ class _LabelBillboard {
       this._dispose();
       this._build();
       if (!this._visible) this.setVisible(false);
-    } else if (textChanged && this._textBlock) {
-      this._textBlock.text = next.text;
+    } else if (this._textBlock) {
+      if (textChanged) this._textBlock.text = next.text;
+      // Projection may have changed the displayed size since the last update,
+      // even when the new fixed size equals the automatic seed.
+      if (!autoSize) this._textBlock.fontSize = next.fontSize;
     }
   }
 

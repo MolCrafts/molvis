@@ -35,6 +35,13 @@ export interface LineSystemProps {
   name?: string;
 }
 
+/** Read coordinates before cloning. Babylon Vector3 exposes them via accessors. */
+export function copyLines(
+  lines: LineSystemProps["lines"],
+): LineSystemProps["lines"] {
+  return lines.map((line) => line.map(({ x, y, z }) => ({ x, y, z })));
+}
+
 export class LineSystemOverlay implements Overlay {
   readonly id: string;
   readonly type = "line_system" as const;
@@ -71,7 +78,7 @@ export class LineSystemOverlay implements Overlay {
 
   snapshotForRemoval(): () => LineSystemOverlay {
     const { id, _scene } = this;
-    const props = structuredClone(this._props);
+    const props = { ...this._props, lines: copyLines(this._props.lines) };
     return () => new LineSystemOverlay(_scene, props, id);
   }
 

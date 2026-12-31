@@ -53,20 +53,22 @@ JavaScript expression for each row of the current `atoms` block. For example,
 0.5 and a string type of `2`. Place the selector after **Compute property**
 to use its output, for example `atom["height squared"] > 4`.
 
-- Use any scalar column with a JavaScript identifier as its name directly,
-  such as `mol_id === 7`. Use `atom["name"]` for the exact column name,
-  including spaces, punctuation, reserved words and names that overlap the
-  variables below.
+- Use scalar columns directly, such as `mol_id === 7`. Use `atom["name"]`
+  for names with spaces, punctuation or reserved words. For a raw column
+  that shares a name with an atom alias, use `columns["name"]`.
 - `x`, `y`, `z` are coordinates, with `xu`, `yu`, `zu` as a fallback.
-  `element` is the species symbol when available. Coordinates and other
-  columns work without species.
-- `id` and `index` both mean the zero-based row at this pipeline step.
-  `atom.atomId` also gives the row unless a column has that name.
-  Use `atom["id"]` for the file's atom ID when present.
+  `element` and `atom.element` use the atomic number to determine the symbol
+  when available. Use `columns["element"]` for the original label.
+  Coordinates and other columns work without species.
+- `id`, `index` and `atom.atomId` mean the zero-based row at this pipeline
+  step. Use `atom["id"]` for the file's atom ID or `columns["atomId"]`
+  for a column literally named `atomId`.
 
 Integers compare with ordinary numbers. Values outside JavaScript's safe
 integer range stay exact as `BigInt`. Null cells give `null`. Reading an
-unknown name reports the name and the available scalar columns.
+unknown name reports the name and the available scalar columns. Standard
+helpers such as `Math.abs` and `Number.isFinite` work in expressions.
+Browser globals such as `window.name` never supply missing values.
 
 ## Checkpoint
 

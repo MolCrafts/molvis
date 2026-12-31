@@ -61,6 +61,7 @@ describe("ExpressionSelector.selectFromFrame", () => {
     const atoms = new Block();
     atoms.set("atomic_number", BigUint64Array.of(6n, 8n));
     atoms.set("element", ["CA", "OH"]);
+    atoms.set("atomId", Int32Array.of(31, 42));
     atoms.set("id", BigUint64Array.of(9007199254740992n, 9007199254740993n));
     const frame = new Frame();
     frame.set("atoms", atoms);
@@ -68,7 +69,13 @@ describe("ExpressionSelector.selectFromFrame", () => {
     expect(
       ExpressionSelector.selectFromFrame(
         frame,
-        'element === "O" && atom.element === "OH" && atom.id === 9007199254740993n',
+        'element === "O" && atom.element === "O" && columns["element"] === "OH" && atom.id === 9007199254740993n',
+      ),
+    ).toEqual([1]);
+    expect(
+      ExpressionSelector.selectFromFrame(
+        frame,
+        'atom.atomId === 1 && columns["atomId"] === 42',
       ),
     ).toEqual([1]);
     const expression = 'element === "C" && index === 0';

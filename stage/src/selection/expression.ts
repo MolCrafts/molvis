@@ -7,6 +7,30 @@ import type { SceneIndex } from "../scene_index";
 type ExpressionEvaluator = (...args: unknown[]) => boolean;
 type EvaluatorFactory = (this: object) => ExpressionEvaluator;
 
+// Only standard expression helpers may resolve outside the frame. Host
+// globals such as window.name must never substitute for missing columns.
+const expressionGlobals = {
+  Math,
+  Number,
+  BigInt,
+  String,
+  Boolean,
+  Array,
+  Object,
+  Set,
+  Map,
+  RegExp,
+  Date,
+  JSON,
+  Infinity,
+  NaN,
+  undefined,
+  isFinite,
+  isNaN,
+  parseFloat,
+  parseInt,
+};
+
 // Cache code only. A frame's columns and their values belong to a single pass.
 let cached:
   | { expression: string; scoped: boolean; factory: EvaluatorFactory }
@@ -105,30 +129,8 @@ export class ExpressionSelector {
     const count = atoms.nRows;
     const names = atoms.keys().filter((key) => atoms.shape(key).length === 1);
     const coords = resolveAtomCoordColumns(atoms);
-    const species = new AtomSpecies(atoms);
-    let symbols: string[] | undefined;
     let row = 0;
-    const symbolAtRow = () => {
-      symbols ??= species.symbols();
-      return symbols[row];
-    };
-    const fields: Record<string, unknown> = {
-      get atomId() {
-        return row;
-      },
-      get x() {
-        return coords?.x === "xu" ? fields.xu : undefined;
-      },
-      get y() {
-        return coords?.y === "yu" ? fields.yu : undefined;
-      },
-      get z() {
-        return coords?.z === "zu" ? fields.zu : undefined;
-      },
-      get element() {
-        return symbolAtRow();
-      },
-    };
+    const fields: Record<string, unknown> = Object.create(null);
     for (const name of names) {
       let read: ReturnType<typeof columnReader> | undefined;
       Object.defineProperty(fields, name, {
@@ -139,25 +141,44 @@ export class ExpressionSelector {
         },
       });
     }
-    const atom = new Proxy(fields, {
+    const columns = new Proxy(fields, {
       get(target, key) {
-        if (typeof key === "string" && !(key in target)) {
+        if (typeof key === "string" && !Object.hasOwn(target, key)) {
           throw new ReferenceError(`Unknown atom column "${key}"`);
         }
         return Reflect.get(target, key);
       },
     });
-    // Bare element uses the canonical species. atom["element"] can still
-    // read a raw label when the file also supplies atomic numbers.
-    const scope = Object.create(fields);
-    if (atoms.has("atomic_number")) {
-      Object.defineProperty(scope, "element", { get: symbolAtRow });
-    }
+    // Legacy atom aliases take precedence. The raw columns remain available
+    // through columns[name], even when a file supplies a conflicting label.
+    const hasAtomicNumber = atoms.has("atomic_number");
+    let symbols: string[] | undefined;
+    const atom = Object.create(columns, {
+      atomId: { enumerable: true, get: () => row },
+      x: { enumerable: true, get: () => fields[coords?.x ?? "x"] },
+      y: { enumerable: true, get: () => fields[coords?.y ?? "y"] },
+      z: { enumerable: true, get: () => fields[coords?.z ?? "z"] },
+      element: {
+        enumerable: true,
+        get() {
+          if (!hasAtomicNumber) return fields.element;
+          symbols ??= new AtomSpecies(atoms).symbols();
+          return symbols[row];
+        },
+      },
+    });
+    const scope = new Proxy(atom, {
+      has(target, key) {
+        // Claim unknown names so the column lookup reports them instead of
+        // continuing into the global scope of the browser or Node.
+        return key in target || !Object.hasOwn(expressionGlobals, key);
+      },
+    });
     const evaluator = ExpressionSelector.createEvaluator(expression, scope);
     const indices: number[] = [];
     try {
       for (; row < count; row++) {
-        if (evaluator(atom, row, row)) indices.push(row);
+        if (evaluator(atom, row, row, columns)) indices.push(row);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -183,7 +204,7 @@ export class ExpressionSelector {
         // Bind columns in an outer scope so file-supplied names never enter
         // source code. Strict parameters keep precedence over same-named fields.
         const params = scoped
-          ? "atom, id, index"
+          ? "atom, id, index, columns"
           : "atom, x, y, z, element, id, index";
         const factory = new Function(`
           ${scoped ? "with (this)" : ""} {

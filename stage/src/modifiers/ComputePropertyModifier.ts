@@ -1,26 +1,15 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
-/**
- * OVITO-style **Compute property**: evaluate a per-atom expression and
- * write a float column.
- */
-
-import { Frame } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { resolveAtomCoordColumns, viewAtomCoords } from "../io/atom_coords";
+import { extractMessage } from "../io/load_error";
+import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
 import { ExpressionSelector } from "../selection/expression";
+import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
 
-type NumEval = (
-  atom: { x: number; y: number; z: number; element: string; atomId: number },
-  x: number,
-  y: number,
-  z: number,
-  element: string,
-  id: number,
-  index: number,
-) => number;
-
+/** Evaluate an expression per atom and write a float column. */
 export class ComputePropertyModifier extends BaseModifier {
   static readonly NAME = "Compute property";
 
@@ -55,76 +44,86 @@ export class ComputePropertyModifier extends BaseModifier {
     return `${super.getCacheKey()}:${this._expression}:${this._outputColumn}`;
   }
 
-  validate(_input: Frame, _context: PipelineContext): ValidationResult {
-    if (!this._expression?.trim()) return { valid: true };
+  private compile(input: Frame) {
+    const columns = input.has("atoms")
+      ? resolveAtomCoordColumns(input.get("atoms"))
+      : undefined;
+    if (
+      ["x", "y", "z", "id", "element"].includes(this._outputColumn) ||
+      (columns && Object.values(columns).includes(this._outputColumn))
+    ) {
+      throw new Error(
+        `Compute property cannot overwrite reserved column "${this._outputColumn}"`,
+      );
+    }
+    return ExpressionSelector.compile(this._expression);
+  }
+
+  validate(input: Frame, _context: PipelineContext): ValidationResult {
     try {
-      ExpressionSelector.compile(this._expression);
+      this.compile(input);
       return { valid: true };
-    } catch (e) {
-      return {
-        valid: false,
-        errors: [`Invalid expression: ${(e as Error).message}`],
-      };
+    } catch (error) {
+      return { valid: false, errors: [extractMessage(error)] };
     }
   }
 
   apply(input: Frame, _context: PipelineContext): Frame {
+    const evaluate = this.compile(input);
     if (!input.has("atoms")) return input;
     const atoms = input.get("atoms");
     const n = atoms.nRows;
     if (n === 0) return input;
 
+    const species = new AtomSpecies(atoms);
+    const elements = species.has() ? species.symbols() : undefined;
     const coords = viewAtomCoords(atoms);
-    const xCol = coords?.x;
-    const yCol = coords?.y;
-    const zCol = coords?.z;
-    const elCol = new AtomSpecies(atoms).has()
-      ? new AtomSpecies(atoms).symbols()
-      : undefined;
-    if (!xCol || !yCol || !zCol || !elCol) {
-      logger.warn("Compute property: missing coords/element, skipping");
+    if (!coords) {
+      logger.warn("Compute property: missing coordinates, skipping");
       return input;
     }
 
-    let evalFn: NumEval;
-    try {
-      evalFn = ExpressionSelector.compile(
-        this._expression,
-      ) as unknown as NumEval;
-    } catch {
-      logger.warn("Compute property: compile failed, writing zeros");
-      evalFn = () => 0;
-    }
-
     const out = new Float64Array(n);
+    let nonFinite = 0;
     for (let i = 0; i < n; i++) {
-      const x = xCol[i];
-      const y = yCol[i];
-      const z = zCol[i];
-      const element = elCol[i];
+      const x = coords.x[i];
+      const y = coords.y[i];
+      const z = coords.z[i];
+      const element = elements?.[i];
       const atom = { x, y, z, element, atomId: i };
       try {
-        const v = evalFn(atom, x, y, z, element, i, i);
-        out[i] = typeof v === "number" && Number.isFinite(v) ? v : 0;
-      } catch {
-        out[i] = 0;
+        const value: unknown = evaluate(atom, x, y, z, element, i, i);
+        if (typeof value === "boolean") {
+          out[i] = Number(value);
+        } else if (typeof value !== "number") {
+          throw new TypeError(
+            `expected a number or boolean, got ${typeof value}`,
+          );
+        } else if (Number.isFinite(value)) {
+          out[i] = value;
+        } else {
+          out[i] = Number.NaN;
+          nonFinite++;
+        }
+      } catch (cause) {
+        const id =
+          atoms.has("id") && atoms.dtype("id") === DType.Uint
+            ? ` (id ${atoms.view("id")[i]})`
+            : "";
+        throw new Error(
+          `Compute property expression "${this._expression}" failed at atom ${i}${id}: ${extractMessage(cause)}`,
+          { cause },
+        );
       }
     }
 
-    const result = new Frame();
-    result.set("atoms", atoms);
-    if (!result.has("atoms")) return input;
-    const outAtoms = result.get("atoms");
-    outAtoms.set(this._outputColumn, out);
-
-    const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-    if (bonds) result.set("bonds", bonds);
-    for (const name of input.keys()) {
-      if (name === "atoms" || name === "bonds") continue;
-      const block = input.has(name) ? input.get(name) : undefined;
-      if (block) result.set(name, block);
+    const result = frameWithBox(input, input.box);
+    result.get("atoms").set(this._outputColumn, out);
+    if (nonFinite) {
+      logger.warn(
+        `Compute property "${this._outputColumn}": ${nonFinite} non-finite values written as NaN`,
+      );
     }
-    if (input.box) result.box = input.box;
     return result;
   }
 }

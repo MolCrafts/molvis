@@ -589,6 +589,16 @@ Omit `selectedIndices` to include all rows. Duplicate and invalid indices
 are ignored. An empty array gives zero clusters and `-1` for every row.
 `ClusterModifier` applies the same rules to its `selectionScopeId`.
 
+`ComputePropertyModifier` writes a float column named `Compute` by default.
+Use `setExpression("x * x + y * y + z * z")` and `setOutputColumn("r2")`
+to compute squared distances from the origin, even without species.
+`validate` and `apply` reject invalid syntax and output names `x`, `y`, `z`,
+`id`, or `element`. If evaluation throws or returns anything other than a
+number or boolean, `apply` reports the expression, first failing atom
+(zero-based row), and cause. The input stays unchanged.
+When LAMMPS columns `xu`, `yu`, and `zu` supply the frame coordinates,
+Compute property rejects those names as output columns too.
+
 ### `ModifierRegistry`
 
 ```typescript

@@ -500,6 +500,13 @@ const payload = writeFrame(frame, { filename: "out.pdb" });
 const xyz = writeFrame(frame, { format: "xyz" }).content;
 ```
 
+In `"replace"` mode, MolVis reads the first frame and resolves any bond
+column mapping before replacing the scene. Returning `null` from
+`pickBondMapping` rejects the load with `BondMappingCancelledError` and keeps
+the current source available. If a stream or mrec open fails or is cancelled,
+`length-changed` reports the current trajectory's indexed frame count, total
+length (possibly `null`), and indexing status again.
+
 ### Large trajectories
 
 ```typescript

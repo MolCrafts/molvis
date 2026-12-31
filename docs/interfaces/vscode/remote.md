@@ -12,11 +12,14 @@ Code window renders the WebGL canvas.
    through VS Code's file-system API and transferred to the webview as one
    payload. Size is not a MolVis refusal; the provider may still fail.
 4. **Streamable trajectories** (LAMMPS dump, XYZ, PDB, SDF, DCD, XTC, TRR)
-   on a `file:` URI send `openUri`. The webview pulls `[start, end)` slices
-   with `readRange`; the host answers from a positional `fs.read`. The whole
-   file is not copied into the extension host or across Remote IPC.
-5. **Structures** and small non-stream files still use a one-shot `loadFile`.
-   Eager-only trajectories at or above 512 MiB are refused.
+   of 16 MiB or more on a `file:` URI send `openUri`. The webview pulls
+   `[start, end)` slices with `readRange`. The host answers with a positional
+   `fs.read`, avoiding a whole-file copy in the host or across Remote IPC.
+5. **Virtual workspace providers** (non-`file:` URIs) require a whole-file
+   read even when the format supports streaming. MolVis checks the size
+   before reading and refuses trajectories at or above 512 MiB. Smaller
+   trajectories travel in one `loadFile` message. The same cap applies to
+   eager-only trajectories on any provider.
 
 Explorer drag-and-drop of a workspace uri still goes through the extension
 host. A file dropped *onto the webview* from the local machine uses the

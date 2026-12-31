@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 import type { PageSurface } from "../../protocol";
 import { createInitMessage } from "../configuration";
-import { resolveActiveUri } from "../loading/activeUri";
 import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
 import type { Logger, PanelRegistry } from "../types";
@@ -37,10 +36,9 @@ export async function openQuickViewPanel(
   panelRegistry: PanelRegistry,
   logger: Logger,
   fileLoader: MolecularFileLoader,
-  uri?: vscode.Uri,
+  targetUri?: vscode.Uri,
   outline?: OutlineModel,
 ): Promise<QuickLookHandle> {
-  const targetUri = resolveActiveUri(uri);
   const displayName = targetUri ? getDisplayName(targetUri) : undefined;
 
   // The panel owns its surface and its title. Both had to move in here: the

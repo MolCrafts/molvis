@@ -107,6 +107,13 @@ export function attachSketchQuickViewHost(
         if (msg.indices) board.replaceSelectedAtoms(msg.indices);
         break;
       case "triggerSave":
+        host.postMessage({
+          type: "error",
+          message:
+            "MolVis: Save is unavailable in Sketch. Use Save Sketch document for an editable copy or Export image… for an image.",
+          detail:
+            "Your edits remain unsaved in this tab. Neither export updates the source document.",
+        });
         break;
       default:
         break;

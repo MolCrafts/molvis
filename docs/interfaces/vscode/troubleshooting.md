@@ -20,7 +20,12 @@ editor choice; binary DCD/TRR/XTC open in Quick look by default.
 
 ## Save is disabled or fails
 
-Confirm that:
+In **Sketch** or **Quick look (Sketch)**, document Save is unavailable even
+for writable MOL and SDF files. Before closing or reloading, use **Save Sketch
+document** to keep an editable JSON copy under a new name. **Export image…**
+produces an image only. See [Save semantics](quick-view.md#save-semantics).
+
+For other editors, confirm that:
 
 - the active tab is a MolVis custom editor or Quick look;
 - the source format has a writer;
@@ -35,8 +40,13 @@ Check transfer and memory messages in the Output channel.
 - **Structure files** (LAMMPS data, POSCAR, …) open as one frame. MolVis does
   not refuse them for size. A VS Code `TextDocument` path is still capped at
   ~50 MB — use Quick look / Stage, not the text editor.
-- **Streamable trajectories** open by range (`openUri` / `readRange`). A
-  512 MiB dump is no longer refused on a `file:` URI.
+- **Streamable trajectories** of 16 MiB or more on a `file:` URI open by
+  range (`openUri` / `readRange`), including dumps of 512 MiB and larger.
+- **Virtual workspace providers** (non-`file:` URIs) lack range reads in
+  MolVis. The extension refuses trajectories at or above 512 MiB before
+  reading them. For a streamable format, save a copy on the extension
+  host's filesystem and open the `file:` copy. Choose **Details** on the
+  error notification to see the reason in the MolVis Output channel.
 - **Eager-only** trajectories at or above 512 MiB are still refused — there
   is no range indexer for those formats.
 - The standalone web app streams a local `File` handle the same way.

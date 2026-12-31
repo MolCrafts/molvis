@@ -62,6 +62,21 @@ read, playback pauses, the timeline returns to the active frame, and the viewer
 shows which frame failed and why. You can retry or choose another frame. When
 you drag the slider faster than frames load, the latest position wins.
 
+## Save playback as a video
+
+In the web app, open **Fullscreen** and use the **Camera Trajectory** panel.
+Set the export frames per second, then choose **First**, **Last**, and **Step**
+under **Trajectory frames**. Use the frame numbers shown on the timeline.
+For the water example, set First to 1, Last to 3, and Step to 2 to record
+frames 1 and 3.
+Choose **Export trajectory** to download `molvis-trajectory.webm`.
+
+The browser must support WebM canvas recording. The panel offers trajectory
+export once at least two frames are indexed. Recording runs in real time, so
+slow frame loads can extend the video. Keep the tab visible. **Cancel recording**
+or leaving fullscreen discards the recording. MolVis returns to the frame you
+were viewing when recording started.
+
 ## Checkpoint
 
 Be able to name which state is per-frame (coordinates/properties) and which is

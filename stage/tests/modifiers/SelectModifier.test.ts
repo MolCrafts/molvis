@@ -82,6 +82,18 @@ describe("SelectModifier", () => {
     expect(context.currentSelection.count()).toBe(0);
   });
 
+  test("reports an unknown column without replacing the existing selection", () => {
+    const frame = hchFrame();
+    const context = createDefaultContext(frame, mockApp);
+    const modifier = new SelectModifier("sel", 'atom["net charge"] > 0');
+    const result = modifier.validate(frame, context);
+    expect(result.valid).toBe(false);
+    expect(result.errors?.[0]).toMatch(/net charge.*element/);
+    expect(() => modifier.apply(frame, context)).toThrow(/net charge.*element/);
+    expect(context.currentSelection.count()).toBe(3);
+    expect(context.selectionSet.has("sel")).toBe(false);
+  });
+
   test("number[] path still works", () => {
     const frame = hchFrame();
     const context = createDefaultContext(frame, mockApp);

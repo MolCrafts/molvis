@@ -15,6 +15,12 @@ import {
 } from "../overlays/point_markers";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  readBoolean,
+  readNumber,
+  readString,
+} from "../project/params";
 
 function linearToDisplay(rgb: LinearRGB): [number, number, number] {
   const conv = (c: number) => {
@@ -75,6 +81,22 @@ export class CenterOfMassModifier extends BaseModifier {
 
   isApplicable(frame: Frame): boolean {
     return readClusterMask(frame, this._maskColumn || null) !== null;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      maskColumn: this.maskColumn,
+      useMassColumn: this.useMassColumn,
+      markerRadius: this.markerRadius,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this.setMaskColumn(readString(params.maskColumn, this.maskColumn));
+    this.setUseMassColumn(
+      readBoolean(params.useMassColumn, this.useMassColumn),
+    );
+    this.setMarkerRadius(readNumber(params.markerRadius, this.markerRadius));
   }
 
   getCacheKey(): string {

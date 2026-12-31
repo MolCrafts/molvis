@@ -7,6 +7,7 @@ import {
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import { type ProjectParams, readBoolean, readString } from "../project/params";
 import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
 
@@ -81,6 +82,33 @@ export class ColorByPropertyModifier extends BaseModifier {
   }
   set categorical(v: boolean) {
     this._config.categorical = v;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { ...this._config, range: this.range && { ...this.range } };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this.columnName = readString(params.columnName, this.columnName);
+    this.clampOutOfRange = readBoolean(
+      params.clampOutOfRange,
+      this.clampOutOfRange,
+    );
+    this.categorical = readBoolean(params.categorical, this.categorical);
+    const { range } = params;
+    if (range === null) {
+      this.range = null;
+    } else if (
+      typeof range === "object" &&
+      "min" in range &&
+      typeof range.min === "number" &&
+      Number.isFinite(range.min) &&
+      "max" in range &&
+      typeof range.max === "number" &&
+      Number.isFinite(range.max)
+    ) {
+      this.range = { min: range.min, max: range.max };
+    }
   }
 
   getCacheKey(): string {

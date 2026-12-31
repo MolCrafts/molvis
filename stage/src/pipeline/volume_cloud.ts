@@ -19,6 +19,7 @@ import {
   DEFAULT_VOLUME_CLOUD_STYLE,
   type VolumeCloudStyle,
 } from "../artist/surface/volume_cloud_renderer";
+import { type ProjectParams, readBoolean, readNumber } from "../project/params";
 import { BaseModifier, ModifierCapability } from "./modifier";
 import type { PipelineContext } from "./types";
 
@@ -26,6 +27,7 @@ export class VolumeCloudModifier extends BaseModifier {
   static readonly NAME = "Volume cloud";
 
   private _channel: string | null = null;
+  private _autoChannel: string | null = null;
   private _style: VolumeCloudStyle = { ...DEFAULT_VOLUME_CLOUD_STYLE };
   private _app: MolvisApp | null = null;
 
@@ -34,7 +36,7 @@ export class VolumeCloudModifier extends BaseModifier {
   }
 
   get channel(): string | null {
-    return this._channel;
+    return this._channel ?? this._autoChannel;
   }
   get style(): VolumeCloudStyle {
     return this._style;
@@ -46,6 +48,40 @@ export class VolumeCloudModifier extends BaseModifier {
 
   setStyle(patch: Partial<VolumeCloudStyle>): void {
     this._style = { ...this._style, ...patch };
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      channel: this._channel,
+      ...this.style,
+      color: [...this.style.color],
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const { channel, color } = params;
+    if (
+      (channel === null || typeof channel === "string") &&
+      channel !== this._channel
+    ) {
+      this._channel = channel;
+      this._autoChannel = null;
+    }
+    this.setStyle({
+      color:
+        Array.isArray(color) &&
+        color.length === 3 &&
+        [...color].every((c) => Number.isFinite(c) && c >= 0 && c <= 1)
+          ? [color[0], color[1], color[2]]
+          : this.style.color,
+      opacity: readNumber(params.opacity, this.style.opacity),
+      threshold: readNumber(params.threshold, this.style.threshold),
+      stride: readNumber(params.stride, this.style.stride),
+      showPbcImages: readBoolean(
+        params.showPbcImages,
+        this.style.showPbcImages,
+      ),
+    });
   }
 
   /** Opt-in: the surface is the default view of a grid, not the cloud. */
@@ -64,9 +100,9 @@ export class VolumeCloudModifier extends BaseModifier {
 
   apply(input: Frame, ctx: PipelineContext): Frame {
     this._app = ctx.app;
-    const channel = this._channel ?? gridChannels(input)[0];
+    const channel = this.channel ?? gridChannels(input)[0];
     if (!channel) return input;
-    this._channel = channel;
+    this._autoChannel = channel;
 
     const field = readGridField(input, channel);
     if (!field) {

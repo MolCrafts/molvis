@@ -49,6 +49,25 @@ describe("FrameRenderScheduler", () => {
     expect(calls).toEqual([false, true]);
   });
 
+  it("waits through an older draw and reports a failed capture draw", async () => {
+    let started!: () => void;
+    const drawing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const scheduler = new FrameRenderScheduler(async (forceFull) => {
+      if (forceFull) throw new Error("Capture draw failed");
+      started();
+    });
+    scheduler.request();
+    const first = scheduler.idle();
+    await drawing;
+    scheduler.request(true);
+    const capture = scheduler.idle(true);
+    await first;
+    await expect(capture).rejects.toThrow("Capture draw failed");
+    await scheduler.idle();
+  });
+
   it("survives a render error and keeps processing later requests", async () => {
     const calls: boolean[] = [];
     const errors: unknown[] = [];

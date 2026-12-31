@@ -90,6 +90,7 @@ Prefer the I/O package for files. App methods act on an already-resolved
 | `renderFrame(frame: Frame): void` | Draw one frame through the pipeline (style is global app state) |
 | `setTrajectory(traj: Trajectory): Promise<void>` | Attach a multi-frame trajectory; timeline appears automatically |
 | `seekFrame(index: number): void` | Jump to a trajectory index |
+| `await app.seekFrame(index, { waitForRender: true })` | Wait for the queued trajectory draw even at the current index. A failed draw rejects the promise. |
 
 ```typescript
 import { mountMolvis } from "@molcrafts/molvis-stage";
@@ -648,6 +649,20 @@ number or boolean, `apply` reports the expression, first failing atom
 When LAMMPS columns `xu`, `yu`, and `zu` supply the frame coordinates,
 Compute property rejects those names as output columns too.
 
+### Project settings
+
+Saving and reopening a project keeps the settings for Color by Property,
+Assign Color, Steinhardt order, Solid-liquid, Vector field, Generate trajectory
+lines, Isosurface, Volume cloud, Center of mass and Radius of gyration.
+Their `toProjectParams()` records also work with `fromProjectParams(record)`.
+For example, Color by Property stores `columnName` and a `range` of
+`{ min, max }` or `null` for automatic limits.
+
+Automatic grid channels, isovalues, negative-lobe visibility and solid-liquid
+thresholds stay `null` in the project even after a frame has been drawn.
+Invalid fields leave the corresponding settings unchanged. Older entries
+without parameters open with the modifier defaults.
+
 ### `ModifierRegistry`
 
 ```typescript
@@ -731,6 +746,33 @@ const { trajectory, dispose } = loadTextTrajectory(dumpText, "traj.dump");
 await app.setTrajectory(trajectory);
 // later: dispose();
 ```
+
+### Export a trajectory
+
+Use `writeTrajectory` from `@molcrafts/molvis-stage/io` to export the frames
+stored in a fully indexed `Trajectory`. The playhead stays in place. The writer
+reads one frame at a time, including from async providers, and returns the
+complete text in memory.
+
+```typescript
+import { writeTrajectory } from "@molcrafts/molvis-stage/io";
+
+const xyz = await writeTrajectory(trajectory); // all frames, trajectory.xyz
+const { content, mime, suggestedName } = await writeTrajectory(trajectory, {
+  filename: "sample.dump",
+  first: 1, last: 5, stride: 2, // frames 1, 3, 5
+});
+```
+
+Set `format` to `"xyz"` or `"lammps-dump"`, or let the filename select it.
+XYZ requires element symbols or atomic numbers. LAMMPS dump requires a box.
+Use XYZ for rotated cells. Dump export accepts axis-aligned and restricted
+triclinic cells. Both formats write a dot for blank optional atom fields.
+
+Both bounds are zero-based and inclusive. Invalid ranges and nonpositive or
+fractional strides reject before reading. Pass `signal: controller.signal` to
+cancel between frames. A failed read or write rejects with the original
+frame index and returns no partial file.
 
 ### mrec stores
 

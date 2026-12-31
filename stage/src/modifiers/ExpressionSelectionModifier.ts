@@ -12,6 +12,8 @@ export class ExpressionSelectionModifier extends BaseModifier {
   static readonly NAME = "Expression Select";
   readonly projectType = ExpressionSelectionModifier.NAME;
 
+  private readonly selector = new ExpressionSelector();
+
   constructor(
     id: string,
     public expression: string,
@@ -38,37 +40,14 @@ export class ExpressionSelectionModifier extends BaseModifier {
     if (typeof selectionName === "string") this.selectionName = selectionName;
   }
 
-  validate(_input: Frame, _context: PipelineContext): ValidationResult {
-    if (!this.expression?.trim()) {
-      // Empty expression is valid (selects nothing or acts as pass-through)
-      return { valid: true };
-    }
-    // Validate through the same compile path used at evaluation time so the
-    // two cannot disagree (and the compiled result is cached for the upcoming
-    // apply()).
-    try {
-      ExpressionSelector.compile(this.expression);
-    } catch (e) {
-      return {
-        valid: false,
-        errors: [`Invalid expression syntax: ${(e as Error).message}`],
-      };
-    }
-    return { valid: true };
+  validate(input: Frame, context: PipelineContext): ValidationResult {
+    return this.selector.validate(input, this.expression, context);
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
     if (!input.has("atoms")) return input;
-    const atomsBlock = input.get("atoms");
-
-    const count = atomsBlock.nRows;
-
-    // Select indices from frame
-    let indices: number[] = [];
-    if (this.expression?.trim()) {
-      indices = ExpressionSelector.selectFromFrame(input, this.expression);
-    }
-
+    const count = input.get("atoms").nRows;
+    const indices = this.selector.indices(input, this.expression, context);
     const mask = SelectionMask.fromIndices(count, indices);
 
     // Always store in selectionSet using modifier ID

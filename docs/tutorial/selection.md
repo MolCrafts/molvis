@@ -27,6 +27,18 @@ changes the existing bond’s order in one undoable step. Repeating the same
 order or releasing on the starting atom leaves the structure and undo history
 unchanged.
 
+## Measure a moving structure
+
+Press `5` and click two atoms for a distance, a third for an angle, and a
+fourth for a dihedral. You can step through a trajectory between clicks.
+The readings and distance labels follow the atoms as they move, including
+after undo. Each dashed line ends at the nearest periodic image used for the
+reading. Right-click to choose units and precision.
+
+If an atom disappears, only measurements that used it are removed. Press
+Escape once to end the current chain and start another while keeping the
+readings. Leaving Measure mode clears them.
+
 ## Try a restricted viewer
 
 Click the viewer, press `2`, then click an atom. Hold Shift to extend the
@@ -74,6 +86,31 @@ in both directions.
 `atoms.csv` contains the zero-based frame row index and every displayed atom
 column at its original precision. `bonds.csv` contains `index`, `i`, `j`, and
 `order`. If no rows match, the CSV contains just the header.
+
+## Select atoms by column
+
+Add **Expression select** to the [pipeline](pipeline.md). MolVis evaluates a
+JavaScript expression for each row of the current `atoms` block. For example,
+`charge > 0.5 && type === '2'` selects atoms with a positive charge above
+0.5 and a string type of `2`. Place the selector after **Compute property**
+to use its output, for example `atom["height squared"] > 4`.
+
+- Use scalar columns directly, such as `mol_id === 7`. Use `atom["name"]`
+  for names with spaces, punctuation or reserved words. For a raw column
+  that shares a name with an atom alias, use `columns["name"]`.
+- `x`, `y`, `z` are coordinates, with `xu`, `yu`, `zu` as a fallback.
+  `element` and `atom.element` use the atomic number to determine the symbol
+  when available. Use `columns["element"]` for the original label.
+  Coordinates and other columns work without species.
+- `id`, `index` and `atom.atomId` mean the zero-based row at this pipeline
+  step. Use `atom["id"]` for the file's atom ID or `columns["atomId"]`
+  for a column literally named `atomId`.
+
+Integers compare with ordinary numbers. Values outside JavaScript's safe
+integer range stay exact as `BigInt`. Null cells give `null`. Reading an
+unknown name reports the name and the available scalar columns. Standard
+helpers such as `Math.abs` and `Number.isFinite` work in expressions.
+Browser globals such as `window.name` never supply missing values.
 
 ## Checkpoint
 

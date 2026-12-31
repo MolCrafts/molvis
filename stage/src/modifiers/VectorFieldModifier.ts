@@ -16,10 +16,22 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import type { VectorFieldProps } from "../overlays/types";
-import { VectorFieldOverlay } from "../overlays/vector_field";
+import {
+  resolveMaxArrows,
+  sampleVectorField,
+  VectorFieldOverlay,
+} from "../overlays/vector_field";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  readEnum,
+  readHexColor,
+  readNumber,
+  readString,
+} from "../project/params";
 import { DType } from "../utils/dtype";
+import { logger } from "../utils/logger";
 
 export interface VectorFieldModifierConfig {
   /** Column name for X coordinates (default: "x"). */
@@ -40,7 +52,7 @@ export interface VectorFieldModifierConfig {
   colorMode?: "uniform" | "magnitude" | "direction";
   /** Base color for "uniform" mode. Default: "#4488ff". */
   color?: string;
-  /** Max arrows. Default: 5000. */
+  /** Non-negative integer limit for evenly sampled arrows. Default: 5000. */
   maxArrows?: number;
   /** Shaft radius. Default: 0.03. */
   shaftRadius?: number;
@@ -72,7 +84,7 @@ export class VectorFieldModifier extends BaseModifier {
       scale: config?.scale ?? 1,
       colorMode: config?.colorMode ?? "magnitude",
       color: config?.color ?? "#4488ff",
-      maxArrows: config?.maxArrows ?? 5000,
+      maxArrows: resolveMaxArrows(config?.maxArrows),
       shaftRadius: config?.shaftRadius ?? 0.03,
     };
   }
@@ -83,7 +95,9 @@ export class VectorFieldModifier extends BaseModifier {
 
   /** Patch config fields (used by left config UI). */
   updateConfig(patch: Partial<VectorFieldModifierConfig>): void {
-    this._cfg = { ...this._cfg, ...patch };
+    const next = { ...this._cfg, ...patch };
+    next.maxArrows = resolveMaxArrows(next.maxArrows);
+    this._cfg = next;
   }
 
   /**
@@ -103,6 +117,33 @@ export class VectorFieldModifier extends BaseModifier {
       (has("vx") && has("vy") && has("vz")) ||
       (has(this._cfg.vxCol) && has(this._cfg.vyCol) && has(this._cfg.vzCol))
     );
+  }
+
+  toProjectParams(): ProjectParams {
+    return { ...this.config };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const c = this.config;
+    const maxArrows = readNumber(params.maxArrows, c.maxArrows);
+    this.updateConfig({
+      xCol: readString(params.xCol, c.xCol),
+      yCol: readString(params.yCol, c.yCol),
+      zCol: readString(params.zCol, c.zCol),
+      vxCol: readString(params.vxCol, c.vxCol),
+      vyCol: readString(params.vyCol, c.vyCol),
+      vzCol: readString(params.vzCol, c.vzCol),
+      scale: readNumber(params.scale, c.scale),
+      colorMode: readEnum(
+        params.colorMode,
+        ["uniform", "magnitude", "direction"] as const,
+        c.colorMode,
+      ),
+      color: readHexColor(params.color, c.color),
+      maxArrows:
+        Number.isInteger(maxArrows) && maxArrows >= 0 ? maxArrows : c.maxArrows,
+      shaftRadius: readNumber(params.shaftRadius, c.shaftRadius),
+    });
   }
 
   getCacheKey(): string {
@@ -133,9 +174,6 @@ export class VectorFieldModifier extends BaseModifier {
       (key) => atoms.view(key) as Float64Array,
     );
     const n = atoms.nRows;
-    const limit = Math.min(n, Math.max(0, Math.floor(style.maxArrows ?? n)));
-    const positions = new Float32Array(limit * 3);
-    const vectors = new Float32Array(limit * 3);
 
     // A transform such as Replicate can grow the frame after the pipeline
     // created its unscoped all-atoms mask.
@@ -144,8 +182,11 @@ export class VectorFieldModifier extends BaseModifier {
       currentSelection.size > 0 &&
       currentSelection.size < n &&
       currentSelection.isAll();
+    const capacity = expanded ? n : Math.min(n, currentSelection.count());
+    const positions = new Float32Array(capacity * 3);
+    const vectors = new Float32Array(capacity * 3);
     let used = 0;
-    for (let i = 0; i < n && used < positions.length; i++) {
+    for (let i = 0; i < n; i++) {
       if (!expanded && !currentSelection.isSelected(i)) continue;
       positions[used] = x[i];
       positions[used + 1] = y[i];
@@ -153,30 +194,31 @@ export class VectorFieldModifier extends BaseModifier {
       vectors[used] = vx[i];
       vectors[used + 1] = vy[i];
       vectors[used + 2] = vz[i];
-      // Check the actual Float32 values, including overflow on conversion.
-      if (
-        Number.isFinite(positions[used]) &&
-        Number.isFinite(positions[used + 1]) &&
-        Number.isFinite(positions[used + 2]) &&
-        Number.isFinite(vectors[used]) &&
-        Number.isFinite(vectors[used + 1]) &&
-        Number.isFinite(vectors[used + 2])
-      ) {
-        used += 3;
-      }
+      used += 3;
     }
 
-    if (!used) {
+    const name = `VectorField[${vxCol}]`;
+    const sample = sampleVectorField(
+      positions.subarray(0, used),
+      vectors.subarray(0, used),
+      style.maxArrows,
+    );
+    const drawn = sample.positions.length / 3;
+    const total = sample.sourceCount;
+    function warnIfReduced() {
+      if (drawn !== total) {
+        logger.warn(
+          `${name} drew ${drawn} of ${total} arrows (maxArrows=${style.maxArrows}, finite rows only)`,
+        );
+      }
+    }
+    if (!drawn) {
       this.cleanup(app);
+      warnIfReduced();
       return input;
     }
 
-    const props = {
-      ...style,
-      positions: positions.subarray(0, used),
-      vectors: vectors.subarray(0, used),
-      name: `VectorField[${vxCol}]`,
-    };
+    const props = { ...style, ...sample, name };
     this._app = app;
     this._pending = props;
     context.postRenderEffects.push(() => {
@@ -194,6 +236,7 @@ export class VectorFieldModifier extends BaseModifier {
         app.overlayManager.add(overlay);
         app.events.emit("overlay-added", { overlay });
       }
+      warnIfReduced();
     });
 
     return input;

@@ -81,13 +81,11 @@ export interface AnalysisRunResult {
 /** The `trajectory` kind — feed every visited frame, read the result once. */
 async function runAccumulate(
   options: AnalysisDispatchOptions,
-  frameIndices: number[],
 ): Promise<AnalysisRunResult> {
   const { definition } = options;
   const envelope = {
     analysisId: definition.id,
     resultKind: definition.resultKind,
-    frameIndices,
     perFrame: false,
   };
 
@@ -103,6 +101,7 @@ async function runAccumulate(
       );
       return {
         ...envelope,
+        frameIndices: fed.fedFrameIndices,
         payload: fed.value.frames,
         failures: fed.failures,
         trackedSelection: fed.trackedSelection,
@@ -118,11 +117,9 @@ async function runAccumulate(
       frameRunOptions(options),
       accumulator,
     );
-    // A hole in the middle of a time series is not a time series: one frame
-    // that could not be fed fails the run instead of being skipped.
-    if (fed.failures.length > 0) throw fed.failures[0].error;
     return {
       ...envelope,
+      frameIndices: fed.fedFrameIndices,
       payload: fed.value,
       failures: fed.failures,
       trackedSelection: fed.trackedSelection,
@@ -180,7 +177,7 @@ export async function runAnalysis(
   }
 
   if (definition.inputKind === "trajectory") {
-    return runAccumulate(options, frameIndices);
+    return runAccumulate(options);
   }
 
   const frames = await runTrajectoryFrames<unknown>(

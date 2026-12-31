@@ -184,14 +184,17 @@ const SERIES_X: readonly (readonly number[])[] = [
  * fixture that wrote through it would be testing molrs aliasing, not this
  * module.
  */
-function makeSeriesFrame(x: readonly number[]): Frame {
+function makeSeriesFrame(
+  x: readonly number[],
+  ids: readonly number[] = IDS,
+): Frame {
   const frame = new Frame();
   const atoms = new Block();
   atoms.set("x", Float64Array.from(x));
   atoms.set("y", Float64Array.from(Y));
   atoms.set("z", Float64Array.from(Z));
   atoms.set("element", [...ELEMENTS]);
-  atoms.set("id", toDomainUint(IDS));
+  atoms.set("id", toDomainUint(ids));
   frame.set("atoms", atoms);
   return frame;
 }
@@ -252,6 +255,26 @@ async function rejection(call: Promise<unknown>): Promise<Error> {
 }
 
 describe("TestSnapshotFramesForAnalysis", () => {
+  it("keeps original frame numbers when packing a mapped source for tracking", async () => {
+    const frames = makeSeriesFrames(3);
+    frames.push(makeSeriesFrame(SERIES_X[3], [11, 11, 12, 13]));
+    const source: AnalysisTrajectorySource = {
+      length: frames.length,
+      sourceIndex: (index) => [3, 8, 11, 19][index],
+      frame: async (index) => frames[index],
+    };
+    const snapshots = await snapshotFramesForAnalysis(source, {
+      start: 1,
+      stride: 2,
+    });
+    expect(snapshots.map((snapshot) => snapshot.x[0])).toEqual([10.5, 30.75]);
+    expect(snapshots.map(({ ids }) => ids && Array.from(ids))).toEqual([
+      [10n, 11n, 12n, 13n],
+      [11n, 11n, 12n, 13n],
+    ]);
+    expect(snapshots.map((snapshot) => snapshot.frameIndex)).toEqual([8, 19]);
+  });
+
   it("packs a strided range in the source's own frame numbering", async () => {
     const source = new FakeFrameSource(makeSeriesFrames(4));
 

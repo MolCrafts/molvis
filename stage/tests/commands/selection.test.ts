@@ -1,17 +1,26 @@
 import { Frame } from "@molcrafts/molvis-core/molrs";
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import "../setup_wasm";
-import type { MolvisApp } from "../../src/app";
+import { MolvisApp } from "../../src/app";
 import { CommandManager } from "../../src/commands/manager";
 import { commands } from "../../src/commands/registry";
 import { SelectAtomByIdCommand } from "../../src/commands/selection";
 import { EventEmitter } from "../../src/events";
+import { AssignColorModifier } from "../../src/modifiers/AssignColorModifier";
+import { SelectModifier } from "../../src/modifiers/SelectModifier";
+import { ModifierPipeline, PipelineEvents } from "../../src/pipeline";
+import { MemoryDataSource } from "../../src/pipeline/data_source";
+import { DrawAtomModifier } from "../../src/pipeline/draw_atom";
 import { SceneIndex } from "../../src/scene_index";
 import {
   SelectionManager,
   type SelectionState,
 } from "../../src/selection_manager";
+import { System } from "../../src/system";
 import { RPCRouter } from "../../src/transport/rpc/router";
+
+rstest.mock("../../src/dom_helpers", () => ({}));
+rstest.mock("../../src/ui/manager", () => ({}));
 
 function water() {
   const frame = new Frame();
@@ -44,7 +53,117 @@ function water() {
   return { app, frame, sm, events, writes };
 }
 
+// Keep the manual selection write and pipeline rebuild real. Only the
+// browser host and GPU are absent.
+function waterWithPipeline(scenario: string) {
+  const { app: fixture, frame, sm, events } = water();
+  const pipeline = new ModifierPipeline();
+  const source = new MemoryDataSource(frame);
+  pipeline.addSource(source);
+  const system = new System();
+  system.trajectory = source.trajectory;
+  const active = new SelectModifier("region", [0, 1], "replace", [0]);
+  pipeline.addModifier(active);
+  if (scenario === "color consumer") {
+    const color = new AssignColorModifier();
+    color.selectionScopeId = active.id;
+    pipeline.addModifier(color);
+  }
+  pipeline.addModifier(new DrawAtomModifier());
+  const { sceneIndex } = fixture.world;
+  if (scenario === "unsaved edit") {
+    sceneIndex.metaRegistry.atoms.setAttribute(2, "x", -0.5);
+    sceneIndex.markAllUnsaved();
+  }
+  const app: MolvisApp = Object.assign(Object.create(MolvisApp.prototype), {
+    commands,
+    events: fixture.events,
+    _system: system,
+    _world: {
+      sceneIndex,
+      selectionManager: sm,
+      highlighter: { discardSavedOriginals() {}, invalidateAndRebuild() {} },
+    },
+    artist: {
+      drawAtoms(next: Frame) {
+        sceneIndex.metaRegistry.atoms.setFrame(next);
+      },
+      atomMesh: { setEnabled() {} },
+      applySceneIndexToMeshes() {},
+      applySliceMaskIfPresent() {},
+    },
+    _modifierPipeline: pipeline,
+    _activeSelectionId: active.id,
+    _lastSelectionSet: new Map(),
+    _writeLiveInFlight: Promise.resolve(),
+  });
+  pipeline.on(PipelineEvents.COMPUTED, ({ context }) => {
+    Object.assign(app, { _lastSelectionSet: new Map(context.selectionSet) });
+  });
+  const router = new RPCRouter(app);
+  const select = (ids: number[]) =>
+    router.execute({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "selection.select_atoms",
+      params: { ids },
+    });
+  return { app, events, select, pipeline, sm };
+}
+
 describe("select_atoms", () => {
+  for (const scenario of [
+    "manual selection",
+    "color consumer",
+    "unsaved edit",
+  ]) {
+    for (const ids of [[0, 2, 2], [2], []]) {
+      it(`RPC persists [${ids}] in one event with ${scenario}`, async () => {
+        const { app, events, select, pipeline } = waterWithPipeline(scenario);
+        try {
+          const reply = await select(ids);
+          expect(reply.content.error).toBeUndefined();
+          const { frame: selected } = await app.execute<
+            Record<string, never>,
+            { frame: Frame }
+          >("get_selected", {});
+          const count = selected.has("atoms") ? selected.get("atoms").nRows : 0;
+          selected.free();
+          const atoms = [...new Set(ids)];
+          expect({
+            events: events.map((s) => ({
+              atoms: [...s.atoms],
+              bonds: [...s.bonds],
+            })),
+            reply: reply.content.result,
+            exported: count,
+          }).toEqual({
+            events: [{ atoms, bonds: [] }],
+            reply: { success: true, atom_ids: atoms, bond_ids: [] },
+            exported: atoms.length,
+          });
+        } finally {
+          pipeline.clear();
+        }
+      });
+    }
+  }
+
+  it("RPC rejects invalid IDs before persisting an unsaved edit", async () => {
+    const { sm, select, pipeline, events } = waterWithPipeline("unsaved edit");
+    try {
+      const before = sm.getState();
+      for (const id of [-3, 1.5, 99]) {
+        const reply = await select([1, id]);
+        expect(reply.content.error?.message).toContain(String(id));
+        expect(sm.getState()).toEqual(before);
+        expect(events).toHaveLength(0);
+      }
+    } finally {
+      pipeline.clear();
+    }
+  });
+
   it("replaces once and restores atoms, bonds and highlight on each undo", () => {
     const { app, frame, sm, events } = water();
     const history = new CommandManager(app);

@@ -1,3 +1,4 @@
+import { normalizeElement, PeriodicTable } from "@molcrafts/molvis-core";
 import {
   assignKekuleBondOrders,
   fillAtomicNumbers,
@@ -31,8 +32,24 @@ export function openSketchFile(
         bonds?.has("bond_type") &&
         (bonds.view("bond_type") as BigUint64Array).includes(4n)
       ) {
+        const atoms = frame.get("atoms");
+        const symbols = atoms.copy("element") as string[];
+        // MolWASM needs elements for localization. Treat D and T as hydrogen
+        // and MDL pseudoatoms such as R# as wildcards for this step only.
+        atoms.set(
+          "element",
+          symbols.map((label) => {
+            const symbol = normalizeElement(label);
+            if (symbol === "D" || symbol === "T") return "H";
+            return Object.hasOwn(PeriodicTable, symbol) ? symbol : "*";
+          }),
+        );
         fillAtomicNumbers(frame);
         assignKekuleBondOrders(frame);
+        // AtomSpecies prefers atomic_number over the original MDL labels.
+        const localized = frame.get("atoms");
+        localized.renameColumn("atomic_number", "kekule_atomic_number");
+        localized.set("element", symbols);
       }
       const graph = new MoleculeGraph();
       graph.fromFrame(frame);

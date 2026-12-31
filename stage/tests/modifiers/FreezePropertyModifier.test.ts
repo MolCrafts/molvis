@@ -4,12 +4,16 @@ import {
   type ComplexColumn,
   Frame,
   readWireFrame,
+  writeWireFrame,
 } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
 import { loadTextTrajectory } from "../../src/io/reader";
+import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
 import { FreezePropertyModifier } from "../../src/modifiers/FreezePropertyModifier";
+import { FileDataSource } from "../../src/pipeline/data_source";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
 import { Trajectory } from "../../src/system/trajectory";
 
@@ -34,6 +38,91 @@ function x(frame: Frame) {
 }
 
 describe("FreezePropertyModifier", () => {
+  for (const column of ["Compute", "x"]) {
+    test(`freezes the upstream result for ${column} from the chosen frame`, async () => {
+      const reference = frame([3, 7], [1n, 2n]);
+      const current = frame([10, 20], [2n, 1n]);
+      for (const input of [reference, current]) {
+        const atoms = input.get("atoms");
+        atoms.set("y", new Float64Array(2));
+        atoms.set("z", new Float64Array(2));
+        atoms.set("element", ["C", "C"]);
+      }
+      const trajectory = new Trajectory([reference, current]);
+      const pipeline = new ModifierPipeline();
+      const app = {
+        system: { trajectory },
+        modifierPipeline: pipeline,
+      } as MolvisApp;
+      pipeline.addSource(new FileDataSource(trajectory));
+      const compute = new ComputePropertyModifier();
+      compute.setExpression("x + 1");
+      compute.setOutputColumn(column);
+      pipeline.addModifier(compute);
+      const freeze = new FreezePropertyModifier();
+      freeze.setColumn(column);
+      pipeline.addModifier(freeze);
+
+      const values = async (index: number) => {
+        const out = await pipeline.compute(index, app);
+        return Array.from(out.get("atoms").copy(column) as Float64Array);
+      };
+      expect(await values(0)).toEqual([4, 8]);
+      expect(await values(1)).toEqual([8, 4]);
+      freeze.setReferenceFrame(1);
+      expect(await values(0)).toEqual([21, 11]);
+      expect(x(reference)).toEqual([3, 7]);
+      expect(x(current)).toEqual([10, 20]);
+    });
+  }
+
+  test("keeps nulls distinct from zero and carries column metadata by id", async () => {
+    const source = frame([1, 2, 3], [1n, 2n, 3n]);
+    const atoms = source.get("atoms");
+    atoms.set("score", Float64Array.of(0, 0, 1.5));
+    atoms.set("neighbor", BigUint64Array.of(2n, 3n, 1n));
+    const wire = JSON.parse(
+      new TextDecoder().decode(writeWireFrame(source, "json")),
+    );
+    wire.blocks.atoms.columns.psi = {
+      dtype: "c64",
+      shape: [3],
+      data: Array.from(new Uint8Array(6 * Float32Array.BYTES_PER_ELEMENT)),
+    };
+    wire.blocks.atoms.validity = {
+      score: [true, false, true],
+      psi: [false, true, true],
+    };
+    wire.blocks.atoms.precision = { score: 0.01 };
+    wire.blocks.atoms.targets = { neighbor: "atoms" };
+    const reference = readWireFrame(JSON.stringify(wire), "json");
+    const original = reference.get("atoms");
+    expect(original.validity("score")).toEqual(Uint8Array.of(1, 0, 1));
+    expect(original.validity("psi")).toEqual(Uint8Array.of(0, 1, 1));
+    expect(original.precision("score")).toBe(0.01);
+    expect(original.target("neighbor")).toBe("atoms");
+    const current = frame([4, 5], [2n, 1n]);
+    const ctx = context(current, new Trajectory([reference]));
+    const mod = new FreezePropertyModifier();
+    mod.setColumn("score");
+    const scores = await mod.apply(current, ctx);
+    mod.setColumn("neighbor");
+    const neighbors = await mod.apply(current, ctx);
+    mod.setColumn("psi");
+    const complex = await mod.apply(current, ctx);
+    expect({
+      validity: scores.get("atoms").validity("score"),
+      complexValidity: complex.get("atoms").validity("psi"),
+      precision: scores.get("atoms").precision("score"),
+      target: neighbors.get("atoms").target("neighbor"),
+    }).toEqual({
+      validity: Uint8Array.of(0, 1),
+      complexValidity: Uint8Array.of(1, 0),
+      precision: 0.01,
+      target: "atoms",
+    });
+  });
+
   test("standalone calls keep the snapshot by row, even after a count error", async () => {
     const reference = frame([1, 2]);
     const current = frame([9, 8]);

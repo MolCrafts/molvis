@@ -70,6 +70,57 @@ suite("gitignore / matching", () => {
     assert.strictEqual(rules.ignores("other/frames/sampled.xyz", false), false);
   });
 
+  test("a leading ] in a class still needs a closing bracket", () => {
+    const rules = stack(
+      [
+        "*.sdf",
+        "!keep[].sdf",
+        "sample[].xyz",
+        "frame[!].xyz",
+        "step[^].xyz",
+        "dump[]*.xyz",
+        "run[]a].xyz",
+        "out[!]a].xyz",
+        "test[^]a].xyz",
+        "ref\\[\\].xyz",
+        "*.pdb",
+      ].join("\n"),
+    );
+    const names = [
+      "keep[].sdf",
+      "sample[].xyz",
+      "sample1.xyz",
+      "frame[!].xyz",
+      "frame1.xyz",
+      "step[^].xyz",
+      "step1.xyz",
+      "dump[]0.xyz",
+      "run].xyz",
+      "runa.xyz",
+      "runb.xyz",
+      "out].xyz",
+      "outa.xyz",
+      "outb.xyz",
+      "test].xyz",
+      "testa.xyz",
+      "testb.xyz",
+      "ref[].xyz",
+      "other.pdb",
+    ];
+    assert.deepStrictEqual(
+      names.filter((name) => rules.ignores(name, false)),
+      [
+        "keep[].sdf",
+        "run].xyz",
+        "runa.xyz",
+        "outb.xyz",
+        "testb.xyz",
+        "ref[].xyz",
+        "other.pdb",
+      ],
+    );
+  });
+
   test("many ambiguous stars still require the final suffix", () => {
     const rules = stack(`${"*a".repeat(126)}.xyz`);
     const prefix = "a".repeat(10000);

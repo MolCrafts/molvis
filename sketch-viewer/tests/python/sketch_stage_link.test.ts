@@ -227,7 +227,15 @@ class Renderer {
   static latest: Renderer;
   frame: Frame | null = null;
   world = { fit() {} };
-  events = { on: () => () => {} };
+  historyChanged?: () => void;
+  events = {
+    on: (_name: string, listener: () => void) => {
+      this.historyChanged = listener;
+      return () => {
+        this.historyChanged = undefined;
+      };
+    },
+  };
   duringExport?: (frame: Frame) => void;
   duringReplace?: () => void;
   destroy = rstest.fn(() => this.frame?.free());
@@ -301,6 +309,71 @@ async function showEthanol() {
 }
 
 describe("LinkedStage", () => {
+  for (const stereo of ["up", "down", "none"] as const) {
+    it(`pending Stage read cannot certify newer drawing stereo (${stereo}) on close`, async () => {
+      const { pane, sketch, renderer, states } = await showEthanol();
+      const drawing = sketch.read();
+      drawing.bonds[0].stereo = stereo;
+      drawing.bonds[0].color = "#123456";
+      // The Stage export has begun, but read() still has to merge the
+      // drawing's styling into its 2D depiction.
+      renderer.historyChanged!();
+      const closing = pane.setOpen(false);
+      sketch.change(drawing);
+      await closing;
+      await pane.setOpen(true);
+      try {
+        expect(sketch.data).toEqual(drawing);
+        if (stereo === "none") {
+          expect(states.at(-1)).toEqual({ kind: "ready" });
+          const atoms = Renderer.latest.frame!.get("atoms");
+          const z = atoms.copy("z") as Float64Array;
+          expect(Math.abs(z[0] - edited.z[0])).toBeLessThanOrEqual(1e-6);
+        } else {
+          expect(states.at(-1)).toMatchObject({
+            kind: "error",
+            source: "sketch",
+          });
+          expect(Renderer.latest.frame).toBeNull();
+          sketch.data = structuredClone(ethanol);
+          await pane.retry("sketch");
+          expect(states.at(-1)).toEqual({ kind: "ready" });
+        }
+      } finally {
+        await pane.destroy();
+      }
+    });
+  }
+
+  for (const change of ["swap endpoints", "reorder bonds"]) {
+    it(`retains the conformation for equivalent undirected bonds during capture (${change})`, async () => {
+      const { pane, sketch, renderer } = await showEthanol();
+      renderer.duringExport = () => {
+        const drawing = sketch.read();
+        if (change === "swap endpoints") {
+          const bond = drawing.bonds[1];
+          [bond.i, bond.j] = [bond.j, bond.i];
+        } else {
+          drawing.bonds.reverse();
+        }
+        sketch.change(drawing);
+      };
+      await pane.setOpen(false);
+      await pane.setOpen(true);
+      try {
+        const atoms = Renderer.latest.frame!.get("atoms");
+        for (const [axis, values] of Object.entries(edited)) {
+          const actual = atoms.copy(axis) as Float64Array;
+          for (const [i, value] of values.entries()) {
+            expect(Math.abs(actual[i] - value)).toBeLessThanOrEqual(1e-6);
+          }
+        }
+      } finally {
+        await pane.destroy();
+      }
+    });
+  }
+
   it("Show → Hide → reopen restores edited ethanol xyz within 1e-6 Å after a depiction move during capture", async () => {
     const { pane, sketch, renderer } = await showEthanol();
     renderer.duringExport = () => {

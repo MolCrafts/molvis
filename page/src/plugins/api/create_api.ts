@@ -80,8 +80,12 @@ export function createPluginAPI(
   pluginId: string,
 ): CreatedPluginAPI {
   const disposers: Disposer[] = [];
+  // An async activate() can resume after disable or reload. Never let its
+  // registrations replace a newer activation with the same namespaced ids.
+  let disposed = false;
   const track = (d: Disposer): void => {
-    disposers.push(d);
+    if (disposed) d();
+    else disposers.push(d);
   };
 
   const api: PluginAPI = {
@@ -92,6 +96,7 @@ export function createPluginAPI(
 
     modifiers: {
       register(kind, category, factory, options) {
+        if (disposed) return;
         // ModifierRegistry.register silently replaces a same-named entry, so
         // an un-namespaced `kind` let one plugin clobber another's modifier
         // and property panel with no warning.
@@ -109,6 +114,7 @@ export function createPluginAPI(
 
     modes: {
       register(id: string, factory: PluginModeFactory, options) {
+        if (disposed) return;
         const mm = app.modeManager;
         if (!mm) {
           throw new Error("Cannot register mode on a headless app");
@@ -133,12 +139,14 @@ export function createPluginAPI(
         }
       },
       registerToolsPanel(mode: string, spec: ModePanelSpec) {
+        if (disposed) return;
         track(registerModePanel(mode, { ...spec, id: ns(pluginId, spec.id) }));
       },
     },
 
     analysis: {
       register(spec: PluginAnalysisSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerAnalysis({ ...spec, id }));
       },
@@ -150,6 +158,7 @@ export function createPluginAPI(
         fn: PluginCommandFn<A, R>,
         options?: { toolbar?: CommandToolbarOptions },
       ) {
+        if (disposed) return;
         const fullName = ns(pluginId, name);
         commands.register(fullName, fn as PluginCommandFn);
         track(() => {
@@ -184,6 +193,7 @@ export function createPluginAPI(
 
     dialogs: {
       register(spec: PluginDialogSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerDialog({ ...spec, id }));
       },
@@ -191,6 +201,7 @@ export function createPluginAPI(
 
     panels: {
       register(spec: PluginPanelSpec) {
+        if (disposed) return;
         if (spec.position !== "bottom") {
           throw new Error(
             `Plugin panel position '${String(spec.position)}' is not supported (v1: bottom only)`,
@@ -203,6 +214,7 @@ export function createPluginAPI(
 
     overlays: {
       add(overlay: Overlay) {
+        if (disposed) return;
         app.overlayManager.add(overlay);
         track(() => {
           try {
@@ -216,6 +228,7 @@ export function createPluginAPI(
 
     settings: {
       registerSection(spec: SettingsSectionSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerSettingsSection({ ...spec, id }));
       },
@@ -223,6 +236,7 @@ export function createPluginAPI(
 
     caches: {
       register(spec: PluginCacheSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerPluginCache({ ...spec, id }));
       },
@@ -230,6 +244,7 @@ export function createPluginAPI(
 
     rpc: {
       registerMethod(name: string, handler: PluginRpcHandler) {
+        if (disposed) return;
         const fullName = ns(pluginId, name);
         track(
           registerRpcExtensionHandler(fullName, (params, buffers) =>
@@ -243,6 +258,8 @@ export function createPluginAPI(
   return {
     api,
     disposeAll: () => {
+      if (disposed) return;
+      disposed = true;
       for (let i = disposers.length - 1; i >= 0; i--) {
         try {
           disposers[i]();

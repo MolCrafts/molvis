@@ -126,6 +126,15 @@ The simulation cell, volumetric grids, residue tables and frame metadata
 stay available even if no atoms remain. For example, you can hide all the
 atoms in a CUBE file and still display its density with **Isosurface**.
 
+## Select exact atom IDs
+
+For the methane above, `app.execute("select_atoms", { ids: [1, 3] })` selects
+two hydrogens. The `selection.select_atoms` RPC accepts the same list in
+`ids`. This replaces the previous atoms and clears selected bonds in one
+`selection-change` event. Repeated IDs count once and `[]` clears the selection.
+Use non-negative integer IDs from the current scene. If an ID is invalid or
+missing, the error identifies it and the previous selection stays intact.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

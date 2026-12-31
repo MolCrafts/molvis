@@ -40,6 +40,30 @@ export function readNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+/** Only an explicit null requests automatic selection. */
+export function readAutoNumber(
+  value: unknown,
+  fallback: number | null,
+): number | null {
+  return value === null || (typeof value === "number" && Number.isFinite(value))
+    ? value
+    : fallback;
+}
+
+export function readBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+export function readString(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+export function readHexColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)
+    ? value
+    : fallback;
+}
+
 /** Read one of a fixed set of strings, or fall back. */
 export function readEnum<T extends string>(
   value: unknown,

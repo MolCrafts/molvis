@@ -16,6 +16,7 @@ import {
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import { type ProjectParams, readBoolean, readNumber } from "../project/params";
 import { logger } from "../utils/logger";
 import {
   applyColumnColors,
@@ -153,6 +154,32 @@ export class SteinhardtOrderModifier extends BaseModifier {
   isApplicable(frame: Frame): boolean {
     const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
     return atoms !== undefined && atoms.nRows > 0;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      lValues: [...this.lValues],
+      cutoff: this.cutoff,
+      average: this.average,
+      wl: this.wl,
+      wlNormalize: this.wlNormalize,
+      colorScene: this.colorScene,
+      colorL: this.colorL,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const { lValues } = params;
+    if (Array.isArray(lValues) && lValues.every(Number.isInteger)) {
+      this.setLValues(lValues);
+    }
+    // The color order must belong to the restored list.
+    this.setColorL(readNumber(params.colorL, this.colorL));
+    this.setCutoff(readNumber(params.cutoff, this.cutoff));
+    this.setAverage(readBoolean(params.average, this.average));
+    this.setWl(readBoolean(params.wl, this.wl));
+    this.setWlNormalize(readBoolean(params.wlNormalize, this.wlNormalize));
+    this.setColorScene(readBoolean(params.colorScene, this.colorScene));
   }
 
   getCacheKey(): string {

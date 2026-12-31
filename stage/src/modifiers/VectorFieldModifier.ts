@@ -17,6 +17,13 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { VectorFieldOverlay } from "../overlays/vector_field";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  readEnum,
+  readHexColor,
+  readNumber,
+  readString,
+} from "../project/params";
 import { DType } from "../utils/dtype";
 
 export interface VectorFieldModifierConfig {
@@ -100,6 +107,33 @@ export class VectorFieldModifier extends BaseModifier {
       (has("vx") && has("vy") && has("vz")) ||
       (has(this._cfg.vxCol) && has(this._cfg.vyCol) && has(this._cfg.vzCol))
     );
+  }
+
+  toProjectParams(): ProjectParams {
+    return { ...this.config };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const c = this.config;
+    const maxArrows = readNumber(params.maxArrows, c.maxArrows);
+    this.updateConfig({
+      xCol: readString(params.xCol, c.xCol),
+      yCol: readString(params.yCol, c.yCol),
+      zCol: readString(params.zCol, c.zCol),
+      vxCol: readString(params.vxCol, c.vxCol),
+      vyCol: readString(params.vyCol, c.vyCol),
+      vzCol: readString(params.vzCol, c.vzCol),
+      scale: readNumber(params.scale, c.scale),
+      colorMode: readEnum(
+        params.colorMode,
+        ["uniform", "magnitude", "direction"] as const,
+        c.colorMode,
+      ),
+      color: readHexColor(params.color, c.color),
+      maxArrows:
+        Number.isInteger(maxArrows) && maxArrows >= 0 ? maxArrows : c.maxArrows,
+      shaftRadius: readNumber(params.shaftRadius, c.shaftRadius),
+    });
   }
 
   getCacheKey(): string {

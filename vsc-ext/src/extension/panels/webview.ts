@@ -4,7 +4,7 @@ import { isStlPath } from "../loading/pathUtils";
 
 type MessageTarget = Pick<vscode.Webview, "postMessage">;
 
-// Commands, text editor opens and drops all deliver files here. Only a
+// Commands, custom editors and drops all deliver files here. Only a
 // payload changes the reload source, never a read attempt or cancellation.
 const loadedUris = new WeakMap<MessageTarget, vscode.Uri>();
 

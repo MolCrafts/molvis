@@ -108,8 +108,9 @@ Visual elements such as **Particles** and **Cartoon** auto-attach when a file
 loads.
 
 Use the eye control to mute a modifier without deleting its configuration.
-Drag to reorder. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z to undo and redo command
-history.
+Drag to reorder. In any built-in Stage mode, focus the canvas or hover over it
+and press Ctrl/Cmd+Z to undo the last command. Press Ctrl/Cmd+Shift+Z or
+Ctrl/Cmd+Y to redo it. Text fields keep their own undo and redo shortcuts.
 
 ## A prediction exercise
 

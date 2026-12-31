@@ -137,6 +137,17 @@ describe("resolveParams", () => {
     }
   });
 
+  it.each([false, true])("rejects boolean %s for an integer order", (flag) => {
+    const solid = definition("order.solid_liquid");
+    const order = flag ? 1 : 0;
+    for (const l of [order, String(order)]) {
+      const params = resolveParams(solid, { l, normalize_q: flag });
+      expect(params.l).toBe(order);
+      expect(params.normalize_q).toBe(flag);
+    }
+    expect(() => resolveParams(solid, { l: flag })).toThrow(/^l:/);
+  });
+
   it("enforces inclusive catalog limits for constructor and call parameters", () => {
     const grid = definition("diffraction.diffraction_pattern");
     expect(() => resolveParams(grid, { n_grid: 7 })).toThrow(/n_grid.*8/);

@@ -30,7 +30,9 @@ print(output)
 
 `png_frames` may be any iterable of complete PNG byte payloads, including
 frames captured with `scene.snapshot()` after your code updates trajectory or
-camera state. Frames are streamed into FFmpeg stdin, so the encoder does not
+camera state. Each item must contain exactly one complete PNG. An empty,
+split, or truncated payload raises `RuntimeError` with the frame number
+(starting at 1). Frames are streamed into FFmpeg stdin, so the encoder does not
 need to retain the entire uncompressed animation in memory.
 
 ## Browser-compatible defaults

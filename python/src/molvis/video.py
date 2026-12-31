@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import struct
 import subprocess
 from collections.abc import Iterable
 from contextlib import suppress
@@ -31,6 +32,24 @@ def _find_ffmpeg_executable() -> str | None:
     except RuntimeError:
         return None
     return executable if Path(executable).is_file() else None
+
+
+def _is_complete_png(png: bytes) -> bool:
+    """Check one PNG's chunk boundaries without decoding the image."""
+    if png[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+    offset = 8
+    has_data = False
+    while offset + 12 <= len(png):
+        size, tag = struct.unpack_from(">I4s", png, offset)
+        if offset == 8 and (tag != b"IHDR" or size != 13):
+            return False
+        offset += size + 12  # Length, type, data and CRC.
+        if tag == b"IEND":
+            return has_data and size == 0 and offset == len(png)
+        if tag == b"IDAT" and size:
+            has_data = True
+    return False
 
 
 def write_video(
@@ -66,7 +85,8 @@ def write_video(
 
     Raises:
         FfmpegNotFoundError: If neither system nor bundled FFmpeg is available.
-        RuntimeError: If FFmpeg closes its input early or exits with an error.
+        RuntimeError: If a frame is incomplete, FFmpeg closes its input early
+            or encoding fails.
     """
     executable = _find_ffmpeg_executable()
     if executable is None:
@@ -109,8 +129,13 @@ def write_video(
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=stderr)
         assert proc.stdin is not None
         pipe_closed = False
+        invalid_frame = None
         try:
-            for png in frames:
+            for index, png in enumerate(frames, start=1):
+                # image2pipe sees a byte stream, so only we can check item boundaries.
+                if not _is_complete_png(png):
+                    invalid_frame = index
+                    break
                 try:
                     proc.stdin.write(png)
                 except OSError:
@@ -122,9 +147,10 @@ def write_video(
                 # A buffered write may first fail when close flushes it.
                 pipe_closed = True
 
-            # Allow final diagnostics on a broken pipe without limiting valid encodes.
+            # Allow final diagnostics on input errors without limiting valid encodes.
+            input_failed = pipe_closed or invalid_frame is not None
             try:
-                rc = proc.wait(timeout=5 if pipe_closed else None)
+                rc = proc.wait(timeout=5 if input_failed else None)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 rc = proc.wait()
@@ -136,10 +162,12 @@ def write_video(
             proc.wait()
             raise
 
-        if rc != 0 or pipe_closed:
+        if rc != 0 or input_failed:
             stderr.seek(max(0, stderr.tell() - 64 * 1024))
             detail = stderr.read().decode("utf-8", errors="replace").strip()
             reason = "ffmpeg closed its input early" if pipe_closed else "ffmpeg exited"
+            if invalid_frame is not None:
+                reason = f"Frame {invalid_frame} must contain one complete PNG. {reason}"
             raise RuntimeError(f"{reason} with status {rc}\n{detail}")
 
     return out

@@ -74,11 +74,14 @@ def test_write_video_raises_when_ffmpeg_missing(monkeypatch, tmp_path: Path):
 
 
 def test_write_video_streams_frames(encoder, tmp_path):
+    first = render_palette_preview([("H", "#FFFFFF")])
+    second = render_palette_preview([("O", "#FF0000")])
+
     def frames():
-        yield b"first"
-        assert encoder.stdin.getvalue() == b"first"
-        yield b"second"
-        assert encoder.stdin.getvalue() == b"firstsecond"
+        yield first
+        assert encoder.stdin.getvalue() == first
+        yield second
+        assert encoder.stdin.getvalue() == first + second
 
     out = tmp_path / "movies" / "out.mp4"
     assert video.write_video(frames(), out) == out
@@ -111,12 +114,29 @@ def test_write_video_requires_complete_png_per_frame(encoder, tmp_path, case):
             video.write_video(iter(frames), out)
 
 
-def test_write_video_reports_large_stderr(encoder, tmp_path):
+def test_write_video_stops_at_first_invalid_payload(encoder, tmp_path):
+    png = render_palette_preview([("H", "#FFFFFF")])
+
+    def frames():
+        yield png
+        yield png + png
+        pytest.fail("requested another frame after an invalid payload")
+
+    with pytest.raises(RuntimeError, match="Frame 2 must contain one complete PNG"):
+        video.write_video(frames(), tmp_path / "out.mp4")
+
+    assert encoder.waited and encoder.stdin.closed and encoder.stderr.closed
+
+
+@pytest.mark.parametrize(
+    "frame", [b"bad frame", render_palette_preview([("H", "#FFFFFF")])]
+)
+def test_write_video_reports_large_stderr(encoder, tmp_path, frame):
     encoder.status = 7
     encoder.diagnostics = b"x" * 1_000_000 + b"\xffinvalid PNG"
 
     with pytest.raises(RuntimeError, match="status 7") as error:
-        video.write_video([b"bad frame"], tmp_path / "out.mp4")
+        video.write_video([frame], tmp_path / "out.mp4")
 
     assert str(error.value).endswith("\ufffdinvalid PNG")
     assert len(str(error.value)) < len(encoder.diagnostics)
@@ -133,7 +153,7 @@ def test_write_video_reports_closed_input(encoder, tmp_path, failure):
     encoder.stdin.fail_close = failure != "write"
 
     def frames():
-        yield b"frame"
+        yield render_palette_preview([("H", "#FFFFFF")])
         if failure != "close":
             pytest.fail("requested another frame after a broken pipe")
 
@@ -151,7 +171,7 @@ def test_write_video_preserves_producer_error(encoder, tmp_path, error):
     encoder.stdin.fail_close = True
 
     def frames():
-        yield b"first"
+        yield render_palette_preview([("H", "#FFFFFF")])
         raise error
 
     with pytest.raises(type(error)) as caught:

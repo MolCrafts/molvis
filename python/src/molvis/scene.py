@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
 from .commands import (
     DrawingCommandsMixin,
     FrameCommandsMixin,
+    FrontendCommands,
     ModifierInfo,
     OverlayCommandsMixin,
     PipelineCommandsMixin,
@@ -326,6 +327,7 @@ class Molvis(
         # Session atom ids returned by scene.draw_atom / draw_frame (edit
         # working tree). draw_bond maps progressive 0-based indices through this.
         self._atom_ids: list[int] = []
+        self._has_unawaited_frame = False
 
         self._events.on("request_state_sync", self._handle_state_sync_request)
 
@@ -744,6 +746,14 @@ class Molvis(
         _check_interrupt()
         self._ensure_started()
         self._ensure_inline_mount()
+        # Keep indices if interrupted before dispatch. Once sent, a reset can
+        # reuse atom IDs even if its reply never arrives.
+        if method == FrontendCommands.CLEAR.method or (
+            method == FrontendCommands.NEW_FRAME.method
+            and params.get("clear") is not False
+        ):
+            self._atom_ids = []
+            self._has_unawaited_frame = False
         response = self._transport.send_request(
             method,
             params,

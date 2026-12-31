@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, Literal
 import molpy as mp
 from molpy.core import keys
 
-from ..interrupt import check as check_interrupt
 from ..structure import frame_arg, frame_payload
 from .catalog import FrontendCommands
 
@@ -111,16 +110,6 @@ class DrawingCommandsMixin:
     REPRESENTATION: tuple[str, ...] = REPRESENTATION
     MATERIAL: tuple[str, ...] = MATERIAL
 
-    # Later replies cannot fill a gap in this stage's drawing order.
-    _has_unawaited_frame: bool = False
-
-    def _reset_bond_indices(self: Molvis) -> None:
-        # A pending interrupt stops send_cmd before the viewer sees the reset.
-        check_interrupt()
-        # The viewer can clear and reuse IDs even if its reply is lost.
-        self._atom_ids = []
-        self._has_unawaited_frame = False
-
     def new_frame(
         self: Molvis,
         name: str | None = None,
@@ -135,8 +124,6 @@ class DrawingCommandsMixin:
         pass ``wait=True`` to block on the frontend ACK and refresh the
         modifier pipeline mirror.
         """
-        if clear:
-            self._reset_bond_indices()
         self.send_cmd(
             FrontendCommands.NEW_FRAME.method,
             {"name": name, "clear": clear},
@@ -347,7 +334,6 @@ class DrawingCommandsMixin:
         Fire-and-forget by default. Pass ``wait=True`` to block on the
         frontend ACK.
         """
-        self._reset_bond_indices()
         self.send_cmd(FrontendCommands.CLEAR.method, {}, wait_for_response=wait)
         self._clear_mirror()
         return self

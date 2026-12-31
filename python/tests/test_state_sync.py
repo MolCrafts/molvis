@@ -505,3 +505,75 @@ def test_reload_after_failed_apply_keeps_the_confirmed_pipeline(caplog):
     assert "Transparent" in [m["name"] for m in page.calls[0]["params"]["pipeline"]]
     updates = [c["params"] for c in page.calls if c["method"] == "pipeline.set_params"]
     assert updates == [{"id": "Charlie", "params": {"opacity": 0.5}}]
+
+
+@pytest.mark.parametrize("removed", [None, "Alpha", "Bravo"])
+def test_reload_keeps_atom_color_tables_on_distinct_modifiers(removed):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [
+        {"id": "Alpha", "name": "Atom Colors"},
+        {"id": "Bravo", "name": "Atom Colors", "enabled": False},
+    ]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    tables = {"Alpha": [[0, "#112233"]], "Bravo": [[1, "#445566"]]}
+    for target, pairs in tables.items():
+        params = {"colors": pairs}
+        page.replies["pipeline.set_params"] = {"result": {"params": params}}
+        scene.get_modifier(target).set_params(**params)
+
+    if removed:
+        rows[:] = [row for row in rows if row["id"] != removed]
+        page.replies["pipeline.remove_modifier"] = {"result": {"removed_ids": [removed]}}
+        scene.remove_modifier(removed)
+
+    # Stage assigns fresh IDs. view.color_atoms edits only the first table,
+    # while pipeline.set_params addresses one row, including a disabled one.
+    expected = {}
+    for row, new_id in zip(rows, ["Charlie", "Delta"]):
+        expected[new_id] = dict(tables[row["id"]])
+        row["id"] = new_id
+    page.reload(scene)
+    actual = {key: {} for key in expected}
+    for call in page.calls:
+        params = call["params"]
+        if call["method"] == "pipeline.set_params":
+            actual[params["id"]] = dict(params["params"]["colors"])
+        elif call["method"] == "view.color_atoms":
+            first = actual[rows[0]["id"]]
+            if params.get("reset"):
+                first.clear()
+            first.update(dict.fromkeys(params["indices"], params["color"]))
+    assert actual == expected
+
+
+@pytest.mark.parametrize("plugin_available", [True, False])
+def test_reload_preserves_matched_params_when_another_row_is_skipped(plugin_available):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [
+        {"id": "Alpha", "name": "Session", "category": "Session"},
+        {"id": "Bravo", "name": "Source", "category": "Data Source"},
+        {"id": "Charlie", "name": "Plugin transform"},
+        {"id": "Delta", "name": "Transparent"},
+        {"id": "Echo", "name": "Particles"},
+    ]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    page.replies["pipeline.set_params"] = {"result": {"params": {"opacity": 0.5}}}
+    scene.get_modifier("Transparent").set_params(opacity=0.5)
+
+    # Stage skips an unregistered factory. Its remaining rows get fresh IDs.
+    if not plugin_available:
+        rows.pop(2)
+        rows[2]["id"] = "Charlie"
+        rows[3]["id"] = "Delta"
+    target = "Delta" if plugin_available else "Charlie"
+    for _ in range(2):
+        page.reload(scene)
+        updates = [
+            c["params"] for c in page.calls if c["method"] == "pipeline.set_params"
+        ]
+        assert updates == [{"id": target, "params": {"opacity": 0.5}}]
+        scene.list_modifiers()

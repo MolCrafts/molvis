@@ -12,6 +12,7 @@ import type { MolvisApp } from "../../src/app";
 import { loadTextTrajectory } from "../../src/io/reader";
 import { SmoothTrajectoryModifier } from "../../src/modifiers/SmoothTrajectoryModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import { System } from "../../src/system";
 import { Trajectory } from "../../src/system/trajectory";
 
 function frameAt(xs: number[], ids?: bigint[]): Frame {
@@ -196,6 +197,47 @@ describe("SmoothTrajectoryModifier", () => {
     } finally {
       reader.dispose();
     }
+  });
+
+  test.each([
+    { center: 10, half: 1, fail: false },
+    { center: 10, half: 8, fail: false },
+    { center: 0, half: 20, fail: false },
+    { center: 20, half: 20, fail: false },
+    { center: 0, half: 20, fail: true },
+  ])("keeps the active async frame readable for %j", async ({
+    center,
+    half,
+    fail,
+  }) => {
+    const trajectory = Trajectory.fromAsyncProvider({
+      length: 21,
+      async get(i) {
+        if (fail && i === 20) throw new Error("decode failed");
+        const frame = frameAt([i], [7n]);
+        if (i === center) {
+          frame.box = new Box(
+            Cell.lengths(new Float64Array([50, 50, 50])),
+            new Float64Array(3),
+            [true, true, false],
+          );
+        }
+        return frame;
+      },
+    });
+    trajectory.seek(center);
+    const system = new System();
+    await system.setTrajectory(trajectory);
+    expect(system.box?.pbc()).toEqual([true, true, false]);
+    const result = smooth(system.frame, trajectory, center, half);
+    if (fail) {
+      await expect(result).rejects.toThrow(/frame 20.*decode failed/i);
+    } else {
+      expect(xs(await result)).toEqual([10]);
+    }
+    expect(trajectory.currentIndex).toBe(center);
+    expect(system.box?.pbc()).toEqual([true, true, false]);
+    expect(xs(trajectory.currentFrame)).toEqual([center]);
   });
 
   test("windowHalf 0 returns the input without reading neighbors", () => {

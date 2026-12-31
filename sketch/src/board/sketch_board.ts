@@ -43,6 +43,7 @@ import {
   SetBondOrderCommand,
   SetBondStereoCommand,
 } from "../commands/ops_commands";
+import { PasteMoleculeCommand } from "../commands/paste_molecule_command";
 import { PlaceBondFromPointCommand } from "../commands/place_bond_from_point_command";
 import {
   PlaceChainCommand,
@@ -145,6 +146,8 @@ export interface SketchBoardState {
 
 type Point = { x: number; y: number };
 
+const PASTE_OFFSET = 0.55;
+
 interface BondGesture {
   startAtom: number | null;
   start: Point;
@@ -211,6 +214,7 @@ export class SketchBoard {
   private selectedBonds = new Set<number>();
   private annotations: readonly SketchAnnotation[] = [];
   private readonly selectedAnnotations = new Set<number>();
+  private clipboard?: { selection: SketchDocument; pastes: number };
   private annotationTemplate: SketchAnnotation = DEFAULT_TEXT_ANNOTATION;
   private constrainAnnotation = false;
   private annotationDraft: { index?: number; item: SketchAnnotation } | null =
@@ -573,23 +577,42 @@ export class SketchBoard {
     return { index, item: structuredClone(this.annotations[index]) };
   }
 
-  duplicateSelectedAnnotations(): void {
-    if (
-      this.disabled ||
-      this.readonlyMode ||
-      this.selectedAnnotations.size === 0
-    )
-      return;
-    const copies = this.annotations
-      .filter((_, index) => this.selectedAnnotations.has(index))
-      .map((item) => ({ ...item, x: item.x + 0.55, y: item.y - 0.55 }));
-    this.clearSelection();
-    for (let index = 0; index < copies.length; index++) {
-      this.selectedAnnotations.add(this.annotations.length + index);
-    }
-    this.executeCommand(
-      this.replaceAnnotationsCommand([...this.annotations, ...copies]),
+  /** Save a snapshot on this board's clipboard without changing history. */
+  copySelection(): boolean {
+    const selection = this.selectionSnapshot();
+    if (!selection) return false;
+    this.clipboard = { selection, pastes: 0 };
+    return true;
+  }
+
+  /** Copy, then delete exactly what Delete would remove. */
+  cutSelection(): boolean {
+    if (!this.copySelection()) return false;
+    this.cancelTransientGesture();
+    this.deleteSelection();
+    return true;
+  }
+
+  /** Paste and select the copy, stepping down and right on each paste. */
+  paste(): boolean {
+    if (this.disabled || this.readonlyMode || !this.clipboard) return false;
+    const { selection } = this.clipboard;
+    this.clipboard.pastes++;
+    return this.insertSelection(
+      selection,
+      PASTE_OFFSET * this.clipboard.pastes,
     );
+  }
+
+  /** Duplicate the current selection without changing the clipboard. */
+  duplicateSelection(): boolean {
+    const selection = this.selectionSnapshot();
+    return selection ? this.insertSelection(selection) : false;
+  }
+
+  duplicateSelectedAnnotations(): void {
+    const figures = this.selectionSnapshot([]);
+    if (figures) this.insertSelection(figures);
   }
 
   sendSelectedAnnotationsToBack(): void {
@@ -1441,7 +1464,7 @@ export class SketchBoard {
           this.moveGesture = {
             start: doc,
             current: doc,
-            atoms: this.atomsForSelectionMove(),
+            atoms: this.atomsIncludingBondEndpoints(),
             annotations: new Set(
               [...this.selectedAnnotations].filter(
                 (index) => !this.annotations[index].locked,
@@ -1793,7 +1816,7 @@ export class SketchBoard {
     this.pointerDoc = null;
   }
 
-  private atomsForSelectionMove(): number[] {
+  private atomsIncludingBondEndpoints(): number[] {
     const atoms = new Set(this.selectedAtoms);
     for (const bondIndex of this.selectedBonds) {
       const bond = this.graph.getBond(bondIndex);
@@ -1801,6 +1824,57 @@ export class SketchBoard {
       atoms.add(bond.j);
     }
     return [...atoms].sort((a, b) => a - b);
+  }
+
+  private selectionSnapshot(
+    indices = this.atomsIncludingBondEndpoints(),
+  ): SketchDocument | undefined {
+    if (this.disabled || this.readonlyMode) return;
+    if (!indices.length && !this.selectedAnnotations.size) return;
+    const atoms = indices.map((index) => this.graph.getAtom(index));
+    const bonds: Bond2D[] = [];
+    if (indices.length > 1) {
+      const local = new Map(indices.map((index, i) => [index, i]));
+      for (let index = 0; index < this.graph.bondCount(); index++) {
+        const bond = this.graph.getBond(index);
+        const i = local.get(bond.i);
+        const j = local.get(bond.j);
+        if (i !== undefined && j !== undefined) bonds.push({ ...bond, i, j });
+      }
+    }
+    const annotations = this.annotations.filter((_, index) =>
+      this.selectedAnnotations.has(index),
+    );
+    return { atoms, bonds, annotations: structuredClone(annotations) };
+  }
+
+  private insertSelection(
+    selection: SketchDocument,
+    offset = PASTE_OFFSET,
+  ): boolean {
+    const commands: SketchCommand[] = [];
+    if (selection.atoms.length) {
+      commands.push(new PasteMoleculeCommand(this.graph, selection, offset));
+    }
+    if (selection.annotations.length) {
+      const figures = selection.annotations.map((item) => ({
+        ...item,
+        x: item.x + offset,
+        y: item.y - offset,
+      }));
+      commands.push(
+        this.replaceAnnotationsCommand([...this.annotations, ...figures]),
+      );
+    }
+    this.cancelTransientGesture();
+    this.clearSelection();
+    for (const index of selection.atoms.keys())
+      this.selectedAtoms.add(this.graph.atomCount() + index);
+    for (const index of selection.bonds.keys())
+      this.selectedBonds.add(this.graph.bondCount() + index);
+    for (const index of selection.annotations.keys())
+      this.selectedAnnotations.add(this.annotations.length + index);
+    return this.executeCommands(commands);
   }
 
   private clearSelection(): void {
@@ -2178,6 +2252,8 @@ export class SketchBoard {
       this.elementPrefix = null;
     }
 
+    // A copy shortcut left to the browser must not switch to carbon.
+    if (key === "c" && (e.ctrlKey || e.metaKey)) return;
     const action = resolveKeymap(e);
     if (!action) return;
     e.preventDefault();

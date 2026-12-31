@@ -941,11 +941,16 @@ export class SketchComposer {
       this.board.setTool("atom");
       return;
     }
-    const mod = isCtrlOrMeta(event);
-    if (mod && key === "d" && state.selectedAnnotationCount) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      this.board.duplicateSelectedAnnotations();
+    if (isCtrlOrMeta(event) && !event.shiftKey) {
+      const handled =
+        (key === "c" && this.board.copySelection()) ||
+        (key === "x" && this.board.cutSelection()) ||
+        (key === "v" && this.board.paste()) ||
+        (key === "d" && this.board.duplicateSelection());
+      if (handled) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
       return;
     }
     if (event.ctrlKey || event.metaKey) return;

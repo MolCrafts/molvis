@@ -52,6 +52,13 @@ screenshots. Sketch also exports SVG and saves editable
 continue editing. In Python,
 `Sketch.document()` and `Sketch.load_document()` use the same format.
 
+To repeat a unit, use **Select** to drag a box around its atoms and
+bracket. Press Ctrl/Cmd+D to duplicate them together, then drag the
+selected copy into place. For multiple copies, use Ctrl/Cmd+C to copy or
+Ctrl/Cmd+X to cut, then Ctrl/Cmd+V to paste on the same board. Each copy
+keeps the bonds between its atoms and stays disconnected from the original.
+Undo reverses the whole paste, including the artwork.
+
 ## Tutorial complete
 
 You now have a layered model:

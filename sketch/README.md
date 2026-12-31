@@ -99,6 +99,11 @@ const png = await board.toPng({
   segments, while shorter drags are ignored.
 - Drag selected atoms or bonds with the select tool. Drag empty canvas for a
   marquee selection.
+- With the editor canvas focused, Ctrl/Cmd+C copies the selection to the
+  board's own clipboard. Ctrl/Cmd+X copies and deletes it. Ctrl/Cmd+V pastes
+  a selected copy down and to the right. Repeated pastes step farther along.
+  Ctrl/Cmd+D duplicates the selection without changing the clipboard.
+  Each cut, paste or duplicate takes one undo step.
 - Attach 3–8 membered rings to empty canvas, atoms, or bonds.
 - Color is an independent override, not a drawing tool. Enable it while using
   Atom, Bond, Chain, Ring, Charge, or Stereo to color affected content; disable
@@ -109,6 +114,12 @@ const png = await board.toPng({
   history root.
 
 The package is ESM-only and ships TypeScript declarations.
+
+Host controls can call `board.copySelection()`, `board.cutSelection()`,
+`board.paste()` and `board.duplicateSelection()`. Each returns whether it
+handled the action. A copy includes selected atoms, both endpoints of
+selected bonds, all bonds between copied atoms and selected artwork. Cutting
+a bond alone leaves the original atoms in place, just like Delete.
 
 Documentation and static pages that only need the `<molvis-sketch>` tag
 should install `@molcrafts/molvis-sketch-viewer` and load `dist/main.js`.
@@ -137,9 +148,8 @@ Press T and click the canvas to type a new label. You can also double-click
 empty canvas with **Select** to start a label. Double-click an existing
 label or a circle, or select it and press Enter, to edit its text in place.
 Enter inserts a line break. Escape, Ctrl/Cmd+Enter, or a click outside
-finishes the edit. Shape labels move with their shapes. Ctrl/Cmd+D duplicates
-selected figure objects. Drag a panel by its edge to leave the interior
-available for marquee selection.
+finishes the edit. Shape labels move with their shapes. Drag a panel by
+its edge to leave the interior available for marquee selection.
 
 In **Select** or **Bond**, left-click a bond to select it. Click the selected
 bond again to cycle single → double → triple → single. Shift+click adds or

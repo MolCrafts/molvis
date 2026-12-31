@@ -1,4 +1,5 @@
 import { expect, it, rstest } from "@rstest/core";
+import { storageGroup } from "../../src/lib/molvis-storage";
 import {
   changeViewerSettings,
   resetViewerSettings,
@@ -10,6 +11,10 @@ function storage(raw: string | null = null) {
   const items = new Map<string, string>();
   if (raw !== null) items.set(VIEWER_SETTINGS_KEY, raw);
   return {
+    get length() {
+      return items.size;
+    },
+    key: (index: number) => [...items.keys()][index] ?? null,
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => items.set(key, value),
     removeItem: (key: string) => items.delete(key),
@@ -162,6 +167,50 @@ it("restores live page defaults and removes only the viewer entry", () => {
   expect(settings.setCameraRotateSpeed).toHaveBeenLastCalledWith(500);
   expect(store.getItem(VIEWER_SETTINGS_KEY)).toBeNull();
   expect(store.getItem("molvis-theme")).toBe("dark");
+});
+
+it("Reset MolVis reports saved viewer settings even without a theme", async () => {
+  const store = storage();
+  rstest.stubGlobal("localStorage", store);
+  try {
+    const preferences = storageGroup("preferences");
+    const empty = await preferences.describe();
+    changeViewerSettings(viewer(), { cameraRotateSpeed: 750 }, store);
+    expect(await preferences.describe()).not.toBe(empty);
+  } finally {
+    rstest.unstubAllGlobals();
+  }
+});
+
+it("Reset MolVis clears viewer settings before restarting the viewer", async () => {
+  const store = storage();
+  rstest.stubGlobal("localStorage", store);
+  try {
+    store.setItem("molvis-theme", "dark");
+    store.setItem("molvis.plugins.v1", "[]");
+    store.setItem("molvis.viewer-settings.other", "keep");
+    changeViewerSettings(
+      viewer(),
+      { cameraZoomSpeed: 20, graphics: { fxaa: false } },
+      store,
+    );
+    const reloaded = viewer();
+    restoreViewerSettings(reloaded, {}, store);
+    expect(reloaded.setCameraZoomSpeed).toHaveBeenCalledWith(20);
+    expect(reloaded.setGraphics).toHaveBeenCalledWith({ fxaa: false });
+
+    await storageGroup("preferences").clear();
+    const restarted = viewer();
+    restoreViewerSettings(restarted, {}, store);
+    expect(store.getItem("molvis-theme")).toBeNull();
+    expect(store.getItem("molvis.plugins.v1")).toBe("[]");
+    expect(store.getItem("molvis.viewer-settings.other")).toBe("keep");
+    expect(restarted.setCameraZoomSpeed).not.toHaveBeenCalled();
+    expect(restarted.setGraphics).not.toHaveBeenCalled();
+    expect(store.getItem(VIEWER_SETTINGS_KEY)).toBeNull();
+  } finally {
+    rstest.unstubAllGlobals();
+  }
 });
 
 it("keeps edits and reset working even if reading, writing or removing throws", () => {

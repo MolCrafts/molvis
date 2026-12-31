@@ -1,9 +1,10 @@
-import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
 import { SmoothTrajectoryModifier } from "../../src/modifiers/SmoothTrajectoryModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
+import { System } from "../../src/system";
 import { Trajectory } from "../../src/system/trajectory";
 
 function frameAt(x: number): Frame {
@@ -18,6 +19,47 @@ function frameAt(x: number): Frame {
 }
 
 describe("SmoothTrajectoryModifier", () => {
+  for (const mode of ["display", "reference", "read failure"]) {
+    test(`wide streamed smoothing keeps the active box readable during ${mode}`, async () => {
+      const trajectory = Trajectory.fromAsyncProvider({
+        length: 41,
+        async get(index) {
+          if (mode === "read failure" && index === 20) {
+            throw new Error("unreadable neighbor");
+          }
+          const input = frameAt(index);
+          if (index === 0) {
+            input.box = new Box(
+              Cell.lengths(Float64Array.of(10, 10, 10)),
+              new Float64Array(3),
+              [true, false, true],
+            );
+          }
+          return input;
+        },
+      });
+      const system = new System();
+      await system.setTrajectory(trajectory);
+      expect(system.box?.pbc()).toEqual([true, false, true]);
+      const index = mode === "reference" ? 30 : 0;
+      const input = await trajectory.frame(index);
+      const ctx = createDefaultContext(input, { system } as MolvisApp, index);
+      ctx.isReference = mode === "reference";
+      const mod = new SmoothTrajectoryModifier();
+      mod.setWindowHalf(mode === "reference" ? 10 : 20);
+      if (mode === "read failure") {
+        await expect(mod.apply(input, ctx)).rejects.toThrow(
+          "unreadable neighbor",
+        );
+      } else {
+        const out = await mod.apply(input, ctx);
+        expect(out.get("atoms").view("x")[0]).toBe(index === 0 ? 10 : 30);
+      }
+      expect(trajectory.currentIndex).toBe(0);
+      expect(system.box?.pbc()).toEqual([true, false, true]);
+    });
+  }
+
   test("averages neighboring frames", async () => {
     const frames = [frameAt(0), frameAt(3), frameAt(6)];
     const traj = new Trajectory(frames);

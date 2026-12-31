@@ -11,12 +11,16 @@ import {
   Scene,
   Vector3,
 } from "@babylonjs/core";
+import { Box, Cell } from "@molcrafts/molvis-core/molrs";
 import { afterEach, describe, expect, it, rstest } from "@rstest/core";
 import type { MolvisApp } from "../../src/app";
+import { computeBondMIDisplacements } from "../../src/artist";
 import { buildAtomBuffers } from "../../src/artist/atom_buffer";
 import { buildBondBuffers } from "../../src/artist/bond_buffer";
+import { TUBE } from "../../src/artist/representation";
 import { StyleManager } from "../../src/artist/style_manager";
 import { CommandManager } from "../../src/commands/manager";
+import { applyWrapIfEnabled } from "../../src/coords";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
 import type { TransformGizmo } from "../../src/gizmo/transform_gizmo";
 import { readFrames } from "../../src/io/reader";
@@ -45,6 +49,8 @@ rstest.mock("../../src/mode/base", () => ({
     async _on_pointer_up() {}
     async _on_pointer_move() {}
     async pickHit() {
+      if (this.app.pickReady) await this.app.pickReady;
+      if (this.app.emptyPick) return { type: "empty" };
       return { type: "atom", mesh: this.app.mesh, thinInstanceIndex: 0 };
     }
     projectPointerOnScreenPlane() {
@@ -78,6 +84,8 @@ class Fixture {
   };
   readonly events = new EventEmitter<MolvisEventMap>();
   readonly history = rstest.fn();
+  readonly setMode = rstest.fn();
+  readonly syncHighlightFromActive = rstest.fn();
   readonly styleManager = new StyleManager(this.scene);
   readonly artist = { applySceneIndexToMeshes: rstest.fn() };
   readonly commandManager = new CommandManager(this as unknown as MolvisApp);
@@ -91,8 +99,21 @@ class Fixture {
   };
   readonly frame = readFrames(aspirin, "aspirin.sdf")[0];
   pointer = new Vector3(2, 3, 4);
+  pickReady?: Promise<void>;
+  emptyPick = false;
 
-  constructor() {
+  constructor(layout: "standard" | "tube" | "wrapped" = "standard") {
+    if (layout === "tube") this.styleManager.setRepresentation(TUBE);
+    if (layout === "wrapped") {
+      const source = this.frame;
+      source.box = new Box(
+        Cell.lengths(new Float64Array([12, 12, 12])),
+        new Float64Array(3),
+        [true, true, true],
+      );
+      this.frame = applyWrapIfEnabled(source, true);
+      if (this.frame !== source) source.free();
+    }
     const atoms = this.frame.get("atoms");
     const bonds = this.frame.get("bonds");
     const built = buildAtomBuffers(
@@ -118,6 +139,8 @@ class Fixture {
         mesh.uniqueId,
         {
           radius: this.styleManager.getBondStyle(1).radius,
+          orderMode: this.styleManager.getRepresentation().bondOrderMode,
+          miDisplacements: computeBondMIDisplacements(this.frame, atoms, bonds),
         },
       )!,
     });
@@ -230,6 +253,78 @@ describe("Manipulate history on aspirin.sdf", () => {
     );
   });
 
+  it.each([
+    "before",
+    "after",
+  ])("ignores hover between clicks when the atom pick resolves %s release", async (timing) => {
+    app = new Fixture();
+    const before = app.snapshot();
+    let resolvePick!: () => void;
+    app.pickReady = new Promise<void>((resolve) => {
+      resolvePick = resolve;
+    });
+    const down = app.mode._on_pointer_down(left);
+    if (timing === "after") await app.mode._on_pointer_up(left);
+    resolvePick();
+    await down;
+    if (timing === "before") await app.mode._on_pointer_up(left);
+    // Move with the button up, then click empty space.
+    app.emptyPick = true;
+    await app.mode._on_pointer_move({
+      event: { button: -1, buttons: 0 },
+    } as PointerInfo);
+    await app.mode._on_pointer_down(left);
+    await app.mode._on_pointer_up(left);
+    expect(app.history).not.toHaveBeenCalled();
+    expect(app.snapshot()).toEqual(before);
+  });
+
+  it.each([
+    0, 0.125,
+  ])("records a move handle gesture only for actual displacement (delta %s)", async (dx) => {
+    app = new Fixture();
+    app.mode.setTool("move");
+    const before = app.snapshot();
+    // Exercise Babylon's actual axis transform, including the world matrix
+    // round trip, before the aggregate gizmo drag observable runs.
+    const axis = app.controls.gizmo.positionGizmo.xGizmo.dragBehavior;
+    axis.onDragStartObservable.notifyObservers(dragEvent);
+    axis.onDragObservable.notifyObservers({
+      delta: new Vector3(dx, 0, 0),
+      dragDistance: dx,
+    } as DragEvent);
+    axis.onDragEndObservable.notifyObservers(dragEvent);
+    expect(app.history).toHaveBeenCalledTimes(dx === 0 ? 0 : 1);
+    if (dx !== 0) {
+      expect(app.snapshot().positions[0].x).toBeCloseTo(
+        before.positions[0].x + dx,
+      );
+      expect(await app.commandManager.undo()).toBe(true);
+    }
+    expect(app.snapshot()).toEqual(before);
+  });
+
+  it.each([
+    "standard",
+    "tube",
+    "wrapped",
+  ] as const)("restores the drawn bond geometry after undo in the %s layout", async (layout) => {
+    app = new Fixture(layout);
+    const { mode, commandManager } = app;
+    // Atom 4 ends double bond 7 (one stick in Tube), and wrapping puts
+    // atoms 0 and 4 on opposite sides of the cell for bond 0.
+    const before = app.snapshot();
+    await mode._on_pointer_down(left);
+    await mode._on_pointer_move(left);
+    await mode._on_pointer_up(left);
+    const moved = app.snapshot();
+    expect(moved.positions[4]).not.toEqual(before.positions[4]);
+    expect(await commandManager.undo()).toBe(true);
+    expect(app.snapshot()).toEqual(before);
+    expect(await commandManager.redo()).toBe(true);
+    expect(app.snapshot()).toEqual(moved);
+  });
+
   it("undoes successive absolute Euler edits one at a time and retains their rest pose", async () => {
     app = new Fixture();
     const { mode, commandManager } = app;
@@ -286,6 +381,39 @@ describe("Manipulate history on aspirin.sdf", () => {
     app.controls._on_press_ctrl_y();
     expect(app.snapshot()).toEqual(moved);
     expect(mode.getEulerDegrees().z).toBeCloseTo(0);
+  });
+
+  it.each([
+    ["undo", "free"],
+    ["redo", "free"],
+    ["undo", "gizmo"],
+    ["redo", "gizmo"],
+  ] as const)("keeps the result of %s when Escape cancels a pending drag (%s)", async (action, tool) => {
+    app = new Fixture();
+    const { mode, commandManager } = app;
+    const original = app.snapshot();
+    mode.setEulerDegrees(0, 0, 30);
+    const rotated = app.snapshot();
+    if (action === "redo") await commandManager.undo();
+    const gizmo = app.controls.gizmo;
+    const ring = gizmo.rotationGizmo;
+    if (tool === "free") {
+      await mode._on_pointer_down(left);
+      await mode._on_pointer_move(left);
+    } else {
+      ring.onDragStartObservable.notifyObservers(dragEvent);
+      gizmo.setPose(mode.getCentroid()!, Quaternion.FromEulerAngles(0, 0, 1));
+      ring.onDragObservable.notifyObservers({} as DragEvent);
+    }
+    expect(await commandManager[action]()).toBe(true);
+    const replayed = action === "undo" ? original : rotated;
+    expect(app.snapshot()).toEqual(replayed);
+    app.controls._on_press_escape();
+    if (tool === "free") await mode._on_pointer_up(left);
+    else ring.onDragEndObservable.notifyObservers(dragEvent);
+    expect(commandManager.canUndo()).toBe(action === "redo");
+    expect(commandManager.canRedo()).toBe(action === "undo");
+    expect(app.snapshot()).toEqual(replayed);
   });
 
   it("ignores clicks, empty selections and cancelled free and gizmo drags, even on late release", async () => {

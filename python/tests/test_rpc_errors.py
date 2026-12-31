@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from unittest.mock import Mock
 
 import pytest
-from molvis import Molvis, MolvisRPCError
+from molvis import EventBus, Molvis, MolvisRPCError
 from molvis.transport import WebSocketTransport, decode_binary_frame, websocket
 
 
 @pytest.fixture
-def connected(monkeypatch):
+def connected(monkeypatch, request):
     """Capture the actual wire messages without starting a server or browser."""
-    transport = WebSocketTransport(open_browser=False)
+    bus_setup = getattr(request, "param", None)
+    transport = WebSocketTransport(
+        open_browser=False, event_bus=EventBus() if bus_setup == "constructor" else None
+    )
+    if bus_setup == "attached":
+        transport.attach_event_bus(EventBus())
     monkeypatch.setattr(transport, "start", lambda: 0)
     monkeypatch.setattr(transport, "_loop", Mock())
     monkeypatch.setattr(transport, "_ws", Mock())
@@ -63,6 +69,7 @@ def test_send_cmd_raises_on_frontend_error(connected, caplog) -> None:
     assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
+@pytest.mark.parametrize("connected", [None, "constructor", "attached"], indirect=True)
 def test_background_replies_are_matched_once_by_id(connected, caplog) -> None:
     scene, transport, failures = connected
     assert scene.mark_atom(99) is scene
@@ -104,6 +111,27 @@ def test_callback_failure_does_not_stop_later_replies(connected) -> None:
         "scene.set_frame_labels",
     ]
     assert later == failures
+
+
+def test_cancelled_future_in_listener_does_not_stop_later_replies(connected) -> None:
+    scene, transport, failures = connected
+    scene.mark_atom(1)
+    scene.set_frame_labels(None)
+    requests = [json.loads(call.args[0]) for call in transport._ws.send.call_args_list]
+
+    async def receive():
+        # Only the listener's own work was cancelled, not the receive task.
+        pending = asyncio.get_running_loop().create_future()
+        pending.cancel()
+        scene.on("command_failed", lambda _event: pending.result())
+        for request in requests:
+            _reject(transport, request)
+
+    asyncio.run(receive())
+    assert [event["method"] for event in failures] == [
+        "overlay.mark_atom",
+        "scene.set_frame_labels",
+    ]
 
 
 def test_late_and_unknown_errors_are_debug_only(connected, caplog) -> None:

@@ -590,14 +590,6 @@ class EditMode extends BaseMode {
     }
   }
 
-  _on_press_ctrl_z(): void {
-    void this.app.commandManager.undo();
-  }
-  _on_press_ctrl_y(): void {
-    void this.app.commandManager.redo();
-  }
-  // Ctrl+S → BaseMode._on_press_ctrl_s (global commitScene)
-
   /** Esc cancels a pending stamp; idle Esc returns to the active Select region. */
   protected override _on_press_escape(): void {
     const hadStamp =

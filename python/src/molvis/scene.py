@@ -1189,28 +1189,41 @@ class Molvis(
             payload, buffers = self._build_state_payload()
             commands = self._replay_commands()
             pipeline = self._mirror_pipeline
-            listed_colors = self._first_color_id() is not None
+            first_color_id = self._first_color_id()
             owner = next(iter(self._mirror_colors), None)
-            implicit = None if listed_colors else self._mirror_colors.get(owner)
+            implicit = (
+                self._mirror_colors.get(owner) if first_color_id is None else None
+            )
 
         # Never feed replay replies back through send_cmd. A transient
         # failure on this connection must not change the next snapshot.
+        lookup_pending = bool(pipeline)
         ids = None
         applied = False
         for cmd in [_Replay(0, RPC.APPLY_STATE.method, payload, buffers), *commands]:
             try:
                 params = cmd.params
                 if cmd.method == RPC.PIPELINE_SET_PARAMS.method or (
-                    cmd.method == RPC.COLOR_ATOMS.method and listed_colors
+                    cmd.method == RPC.COLOR_ATOMS.method and first_color_id is not None
                 ):
                     # A refused snapshot leaves the page's unrelated pipeline
                     # in place. Never adopt its IDs or send it our parameters.
                     if not applied:
                         continue
-                    if pipeline and ids is None:
-                        ids = self._restored_modifier_ids(pipeline)
-                    if ids is not None and cmd.method == RPC.PIPELINE_SET_PARAMS.method:
+                    if lookup_pending:
+                        lookup_pending = False
+                        try:
+                            ids = self._restored_modifier_ids(pipeline)
+                        except Exception:
+                            logger.exception("Modifier lookup failed on pipeline.list")
+                    if cmd.method == RPC.PIPELINE_SET_PARAMS.method:
+                        if ids is None or params["id"] not in ids:
+                            continue
                         params = cmd.remap_modifier(ids).params
+                    elif ids is not None and first_color_id not in ids:
+                        # Only a successful lookup can establish that the
+                        # row is gone. Otherwise color_atoms needs no ID.
+                        continue
                 reply = self._transport.send_request(
                     cmd.method, params, buffers=cmd.buffers, wait_for_response=True
                 )
@@ -1242,6 +1255,8 @@ class Molvis(
         method = RPC.PIPELINE_LIST.method
         reply = self._transport.send_request(method, {}, wait_for_response=True)
         result = self._rpc_result(method, reply)
+        if result.get("success") is False:
+            raise RuntimeError("Page refused pipeline.list")
         restored = [_to_modifier_info(row) for row in result["modifiers"]]
         by_name: dict[str, deque[str]] = defaultdict(deque)
         for row in restored:

@@ -55,7 +55,7 @@ export interface DatasetExploration {
     coords: Float64Array;
     /** Explained variance per component, descending. */
     variance: [number, number];
-    /** Display labels, e.g. `["PC1 (42.3%)", "PC2 (18.1%)"]`. */
+    /** Each axis shows its share of total standardized descriptor variance. */
     axes: [string, string];
   };
   /** Per-frame cluster ids, or `null` when clustering is disabled. */
@@ -64,11 +64,18 @@ export interface DatasetExploration {
   computedAt: number;
 }
 
-/** `PC{i+1} (xx.x%)` once the total variance is known, bare label otherwise. */
-function formatAxis(variance: number, total: number, index: number): string {
+function formatAxis(
+  variance: number,
+  nDescriptors: number,
+  index: number,
+): string {
   const label = `PC${index + 1}`;
-  if (!Number.isFinite(total) || total <= 0) return label;
-  return `${label} (${((variance / total) * 100).toFixed(1)}%)`;
+  if (!Number.isFinite(variance)) return label;
+  // MolRS standardizes each column to unit variance, so the full correlation
+  // matrix has trace nDescriptors even when we request only two components.
+  // Roundoff at zero should never display as -0.0%.
+  const percent = (Math.max(0, variance) / nDescriptors) * 100;
+  return `${label} (${percent.toFixed(1)}%)`;
 }
 
 /**
@@ -80,10 +87,9 @@ function formatAxis(variance: number, total: number, index: number): string {
  * the selected columns into a row-major matrix and hands it to molrs. No
  * per-frame iteration and no WASM analyzer-per-frame.
  *
- * Throws when fewer than two descriptors are selected, when a named descriptor
- * is missing from `frameLabels`, or when any selected column contains a
- * non-finite value (callers must filter or impute beforehand). WASM handles
- * are always freed before returning.
+ * Requires at least two descriptors and three frames. Throws if a selected
+ * descriptor is missing, constant, or contains a non-finite value. WASM
+ * handles are always freed before returning.
  */
 export function runExploration(
   frameLabels: Map<string, Float64Array>,
@@ -112,10 +118,11 @@ export function runExploration(
   }
 
   // Stack the selected columns into a row-major [nFrames * nDescriptors]
-  // matrix, rejecting NaNs eagerly with a precise message.
+  // matrix, checking each descriptor while its name is available.
   const values = new Float64Array(nFrames * nDescriptors);
   for (let j = 0; j < nDescriptors; j++) {
     const column = columns[j];
+    let constant = true;
     for (let i = 0; i < nFrames; i++) {
       const v = column[i];
       if (!Number.isFinite(v)) {
@@ -123,7 +130,11 @@ export function runExploration(
           `Descriptor "${names[j]}" has a non-finite value at frame ${i}`,
         );
       }
+      if (v !== column[0]) constant = false;
       values[i * nDescriptors + j] = v;
+    }
+    if (constant) {
+      throw new Error(`Descriptor "${names[j]}" is constant across all frames`);
     }
   }
 
@@ -167,10 +178,9 @@ export function runExploration(
     }
   }
 
-  const total = variance[0] + variance[1];
   const axes: [string, string] = [
-    formatAxis(variance[0], total, 0),
-    formatAxis(variance[1], total, 1),
+    formatAxis(variance[0], nDescriptors, 0),
+    formatAxis(variance[1], nDescriptors, 1),
   ];
 
   return {

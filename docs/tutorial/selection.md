@@ -112,6 +112,17 @@ unknown name reports the name and the available scalar columns. Standard
 helpers such as `Math.abs` and `Number.isFinite` work in expressions.
 Browser globals such as `window.name` never supply missing values.
 
+## Delete a selection
+
+In **Select** mode, press **Delete** or **Backspace** with the pointer over
+the canvas or the canvas focused. MolVis removes the selected atoms, all
+bonds attached to them, and any other selected bonds. To cut a bond and
+keep both atoms, select only the bond.
+
+The active selection clears. **Ctrl/Cmd+Z** restores the whole edit and
+**Ctrl/Cmd+Y** repeats it. The shortcut requires a viewer with **Edit**
+enabled.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from molvis import video
+from molvis.palettes import render_palette_preview
 
 
 class EncoderInput(BytesIO):
@@ -84,6 +85,30 @@ def test_write_video_streams_frames(encoder, tmp_path):
     assert "-xerror" in encoder.cmd
     assert encoder.waited and not encoder.killed
     assert encoder.stdin.closed and encoder.stderr.closed
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["valid", "empty-first", "empty-middle", "empty-last", "split", "missing-iend"],
+)
+def test_write_video_requires_complete_png_per_frame(encoder, tmp_path, case):
+    # image2pipe sees only concatenated bytes and may exit successfully even
+    # when an individual payload disappears or the last PNG is incomplete.
+    png = render_palette_preview([("H", "#FFFFFF")])
+    frames = {
+        "valid": [png, png, png],
+        "empty-first": [b"", png, png],
+        "empty-middle": [png, b"", png],
+        "empty-last": [png, png, b""],
+        "split": [png, png[:8], png[8:]],
+        "missing-iend": [png, png, png[:-12]],
+    }[case]
+    out = tmp_path / "out.mp4"
+    if case == "valid":
+        assert video.write_video(iter(frames), out) == out
+    else:
+        with pytest.raises(RuntimeError):
+            video.write_video(iter(frames), out)
 
 
 def test_write_video_reports_large_stderr(encoder, tmp_path):

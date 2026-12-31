@@ -446,19 +446,22 @@ describe("scene.draw_atom / draw_bond / commit", () => {
     expect(response.content.error?.message).toMatch(/working tree/);
   });
 
-  it("draw_bond defaults to a single bond and forwards Lewis orders", async () => {
-    const { router, bondOrders } = sceneApp();
+  it("draw_bond records one undoable edit for default and explicit Lewis orders", async () => {
+    const { app, router, bondOrders } = sceneApp();
     await router.execute(
       request("scene.draw_atom", { x: 0, y: 0, z: 0, element: "O" }),
     );
     await router.execute(
       request("scene.draw_atom", { x: 1, y: 0, z: 0, element: "H" }),
     );
+    app.commandManager.clearHistory();
     for (const params of [{}, { order: 1 }, { order: 2 }, { order: 3 }]) {
       const response = await router.execute(
         request("scene.draw_bond", { atomi: 0, atomj: 1, ...params }),
       );
       expect(response.content.error).toBeUndefined();
+      expect(await app.commandManager.undo()).toBe(true);
+      expect(app.commandManager.canUndo()).toBe(false);
     }
     expect(bondOrders).toEqual([1, 1, 2, 3]);
   });

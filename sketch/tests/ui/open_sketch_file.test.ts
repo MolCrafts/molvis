@@ -46,6 +46,43 @@ describe("Open Sketch document", () => {
     expect(board.getSketchDocument()).toEqual(opened);
   });
 
+  it.each([
+    ["aromatic.mol", "444444"],
+    ["aromatic.sdf", "444444"],
+    ["kekule.sdf", "121212"],
+    ["other-phase.mol", "212121"],
+  ])("opens the ring and nitrile bond orders in %s", (name, ring) => {
+    const board = new SketchBoard();
+    const benzonitrile = `Benzonitrile
+  Sketch            2D
+
+  8  8  0  0  0  0  0  0  0  0999 V2000
+    1.4000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.7000    1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.7000    1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.4000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.7000   -1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.7000   -1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.8000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    4.0000    0.0000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  ${ring[0]}  0
+  2  3  ${ring[1]}  0
+  3  4  ${ring[2]}  0
+  4  5  ${ring[3]}  0
+  5  6  ${ring[4]}  0
+  6  1  ${ring[5]}  0
+  1  7  1  0
+  7  8  3  0
+M  END`;
+    const tail = name.endsWith(".sdf") ? `\n$$$$\n${sdf}` : "";
+    openSketchFile(board, name, benzonitrile + tail);
+    const orders = board.getMoleculeData().bonds.map((bond) => bond.order);
+    expect(orders.slice(6)).toEqual([1, 3]);
+    // Either Kekulé phase is valid when the file marks the ring aromatic.
+    const allowed = ring === "444444" ? ["121212", "212121"] : [ring];
+    expect(allowed).toContain(orders.slice(0, 6).join(""));
+  });
+
   it("lays out a 3D conformer and ignores trailing whitespace after the last record", () => {
     const board = new SketchBoard();
     const conformer = sdf.replace("2D", "3D").replace("0.0000 O", "1.5000 O");
@@ -97,6 +134,22 @@ describe("Open Sketch document", () => {
     expect(() => openSketchFile(board, name, text)).toThrow();
     expect(board.getSketchDocument()).toEqual(before);
     expect(board.getState().canUndo).toBe(false);
+  });
+
+  it.each([
+    ["title.mol", mol.replace("Acetaldehyde", "M  END")],
+    ["comment.sdf", mol.replace("\n\n", "\nM  END\n")],
+  ])("does not count a header line as the terminator in %s", (name, text) => {
+    const board = new SketchBoard();
+    board.loadSketchDocument(drawing);
+    const before = board.getSketchDocument();
+    const truncated = text.slice(0, -6);
+    const tail = name.endsWith(".sdf") ? `$$$$\n${sdf}` : "";
+    expect(() => openSketchFile(board, name, truncated + tail)).toThrow();
+    expect(board.getSketchDocument()).toEqual(before);
+    expect(board.getState().canUndo).toBe(false);
+    openSketchFile(board, name, `${text}\n${tail}`);
+    expect(board.getMoleculeData().atoms).toHaveLength(3);
   });
 
   it("frees the frame after copying and when the graph rejects a duplicate bond", () => {

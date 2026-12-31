@@ -605,3 +605,39 @@ def test_reload_lookup_failure_still_sends_atom_colors(failure, caplog):
     assert "view.set_background" in methods
     colors = [c["params"] for c in page.calls if c["method"] == "view.color_atoms"]
     assert colors == [{"indices": [0], "color": "#112233", "reset": False}]
+
+
+@pytest.mark.parametrize(
+    "failure", [TimeoutError("list timed out"), {"error": {"message": "list refused"}}]
+)
+def test_reload_later_modifier_survives_one_failed_lookup(failure, monkeypatch):
+    page = _Page()
+    scene = Molvis(transport=page)
+    scene.set_trajectory([_water_frame()])
+    rows = [
+        {"id": "Alpha", "name": "Transparent"},
+        {"id": "Bravo", "name": "Transparent"},
+    ]
+    page.replies["pipeline.list"] = {"result": {"modifiers": rows}}
+    for row, opacity in zip(rows, [0.2, 0.8]):
+        page.replies["pipeline.set_params"] = {
+            "result": {"params": {"opacity": opacity}}
+        }
+        scene.get_modifier(row["id"]).set_params(opacity=opacity)
+
+    rows[0]["id"], rows[1]["id"] = "Charlie", "Delta"
+    send = page.send_request
+
+    def fail_first_lookup(method, params, **kwargs):
+        if method != "pipeline.list":
+            return send(method, params, **kwargs)
+        monkeypatch.setattr(page, "send_request", send)
+        with monkeypatch.context() as patch:
+            patch.setitem(page.replies, method, failure)
+            return send(method, params, **kwargs)
+
+    monkeypatch.setattr(page, "send_request", fail_first_lookup)
+    page.reload(scene)
+    updates = [c["params"] for c in page.calls if c["method"] == "pipeline.set_params"]
+    assert {"id": "Delta", "params": {"opacity": 0.8}} in updates
+    assert all(update["id"] in {"Charlie", "Delta"} for update in updates)

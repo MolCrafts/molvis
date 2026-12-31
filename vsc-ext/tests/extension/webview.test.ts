@@ -46,6 +46,32 @@ suite("webview reload source", () => {
     assert.strictEqual(currentSourceUri(sketch), molecule);
   });
 
+  test("an STL overlay preserves the molecular reload source", async () => {
+    const stage = { postMessage: async () => true };
+    const load = async (filename: string, mode: "replace" | "augment") => {
+      const uri = { path: `/${filename}` } as vscode.Uri;
+      await sendToWebview(
+        stage,
+        { type: "loadFile", filename, content: new Uint8Array(), mode },
+        uri,
+      );
+      return currentSourceUri(stage)?.path;
+    };
+
+    // A mesh can be opened by itself. Once there is molecular data, a
+    // mesh adds geometry without replacing that data, regardless of mode.
+    assert.deepStrictEqual(
+      [
+        await load("only.stl", "replace"),
+        await load("frame.xyz", "replace"),
+        await load("surface.stl", "augment"),
+        await load("next.pdb", "replace"),
+        await load("cavity.STL", "replace"),
+      ],
+      ["/only.stl", "/frame.xyz", "/frame.xyz", "/next.pdb", "/next.pdb"],
+    );
+  });
+
   test("a rejected delivery leaves the previous file as the reload source", async () => {
     const target = { postMessage: async () => false };
     const opening = { path: "/one/frame.xyz" } as vscode.Uri;

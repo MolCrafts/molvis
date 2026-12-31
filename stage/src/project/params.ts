@@ -42,6 +42,17 @@ export function readNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+/** Accept a whole vector or matrix of the expected size, never a partial one. */
+export function readNumberTuple<T extends number[]>(
+  value: unknown,
+  fallback: T,
+): T {
+  if (!Array.isArray(value) || value.length !== fallback.length)
+    return fallback;
+  const copy = [...value];
+  return copy.every(Number.isFinite) ? (copy as T) : fallback;
+}
+
 /** Only an explicit null requests automatic selection. */
 export function readAutoNumber(
   value: unknown,

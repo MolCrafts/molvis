@@ -30,6 +30,26 @@ function twoAtomBox(): Frame {
 describe("ReplicateModifier", () => {
   const mockApp = {} as MolvisApp;
 
+  test("ignores invalid project counts independently without resetting them to one", () => {
+    const mod = new ReplicateModifier();
+    mod.setCounts(2, 3, 4);
+    mod.fromProjectParams({ nx: 0, ny: -2, nz: 0.5, adjustBox: false });
+    mod.fromProjectParams({
+      nx: "3",
+      ny: Infinity,
+      nz: Number.NaN,
+      adjustBox: 1,
+    });
+    expect(mod.toProjectParams()).toEqual({
+      nx: 2,
+      ny: 3,
+      nz: 4,
+      adjustBox: false,
+    });
+    mod.fromProjectParams({ nx: null, ny: 5 });
+    expect([mod.nx, mod.ny, mod.nz]).toEqual([2, 5, 4]);
+  });
+
   test("a frame the core refuses fails loudly, not drawn unrepeated", () => {
     const frame = new Frame();
     const atoms = new Block();

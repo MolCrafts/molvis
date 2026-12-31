@@ -13,6 +13,7 @@ import {
   isStlPath,
   localizeRemoteUri,
 } from "../loading/pathUtils";
+import { SketchInputError } from "../loading/sketchFileLoader";
 import type { Logger } from "../types";
 import { currentSourceUri, sendToWebview } from "./webview";
 
@@ -195,14 +196,20 @@ export async function sendLoadedFile(
         type: "loadFile",
         content: loaded.payload,
         filename: loaded.filename,
-        ...(format ? { format } : {}),
+        ...(format ? { format: loaded.format ?? format } : {}),
         ...(loaded.stream ? { stream: true } : {}),
+        ...(loaded.sketchPrefix ? { sketchPrefix: true } : {}),
         ...(mode ? { mode } : {}),
       },
       uri,
     );
   } catch (error) {
-    logger.error(`Could not open ${getDisplayName(uri)}.`, String(error));
+    logger.error(
+      error instanceof SketchInputError
+        ? error.message
+        : `Could not open ${getDisplayName(uri)}.`,
+      String(error),
+    );
     sendToWebview(webview, {
       type: "loadPhase",
       phase: "cancelled",

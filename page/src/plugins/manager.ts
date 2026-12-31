@@ -42,6 +42,7 @@ export class PluginManager {
   private plugins = new Map<string, ActivePlugin>();
   // Imports, live APIs and pending cleanup hooks can share a loader entry.
   private graphUsers = new Map<string, number>();
+  private graphCleanup = new Map<string, Set<Promise<void>>>();
   private events = new Emitter("plugin manager");
   private restorePromise: Promise<void> | null = null;
   /** Stable list snapshot for useSyncExternalStore. */
@@ -242,9 +243,29 @@ export class PluginManager {
     // trigger a reload. Only the detached activation is ours to clean up.
     const previous = active.activation;
     active.activation = next;
-    if (!previous) return;
+    if (!previous?.entryUrl) return;
 
-    const { module, created, entryUrl } = previous;
+    // A replacement can outlive the installation record (uninstall/install).
+    // Track cleanup by the same URL the loader uses to cache rewritten code.
+    const { entryUrl } = previous;
+    const pending = this.graphCleanup.get(entryUrl) ?? new Set<Promise<void>>();
+    this.graphCleanup.set(entryUrl, pending);
+    const cleanup = this.disposeActivation(
+      previous,
+      active.state.source,
+    ).finally(() => {
+      pending.delete(cleanup);
+      if (!pending.size) this.graphCleanup.delete(entryUrl);
+      this.releaseGraph(entryUrl);
+    });
+    pending.add(cleanup);
+    await cleanup;
+  }
+
+  private async disposeActivation(
+    { module, created }: Activation,
+    source: string,
+  ): Promise<void> {
     try {
       let pending: void | Promise<void>;
       try {
@@ -256,13 +277,7 @@ export class PluginManager {
       }
       await pending;
     } catch (err) {
-      console.error(
-        `${HOST_LOG_TAG} deactivate failed for ${active.state.source}`,
-        err,
-      );
-    } finally {
-      // The hook can dynamically import cleanup code after an await.
-      if (module && entryUrl) this.releaseGraph(entryUrl);
+      console.error(`${HOST_LOG_TAG} deactivate failed for ${source}`, err);
     }
   }
 
@@ -300,6 +315,13 @@ export class PluginManager {
       const entryUrl = resolvePluginEntryUrl(manifest.entry, resolved.baseUrl, {
         layout: resolved.layout,
       });
+      // Cleanup can still import the old chunks. Let it evict the cached
+      // graph before acquiring a new reference for the replacement.
+      const pending = this.graphCleanup.get(entryUrl);
+      if (pending) {
+        await Promise.all(pending);
+        if (!isCurrent()) return;
+      }
       this.graphUsers.set(entryUrl, (this.graphUsers.get(entryUrl) ?? 0) + 1);
       try {
         activation.module = await loadPluginModule(entryUrl);

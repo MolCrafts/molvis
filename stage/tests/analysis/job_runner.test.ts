@@ -2,6 +2,7 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { runAnalysisJob } from "../../src/analysis/job_runner";
+import { computeMsd } from "../../src/analysis/msd";
 import { computeRdf } from "../../src/analysis/rdf";
 import { AnalysisUnsupportedError } from "../../src/analysis/trajectory_runner";
 import type { AnalysisFrameSnapshot } from "../../src/analysis/worker_protocol";
@@ -578,6 +579,52 @@ describe("runAnalysisJob", () => {
         0,
         19 ** 2 / 2,
       ]);
+    } finally {
+      for (const frame of frames) frame.free();
+    }
+  });
+
+  it.each([
+    { x: 0.5, y: 3.25, expected: null },
+    { x: 8.5, y: 9.25, expected: 20.25 },
+  ])("checks MSD in a rotated cube to ($x, $y)", async ({ x, y, expected }) => {
+    // a = (8, 6, 0), b = (-6, 8, 0). Moving 4.5 Å along x from 7a/8 + b/2
+    // crosses the a face. The wrapped endpoint differs by exactly -a.
+    const frames = [
+      [4, 9.25],
+      [x, y],
+    ].map(([px, py]) => {
+      const frame = new Frame();
+      const atoms = new Block();
+      atoms.set("x", Float64Array.of(px));
+      atoms.set("y", Float64Array.of(py));
+      atoms.set("z", Float64Array.of(1));
+      atoms.set("element", ["Ar"]);
+      frame.set("atoms", atoms);
+      frame.box = new Box(
+        Cell.matrix(Float64Array.of(8, -6, 0, 6, 8, 0, 0, 0, 10)),
+        new Float64Array(3),
+        [true, true, true],
+      );
+      return frame;
+    });
+    try {
+      const direct = () => computeMsd(frames)?.frames.map((row) => row.mean);
+      if (expected === null) {
+        expect(direct).toThrow(/wrapped.*Unwrap trajectories/);
+      } else {
+        expect(direct()).toEqual([0, expected]);
+      }
+      const job = runAnalysisJob({
+        analysisId: MSD_ID,
+        params: {},
+        frames: frames.map(snapshotFrameForAnalysis),
+      });
+      if (expected === null) {
+        await expect(job).rejects.toThrow(/wrapped.*Unwrap trajectories/);
+      } else {
+        expect(asMsdSeries((await job).payload).means).toEqual([0, expected]);
+      }
     } finally {
       for (const frame of frames) frame.free();
     }

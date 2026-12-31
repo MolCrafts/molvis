@@ -230,6 +230,17 @@ describe("Select mode Delete / Backspace", () => {
     await app.writeLiveSelectionToActive();
     expect(await history.undo()).toBe(true);
     expect(snapshot(sceneIndex)).toEqual(before);
+    expect(app.world.selectionManager.getSelectedAtomIds()).toEqual(
+      new Set([2]),
+    );
+    expect(kit.active.selectionSource).toEqual([2]);
+    expect(await history.redo()).toBe(true);
+    expect(app.world.selectionManager.getSelectedAtomIds()).toEqual(
+      new Set([1]),
+    );
+    expect(await history.undo()).toBe(true);
+    expect(snapshot(sceneIndex)).toEqual(before);
+    expect(kit.active.selectionSource).toEqual([2]);
   });
 
   it("redo after a redraw removes atoms and bonds from the canvas again", async () => {

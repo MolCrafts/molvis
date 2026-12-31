@@ -50,6 +50,7 @@ import {
   type DataSourceOptions,
   MemoryDataSource,
 } from "./pipeline/data_source";
+import { DrawBondModifier } from "./pipeline/draw_bond";
 import { primaryDataSource } from "./pipeline/empty_scene";
 import type { PipelineEntry } from "./pipeline/entry";
 import { type Modifier, ModifierCapability } from "./pipeline/modifier";
@@ -597,9 +598,25 @@ export class MolvisApp implements App {
       sm.apply({ type: "replace", atoms: nextAtoms, bonds: nextBonds });
     }
 
-    this._system.updateCurrentFrame(saved);
     commitSceneBox(this);
+    await this.installSceneFrame(saved);
+  }
 
+  /** Install a scene commit or the frame retained by its undo history. */
+  private async installSceneFrame(saved: Frame): Promise<void> {
+    // The previous mask uses a different row space. Publish even an empty
+    // pick before the pipeline evaluates the manual region and its consumers.
+    const active = this._modifierPipeline
+      .modifiers()
+      .find((m) => m.id === this._activeSelectionId);
+    if (active instanceof SelectModifier && active.isManual) {
+      const sm = this._world.selectionManager;
+      active.setManualSelection(
+        [...sm.getSelectedAtomIds()],
+        [...sm.getSelectedBondIds()],
+      );
+    }
+    this._system.updateCurrentFrame(saved);
     let primary = primaryDataSource(this._modifierPipeline);
     // Sketch/edit on an empty pipeline: install a memory primary so commit
     // has a composition head (user-facing name stays "Memory Source").
@@ -649,7 +666,10 @@ export class MolvisApp implements App {
       }
       // Rebuild GPU from HEAD so impostor pick IDs + frameOffset match the
       // committed frame.
-      await this.applyPipeline({ changeKind: "full" });
+      await this.applyPipeline({
+        changeKind: "full",
+        preserveLiveSelection: true,
+      });
     }
   }
 
@@ -1149,10 +1169,12 @@ export class MolvisApp implements App {
   async deleteSelected(): Promise<void> {
     // A preceding pick may still be committing and remapping sparse ids.
     await this._writeLiveInFlight;
-    const { selectionManager, sceneIndex } = this._world;
+    const { selectionManager } = this._world;
     const selection = selectionManager.getState();
     if (!selection.atoms.size && !selection.bonds.size) return;
-    const command = deleteSelectedCommand(this, selection);
+    const command = deleteSelectedCommand(this, selection, (frame) =>
+      this.installSceneFrame(frame),
+    );
 
     // Restore untinted buffers before the delete commands snapshot them.
     // A pipeline rebuild here would replace the edit pool with HEAD.
@@ -1171,7 +1193,6 @@ export class MolvisApp implements App {
       }
     }
     if (!command) return;
-    sceneIndex.promoteFrameToEditPool();
     await this.commandManager.execute(command);
   }
 
@@ -1647,6 +1668,7 @@ export class MolvisApp implements App {
     fullRebuild?: boolean;
     changeKind?: FrameChangeKind;
     composed?: Frame;
+    preserveLiveSelection?: boolean;
   }): Promise<Frame | null> {
     const changeKind: FrameChangeKind =
       MolvisApp.resolvePipelineChangeKind(options);
@@ -1690,6 +1712,16 @@ export class MolvisApp implements App {
     // composer: slice mask upload, dirty bookkeeping, and the public
     // frame-rendered event.
     const renderTarget = computed;
+    // Disabling Bonds hides the mesh but the scene still owns its edges.
+    // Keep the layer in sync with the new rows for edits and re-enabling.
+    if (changeKind === "full") {
+      const layer = this._modifierPipeline
+        .modifiers()
+        .find((m): m is DrawBondModifier => m instanceof DrawBondModifier);
+      if (layer && !layer.enabled && layer.matches(computed)) {
+        await this.artist.drawBonds(computed, { radii: layer.radius });
+      }
+    }
     this.artist.applySceneIndexToMeshes();
 
     // Reflect each Draws-modifier's enable state on its render layer
@@ -1717,7 +1749,7 @@ export class MolvisApp implements App {
     // into SM (expression re-eval may have changed the mask), then rebuild
     // the highlight overlay from those clean buffers.
     if (changeKind === "full") {
-      if (this._activeSelectionId) {
+      if (this._activeSelectionId && !options?.preserveLiveSelection) {
         this.syncHighlightFromActive(computed);
       }
       this._world.highlighter.invalidateAndRebuild();

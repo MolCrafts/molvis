@@ -218,6 +218,56 @@ def test_serve_replaces_stale_address_when_another_service_reuses_port(
         assert published[0]["token"] != "old"
 
 
+def test_serve_replaces_legacy_address_when_reused_port_sends_a_prompt(
+    shell, tmp_path
+) -> None:
+    class OtherService(socketserver.BaseRequestHandler):
+        def handle(self):
+            # A prompt identifies a different protocol without a line terminator.
+            self.request.sendall(b"Login: ")
+            self.request.settimeout(5)
+            while self.request.recv(1024):
+                pass
+
+    path = tmp_path / "kernel.json"
+    pipe = KernelPipe(shell)
+    with socketserver.TCPServer(("127.0.0.1", 0), OtherService) as service:
+        host, port = service.server_address
+        path.write_text(json.dumps({"host": host, "port": port, "token": "old"}))
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+
+        def ready():
+            pipe.stop()
+            published = json.loads(path.read_text())
+            assert published["port"] != port
+            assert published["token"] != "old"
+
+        try:
+            pipe.serve(path, on_ready=ready)
+        finally:
+            service.shutdown()
+            thread.join()
+
+
+def test_serve_preserves_restored_live_address(
+    running_kernel, tmp_path, monkeypatch, capsys
+) -> None:
+    original = kernel_file().read_bytes()
+    restored = tmp_path / "restored.json"
+    restored.write_bytes(original)
+    monkeypatch.setenv("MOLVIS_KERNEL_FILE", str(restored))
+    assert KernelClient().call({"op": "sessions"})["success"]
+
+    second = KernelPipe(running_kernel.shell)
+    second.stop()  # Bound the test if a second serve succeeds.
+    monkeypatch.setattr("molvis.kernel_pipe.KernelPipe", lambda: second)
+    assert main(["serve"]) == 1
+    error = capsys.readouterr().err
+    assert f"127.0.0.1:{json.loads(original)['port']}" in error
+    assert restored.read_bytes() == original
+
+
 def test_unowned_address_is_replaced_even_when_reused_port_is_silent(
     running_kernel, tmp_path
 ) -> None:

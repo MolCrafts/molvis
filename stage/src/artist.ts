@@ -813,6 +813,8 @@ export class Artist {
 
   // ============ Single Entity Drawing ============
 
+  private readonly uploadEdit = this.applySceneIndexToMeshes.bind(this);
+
   public async drawAtom(
     position: Vector3,
     options: DrawAtomOptions,
@@ -877,8 +879,8 @@ export class Artist {
         position: { x: position.x, y: position.y, z: position.z },
       },
       values,
+      this.uploadEdit,
     );
-    this.applySceneIndexToMeshes();
 
     const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
     const meshId = atomState ? atomState.mesh.uniqueId : 0;
@@ -969,8 +971,8 @@ export class Artist {
       },
       values,
       subCount,
+      this.uploadEdit,
     );
-    this.applySceneIndexToMeshes();
 
     const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
     const meshId = bondState ? bondState.mesh.uniqueId : 0;
@@ -978,8 +980,11 @@ export class Artist {
   }
 
   public deleteAtom(meshId: number, atomId: number): void {
-    this.app.world.sceneIndex.unregisterEditAtom(meshId, atomId);
-    this.applySceneIndexToMeshes();
+    this.app.world.sceneIndex.unregisterEditAtom(
+      meshId,
+      atomId,
+      this.uploadEdit,
+    );
   }
 
   public selectByExpression(expression: string): void {
@@ -987,8 +992,11 @@ export class Artist {
   }
 
   public deleteBond(meshId: number, bondId: number): void {
-    this.app.world.sceneIndex.unregisterEditBond(meshId, bondId);
-    this.applySceneIndexToMeshes();
+    this.app.world.sceneIndex.unregisterEditBond(
+      meshId,
+      bondId,
+      this.uploadEdit,
+    );
   }
 
   public async drawAtomFromBuffers(
@@ -1001,8 +1009,7 @@ export class Artist {
         bondCount: 0,
       }),
     );
-    this.app.world.sceneIndex.createAtom(meta, buffers);
-    this.applySceneIndexToMeshes();
+    this.app.world.sceneIndex.createAtom(meta, buffers, this.uploadEdit);
   }
 
   public async drawBondFromBuffers(
@@ -1019,8 +1026,12 @@ export class Artist {
     const matrix = buffers.get("matrix");
     const matrixLen = Array.isArray(matrix) ? matrix.length : matrix?.length;
     const subCount = Math.max(1, Math.floor((matrixLen ?? 16) / 16));
-    this.app.world.sceneIndex.createBond(meta, buffers, subCount);
-    this.applySceneIndexToMeshes();
+    this.app.world.sceneIndex.createBond(
+      meta,
+      buffers,
+      subCount,
+      this.uploadEdit,
+    );
   }
 
   public async redrawRepresentation(frame?: Frame, box?: Box): Promise<void> {

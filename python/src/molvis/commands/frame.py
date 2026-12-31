@@ -71,6 +71,8 @@ class FrameCommandsMixin:
         frame: Any,
         *,
         filename: str | None = None,
+        group: str | None = None,
+        enabled: bool = True,
         wait: bool = True,
     ) -> Stage:
         """Stack a length-1 source onto the scene (topology overlay).
@@ -78,11 +80,20 @@ class FrameCommandsMixin:
         The same composition as dropping a LAMMPS data file onto a
         trajectory: identity and bonds from this frame broadcast across
         the current timeline.
+
+        Args:
+            frame: The source's frame.
+            filename: Label of the row in the pipeline.
+            group: Sources of one group are alternatives, such as several runs
+                of one study: ticking one in the pipeline unticks the others.
+                Each is a trajectory that ``append_frame(source=id)`` grows.
+            enabled: Whether the source starts ticked.
+            wait: Block until the page has drawn it.
         """
         payload, buffers = frame_payload(frame)
         self.send_cmd(
             "scene.add_data_source",
-            {"frame": payload, "filename": filename},
+            {"frame": payload, "filename": filename, "group": group, "enabled": enabled},
             buffers=buffers,
             wait_for_response=wait,
         )
@@ -111,6 +122,7 @@ class FrameCommandsMixin:
         frame: Any,
         *,
         follow: bool = True,
+        source: str | None = None,
         wait_for_response: bool = False,
     ) -> Stage:
         """Append one frame to the end of the viewer's trajectory.
@@ -127,6 +139,9 @@ class FrameCommandsMixin:
             follow: Advance the viewer to the new frame (default). Pass
                 ``False`` to leave the playhead wherever the user parked it
                 while frames keep arriving.
+            source: Id of the grouped source to grow (see
+                :meth:`add_data_source`, :meth:`list_modifiers`), shown or
+                not. ``None`` grows the primary source.
             wait_for_response: Block until the browser acknowledges. Off by
                 default — a producer at high rate should not pay a round trip
                 per step. Turn it on when you need back-pressure, or when a
@@ -148,7 +163,7 @@ class FrameCommandsMixin:
         payload, buffers = frame_payload(frame)
         self.send_cmd(
             "scene.append_frame",
-            {"frame": payload, "follow": bool(follow)},
+            {"frame": payload, "follow": bool(follow), **({"source": source} if source else {})},
             buffers=buffers,
             wait_for_response=wait_for_response,
         )

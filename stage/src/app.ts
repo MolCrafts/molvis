@@ -1542,6 +1542,10 @@ export class MolvisApp implements App {
     entry: PipelineEntry,
     enabled: boolean,
   ): Promise<Frame | null> {
+    if (entry instanceof DataSource) {
+      await this._sceneSession.switchSource(entry, enabled);
+      return this.applyPipeline({ fullRebuild: true });
+    }
     entry.enabled = enabled;
 
     // A session gate is the flag itself. It has no capabilities and no mesh.
@@ -1549,11 +1553,9 @@ export class MolvisApp implements App {
       return this.system.frame ?? null;
     }
 
-    // Disabling a source withholds its trajectory from composition, which
-    // always needs a recompose — only a drawing modifier can be toggled by
-    // flipping mesh visibility alone.
-    const modifier = entry instanceof DataSource ? null : (entry as Modifier);
-    if (modifier && MolvisApp.modifierToggleIsVisibilityOnly(modifier)) {
+    // Only a drawing modifier can be toggled by flipping mesh visibility alone.
+    const modifier = entry as Modifier;
+    if (MolvisApp.modifierToggleIsVisibilityOnly(modifier)) {
       // Same hook applyPipeline uses after compute — no recompose / GPU rebuild.
       modifier.applyVisibility(this.primary, enabled);
       return this.system.frame ?? null;
@@ -1640,6 +1642,15 @@ export class MolvisApp implements App {
     meta?: DataSourceOptions,
   ): Promise<{ index: number; installedScene: boolean }> {
     return this._sceneSession.appendFrame(frame, box, meta);
+  }
+
+  /** See {@link SceneSession.appendToSource}. */
+  public appendToSource(
+    id: string,
+    frame: Frame,
+    box?: Box,
+  ): { index: number; onTimeline: boolean } {
+    return this._sceneSession.appendToSource(id, frame, box);
   }
 
   /**

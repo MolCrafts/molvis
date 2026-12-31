@@ -295,15 +295,57 @@ export class SceneSession {
     await this.editPipeline(() => this.attachSource(ds));
   }
 
+  /**
+   * Set a source's enabled flag. Enabling one disables the others of its
+   * {@link DataSource.group}; the timeline then follows the enabled sources.
+   * The caller re-runs the pipeline.
+   */
+  async switchSource(ds: DataSource, enabled: boolean): Promise<void> {
+    ds.enabled = enabled;
+    if (enabled) this.disableAlternatives(ds);
+    await this.followSources(this.host.pipeline.sources());
+  }
+
+  private disableAlternatives(ds: DataSource): void {
+    if (ds.group === null) return;
+    for (const other of this.host.pipeline.sources()) {
+      if (other !== ds && other.group === ds.group) other.enabled = false;
+    }
+  }
+
+  /**
+   * Append one frame to the file source `id`, shown or not. Returns the new
+   * frame's index and whether that source owns the timeline on screen.
+   */
+  appendToSource(
+    id: string,
+    frame: Frame,
+    box?: Box,
+  ): { index: number; onTimeline: boolean } {
+    const ds = this.host.pipeline.sources().find((s) => s.id === id);
+    if (!(ds instanceof FileDataSource)) {
+      throw new Error(`No trajectory source with id '${id}' in pipeline`);
+    }
+    if (ds.trajectory === this.host.system.trajectory) {
+      return {
+        index: this.host.system.appendFrame(frame, box),
+        onTimeline: true,
+      };
+    }
+    ds.trajectory.addFrame(frame, box);
+    return { index: ds.trajectory.indexedLength - 1, onTimeline: false };
+  }
+
   private async attachSource(ds: DataSource): Promise<void> {
     const revision = this.revision;
+    if (ds.enabled) this.disableAlternatives(ds);
     this.host.pipeline.addSource(ds);
 
     // Promote System when this source grows the timeline (structure + DCD).
     // Length-1 MemoryDataSources stay put and broadcast.
-    if (ds instanceof FileDataSource) {
+    if (ds instanceof FileDataSource && ds.enabled) {
       const currentLen = this.host.system.trajectory.indexedLength;
-      if (ds.frameCount > currentLen) {
+      if (ds.group !== null || ds.frameCount > currentLen) {
         await this.host.system.setTrajectory(ds.trajectory);
         if (
           revision !== this.revision ||
@@ -449,11 +491,14 @@ export class SceneSession {
   async restoreLayout(layout: PipelineLayout): Promise<void> {
     const pipeline = this.host.pipeline;
     const sourcesBefore = pipeline.sources();
+    const enabledBefore = sourcesBefore.map((s) => s.enabled);
     pipeline.restoreLayout(layout);
     const sources = pipeline.sources();
     const changed =
       sources.length !== sourcesBefore.length ||
-      sources.some((s, i) => s !== sourcesBefore[i]);
+      sources.some(
+        (s, i) => s !== sourcesBefore[i] || s.enabled !== enabledBefore[i],
+      );
     if (changed) {
       await this.followSources(sources);
       this.host.artist.clear();
@@ -463,8 +508,11 @@ export class SceneSession {
     }
   }
 
-  private async followSources(sources: readonly DataSource[]): Promise<void> {
+  /** Point System at the enabled sources (at all of them when none is). */
+  private async followSources(all: readonly DataSource[]): Promise<void> {
     const system = this.host.system;
+    const enabled = all.filter((s) => s.enabled);
+    const sources = enabled.length > 0 ? enabled : all;
     const files = sources.filter(
       (s): s is FileDataSource => s instanceof FileDataSource,
     );

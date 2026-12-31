@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import socket
+import socketserver
 import threading
 
 import pytest
@@ -186,6 +187,35 @@ def test_refused_connection_and_stale_address(
 
         pipe.serve(path, on_ready=check_replaced)
         assert not path.exists()
+
+
+def test_serve_replaces_stale_address_when_another_service_reuses_port(
+    shell, tmp_path
+) -> None:
+    class OtherService(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.sendall(b"220 Local mail service ready\r\n")
+
+    path = tmp_path / "kernel.json"
+    pipe = KernelPipe(shell)
+    with socketserver.TCPServer(("127.0.0.1", 0), OtherService) as service:
+        host, port = service.server_address
+        path.write_text(json.dumps({"host": host, "port": port, "token": "old"}))
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+        published = []
+
+        def ready():
+            pipe.stop()
+            published.append(json.loads(path.read_text()))
+
+        try:
+            pipe.serve(path, on_ready=ready)
+        finally:
+            service.shutdown()
+            thread.join()
+        assert published[0]["port"] != port
+        assert published[0]["token"] != "old"
 
 
 def test_oversized_reply_reports_limit_and_keeps_kernel(running_kernel, capsys) -> None:

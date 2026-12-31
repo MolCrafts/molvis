@@ -277,7 +277,7 @@ export class CatalogAccumulator implements TrajectoryAccumulateSink<unknown> {
     try {
       return marshalAnalysisResult(
         this.definition.id,
-        instance.compute(this.inputs.data(this.params)),
+        this.inputs.compute(instance, this.params),
       );
     } finally {
       instance.free();

@@ -165,7 +165,7 @@ function callReader<T>(format: FileFormat, op: string, fn: () => T): T {
   }
 }
 
-function validatePrmtop(frame: Frame): void {
+function validatePrmtop(frame: Frame, content: string): void {
   // Sections cut off at a record boundary can still parse. Compare the
   // decoded data with the counts and flags MolRS retained from POINTERS.
   for (const key of ["atoms", "bonds", "angles", "dihedrals"]) {
@@ -179,6 +179,13 @@ function validatePrmtop(frame: Frame): void {
   }
   const residues = frame.getMeta("NRES");
   if (typeof residues === "bigint" && residues > 0n) {
+    // With one residue, MolRS returns all-zero IDs even if the sole
+    // pointer is absent. Require the explicit first atom (one-based).
+    const firstResiduePointer =
+      /^%FLAG[ \t]+RESIDUE_POINTER\s+(?:%(?:FORMAT|COMMENT)[^\n]*\n\s*)*\+?0*1(?:\s|$)/m;
+    if (residues === 1n && !firstResiduePointer.test(content)) {
+      throw new Error("Truncated topology: missing first residue pointer.");
+    }
     const atoms = frame.get("atoms");
     // MolRS expands residue pointers to zero-based IDs in atom order.
     if (
@@ -227,11 +234,11 @@ function readAmberRestart(content: string): Frame {
 
   if (time && extraRows === 1) {
     const last = text.slice(text.lastIndexOf("\n") + 1);
-    // A velocity triple takes three F12.7 fields. A longer record for
-    // one atom must be a cell. Let MolRS reject any partial cell.
-    const exceedsTriple =
-      last.length > 3 * 12 || last.trim().split(/\s+/).length > 3;
-    if (coordinateRows > 1 || (atomCount === 1 && exceedsTriple)) {
+    // Velocities require one triple per atom. Allow packed F12.7 fields
+    // as well as whitespace-separated values. MolRS validates cell size.
+    const packed = last.length % 12 === 0 ? last.length / 12 : 0;
+    const fields = Math.max(packed, last.trim().split(/\s+/).length);
+    if (coordinateRows > 1 || fields !== 3 * atomCount) {
       const frame = readInpcrd(`${title}\n${count}\n${body}`);
       frame.setMeta("time", Number(time));
       return frame;
@@ -284,7 +291,7 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
       case "prmtop": {
         const frame = readPrmtop(content);
         try {
-          validatePrmtop(frame);
+          validatePrmtop(frame, content);
         } catch (error) {
           frame.free();
           throw error;

@@ -20,6 +20,13 @@ import { SpatialNeighborQuery } from "../algo/neighbor_list";
 import { hexToLinearRgb } from "../artist/palette";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  readAutoNumber,
+  readBoolean,
+  readHexColor,
+  readNumber,
+} from "../project/params";
 import { logger } from "../utils/logger";
 import {
   applyColumnColors,
@@ -147,6 +154,30 @@ export class SolidLiquidModifier extends BaseModifier {
   isApplicable(frame: Frame): boolean {
     const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
     return atoms !== undefined && atoms.nRows > 0;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      l: this.l,
+      cutoff: this.cutoff,
+      qThreshold: this.qThreshold,
+      nThreshold: this.nThreshold,
+      normalizeQ: this.normalizeQ,
+      colorScene: this.colorScene,
+      liquidColor: this.liquidColor,
+      solidColor: this.solidColor,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this.setL(readNumber(params.l, this.l));
+    this.setCutoff(readNumber(params.cutoff, this.cutoff));
+    this.setQThreshold(readAutoNumber(params.qThreshold, this.qThreshold));
+    this.setNThreshold(readAutoNumber(params.nThreshold, this.nThreshold));
+    this.setNormalizeQ(readBoolean(params.normalizeQ, this.normalizeQ));
+    this.setColorScene(readBoolean(params.colorScene, this.colorScene));
+    this.setLiquidColor(readHexColor(params.liquidColor, this.liquidColor));
+    this.setSolidColor(readHexColor(params.solidColor, this.solidColor));
   }
 
   getCacheKey(): string {

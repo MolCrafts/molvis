@@ -15,6 +15,8 @@ import {
 import { DrawSurfaceModifier } from "../../src/pipeline/draw_surface";
 import { IsosurfaceModifier } from "../../src/pipeline/isosurface";
 import { ModifierCapability } from "../../src/pipeline/modifier";
+import { createDefaultContext } from "../../src/pipeline/types";
+import { VolumeCloudModifier } from "../../src/pipeline/volume_cloud";
 
 /** Synthetic grid + simbox for match/channel unit tests. */
 function syntheticGridFrame(nx: number, ny: number, nz: number): Frame {
@@ -108,6 +110,53 @@ describe("IsosurfaceModifier", () => {
     mod.setIsovalue(0.05);
     mod.setChannel("total");
     expect(mod.isovalue).toBe(0.05);
+  });
+
+  it("keeps grid defaults automatic after drawing and saving a project", () => {
+    const frame = syntheticGridFrame(2, 2, 2);
+    const grid = frame.get("grid");
+    grid.set("density", new Float64Array([2, 0, 0, 0, 0, 0, 0, 0]));
+    grid.set("diff", new Float64Array([-1, 1, 0, 0, 0, 0, 0, 0]));
+    const ctx = createDefaultContext(frame, {
+      artist: { drawVolumeCloud() {} },
+    } as never);
+    const cloud = new VolumeCloudModifier();
+    cloud.apply(frame, ctx);
+    expect(cloud.channel).toBeTruthy();
+    expect(cloud.toProjectParams().channel).toBeNull();
+
+    const iso = new IsosurfaceModifier();
+    iso.apply(frame, ctx);
+    expect(iso.channel).toBe("density");
+    expect(iso.isovalue).toBeCloseTo(0.1);
+    expect(iso.toProjectParams()).toEqual({
+      channel: null,
+      isovalue: null,
+      showNegative: null,
+    });
+    iso.setChannel("diff");
+    iso.apply(frame, ctx);
+    expect(iso.showNegative).toBe(true);
+    const restored = new IsosurfaceModifier();
+    restored.fromProjectParams(
+      JSON.parse(JSON.stringify(iso.toProjectParams())),
+    );
+    expect(restored.channel).toBe("diff");
+    expect(restored.isovalue).toBeNull();
+    restored.apply(frame, ctx);
+    expect(restored.showNegative).toBe(true);
+    expect(restored.isovalue).toBeCloseTo(0.02);
+    restored.fromProjectParams({ showNegative: false, isovalue: 0 });
+    restored.fromProjectParams({
+      showNegative: "true",
+      isovalue: Infinity,
+      channel: 3,
+    });
+    restored.apply(frame, ctx);
+    expect(restored.showNegative).toBe(false);
+    expect(restored.isovalue).toBe(0);
+    expect(restored.channel).toBe("diff");
+    frame.free();
   });
 });
 

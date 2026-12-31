@@ -16,6 +16,12 @@ import {
 import { RegionWireframeOverlay } from "../overlays/region_wireframe";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  readBoolean,
+  readNumber,
+  readString,
+} from "../project/params";
 
 function linearToDisplay(rgb: LinearRGB): [number, number, number] {
   const conv = (c: number) => {
@@ -96,6 +102,26 @@ export class RadiusOfGyrationModifier extends BaseModifier {
 
   isApplicable(frame: Frame): boolean {
     return readClusterMask(frame, this._maskColumn || null) !== null;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      maskColumn: this.maskColumn,
+      useMassColumn: this.useMassColumn,
+      markerRadius: this.markerRadius,
+      showCenters: this.showCenters,
+      wireOpacity: this.wireOpacity,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this.setMaskColumn(readString(params.maskColumn, this.maskColumn));
+    this.setUseMassColumn(
+      readBoolean(params.useMassColumn, this.useMassColumn),
+    );
+    this.setMarkerRadius(readNumber(params.markerRadius, this.markerRadius));
+    this.setShowCenters(readBoolean(params.showCenters, this.showCenters));
+    this.setWireOpacity(readNumber(params.wireOpacity, this.wireOpacity));
   }
 
   getCacheKey(): string {

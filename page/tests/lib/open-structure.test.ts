@@ -41,6 +41,125 @@ describe("rcsbPdbUrl", () => {
 });
 
 describe("fetchStructureFile", () => {
+  it("opens the same RCSB entry as mmCIF when its PDB is missing", async () => {
+    const source = parseStructureSourceFromParams(
+      new URLSearchParams("?pdb=4v9d"),
+    )!;
+    const requests: string[] = [];
+    const cif = "data_4V9D\n_entry.id 4V9D\n";
+    const file = await fetchStructureFile(
+      source.url!,
+      source.filename,
+      async (url) => {
+        requests.push(String(url));
+        return requests.length === 1
+          ? new Response(null, { status: 404 })
+          : new Response(cif, {
+              headers: { "content-type": "chemical/x-cif" },
+            });
+      },
+    );
+    expect(requests).toEqual([
+      "https://files.rcsb.org/download/4V9D.pdb",
+      "https://files.rcsb.org/download/4V9D.cif",
+    ]);
+    expect(file.name).toBe("4V9D.cif");
+    expect(file.type).toBe("chemical/x-cif");
+    expect(await file.text()).toBe(cif);
+  });
+
+  for (const link of [
+    "https://files.rcsb.org/download/4v9d.pdb",
+    "https://files.rcsb.org/download/4V9D.pdb#model-1",
+    "https://files.rcsb.org/download/4V9D.pdb?download=1",
+  ]) {
+    it(`retries a direct RCSB PDB link on 404: ${link}`, async () => {
+      for (const source of [
+        resolveOpenInput(link)!,
+        parseStructureSourceFromParams(new URLSearchParams({ url: link }))!,
+      ]) {
+        const requests: string[] = [];
+        const file = await fetchStructureFile(
+          source.url!,
+          source.filename,
+          async (input) => {
+            const url = new URL(String(input));
+            requests.push(url.origin + url.pathname.toLowerCase());
+            return requests.length === 1
+              ? new Response(null, { status: 404 })
+              : new Response("data_4V9D\n");
+          },
+        );
+        expect(requests).toEqual([
+          "https://files.rcsb.org/download/4v9d.pdb",
+          "https://files.rcsb.org/download/4v9d.cif",
+        ]);
+        expect(file.name.toUpperCase()).toBe("4V9D.CIF");
+      }
+    });
+  }
+
+  it("limits direct link retries to RCSB entry PDB downloads and HTTP 404", async () => {
+    for (const [link, status] of [
+      ["https://files.rcsb.org/download/4v9d.pdb", 500],
+      ["https://files.rcsb.org/download/4v9d.cif", 404],
+      ["https://files.rcsb.org/other/4v9d.pdb", 404],
+      ["https://files.rcsb.org.example/download/4v9d.pdb", 404],
+    ] as const) {
+      const { url, filename } = resolveOpenInput(link)!;
+      let count = 0;
+      await expect(
+        fetchStructureFile(url, filename, async () => {
+          count++;
+          return new Response(null, { status });
+        }),
+      ).rejects.toThrow(`HTTP ${status}`);
+      expect(count).toBe(1);
+    }
+  });
+
+  it("downloads an ordinary PDB only once from Open structure", async () => {
+    const { url, filename } = resolveOpenInput("1crn")!;
+    const requests: string[] = [];
+    const file = await fetchStructureFile(url, filename, async (input) => {
+      requests.push(String(input));
+      return new Response("HEADER    CRAMBIN\n");
+    });
+    expect(file.name).toBe("1CRN.pdb");
+    expect(requests).toEqual(["https://files.rcsb.org/download/1CRN.pdb"]);
+  });
+
+  it("names the missing entry after both formats return 404", async () => {
+    const { url, filename } = resolveOpenInput("https://molvis.dev/?pdb=0xxx")!;
+    const requests: string[] = [];
+    await expect(
+      fetchStructureFile(url, filename, async (input) => {
+        requests.push(String(input));
+        return new Response(null, { status: 404 });
+      }),
+    ).rejects.toThrow(/0XXX.*404/);
+    expect(requests).toEqual([
+      "https://files.rcsb.org/download/0XXX.pdb",
+      "https://files.rcsb.org/download/0XXX.cif",
+    ]);
+  });
+
+  it("does not retry server failures or missing files on other hosts", async () => {
+    for (const [url, status] of [
+      [rcsbPdbUrl("1CRN"), 500],
+      ["https://ex.test/download/1CRN.pdb", 404],
+    ] as const) {
+      const requests: string[] = [];
+      await expect(
+        fetchStructureFile(url, "1CRN.pdb", async (input) => {
+          requests.push(String(input));
+          return new Response(null, { status });
+        }),
+      ).rejects.toThrow(`HTTP ${status}`);
+      expect(requests).toEqual([url]);
+    }
+  });
+
   it("refuses a huge trajectory when Content-Length is announced", async () => {
     const fetchImpl = (async () =>
       new Response(null, {
@@ -105,9 +224,27 @@ describe("parseStructureSourceFromParams", () => {
     });
   });
 
-  it("ignores non-http urls", () => {
-    const params = new URLSearchParams("url=file:///tmp/a.pdb");
-    expect(parseStructureSourceFromParams(params)).toBeNull();
+  it("quotes invalid structure parameters, including empty values", () => {
+    for (const [key, value] of [
+      ["pdb", "12"],
+      ["pdb", ""],
+      ["id", "not-an-id"],
+      ["url", "ftp://x/y.pdb"],
+      ["url", "https://"],
+      ["structure", "file:///tmp/a.pdb"],
+    ]) {
+      const params = new URLSearchParams([[key, value]]);
+      expect(() => parseStructureSourceFromParams(params)).toThrow(
+        `"${value}"`,
+      );
+    }
+  });
+
+  it("keeps a usable URL when the id is unrelated", () => {
+    const params = new URLSearchParams("id=12&url=https://x.test/a.pdb");
+    expect(parseStructureSourceFromParams(params)?.url).toBe(
+      "https://x.test/a.pdb",
+    );
   });
 
   it("signals shared hand-off", () => {
@@ -118,6 +255,9 @@ describe("parseStructureSourceFromParams", () => {
 
   it("returns null when empty", () => {
     expect(parseStructureSourceFromParams(new URLSearchParams())).toBeNull();
+    expect(
+      parseStructureSourceFromParams(new URLSearchParams("theme=dark")),
+    ).toBeNull();
   });
 });
 
@@ -167,6 +307,20 @@ describe("resolveOpenInput", () => {
   it("rejects junk", () => {
     expect(resolveOpenInput("")).toBeNull();
     expect(resolveOpenInput("not-a-pdb")).toBeNull();
+  });
+
+  it("keeps direct downloads with their own id parameter", () => {
+    const url = "https://cdn.example/download?id=12345";
+    expect(resolveOpenInput(url)?.url).toBe(url);
+  });
+
+  it("reports malformed links pasted into Open instead of downloading the page", () => {
+    expect(() => resolveOpenInput("https://molvis.dev/?pdb=12")).toThrow(
+      '"12"',
+    );
+    expect(() =>
+      resolveOpenInput("https://molvis.dev/?url=ftp://x/y.pdb"),
+    ).toThrow('"ftp://x/y.pdb"');
   });
 });
 

@@ -199,6 +199,62 @@ it("rejects invalid angle indices with declared targets", () => {
   expect(() => filterAtoms(input, (row) => row !== 0)).toThrow(/out of range/);
 });
 
+function withResidueAnchor(value: number, valid: boolean): Frame {
+  return readWireFrame(
+    JSON.stringify({
+      blocks: {
+        atoms: {
+          shape: [3],
+          columns: {
+            element: { dtype: "string", shape: [3], data: ["H", "C", "O"] },
+          },
+        },
+        residues: {
+          shape: [2],
+          columns: {
+            name: { dtype: "string", shape: [2], data: ["ALA", "GLY"] },
+            anchor: {
+              dtype: "u64",
+              shape: [2],
+              data: Array.from(new Uint8Array(toDomainUint([value, 2]).buffer)),
+            },
+          },
+          targets: { anchor: "atoms" },
+          validity: { anchor: [valid, true] },
+        },
+      },
+      meta: {},
+    }),
+    "json",
+  );
+}
+
+describe("nullable atom references", () => {
+  for (const value of [0, 9]) {
+    it(`ignores ${value} stored behind a null residue anchor`, () => {
+      const input = withResidueAnchor(value, false);
+      expect(filterAtoms(input, () => true)).toBe(input);
+      const result = filterAtoms(input, (row) => row !== 0);
+      const residues = result.get("residues");
+      expect([...(residues.copy("name") as string[])]).toEqual(["ALA", "GLY"]);
+      expect(residues.validity("anchor")).toEqual(Uint8Array.of(0, 1));
+      expect(residues.view("anchor")[1]).toBe(1n);
+      expect(input.get("residues").view("anchor")[1]).toBe(2n);
+    });
+  }
+
+  it("still filters and validates present residue anchors", () => {
+    const keep = (row: number) => row !== 0;
+    const result = filterAtoms(withResidueAnchor(0, true), keep);
+    expect([...(result.get("residues").copy("name") as string[])]).toEqual([
+      "GLY",
+    ]);
+    const invalid = withResidueAnchor(9, true);
+    expect(() => filterAtoms(invalid, keep)).toThrow(/out of range/);
+    expect(() => filterAtoms(invalid, () => true)).toThrow(/out of range/);
+  });
+});
+
 for (const Modifier of [
   DeleteSelectedModifier,
   HideSelectionModifier,

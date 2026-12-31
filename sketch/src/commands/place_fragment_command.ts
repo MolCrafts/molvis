@@ -30,6 +30,7 @@ export interface PlaceFragmentOptions {
  */
 export class PlaceFragmentCommand extends SketchCommand {
   private before: MoleculeData | null = null;
+  private after: MoleculeData | null = null;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -40,7 +41,20 @@ export class PlaceFragmentCommand extends SketchCommand {
   }
 
   do(): void {
-    const { data, rootIndex, attachMode } = this.template;
+    const before = this.graph.getMoleculeData();
+    // Redo must replay the successful edit even if the caller reused its inputs.
+    const after = this.after ?? this.place(before);
+    this.graph.replaceAll(after);
+    this.before = before;
+    this.after = after;
+  }
+
+  private place(before: MoleculeData): MoleculeData {
+    const { rootIndex, attachMode } = this.template;
+    // Validate and materialize all fields, including those exposed by getters.
+    const fragment = new MoleculeGraph();
+    fragment.loadMoleculeData(this.template.data);
+    const data = fragment.getMoleculeData();
     if (
       !Number.isInteger(rootIndex) ||
       rootIndex < 0 ||
@@ -48,8 +62,6 @@ export class PlaceFragmentCommand extends SketchCommand {
     ) {
       throw new Error(`fragment rootIndex out of range: ${rootIndex}`);
     }
-    // Validate in template index space, including a root or colors we may replace.
-    new MoleculeGraph().loadMoleculeData(data);
 
     const root = data.atoms[rootIndex];
     const { targetAtom, color } = this.options;
@@ -66,7 +78,6 @@ export class PlaceFragmentCommand extends SketchCommand {
       }
     }
 
-    const before = this.graph.getMoleculeData();
     const atoms = [...before.atoms];
     const bonds = [...before.bonds];
     const override = color ? { color } : {};
@@ -105,8 +116,7 @@ export class PlaceFragmentCommand extends SketchCommand {
       });
     }
 
-    this.graph.replaceAll({ atoms, bonds });
-    this.before = before;
+    return { atoms, bonds };
   }
 
   undo(): void {

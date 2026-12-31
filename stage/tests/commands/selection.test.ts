@@ -111,6 +111,46 @@ function waterWithPipeline(scenario: string) {
   return { app, events, select, pipeline, sm };
 }
 
+describe("canvas selection with a color consumer", () => {
+  for (const [second, bonds] of [
+    [0, [1]],
+    [1, []],
+  ] as const) {
+    it(`projects the active highlight after picking atoms 2 and ${second}`, async () => {
+      const { app, pipeline, sm } = waterWithPipeline("color consumer");
+      try {
+        const active = pipeline
+          .modifiers()
+          .find((m) => m.id === app.activeSelectionId);
+        if (!active) throw new Error("Missing active selection");
+        active.highlightColor = "#8844cc";
+        await app.applyPipeline({ changeKind: "full" });
+
+        // Select mode: click empty space, pick atom 2, then Ctrl-click another.
+        sm.apply({ type: "clear" });
+        await app.writeLiveSelectionToActive();
+        sm.apply({ type: "replace", atoms: [2] });
+        await app.writeLiveSelectionToActive();
+        sm.apply({ type: "toggle", atoms: [second] });
+        await app.writeLiveSelectionToActive();
+
+        const state = sm.getState();
+        expect({
+          atoms: state.atoms,
+          bonds: state.bonds,
+          color: state.highlightColor,
+        }).toEqual({
+          atoms: new Set([2, second]),
+          bonds: new Set(bonds),
+          color: "#8844cc",
+        });
+      } finally {
+        pipeline.clear();
+      }
+    });
+  }
+});
+
 describe("select_atoms", () => {
   for (const scenario of [
     "manual selection",

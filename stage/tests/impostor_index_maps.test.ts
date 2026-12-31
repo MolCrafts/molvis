@@ -54,6 +54,34 @@ describe("ImpostorState index maps", () => {
   });
 
   describe("multi-order mapping (frameInstanceMap present)", () => {
+    it("restores the shifted tail after a failed multi-slot removal upload", () => {
+      const s = makeState();
+      s.setFrameData(NO_BUFFERS, 1);
+      const first = Float32Array.from({ length: 8 }, (_, i) => i + 1);
+      const last = Float32Array.from({ length: 12 }, (_, i) => i + 9);
+      s.append(7, new Map([["instanceData", first]]), 2);
+      s.append(8, new Map([["instanceData", last]]), 3);
+      const picking = s.readAll(7, "instancePickingColor")!.slice();
+      const uploads: number[][] = [];
+      const upload = () => {
+        const data = s.buffers.get("instanceData")!.data;
+        uploads.push([...data.subarray(4, 4 * s.getTotalCount())]);
+        if (uploads.length === 1) throw new Error("upload failed");
+      };
+
+      expect(() => s.remove(7, upload)).toThrow("upload failed");
+      expect(uploads).toEqual([[...last], [...first, ...last]]);
+      expect(s.renderIndicesForLogicalId(7)).toEqual([1, 2]);
+      expect(s.renderIndicesForLogicalId(8)).toEqual([3, 4, 5]);
+
+      s.remove(7, upload);
+      expect(s.renderIndicesForLogicalId(8)).toEqual([1, 2, 3]);
+      expect(s.readAll(8, "instanceData")).toEqual(last);
+      expect(s.readAll(8, "instancePickingColor")!.subarray(0, 8)).toEqual(
+        picking,
+      );
+    });
+
     it("tracks all render indices per logical id", () => {
       const s = makeState();
       // 4 render instances, logical ids [0,0,1,1] — two double-bonds.

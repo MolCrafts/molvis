@@ -416,6 +416,7 @@ class EditMode extends BaseMode {
     }
 
     if (isLeft && this.startAtom) {
+      let edit: CompositeCommand | undefined;
       try {
         const startPos = this.getAtomPosition(
           this.startAtom,
@@ -452,10 +453,7 @@ class EditMode extends BaseMode {
             atomId2: atomId, // Use semantic ID
           });
 
-          // 3. Execute Composite (working tree only — commitScene is Ctrl+S)
-          void this.app.commandManager.execute(
-            new CompositeCommand(this.app, [atomCmd, bondCmd]),
-          );
+          edit = new CompositeCommand(this.app, [atomCmd, bondCmd]);
         }
       } finally {
         this.world.camera.attachControl(
@@ -467,6 +465,7 @@ class EditMode extends BaseMode {
         this.startAtomIndex = -1;
         this.clickedAtom = null;
       }
+      if (edit) await this.app.commandManager.execute(edit);
       return;
     }
 

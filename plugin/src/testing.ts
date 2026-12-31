@@ -68,7 +68,7 @@ type ContributionsByDomain = {
   }[keyof Domains[D]];
 };
 
-/** One registration call, with its namespaced id and original arguments. */
+/** One registration call with its namespaced id and recorded arguments. */
 export type RecordedContribution = ContributionsByDomain[keyof Domains];
 
 /** A test host for one plugin. Pass `api` to activate and inspect contributions in call order. */
@@ -103,12 +103,14 @@ export function recordingPluginAPI(services: Partial<Services> = {}) {
       },
     },
     analysis: {
-      register(...args) {
-        record({
+      register(spec) {
+        // The page calls run() on a separate namespaced spec per registration.
+        const id = namespacePluginId(api.pluginId, spec.id);
+        contributions.push({
           domain: "analysis",
           method: "register",
-          id: args[0].id,
-          args,
+          id,
+          args: [{ ...spec, id }],
         });
       },
     },

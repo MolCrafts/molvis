@@ -230,7 +230,9 @@ assert.equal(host.contributions.length, 0);
 
 For an existing plugin, call `await plugin.activate(host.api)` in place of the
 registration above. Each call adds one entry with `domain`, `method`, namespaced
-`id` and original `args` in call order. The recorder uses `namespacePluginId`
+`id` and `args` in call order. For analyses, `args` holds a shallow copy of the
+spec with its namespaced id, so reusing a spec preserves each registered handler.
+The recorder uses `namespacePluginId`
 from `@molcrafts/molvis-stage/plugin-id` for every entry. For overlays the
 instance keeps its own id, which the page uses for removal.
 Only bottom panels are accepted. The recorder

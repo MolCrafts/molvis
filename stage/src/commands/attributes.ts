@@ -54,13 +54,7 @@ export class SetAttributeCommand extends Command<void> {
         values.set(id, atomCoordinate(id, key, value));
       }
       if (!this.previousValues) {
-        // Frame-backed metadata (e.g. bondType) can differ from column names.
-        previous.set(
-          id,
-          Object.hasOwn(meta, key)
-            ? Reflect.get(meta, key)
-            : scene.getAttribute(type, id, key),
-        );
+        previous.set(id, scene.getAttribute(type, id, key));
       }
     }
 

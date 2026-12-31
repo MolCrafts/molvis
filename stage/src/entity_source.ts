@@ -57,6 +57,37 @@ export type EntityMeta = AtomMeta | BondMeta | BoxMeta;
 
 // ============ Unified Source Classes ============
 
+// Frame labels must survive edit copies without overwriting scene identity
+// or geometry. Symbols travel with the edit through object spreads.
+const labelFields = new Map(
+  [
+    "type",
+    "atomId",
+    "bondId",
+    "atomId1",
+    "atomId2",
+    "position",
+    "start",
+    "end",
+    "bondType",
+    "bondNumber",
+  ].map((key) => [key, Symbol(key)] as const),
+);
+const missingElement = Symbol("missing element");
+
+function attributeKey(
+  key: string,
+  source: AtomSource | BondSource,
+): string | symbol {
+  // Without a same-named column, these edits target the live bond order.
+  if (
+    (key === "bondType" || key === "bondNumber") &&
+    !source.frameBlock?.has(key)
+  )
+    return key;
+  return labelFields.get(key) ?? key;
+}
+
 export function atomCoordinate(
   id: number,
   key: "x" | "y" | "z",
@@ -152,7 +183,16 @@ export class AtomSource {
       return;
     }
 
-    (meta as unknown as Record<string, unknown>)[key] = value;
+    if (key === "element") {
+      // An absent attribute and an explicit empty string both render as "".
+      if (value === undefined) {
+        meta.element = "";
+        Reflect.set(meta, missingElement, true);
+        return;
+      }
+      Reflect.deleteProperty(meta, missingElement);
+    }
+    Reflect.set(meta, attributeKey(key, this), value);
   }
 
   /**
@@ -164,9 +204,10 @@ export class AtomSource {
       if (key === "x") return edit.position.x;
       if (key === "y") return edit.position.y;
       if (key === "z") return edit.position.z;
-      if (key in edit) {
-        return (edit as unknown as Record<string, unknown>)[key];
-      }
+      if (key === "element" && edit.element === "" && missingElement in edit)
+        return undefined;
+      const field = attributeKey(key, this);
+      if (Object.hasOwn(edit, field)) return Reflect.get(edit, field);
     }
 
     const block = this.frameBlock;
@@ -224,6 +265,7 @@ export class AtomSource {
       type: "atom",
       atomId: index,
       element: elements?.[index] ?? "",
+      ...(!elements && { [missingElement]: true }),
       position: { x: x[index], y: y[index], z: z[index] },
     };
   }
@@ -300,14 +342,13 @@ export class BondSource {
       meta = { ...base };
       this.edits.set(id, meta);
     }
-    (meta as unknown as Record<string, unknown>)[key] = value;
+    Reflect.set(meta, attributeKey(key, this), value);
   }
 
   getAttribute(id: number, key: string): unknown {
     const edit = this.edits.get(id);
-    if (edit && key in edit) {
-      return (edit as unknown as Record<string, unknown>)[key];
-    }
+    const field = attributeKey(key, this);
+    if (edit && Object.hasOwn(edit, field)) return Reflect.get(edit, field);
 
     const block = this.frameBlock;
     if (block && id < block.nRows) {
@@ -321,6 +362,10 @@ export class BondSource {
           ? (block.copy(key) as string[])
           : undefined;
       if (strCol) return strCol[id];
+      // These scene fields are derived from bond_type and bond_number.
+      if (key === "bondType" || key === "bondNumber") {
+        return this.getMeta(id)?.[key];
+      }
     }
     return undefined;
   }

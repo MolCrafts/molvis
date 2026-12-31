@@ -138,6 +138,10 @@ H -0.24 0.93 0
           const labels = type === "atom" ? ["O.3", "H", "H"] : ["OH1", "OH2"];
           if (present) frame.get(`${type}s`).set("type", labels);
           const ids = [0, 1];
+          const source =
+            type === "atom"
+              ? scene.metaRegistry.atoms
+              : scene.metaRegistry.bonds;
           const read = () =>
             ids.map((id) => scene.getAttribute(type, id, "type"));
           const original = present
@@ -153,13 +157,38 @@ H -0.24 0.93 0
           );
           for (let i = 0; i < 2; i++) {
             expect(read()).toStrictEqual(["A", "B"]);
+            for (const id of ids) expect(source.getMeta(id)?.type).toBe(type);
             app.commandManager.undo();
             expect(read()).toStrictEqual(original);
+            for (const id of ids) expect(source.getMeta(id)?.type).toBe(type);
             app.commandManager.redo();
           }
         });
       }
     }
+
+    it("keeps frame labels separate from bond identity and order after an unrelated edit", () => {
+      for (const key of ["bondId", "bondType", "bondNumber"]) {
+        frame.get("bonds").set(key, ["OH1", "OH2"]);
+        scene.setAttribute("bond", 0, "charge", 0);
+        app.commandManager.execute(
+          new SetAttributeCommand(app, {
+            type: "bond",
+            ids: [0],
+            key,
+            value: "A",
+          }),
+        );
+        expect(scene.getAttribute("bond", 0, key)).toBe("A");
+        app.commandManager.undo();
+        expect(scene.getAttribute("bond", 0, key)).toBe("OH1");
+        expect(scene.metaRegistry.bonds.getMeta(0)).toMatchObject({
+          bondId: 0,
+          bondType: 1,
+          bondNumber: 1,
+        });
+      }
+    });
 
     it("restores a missing element on a coordinates-only frame", () => {
       const atoms = new Block();
@@ -177,8 +206,10 @@ H -0.24 0.93 0
       );
       for (let i = 0; i < 2; i++) {
         expect(read()).toBe("C");
+        expect(scene.metaRegistry.atoms.getMeta(0)?.element).toBe("C");
         app.commandManager.undo();
         expect(read()).toBeUndefined();
+        expect(scene.metaRegistry.atoms.getMeta(0)?.element).toBe("");
         app.commandManager.redo();
       }
     });

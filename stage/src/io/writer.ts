@@ -23,6 +23,7 @@ import {
   type FileFormat,
   inferFormatFromFilename,
 } from "./formats";
+import { normalizeAtomElements } from "./normalize_coords";
 
 /**
  * Formats molvis can export — exactly the registry entries whose `writable`
@@ -154,16 +155,17 @@ export function writeFrame(
       `Format "${format}" is writable but has no molrs writer wired up.`,
     );
   }
-  // Writers that spell species require symbols, even when chemistry produced Z.
-  // Convert an owned copy: fillSymbols invalidates its block borrows.
+  // XSF uses atomic numbers. Writers that spell species need symbols.
+  // Convert an owned copy because species conversion invalidates block borrows.
   let prepared: Frame | undefined;
   let content: string | Uint8Array;
   try {
-    if (
-      frame.has("atoms") &&
-      frame.get("atoms").has("atomic_number") &&
-      ["pdb", "xyz", "cif", "gro", "poscar"].includes(format)
-    ) {
+    const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
+    const hasNumbers = atoms?.has("atomic_number");
+    const needsNumbers = format === "xsf" && atoms && !hasNumbers;
+    const needsSymbols =
+      hasNumbers && ["pdb", "xyz", "cif", "gro", "poscar"].includes(format);
+    if (needsNumbers || needsSymbols) {
       prepared = new Frame();
       for (const key of frame.keys()) prepared.set(key, frame.get(key));
       for (const key of frame.metaKeys()) {
@@ -171,7 +173,8 @@ export function writeFrame(
         if (value !== undefined) prepared.setMeta(key, value);
       }
       prepared.box = frame.box;
-      fillSymbols(prepared);
+      if (needsNumbers) normalizeAtomElements(prepared);
+      else fillSymbols(prepared);
     }
     content = write(prepared ?? frame);
   } catch (e) {

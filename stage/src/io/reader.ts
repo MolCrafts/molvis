@@ -178,6 +178,15 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
       case "cif":
         return new CifReader(content);
       case "xsf": {
+        // MolRS accepts PRIMCOORD under arbitrary headings and supplies a
+        // unit cell when PRIMVEC is absent. Check the first non-comment line.
+        const header = /^[ \t\uFEFF]*([^#\s].*)/m.exec(content)?.[1].trim();
+        if (header !== "CRYSTAL" && header !== "MOLECULE") {
+          throw new Error("Expected a CRYSTAL or MOLECULE header.");
+        }
+        if (header === "CRYSTAL" && !/^[ \t]*PRIMVEC[ \t]*$/m.test(content)) {
+          throw new Error("Expected a PRIMVEC section for CRYSTAL.");
+        }
         const frame = readXsf(content);
         // MolRS can return an empty frame for unrecognized text.
         if (!frame.has("atoms") || frame.get("atoms").nRows === 0) {

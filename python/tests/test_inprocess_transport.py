@@ -319,6 +319,46 @@ def test_draw_bond_after_interrupt_before_reset_dispatch(
         assert not any(m == "scene.draw_bond" for m, _ in inv.calls)
 
 
+@pytest.mark.parametrize("reset", ["clear", "new_frame"])
+@pytest.mark.parametrize("reset_wait", [False, True])
+@pytest.mark.parametrize("frame_wait", [False, True])
+def test_draw_bond_when_host_interrupt_arrives_during_reset(
+    bond_scene, monkeypatch, reset, reset_wait, frame_wait
+) -> None:
+    import sys
+    from contextlib import suppress
+    from types import SimpleNamespace
+
+    from molvis import interrupt
+
+    stage, frame, inv = bond_scene
+    stage.draw_frame(frame, wait=frame_wait)
+
+    # The notebook's interrupt latch goes high just after the first poll.
+    polls = iter([False])
+    host = SimpleNamespace(is_interrupt_requested=lambda: next(polls, True))
+    with monkeypatch.context() as patch:
+        patch.setitem(sys.modules, "molvis_kernel_ctl", host)
+        try:
+            with suppress(interrupt.InterruptRequested):
+                getattr(stage, reset)(wait=reset_wait)
+        finally:
+            interrupt.clear()
+
+    # A single poll may let the reset through. Follow what the viewer received.
+    dispatched = any(m == f"scene.{reset}" for m, _ in inv.calls)
+    stage.draw_atom(element="H", x=2, y=0, z=0)
+    stage.draw_atom(element="H", x=3, y=0, z=0)
+    if not dispatched and not frame_wait:
+        with pytest.raises(RuntimeError, match="not awaited.*wait=True"):
+            stage.draw_bond(0, 1)
+        assert not any(m == "scene.draw_bond" for m, _ in inv.calls)
+    else:
+        i, j = (0, 1) if dispatched else (41, 42)
+        stage.draw_bond(0, 1)
+        assert inv.calls[-1] == ("scene.draw_bond", {"atomi": i, "atomj": j})
+
+
 def test_molvis_rpc_error_from_inprocess() -> None:
     inv = CatalogInvoker()
     scene = Molvis(

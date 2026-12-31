@@ -45,7 +45,7 @@ function hexToColor3(hex: string): Color3 {
 
 function quaternionFromYToDir(dir: Vector3): Quaternion {
   const len = dir.length();
-  if (len < 1e-10) return Quaternion.Identity();
+  if (len === 0) return Quaternion.Identity();
   const n = dir.scale(1 / len);
   const dot = Vector3.Dot(Vector3.Up(), n);
   if (dot > 0.9999) return Quaternion.Identity();
@@ -61,7 +61,7 @@ function quaternionFromYToDir(dir: Vector3): Quaternion {
  * Map a magnitude in [0, maxMag] to a color via a simple blue→green→red ramp.
  */
 function magnitudeColor(mag: number, maxMag: number): Color3 {
-  if (maxMag < 1e-10) return new Color3(0.27, 0.53, 1);
+  if (maxMag === 0) return new Color3(0.27, 0.53, 1);
   const t = Math.min(1, mag / maxMag);
   // blue (0,0,1) → green (0,1,0) → red (1,0,0)
   if (t < 0.5) {
@@ -265,7 +265,7 @@ export class VectorFieldOverlay implements Overlay {
 
       const mag = vecV.length();
       const totalLen = mag * scale;
-      if (totalLen < 1e-10) {
+      if (totalLen <= 0) {
         // Zero-length arrow: place off-screen, skip
         Matrix.IdentityToRef(matBuf);
         const mat = matBuf.asArray();

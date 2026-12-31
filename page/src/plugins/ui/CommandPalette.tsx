@@ -251,7 +251,7 @@ function buildPaletteItems(
       label: action.label,
       detail: action.id,
       category: "Command",
-      run: () => app && action.onClick(app),
+      run: () => app && action.onClick(app, "propagate"),
     });
   }
 

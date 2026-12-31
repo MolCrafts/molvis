@@ -41,6 +41,16 @@ export function bootstrapPage(
   let bridge: StageHostHandle | null = null;
   let capabilities: CapabilityRegistry | null = null;
 
+  // A reload replaces the app within this document. Closing the webview
+  // can also interrupt the outline import without another onAppChange.
+  function disposeApp(): void {
+    capabilities?.dispose();
+    capabilities = null;
+    bridge?.dispose();
+    bridge = null;
+  }
+  window.addEventListener("beforeunload", disposeApp, { once: true });
+
   // The surface has to be known at first paint. `init.surface` cannot be:
   // it arrives only after the shell mounts and posts `ready`, so a panel that
   // wants chrome off would paint full chrome and then collapse. The host
@@ -66,13 +76,7 @@ export function bootstrapPage(
       host.postMessage({ type: "surfaceChanged", surface });
     },
     onAppChange: (app) => {
-      bridge?.dispose();
-      bridge = null;
-      // The registry captures one app and subscribes to its events, and the
-      // page replaces the app on reload — so its lifetime is the app's, not
-      // the document's.
-      capabilities?.dispose();
-      capabilities = null;
+      disposeApp();
       if (!app) return;
       // Drop handling stays with the page shell (it owns the drop UI and the
       // unsaved-scene prompt), so the bridge contributes load/settings/save
@@ -84,14 +88,15 @@ export function bootstrapPage(
         // The host owns the surface bit; the shell just applies it.
         onSurface: (surface) => mounted.setOpts({ surface }),
       });
-      capabilities = createCapabilityRegistry({ app, host });
+      const registry = createCapabilityRegistry({ app, host });
+      capabilities = registry;
       options.onReady?.();
       // `onAppChange` fires after `app.start()`, so the host may load
       // immediately.
       postPageReady(host);
       void (async () => {
         for (const id of DEFAULT_STAGE_CAPABILITIES) {
-          await capabilities?.enable(id);
+          await registry.enable(id);
         }
       })();
     },

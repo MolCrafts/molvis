@@ -3,6 +3,7 @@ import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import type { MolvisApp as Molvis } from "../app";
 import { readRibbonChainIds } from "../artist/ribbon/backbone_block";
 import { baseChainId } from "../artist/ribbon/secondary_structure";
+import { isModeEnabled } from "../config";
 import { type Point2D, simplifyPolyline } from "../selection/fence";
 import {
   type FenceWorldPoint,
@@ -260,6 +261,19 @@ class SelectMode extends BaseMode {
       return;
     }
     void this.app.escapeActiveSelection();
+  }
+
+  protected override async _on_press_delete(): Promise<void> {
+    if (!isModeEnabled(this.app.config, ModeType.Edit)) return;
+    try {
+      await this.app.deleteSelected();
+    } catch (error) {
+      this.app.events.emit("status-message", {
+        type: "error",
+        text: "Could not delete the selection.",
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   /** Cmd/Ctrl+A — select every atom currently on canvas into the active region. */

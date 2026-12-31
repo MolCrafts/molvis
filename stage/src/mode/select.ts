@@ -276,14 +276,6 @@ class SelectMode extends BaseMode {
     }
   }
 
-  protected override _on_press_ctrl_z(): void {
-    void this.app.commandManager.undo();
-  }
-
-  protected override _on_press_ctrl_y(): void {
-    void this.app.commandManager.redo();
-  }
-
   /** Cmd/Ctrl+A — select every atom currently on canvas into the active region. */
   protected override _on_press_ctrl_a(): void {
     const atomState = this.world.sceneIndex.meshRegistry.getAtomState();

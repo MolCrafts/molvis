@@ -117,6 +117,15 @@ class _Replay:
     params: dict[str, Any]
     buffers: list[bytes] | None = None
 
+    def remap_modifier(self, ids: dict[str, str]) -> _Replay:
+        """Translate both ends of a Draw surface link in the same ID space."""
+        params = {**self.params, "id": ids[self.params["id"]]}
+        record = params["params"]
+        producer = record.get("producerId")
+        if isinstance(producer, str) and producer in ids:
+            params["params"] = {**record, "producerId": ids[producer]}
+        return _Replay(self.order, self.method, params, self.buffers)
+
 
 class _Unset:
     """Sentinel for parameters the caller did not pass."""
@@ -897,6 +906,10 @@ class Molvis(
         with self._mirror_lock:
             self._mirror_pipeline = list(entries)
             live = {m.id for m in self._mirror_pipeline}
+            if self._mirror_colors and not any(
+                m.name == "Atom Colors" for m in self._mirror_pipeline
+            ):
+                self._reset_colors(next(self._command_order))
             for method, target in list(self._mirror_settings):
                 if method == RPC.PIPELINE_SET_PARAMS.method and target not in live:
                     del self._mirror_settings[method, target]
@@ -933,6 +946,18 @@ class Molvis(
             i: value for i, value in self._mirror_colors.items() if value[0] > order
         }
 
+    def _record_colors(
+        self, order: int, assignments: Iterable[tuple[int, str | None]], *, reset: bool
+    ) -> None:
+        """Both colour RPCs edit the same Atom Colors modifier."""
+        if order <= self._color_reset:
+            return
+        if reset:
+            self._reset_colors(order)
+        for index, color in assignments:
+            if self._mirror_colors.get(index, (0, None))[0] <= order:
+                self._mirror_colors[index] = (order, color)
+
     def _confirm(self, cmd: _Replay, reply: dict[str, Any]) -> None:
         """Commit successful changes, ignoring replies superseded since send."""
         if "error" in reply:
@@ -960,13 +985,11 @@ class Molvis(
                 if order > self._scene_reset:
                     self._record_labels(cmd)
             elif method == RPC.COLOR_ATOMS.method:
-                if order <= self._color_reset:
-                    return
-                if params.get("reset"):
-                    self._reset_colors(order)
-                for i in params["indices"]:
-                    if self._mirror_colors.get(i, (0, None))[0] < order:
-                        self._mirror_colors[i] = (order, params["color"])
+                self._record_colors(
+                    order,
+                    ((i, params["color"]) for i in params["indices"]),
+                    reset=params.get("reset", False),
+                )
             else:
                 self._record_setting(cmd, result)
 
@@ -996,6 +1019,12 @@ class Molvis(
             # Use the complete accepted record, including nested defaults.
             if "params" in result:
                 params["params"] = deepcopy(result["params"])
+            if "colors" in params["params"] and any(
+                m.id == params["id"] and m.name == "Atom Colors"
+                for m in self._mirror_pipeline
+            ):
+                self._record_colors(order, params["params"]["colors"], reset=True)
+                return
         elif method == RPC.SET_ELEMENT_COLORS.method:
             if "colors" in result:
                 params.update(colors=dict(result["colors"]), replace=True)
@@ -1126,17 +1155,27 @@ class Molvis(
         # Never feed replay replies back through send_cmd. A transient
         # failure on this connection must not change the next snapshot.
         ids = None
+        applied = False
         for cmd in [_Replay(0, RPC.APPLY_STATE.method, payload, buffers), *commands]:
             try:
                 params = cmd.params
-                if cmd.method == RPC.PIPELINE_SET_PARAMS.method and pipeline:
-                    if ids is None:
-                        ids = self._restored_modifier_ids(pipeline)
-                    params = {**params, "id": ids[params["id"]]}
+                if cmd.method == RPC.PIPELINE_SET_PARAMS.method:
+                    # A refused snapshot leaves the page's unrelated pipeline
+                    # in place. Never adopt its IDs or send it our parameters.
+                    if not applied:
+                        continue
+                    if pipeline:
+                        if ids is None:
+                            ids = self._restored_modifier_ids(pipeline)
+                        params = cmd.remap_modifier(ids).params
                 reply = self._transport.send_request(
                     cmd.method, params, buffers=cmd.buffers, wait_for_response=True
                 )
-                self._rpc_result(cmd.method, reply)
+                result = self._rpc_result(cmd.method, reply)
+                if cmd.method == RPC.APPLY_STATE.method:
+                    if isinstance(result, dict) and result.get("success") is False:
+                        raise RuntimeError("Page refused the scene snapshot")
+                    applied = True
             except Exception:
                 logger.exception("Failed to replay %s on reconnect", cmd.method)
 
@@ -1153,16 +1192,14 @@ class Molvis(
             by_name[row.name].append(row.id)
         ids = {m.id: by_name[m.name].popleft() for m in pipeline if by_name[m.name]}
         with self._mirror_lock:
-            if self._mirror_pipeline is pipeline:
+            if self._mirror_pipeline is pipeline and len(ids) == len(pipeline):
                 self._mirror_pipeline = restored
                 method = RPC.PIPELINE_SET_PARAMS.method
                 updates = {}
                 for old, new in ids.items():
                     cmd = self._mirror_settings.pop((method, old), None)
                     if cmd:
-                        updates[method, new] = _Replay(
-                            cmd.order, method, {**cmd.params, "id": new}
-                        )
+                        updates[method, new] = cmd.remap_modifier(ids)
                 self._mirror_settings.update(updates)
         return ids
 

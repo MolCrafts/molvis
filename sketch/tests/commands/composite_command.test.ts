@@ -8,7 +8,13 @@ import {
   AddAtomCommand,
   AddBondCommand,
 } from "../../src/commands/edit_commands";
-import { SetAtomElementCommand } from "../../src/commands/ops_commands";
+import {
+  AdjustAtomChargeCommand,
+  MoveSelectionCommand,
+  SetAtomElementCommand,
+} from "../../src/commands/ops_commands";
+import { PlaceBondFromPointCommand } from "../../src/commands/place_bond_from_point_command";
+import { PlaceTerminalBondCommand } from "../../src/commands/place_terminal_bond_command";
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("CompositeCommand", () => {
@@ -35,6 +41,83 @@ describe("CompositeCommand", () => {
     expect(history.redo()).toBe(true);
     expect(graph.getAtom(0).element).toBe("N");
   });
+
+  it("restores exact coordinates and optional charges after a later rejection", () => {
+    const graph = new MoleculeGraph();
+    const history = new CommandManager({ events: { emit: () => {} } });
+    graph.loadMoleculeData({
+      atoms: [
+        { element: "N", x: 0.1, y: 0 },
+        { element: "O", x: 1, y: 0, charge: 0 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 1 }],
+    });
+    const before = graph.getMoleculeData();
+    const edit = new CompositeCommand([
+      new AdjustAtomChargeCommand(graph, 0, 1),
+      new AdjustAtomChargeCommand(graph, 1, -1),
+      new MoveSelectionCommand(graph, [0, 1], 0.2, 0),
+      new AddBondCommand(graph, { i: 1, j: 0, order: 2 }),
+    ]);
+    expect(() => history.execute(edit)).toThrow(/duplicate bond/);
+    expect(history.canUndo()).toBe(false);
+    expect(history.canRedo()).toBe(false);
+    expect(graph.getMoleculeData()).toStrictEqual(before);
+  });
+
+  for (const [name, makeChild] of [
+    [
+      "selection move",
+      (g: MoleculeGraph, i: number) =>
+        new MoveSelectionCommand(g, [0, i], 1, 0),
+    ],
+    [
+      "bond from point",
+      (g: MoleculeGraph, i: number) =>
+        new PlaceBondFromPointCommand(g, 2, 0, 1, 0, 1, "C", 1, undefined, {
+          x: 1,
+          y: 0,
+          existingIndex: i,
+        }),
+    ],
+    [
+      "terminal bond",
+      (g: MoleculeGraph, i: number) =>
+        new PlaceTerminalBondCommand(g, i, 2, 0, 1, 1, undefined, {
+          x: 2,
+          y: 0,
+          existingIndex: null,
+        }),
+    ],
+  ] as const) {
+    it(`leaves no partial ${name} when a child encounters a stale atom index`, () => {
+      const graph = new MoleculeGraph();
+      const history = new CommandManager({ events: { emit: () => {} } });
+      graph.loadMoleculeData({
+        atoms: [
+          { element: "C", x: 0, y: 0 },
+          { element: "N", x: 1, y: 0 },
+        ],
+        bonds: [],
+      });
+      const before = graph.getMoleculeData();
+      const edit = (index: number) =>
+        new CompositeCommand([
+          new SetAtomElementCommand(graph, 0, "O"),
+          makeChild(graph, index),
+        ]);
+      history.execute(edit(1));
+      const after = graph.getMoleculeData();
+      expect(history.undo()).toBe(true);
+      expect(graph.getMoleculeData()).toStrictEqual(before);
+      expect(() => history.execute(edit(3))).toThrow(/out of range/);
+      expect(history.canUndo()).toBe(false);
+      expect(history.canRedo()).toBe(true);
+      expect(graph.getMoleculeData()).toStrictEqual(before);
+      expect(history.redo()).toBe(true);
+      expect(graph.getMoleculeData()).toStrictEqual(after);
+    });
+  }
 
   it("keeps structure and artwork together through failed undo, redo and retry", () => {
     const graph = new MoleculeGraph();

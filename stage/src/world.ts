@@ -15,7 +15,6 @@ import {
 import { frameHasStructure } from "./analysis/requirements";
 import type { MolvisApp } from "./app";
 import { CameraAnimator } from "./camera/animator";
-import { updateOrthographicBounds } from "./camera/control";
 import {
   AXIS_VIEWS,
   anglesFromForward,
@@ -134,7 +133,7 @@ export class World {
     // Sync orthographic zoom bounds + DoF focus with radius changes.
     scene.onBeforeRenderObservable.add(() => {
       if (camera.radius !== this._lastRadius) {
-        updateOrthographicBounds(camera);
+        this.viewportSettings.updateOrthographicBounds();
       }
       if (
         this._dof?.depthOfField &&
@@ -361,7 +360,7 @@ export class World {
    */
   public resize() {
     this._engine.resize();
-    updateOrthographicBounds(this.camera);
+    this.viewportSettings.updateOrthographicBounds();
     this.renderOnce();
   }
 

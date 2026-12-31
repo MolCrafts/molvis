@@ -84,6 +84,46 @@ it("reports unknown, disabled and shared non-View modes before switching", async
   }
 });
 
+it.each([
+  "select",
+  "edit",
+  "manipulate",
+  "measure",
+])("reports a declared mode disabled by the mounted app after setConfig (%s)", async (mode) => {
+  const { viewer, change, app, errors } = await mountedViewer({
+    modes: `view ${mode}`,
+  });
+  const config = { enabledModes: ["view", mode] };
+  const modeManager = {
+    currentModeName: "view",
+    isModeEnabled: (id: string) => config.enabledModes.includes(id),
+  };
+  Object.assign(app, { config, modeManager });
+  // Stage ignores disabled modes without throwing.
+  app.setMode.mockImplementation((id: string) => {
+    if (modeManager.isModeEnabled(id)) modeManager.currentModeName = id;
+  });
+
+  change("mode", mode);
+  expect(modeManager.currentModeName).toBe(mode);
+  change("mode", "view");
+  expect(modeManager.currentModeName).toBe("view");
+  expect(errors).toEqual([]);
+
+  config.enabledModes = ["view"];
+  change("mode", mode);
+  expect(modeManager.currentModeName).toBe("view");
+  expect(errors).toHaveLength(1);
+  expect(errors[0].detail.attribute).toBe("mode");
+  expect(errors[0].detail.error.message).toContain(mode);
+
+  const next = mockMount();
+  const ready = once(viewer, "molvis:ready");
+  change("mode", "view");
+  await ready;
+  expect(viewer.app).toBe(next.app);
+});
+
 it("applies trimmed values and defaults without remounting", async () => {
   const { change, app, dispose, errors } = await mountedViewer({
     modes: "view select",

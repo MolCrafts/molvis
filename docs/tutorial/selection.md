@@ -45,6 +45,16 @@ selected atoms or assign them a fixed color. Manipulate mode can translate the
 same set as a rigid group. Python event handlers can receive the selected atom
 IDs without polling.
 
+**Delete Selected** and **Hide Selection** remove the selected atoms from the
+frame passed to later steps. **Hide Hydrogens** does the same for hydrogen
+atoms. The remaining atoms keep their IDs and properties. Bonds, angles,
+dihedrals and impropers survive only when all their atoms remain. An
+out-of-range atom index in a topology row raises an error.
+
+The simulation cell, volumetric grids, residue tables and frame metadata
+stay available even if no atoms remain. For example, you can hide all the
+atoms in a CUBE file and still display its density with **Isosurface**.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

@@ -1,6 +1,6 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
+import { resolveAtomCoordColumns, viewAtomCoords } from "../io/atom_coords";
 import { extractMessage } from "../io/load_error";
 import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
@@ -44,8 +44,14 @@ export class ComputePropertyModifier extends BaseModifier {
     return `${super.getCacheKey()}:${this._expression}:${this._outputColumn}`;
   }
 
-  private compile() {
-    if (["x", "y", "z", "id", "element"].includes(this._outputColumn)) {
+  private compile(input: Frame) {
+    const columns = input.has("atoms")
+      ? resolveAtomCoordColumns(input.get("atoms"))
+      : undefined;
+    if (
+      ["x", "y", "z", "id", "element"].includes(this._outputColumn) ||
+      (columns && Object.values(columns).includes(this._outputColumn))
+    ) {
       throw new Error(
         `Compute property cannot overwrite reserved column "${this._outputColumn}"`,
       );
@@ -53,9 +59,9 @@ export class ComputePropertyModifier extends BaseModifier {
     return ExpressionSelector.compile(this._expression);
   }
 
-  validate(_input: Frame, _context: PipelineContext): ValidationResult {
+  validate(input: Frame, _context: PipelineContext): ValidationResult {
     try {
-      this.compile();
+      this.compile(input);
       return { valid: true };
     } catch (error) {
       return { valid: false, errors: [extractMessage(error)] };
@@ -63,7 +69,7 @@ export class ComputePropertyModifier extends BaseModifier {
   }
 
   apply(input: Frame, _context: PipelineContext): Frame {
-    const evaluate = this.compile();
+    const evaluate = this.compile(input);
     if (!input.has("atoms")) return input;
     const atoms = input.get("atoms");
     const n = atoms.nRows;

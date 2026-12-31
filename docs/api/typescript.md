@@ -454,6 +454,8 @@ to compute squared distances from the origin, even without species.
 `id`, or `element`. If evaluation throws or returns anything other than a
 number or boolean, `apply` reports the expression, first failing atom
 (zero-based row), and cause. The input stays unchanged.
+When LAMMPS columns `xu`, `yu`, and `zu` supply the frame coordinates,
+Compute property rejects those names as output columns too.
 
 ### `ModifierRegistry`
 

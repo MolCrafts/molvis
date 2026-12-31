@@ -13,7 +13,13 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { builtinModes } from "@/components/viewer/mode-items";
 import { PanelEmpty } from "@/components/viewer/PanelEmpty";
-import { cacheGroups, clearGroups } from "@/lib/molvis-storage";
+import {
+  cacheGroups,
+  clearGroups,
+  describeGroups,
+  storageFailureReason,
+} from "@/lib/molvis-storage";
+import { formatStatusLine } from "@/lib/status-report";
 import { openBottomPanel } from "../contributions/bottom_panel_host";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
@@ -135,9 +141,23 @@ const useStyles = makeStyles({
 async function clearCache(app: Molvis | null): Promise<void> {
   try {
     const groups = cacheGroups();
-    const before = await Promise.all(groups.map((g) => g.describe()));
-    await clearGroups(groups);
-    const emptied = before.filter((d) => d !== "empty");
+    const before = await describeGroups(groups);
+    const failures = await clearGroups(groups);
+    if (failures.length) {
+      app?.events.emit("status-message", {
+        text: "Could not clear all caches.",
+        detail: failures
+          .map(({ group, reason }) => formatStatusLine(group.label, reason))
+          .join("\n"),
+        type: "error",
+      });
+      return;
+    }
+    const emptied = before
+      .filter(({ detail }) => detail !== "empty")
+      .map(({ group, detail }) =>
+        detail === "unreadable" ? group.label : detail,
+      );
     app?.events.emit("status-message", {
       text:
         emptied.length === 0
@@ -148,7 +168,7 @@ async function clearCache(app: Molvis | null): Promise<void> {
   } catch (err) {
     app?.events.emit("status-message", {
       text: "Could not clear the cache.",
-      detail: err instanceof Error ? err.message : String(err),
+      detail: storageFailureReason(err),
       type: "error",
     });
   }

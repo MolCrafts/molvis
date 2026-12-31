@@ -1,4 +1,5 @@
 import { clearOpfsCache, readOpfsCacheUsage } from "@molcrafts/molvis-stage";
+import { extractMessage } from "@molcrafts/molvis-stage/io";
 import { pluginCacheStore } from "@/plugins/contributions/ui";
 import { VIEWER_SETTINGS_KEY } from "./viewer-settings";
 
@@ -33,20 +34,15 @@ export interface StorageGroup {
 
 /** `localStorage` key holding the installed-plugin list. */
 const PLUGIN_STORE_KEY = "molvis.plugins.v1";
-
-function isPreferenceKey(key: string): boolean {
-  return key === "molvis-theme" || key === VIEWER_SETTINGS_KEY;
-}
-
-function localKeys(match: (key: string) => boolean): string[] {
-  if (typeof localStorage === "undefined") return [];
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && match(key)) keys.push(key);
-  }
-  return keys;
-}
+// useDefaultLayout reads the legacy group key and saves by ordered panel IDs.
+const LAYOUT_KEY = "react-resizable-panels:molvis-workbench";
+const PREFERENCE_KEYS = [
+  "molvis-theme",
+  VIEWER_SETTINGS_KEY,
+  LAYOUT_KEY,
+  `${LAYOUT_KEY}:viewer`,
+  `${LAYOUT_KEY}:viewer:bottom`,
+];
 
 function dropKeys(keys: readonly string[]): void {
   if (typeof localStorage === "undefined") return;
@@ -89,10 +85,13 @@ const HOST_GROUPS: readonly StorageGroup[] = [
     label: "Appearance & settings",
     tier: "config",
     async describe() {
-      return localKeys(isPreferenceKey).length > 0 ? "set" : "default";
+      return typeof localStorage !== "undefined" &&
+        PREFERENCE_KEYS.some((key) => localStorage.getItem(key) !== null)
+        ? "set"
+        : "default";
     },
     async clear() {
-      dropKeys(localKeys(isPreferenceKey));
+      dropKeys(PREFERENCE_KEYS);
     },
   },
   {
@@ -113,7 +112,7 @@ const HOST_GROUPS: readonly StorageGroup[] = [
       }
     },
     async clear() {
-      dropKeys(localKeys((k) => k === PLUGIN_STORE_KEY));
+      dropKeys([PLUGIN_STORE_KEY]);
     },
   },
 ];
@@ -156,12 +155,34 @@ export function storageGroup(id: string): StorageGroup {
   return group;
 }
 
+export interface ClearFailure {
+  group: StorageGroup;
+  reason: string;
+}
+
+export function storageFailureReason(error: unknown): string {
+  try {
+    const reason = String(extractMessage(error)).trim();
+    if (reason) return reason;
+  } catch {
+    // A plugin can reject with a throwing message getter or string conversion.
+  }
+  return "Unknown error";
+}
+
+/** Attempt every selected group in order and report only the failures. */
 export async function clearGroups(
   groups: readonly StorageGroup[],
-): Promise<void> {
+): Promise<ClearFailure[]> {
+  const failures: ClearFailure[] = [];
   for (const group of groups) {
-    await group.clear();
+    try {
+      await group.clear();
+    } catch (error) {
+      failures.push({ group, reason: storageFailureReason(error) });
+    }
   }
+  return failures;
 }
 
 /** One-line summary of every group, for a confirmation dialog. */
@@ -169,6 +190,12 @@ export async function describeGroups(
   groups: readonly StorageGroup[],
 ): Promise<Array<{ group: StorageGroup; detail: string }>> {
   return Promise.all(
-    groups.map(async (group) => ({ group, detail: await group.describe() })),
+    groups.map(async (group) => {
+      try {
+        return { group, detail: await group.describe() };
+      } catch {
+        return { group, detail: "unreadable" };
+      }
+    }),
   );
 }

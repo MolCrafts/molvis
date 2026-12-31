@@ -8,6 +8,8 @@ import {
   DialogSurface,
   DialogTitle,
   DialogTrigger,
+  MessageBar,
+  MessageBarBody,
   makeStyles,
   Tooltip,
   tokens,
@@ -17,12 +19,14 @@ import { DismissRegular } from "@fluentui/react-icons";
 import type React from "react";
 import { useEffect, useState } from "react";
 import {
+  type ClearFailure,
   clearGroups,
   describeGroups,
   type StorageGroup,
   type StorageTier,
   storageGroups,
 } from "@/lib/molvis-storage";
+import { formatStatusLine } from "@/lib/status-report";
 
 const useStyles = makeStyles({
   dialogSurface: { maxWidth: "32rem" },
@@ -101,10 +105,12 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
   >([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [failures, setFailures] = useState<ClearFailure[]>([]);
 
   useEffect(() => {
     if (!open) return;
-    setBusy(false);
+    setFailures([]);
+    setDetails([]);
     const groups = storageGroups();
     setSelected(
       new Set(groups.filter((g) => g.tier === "cache").map((g) => g.id)),
@@ -129,7 +135,26 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
 
   const onConfirm = async () => {
     setBusy(true);
-    await clearGroups(storageGroups().filter((g) => selected.has(g.id)));
+    try {
+      const failed = await clearGroups(
+        storageGroups().filter((g) => selected.has(g.id)),
+      );
+      if (failed.length) {
+        const retry = new Set(failed.map(({ group }) => group.id));
+        setFailures(failed);
+        setSelected(retry);
+        setDetails((rows) =>
+          rows.map((row) =>
+            selected.has(row.group.id) && !retry.has(row.group.id)
+              ? { ...row, detail: "cleared" }
+              : row,
+          ),
+        );
+        return;
+      }
+    } finally {
+      setBusy(false);
+    }
     onOpenChange(false);
     onCleared();
   };
@@ -137,7 +162,9 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
   return (
     <Dialog
       open={open}
-      onOpenChange={(_, { open }) => onOpenChange(open)}
+      onOpenChange={(_, { open }) => {
+        if (!busy) onOpenChange(open);
+      }}
       modalType="alert"
     >
       <DialogSurface className={styles.dialogSurface}>
@@ -146,7 +173,11 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
             action={
               <Tooltip content="Close dialog" relationship="label">
                 <DialogTrigger action="close" disableButtonEnhancement>
-                  <Button appearance="subtle" icon={<DismissRegular />} />
+                  <Button
+                    disabled={busy}
+                    appearance="subtle"
+                    icon={<DismissRegular />}
+                  />
                 </DialogTrigger>
               </Tooltip>
             }
@@ -158,12 +189,26 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
               Erase stored data, then restart the viewer. Nothing on disk is
               touched — only what MolVis saved in this browser.
             </p>
+            {failures.length > 0 && (
+              <MessageBar intent="error" role="alert" layout="multiline">
+                <MessageBarBody>
+                  Could not clear the following groups. The viewer has not
+                  restarted.
+                  {failures.map(({ group, reason }) => (
+                    <div key={group.id}>
+                      {formatStatusLine(group.label, reason)}
+                    </div>
+                  ))}
+                </MessageBarBody>
+              </MessageBar>
+            )}
             <div className={styles.column}>
               {details.map(({ group, detail }) => (
                 <div key={group.id} className={styles.row}>
                   <Checkbox
                     id={`reset-${group.id}`}
                     checked={selected.has(group.id)}
+                    disabled={busy}
                     className={styles.checkbox}
                     onChange={() => toggle(group.id)}
                   />
@@ -183,6 +228,7 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
           <DialogActions>
             <Button
               onClick={() => onOpenChange(false)}
+              disabled={busy}
               appearance="subtle"
               size="small"
             >
@@ -190,7 +236,7 @@ export const ResetMolvisDialog: React.FC<ResetMolvisDialogProps> = ({
             </Button>
             <Button
               onClick={() => void onConfirm()}
-              disabled={busy}
+              disabled={busy || !details.length}
               appearance="secondary"
               size="small"
             >

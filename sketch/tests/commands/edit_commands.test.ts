@@ -11,6 +11,37 @@ import {
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("edit commands", () => {
+  it("redoes each hydrogen change when a caller reuses a bond object", async () => {
+    const graph = new MoleculeGraph();
+    graph.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: 0, hydrogens: 4 },
+        { element: "O", x: 1, y: 0, hydrogens: 2 },
+        { element: "O", x: -1, y: 0, hydrogens: 2 },
+      ],
+      bonds: [],
+    });
+    const history = new CommandManager({ events: { emit: () => {} } });
+    const counts = () => graph.getMoleculeData().atoms.map((a) => a.hydrogens);
+    const bond = { i: 0, j: 1, order: 1 };
+    await history.execute(new AddBondCommand(graph, bond));
+    expect(counts()).toEqual([3, 1, 2]);
+    bond.i = 2;
+    bond.j = 0;
+    bond.order = 2;
+    await history.execute(new AddBondCommand(graph, bond));
+    expect(counts()).toEqual([1, 1, 0]);
+
+    await history.undo();
+    expect(counts()).toEqual([3, 1, 2]);
+    await history.undo();
+    expect(counts()).toEqual([4, 2, 2]);
+    await history.redo();
+    expect(counts()).toEqual([3, 1, 2]);
+    await history.redo();
+    expect(counts()).toEqual([1, 1, 0]);
+  });
+
   it("exports the edited counts after bonding imported methanol to methane", async () => {
     const graph = new MoleculeGraph();
     const smiles = SmilesIr.parse("[CH3][OH].[CH4]");

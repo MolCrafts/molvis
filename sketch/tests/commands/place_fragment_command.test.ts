@@ -4,6 +4,33 @@ import { getFragmentTemplate } from "../../src/geometry/fragment_templates";
 import { MoleculeGraph } from "../../src/molecule_graph";
 
 describe("PlaceFragmentCommand", () => {
+  it("redoes the original attachment and fragment hydrogen counts", () => {
+    const graph = new MoleculeGraph();
+    graph.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: 0, hydrogens: 4 },
+        { element: "N", x: 3, y: 0, hydrogens: 3 },
+      ],
+      bonds: [],
+    });
+    const root = { element: "O", x: 0, y: 0, hydrogens: 1 };
+    const template = {
+      ...getFragmentTemplate("oh")!,
+      data: { atoms: [root], bonds: [] },
+    };
+    const options = { x: 0, y: 0, targetAtom: 0 };
+    const command = new PlaceFragmentCommand(graph, template, options);
+    const counts = () => graph.getMoleculeData().atoms.map((a) => a.hydrogens);
+    command.do();
+    expect(counts()).toEqual([3, 3, 1]);
+    options.targetAtom = 1;
+    root.hydrogens = 0;
+    command.undo();
+    expect(counts()).toEqual([4, 3]);
+    command.do();
+    expect(counts()).toEqual([3, 3, 1]);
+  });
+
   it("keeps copied counts and consumes only the attachment at an existing atom", () => {
     const graph = new MoleculeGraph();
     graph.loadMoleculeData({

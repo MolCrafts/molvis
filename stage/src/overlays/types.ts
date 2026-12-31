@@ -15,6 +15,8 @@ export interface Overlay {
   readonly id: string;
   readonly type: string;
   visible: boolean;
+  /** Capture a factory for undo. It must build fresh resources with the same ID. */
+  snapshotForRemoval?(): () => Overlay;
   /** Release BabylonJS resources held by this overlay. */
   dispose(): void;
   /**

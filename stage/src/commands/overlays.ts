@@ -8,6 +8,7 @@
 import type { MolvisApp } from "../app";
 import { Arrow2DOverlay } from "../overlays/arrow2d";
 import { Arrow3DOverlay } from "../overlays/arrow3d";
+import { MarkAtomOverlay } from "../overlays/mark_atom";
 import { TextLabelOverlay } from "../overlays/text_label";
 import type {
   Arrow2DProps,
@@ -50,121 +51,123 @@ function buildOverlay(app: MolvisApp, spec: OverlaySpec): Overlay {
   }
 }
 
-// ── AddOverlayCommand ─────────────────────────────────────────────────────────
+function removeOverlay(app: MolvisApp, id: string): void {
+  app.overlayManager.remove(id);
+  app.events.emit("overlay-removed", { id });
+}
 
 /**
- * Add an overlay. Undo removes it.
- * Usage: app.execute("add_overlay", { type: "arrow3d", from: [...], to: [...] })
+ * Both a first add and a restoration construct a live overlay. Only the
+ * factory, visibility and registry position survive removal, never a mesh.
  */
-@command("add_overlay")
-export class AddOverlayCommand extends Command<Overlay> {
-  private readonly _spec: OverlaySpec;
-  private _added: Overlay | null = null;
+export class AddOverlaySnapshotCommand<
+  T extends Overlay = Overlay,
+> extends Command<T> {
+  private create?: () => Overlay;
+  private id?: string;
+  private visible = true;
+  private index?: number;
 
-  constructor(app: MolvisApp, args: OverlaySpec) {
+  constructor(app: MolvisApp, source: T | (() => T)) {
     super(app);
-    this._spec = args;
+    if (typeof source === "function") this.create = source;
+    else this.capture(source);
   }
 
-  do(): Overlay {
-    const overlay = buildOverlay(this.app, this._spec);
-    this._added = overlay;
-    this.app.overlayManager.add(overlay);
-    // Snap onto the anchor atom (if any) synchronously — see MarkAtomCommand.
-    this.app.syncAnchoredOverlay(overlay);
+  private capture(overlay: Overlay): void {
+    this.id = overlay.id;
+    this.visible = overlay.visible;
+    this.index = this.app.overlayManager.list().indexOf(overlay);
+    this.create = overlay.snapshotForRemoval?.();
+  }
+
+  do(): T {
+    if (!this.create) {
+      throw new Error(`Overlay ${this.id} has no restoration factory`);
+    }
+    if (this.id !== undefined && this.app.overlayManager.get(this.id)) {
+      throw new Error(`Overlay ${this.id} is already registered`);
+    }
+    const overlay = this.create() as T;
+    try {
+      if (this.id !== undefined && overlay.id !== this.id) {
+        throw new Error(`Expected to restore ${this.id}, got ${overlay.id}`);
+      }
+      overlay.visible = this.visible;
+      this.app.syncAnchoredOverlay(overlay);
+    } catch (error) {
+      overlay.dispose();
+      throw error;
+    }
+    this.id = overlay.id;
+    this.app.overlayManager.add(overlay, this.index);
     this.app.events.emit("overlay-added", { overlay });
     return overlay;
   }
 
-  undo(): RemoveOverlayCommand {
-    if (!this._added) {
-      throw new Error("Cannot undo add_overlay before the overlay is created");
-    }
-    return new RemoveOverlayCommand(this.app, {
-      id: this._added.id,
-      _snapshot: this._added,
-    });
+  undo(): void {
+    if (this.id === undefined) return;
+    const overlay = this.app.overlayManager.get(this.id);
+    if (!overlay) return;
+    this.capture(overlay);
+    removeOverlay(this.app, this.id);
   }
 }
 
-// ── RemoveOverlayCommand ──────────────────────────────────────────────────────
+/** Add an overlay. Undo removes it, redo rebuilds it with the same ID. */
+@command("add_overlay")
+export class AddOverlayCommand extends AddOverlaySnapshotCommand {
+  constructor(app: MolvisApp, args: OverlaySpec) {
+    super(app, () => buildOverlay(app, structuredClone(args)));
+  }
+}
 
-/**
- * Remove an overlay by id. Undo re-adds the overlay.
- * Usage: app.execute("remove_overlay", { id: "arrow3d_1" })
- */
+/** Remove an overlay by ID. Undo restores its state before disposal. */
 @command("remove_overlay")
 export class RemoveOverlayCommand extends Command<void> {
-  private readonly _id: string;
-  private _snapshot: Overlay | null;
+  private readonly id: string;
+  private restore?: AddOverlaySnapshotCommand | null;
 
   constructor(
     app: MolvisApp,
     args: { id: string; _snapshot?: Overlay | null },
   ) {
     super(app);
-    this._id = args.id;
-    this._snapshot = args._snapshot ?? null;
+    this.id = args.id;
+  }
+
+  protected matches(_overlay: Overlay): boolean {
+    return true;
   }
 
   do(): void {
-    if (!this._snapshot) {
-      this._snapshot = this.app.overlayManager.get(this._id) ?? null;
+    // A no-op must stay harmless if a later registry call adds this ID.
+    if (this.restore === null) return;
+    const overlay = this.app.overlayManager.get(this.id);
+    if (!overlay || !this.matches(overlay)) {
+      this.restore = null;
+      return;
     }
-    this.app.overlayManager.remove(this._id);
-    this.app.events.emit("overlay-removed", { id: this._id });
+    this.restore = new AddOverlaySnapshotCommand(this.app, overlay);
+    removeOverlay(this.app, this.id);
   }
 
-  undo(): AddOverlaySnapshotCommand {
-    if (!this._snapshot) {
-      throw new Error(
-        "Cannot undo remove_overlay without a saved overlay snapshot",
-      );
-    }
-    return new AddOverlaySnapshotCommand(this.app, this._snapshot);
+  undo(): void {
+    this.restore?.do();
   }
 }
 
-// ── AddOverlaySnapshotCommand (internal, for redo) ────────────────────────────
+type UpdatableOverlay = Overlay & {
+  props: object;
+  update(patch: object): void;
+};
 
-/**
- * Re-adds an already-constructed overlay object (used by undo of Remove).
- * Not exposed as an RPC command.
- */
-export class AddOverlaySnapshotCommand extends Command<Overlay> {
-  constructor(
-    app: MolvisApp,
-    private readonly _overlay: Overlay,
-  ) {
-    super(app);
-  }
-
-  do(): Overlay {
-    this.app.overlayManager.add(this._overlay);
-    this.app.syncAnchoredOverlay(this._overlay);
-    this.app.events.emit("overlay-added", { overlay: this._overlay });
-    return this._overlay;
-  }
-
-  undo(): RemoveOverlayCommand {
-    return new RemoveOverlayCommand(this.app, {
-      id: this._overlay.id,
-      _snapshot: this._overlay,
-    });
-  }
-}
-
-// ── UpdateOverlayCommand ──────────────────────────────────────────────────────
-
-/**
- * Update props on an existing overlay. Undo restores previous props.
- * Usage: app.execute("update_overlay", { id: "arrow3d_1", patch: { color: "#00ff00" } })
- */
+/** Update existing props in place, including on a newly restored instance. */
 @command("update_overlay")
 export class UpdateOverlayCommand extends Command<void> {
-  private readonly _id: string;
-  private readonly _patch: Record<string, unknown>;
-  private _prevProps: Record<string, unknown> | null = null;
+  private readonly id: string;
+  private readonly patch: Record<string, unknown>;
+  private previous?: object;
 
   constructor(
     app: MolvisApp,
@@ -175,33 +178,39 @@ export class UpdateOverlayCommand extends Command<void> {
     },
   ) {
     super(app);
-    this._id = args.id;
-    this._patch = args.patch;
-    this._prevProps = args._prevProps ?? null;
+    this.id = args.id;
+    this.patch = structuredClone(args.patch);
   }
 
   do(): void {
-    const overlay = this.app.overlayManager.get(this._id);
-    if (!overlay) return;
-    // Save current props for undo (only for overlay types that expose props)
-    const typed = overlay as unknown as { props?: Record<string, unknown> };
-    if (typed.props && !this._prevProps) {
-      this._prevProps = { ...typed.props };
-    }
-    const updatable = overlay as unknown as {
-      update(patch: Record<string, unknown>): void;
-    };
-    updatable.update(this._patch);
-    // If the patch changed an atom anchor, resync immediately so the
-    // overlay snaps to the new atom rather than waiting on a render.
-    this.app.syncAnchoredOverlay(overlay);
-    this.app.events.emit("overlay-changed", { overlay });
+    this.previous = this.apply(this.patch);
   }
 
-  undo(): UpdateOverlayCommand {
-    return new UpdateOverlayCommand(this.app, {
-      id: this._id,
-      patch: this._prevProps ?? {},
-    });
+  undo(): void {
+    if (this.previous) this.apply(this.previous);
+  }
+
+  private apply(patch: object): object | undefined {
+    const overlay = this.app.overlayManager.get(this.id) as
+      | UpdatableOverlay
+      | undefined;
+    if (!overlay) return;
+    const previous = structuredClone(
+      overlay instanceof MarkAtomOverlay ? overlay.historyProps : overlay.props,
+    );
+    const visible = overlay.visible;
+    overlay.update(structuredClone(patch));
+    overlay.visible = visible;
+    try {
+      this.app.syncAnchoredOverlay(overlay);
+    } catch (error) {
+      overlay.update(previous);
+      overlay.visible = visible;
+      this.app.syncAnchoredOverlay(overlay);
+      throw error;
+    }
+    this.app.overlayManager.emit("overlay-changed", { overlay });
+    this.app.events.emit("overlay-changed", { overlay });
+    return previous;
   }
 }

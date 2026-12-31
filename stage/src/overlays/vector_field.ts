@@ -98,6 +98,12 @@ export class VectorFieldOverlay implements Overlay {
     return this._props;
   }
 
+  snapshotForRemoval(): () => VectorFieldOverlay {
+    const { id, _scene } = this;
+    const props = structuredClone(this._props);
+    return () => new VectorFieldOverlay(id, props, _scene);
+  }
+
   get visible(): boolean {
     return this._visible;
   }

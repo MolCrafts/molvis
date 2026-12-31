@@ -363,6 +363,29 @@ pipeline head stays a proper data source.
 
 ### `CommandManager`
 
+Use `app.commandManager.execute` for edits the user can undo. Registry calls
+through `app.execute` and RPC leave both history stacks unchanged. For example,
+with atom 7 on the canvas, you can mark it and undo the mark.
+
+```typescript
+import { MarkAtomCommand } from "@molcrafts/molvis-stage";
+
+const { id } = await app.commandManager.execute(
+  new MarkAtomCommand(app, { anchorAtomId: 7, label: { text: "C7" } }),
+);
+await app.commandManager.undo();
+await app.commandManager.redo();
+const restored = app.overlayManager.get(id);
+```
+
+`AddOverlayCommand`, `UpdateOverlayCommand`, `RemoveOverlayCommand`,
+`MarkAtomCommand` and `UnmarkAtomCommand` preserve built-in overlay IDs
+across undo and redo. Look up the ID again after restoration because removal
+disposes the old instance. Restored labels and marks follow the current canvas
+position of their atom. To support undo of removal, custom overlays must
+implement `snapshotForRemoval()`. Return a factory that captures the current
+properties and rebuilds fresh resources under the same ID.
+
 ```typescript
 app.execute("draw_frame", { frame });
 app.commandManager.undo();
@@ -380,6 +403,8 @@ Built-in commands:
 | `select_*` | Selection operations (add, toggle, invert, expression). |
 | `add_modifier`, `remove_modifier`, `reorder_modifier` | Pipeline edits. |
 | `add_overlay`, `remove_overlay` | Overlay lifecycle. |
+| `update_overlay` | Patch an overlay's properties by ID. |
+| `mark_atom`, `unmark_atom` | Mark a canvas atom or remove a mark by ID. Unmark ignores missing IDs and other overlay kinds. |
 
 ### Registering a new command
 

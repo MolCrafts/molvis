@@ -79,6 +79,12 @@ export class TextLabelOverlay implements Overlay, AtomAnchored {
     return this._props;
   }
 
+  snapshotForRemoval(): () => TextLabelOverlay {
+    const { id, _scene, _uiTexture } = this;
+    const props = structuredClone(this._props);
+    return () => new TextLabelOverlay(id, props, _scene, _uiTexture);
+  }
+
   get visible(): boolean {
     return this._visible;
   }

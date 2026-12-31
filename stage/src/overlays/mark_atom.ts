@@ -192,6 +192,30 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
     return this._props;
   }
 
+  /** A resolved font size alone cannot distinguish auto sizing from a pinned size. */
+  get historyProps(): MarkAtomProps {
+    const { label } = this._props;
+    return label && this._labelFontSizeAuto
+      ? { ...this._props, label: { ...label, fontSize: undefined } }
+      : this._props;
+  }
+
+  snapshotForRemoval(): () => MarkAtomOverlay {
+    const { id, _scene, _uiTexture, _atomRadius, _labelFontSizeAuto } = this;
+    const props = structuredClone(this._props);
+    // The command synchronizes the new root to the live anchor before registration.
+    return () =>
+      new MarkAtomOverlay(
+        id,
+        props,
+        _scene,
+        _uiTexture,
+        _atomRadius,
+        [0, 0, 0],
+        _labelFontSizeAuto,
+      );
+  }
+
   get visible(): boolean {
     return this._root.isEnabled();
   }
@@ -226,9 +250,8 @@ export class MarkAtomOverlay implements Overlay, AtomAnchored {
       anchorAtomId = patch.anchorAtomId;
     }
 
-    // If the user explicitly sets label.fontSize in a patch, pin it.
-    if (patch.label && patch.label.fontSize !== undefined) {
-      this._labelFontSizeAuto = false;
+    if (patch.label && (!prev.label || "fontSize" in patch.label)) {
+      this._labelFontSizeAuto = patch.label.fontSize === undefined;
     }
 
     const next = resolveDefaults(

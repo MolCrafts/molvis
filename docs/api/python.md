@@ -20,6 +20,16 @@ import molvis as mv
 Requires Python 3.12+. The page bundle ships inside the wheel; no
 separate frontend installation is needed.
 
+## `run_demo`
+
+`await mv.run_demo(source, globals(), delay=0.2)` runs Python source one
+top-level statement at a time. Pass the cell body without the
+[`%%mv.demo` line](../interfaces/python/notebooks.md#step-through-a-demo).
+Both forms accept a finite, non-negative delay in seconds (default `0.2`).
+Use zero to keep loop interrupt checks without waiting between steps.
+An invalid delay raises `ValueError` and the notebook message quotes the
+magic line.
+
 ## `Molvis`
 
 ### Constructor

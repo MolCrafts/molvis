@@ -212,6 +212,23 @@ second atom/bond representation.
 | `setConfig(config: Partial<MolvisConfig>): void` | Apply a config delta. |
 | `save(): Promise<void>` | Trigger export. In the browser this downloads; in VSCode it writes through the extension host. |
 
+### Select by expression over JSON-RPC
+
+Send `selection.select_by_expression` with parameters such as
+`{"expression": "element === 'O'", "op": "add"}` to add oxygen atoms to the
+live selection. The operation defaults to `replace` and also accepts `add`,
+`remove`, and `toggle`. After writing the active manual region, Stage replies
+with `success: true` and the full live `atom_ids` and `bond_ids`. Replacing
+with no matches, including on an empty scene, returns two empty lists.
+
+An unknown operation, invalid syntax, or an expression that throws for every
+atom returns JSON-RPC error `-32602` and leaves the selection unchanged.
+If at least one evaluation completes, Stage skips the atoms that threw.
+
+Direct calls to `selectionManager.selectByExpression(expression, op)` keep
+skipping evaluation errors by default. Pass `"throw"` as the third argument
+to receive the first error when every atom fails, as the RPC does.
+
 ### Pipeline
 
 | Accessor | Purpose |

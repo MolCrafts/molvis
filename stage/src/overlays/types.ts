@@ -218,7 +218,7 @@ export interface VectorFieldProps {
   colorMode?: "uniform" | "magnitude" | "direction";
   /** CSS hex color used in "uniform" mode. Default: "#4488ff". */
   color?: string;
-  /** Maximum arrows rendered (excess culled). Default: 5000. */
+  /** Non-negative integer limit for evenly sampled arrows. Default: 5000. */
   maxArrows?: number;
   /** Shaft radius. Default: 0.03. */
   shaftRadius?: number;

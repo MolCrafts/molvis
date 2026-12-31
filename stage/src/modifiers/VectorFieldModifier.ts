@@ -14,10 +14,11 @@
  */
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { VectorFieldOverlay } from "../overlays/vector_field";
+import { resolveMaxArrows, VectorFieldOverlay } from "../overlays/vector_field";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
+import { logger } from "../utils/logger";
 
 export interface VectorFieldModifierConfig {
   /** Column name for X coordinates (default: "x"). */
@@ -38,7 +39,7 @@ export interface VectorFieldModifierConfig {
   colorMode?: "uniform" | "magnitude" | "direction";
   /** Base color for "uniform" mode. Default: "#4488ff". */
   color?: string;
-  /** Max arrows. Default: 5000. */
+  /** Non-negative integer limit for evenly sampled arrows. Default: 5000. */
   maxArrows?: number;
   /** Shaft radius. Default: 0.03. */
   shaftRadius?: number;
@@ -69,7 +70,7 @@ export class VectorFieldModifier extends BaseModifier {
       scale: config?.scale ?? 1,
       colorMode: config?.colorMode ?? "magnitude",
       color: config?.color ?? "#4488ff",
-      maxArrows: config?.maxArrows ?? 5000,
+      maxArrows: resolveMaxArrows(config?.maxArrows),
       shaftRadius: config?.shaftRadius ?? 0.03,
     };
   }
@@ -80,7 +81,9 @@ export class VectorFieldModifier extends BaseModifier {
 
   /** Patch config fields (used by left config UI). */
   updateConfig(patch: Partial<VectorFieldModifierConfig>): void {
-    this._cfg = { ...this._cfg, ...patch };
+    const next = { ...this._cfg, ...patch };
+    next.maxArrows = resolveMaxArrows(next.maxArrows);
+    this._cfg = next;
   }
 
   /**
@@ -103,8 +106,7 @@ export class VectorFieldModifier extends BaseModifier {
   }
 
   getCacheKey(): string {
-    const c = this._cfg;
-    return `${super.getCacheKey()}:${c.vxCol}:${c.vyCol}:${c.vzCol}:${c.scale}:${c.colorMode}`;
+    return `${super.getCacheKey()}:${JSON.stringify(this._cfg)}`;
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
@@ -168,39 +170,33 @@ export class VectorFieldModifier extends BaseModifier {
     }
 
     const app = context.app;
-    const overlayId = this._overlayId;
-
     context.postRenderEffects.push(() => {
-      if (overlayId && app.overlayManager.get(overlayId)) {
-        // Update existing overlay in-place
-        const existing = app.overlayManager.get(
-          overlayId,
-        ) as VectorFieldOverlay;
-        existing.update({
-          positions,
-          vectors,
-          scale,
-          colorMode,
-          color,
-          maxArrows,
-          shaftRadius,
-        });
-        app.events.emit("overlay-changed", { overlay: existing });
+      const props = {
+        positions,
+        vectors,
+        scale,
+        colorMode,
+        color,
+        maxArrows,
+        shaftRadius,
+        name: `VectorField[${vxCol}]`,
+      };
+      const existing =
+        this._overlayId && app.overlayManager.get(this._overlayId);
+      let overlay: VectorFieldOverlay;
+      if (existing instanceof VectorFieldOverlay) {
+        overlay = existing.update(props);
+        app.events.emit("overlay-changed", { overlay });
       } else {
-        // Create new overlay
-        const overlay = VectorFieldOverlay.create(app.scene, {
-          positions,
-          vectors,
-          scale,
-          colorMode,
-          color,
-          maxArrows,
-          shaftRadius,
-          name: `VectorField[${this._cfg.vxCol}]`,
-        });
+        overlay = VectorFieldOverlay.create(app.scene, props);
         this._overlayId = overlay.id;
         app.overlayManager.add(overlay);
         app.events.emit("overlay-added", { overlay });
+      }
+      if (overlay.drawnCount !== overlay.totalCount) {
+        logger.warn(
+          `${props.name} drew ${overlay.drawnCount} of ${overlay.totalCount} arrows (maxArrows=${maxArrows}, finite rows only)`,
+        );
       }
     });
 

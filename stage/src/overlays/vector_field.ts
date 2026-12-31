@@ -23,6 +23,13 @@ const DEFAULT_HEAD_RATIO = 0.25;
 const DEFAULT_SCALE = 1;
 const DEFAULT_MAX_ARROWS = 5000;
 
+export function resolveMaxArrows(maxArrows = DEFAULT_MAX_ARROWS): number {
+  if (!Number.isInteger(maxArrows) || maxArrows < 0) {
+    throw new RangeError("maxArrows must be a non-negative integer");
+  }
+  return maxArrows;
+}
+
 let _counter = 0;
 function nextId(): string {
   return `vfield_${++_counter}`;
@@ -98,6 +105,17 @@ export class VectorFieldOverlay implements Overlay {
     return this._props;
   }
 
+  /** Complete position/vector pairs, including rows with non-finite values. */
+  get totalCount(): number {
+    const { positions, vectors } = this._props;
+    return Math.floor(Math.min(positions.length, vectors.length) / 3);
+  }
+
+  /** Arrow instances in the current build, after filtering and sampling. */
+  get drawnCount(): number {
+    return this._shaftMesh?.thinInstanceCount ?? 0;
+  }
+
   get visible(): boolean {
     return this._visible;
   }
@@ -125,9 +143,8 @@ export class VectorFieldOverlay implements Overlay {
 
   private _buildMaterial(name: string): StandardMaterial {
     const mat = new StandardMaterial(name, this._scene);
-    const c = hexToColor3(this._props.color);
-    mat.diffuseColor = c;
-    mat.emissiveColor = c.scale(0.4);
+    // Instance colors supply the tint, including after a change of color mode.
+    mat.emissiveColor = Color3.White().scale(0.4);
     return mat;
   }
 
@@ -154,21 +171,37 @@ export class VectorFieldOverlay implements Overlay {
       color,
     } = this._props;
 
-    const n = Math.min(positions.length / 3, vectors.length / 3, maxArrows);
-    if (n === 0) return;
+    const total = this.totalCount;
+    if (!total || !maxArrows) return;
 
-    // Pre-compute max magnitude for color mapping
+    function isFiniteRow(offset: number): boolean {
+      return (
+        Number.isFinite(positions[offset]) &&
+        Number.isFinite(positions[offset + 1]) &&
+        Number.isFinite(positions[offset + 2]) &&
+        Number.isFinite(vectors[offset]) &&
+        Number.isFinite(vectors[offset + 1]) &&
+        Number.isFinite(vectors[offset + 2])
+      );
+    }
+
+    // Filter before sampling so bad rows neither use slots nor skew the ramp.
+    let validCount = 0;
     let maxMag = 0;
-    if (colorMode === "magnitude") {
-      for (let i = 0; i < n; i++) {
-        const vx = vectors[i * 3];
-        const vy = vectors[i * 3 + 1];
-        const vz = vectors[i * 3 + 2];
+    for (let offset = 0; offset < total * 3; offset += 3) {
+      if (!isFiniteRow(offset)) continue;
+      validCount++;
+      if (colorMode === "magnitude") {
+        const vx = vectors[offset];
+        const vy = vectors[offset + 1];
+        const vz = vectors[offset + 2];
         const mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
         if (mag > maxMag) maxMag = mag;
       }
     }
 
+    const n = Math.min(validCount, maxArrows);
+    if (!n) return;
     const uniformColor = hexToColor3(color);
 
     // Base meshes (1 instance to start, will be replaced by thin instances)
@@ -210,9 +243,25 @@ export class VectorFieldOverlay implements Overlay {
     const _translation = new Vector3();
     const matBuf = new Matrix();
 
+    // Include both endpoints, or the middle row for a single arrow. When
+    // rows are missing, walk finite ranks without allocating a full index.
+    let offset = -3;
+    let rank = -1;
     for (let i = 0; i < n; i++) {
-      pos.set(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
-      vecV.set(vectors[i * 3], vectors[i * 3 + 1], vectors[i * 3 + 2]);
+      const target =
+        n === 1
+          ? Math.floor(validCount / 2)
+          : Math.round((i * (validCount - 1)) / (n - 1));
+      if (validCount === total) {
+        offset = target * 3;
+      } else {
+        while (rank < target) {
+          offset += 3;
+          if (isFiniteRow(offset)) rank++;
+        }
+      }
+      Vector3.FromArrayToRef(positions, offset, pos);
+      Vector3.FromArrayToRef(vectors, offset, vecV);
 
       const mag = vecV.length();
       const totalLen = mag * scale;
@@ -305,7 +354,7 @@ function resolveDefaults(p: VectorFieldProps): Required<VectorFieldProps> {
     scale: p.scale ?? DEFAULT_SCALE,
     colorMode: p.colorMode ?? "magnitude",
     color: p.color ?? DEFAULT_COLOR,
-    maxArrows: p.maxArrows ?? DEFAULT_MAX_ARROWS,
+    maxArrows: resolveMaxArrows(p.maxArrows),
     shaftRadius,
     headRatio: p.headRatio ?? DEFAULT_HEAD_RATIO,
     name: p.name ?? "",

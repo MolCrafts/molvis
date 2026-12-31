@@ -22,8 +22,8 @@ import {
  * `setSurface` rather than a mutable field: the panel composes its own title
  * and injects its own surface, so it has to stay the only writer. It is handed
  * back here instead of hung on `WebviewPanelMeta` — that descriptor is shared
- * by stage, sketch, both custom editors and a `WebviewView`, none of which have
- * a chrome to switch, and the registry offers no lookup by panel anyway.
+ * by stage, sketch, both custom editors and a `WebviewView`. The custom editors
+ * handle their own surface changes inside each tab.
  */
 export interface QuickLookHandle {
   panel: vscode.WebviewPanel;

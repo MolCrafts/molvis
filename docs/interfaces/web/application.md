@@ -65,6 +65,14 @@ file, such as `water.xyz` or `protein.cif`. The server must allow browser access
 Press **Enter** or the download button. MolVis uses the first model for
 placement. Click the canvas to place copies and press **Esc** to finish.
 
+## Drop files on the canvas
+
+In the MolVis web app, drop a topology and its trajectory together, with the
+topology first. The app opens files in drop order, waiting for the viewer and
+any earlier loads. The first file in an empty scene starts it. Subsequent files
+add to the scene. **Cancel** in the unsaved edits dialog skips only the named
+file. If a file fails, the app continues and lists failed files on the canvas.
+
 ## Respond to state
 
 ```typescript

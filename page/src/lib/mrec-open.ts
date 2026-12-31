@@ -241,15 +241,25 @@ export function mrecDirectoryFromRelativePaths(
  * two accessors with their base classes (`FileSystemHandle`,
  * `FileSystemEntry`); the kind flags narrow them to the sub-shapes below.
  */
-interface DataTransferItemLike {
+export interface DataTransferItemLike {
   readonly kind: string;
   getAsFileSystemHandle?(): Promise<HandleLike | null>;
   webkitGetAsEntry?(): EntryLike | null;
   getAsFile(): File | null;
 }
 
+/** The handle or entry can be the only source of the dropped item's name. */
+export class DropLookupError extends Error {
+  constructor(
+    readonly targetName: string,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
 /**
- * Resolve the first dropped item. A directory named `*.mrec` becomes an
+ * Resolve one dropped item. A directory named `*.mrec` becomes an
  * {@link MrecDirectoryOpen}; a dropped directory that is not a store is
  * refused loudly (the browser would otherwise hand back a 0-byte `File`
  * for it); anything else is the plain `File`.
@@ -268,33 +278,26 @@ export async function resolveDropTarget(
   const plainFile = item.getAsFile();
 
   const handle = handlePromise ? await handlePromise.catch(() => null) : null;
-  if (handle?.kind === "directory") {
-    if (!mrecStoreRootPath(handle.name)) {
-      throw new Error(
-        `${handle.name} is a folder; only *.mrec store folders can be opened`,
-      );
-    }
-    return {
-      kind: "mrec-directory",
-      name: handle.name,
-      files: await collectMrecFilesFromHandle(handle as DirectoryHandleLike),
-    };
-  }
-  if (handle?.kind === "file") return (handle as FileHandleLike).getFile();
+  const source = handle ?? (entry?.isDirectory ? entry : null);
+  if (!source) return plainFile ?? fallbackFile ?? null;
 
-  if (entry?.isDirectory) {
-    if (!mrecStoreRootPath(entry.name)) {
+  const { name } = source;
+  try {
+    if (handle?.kind === "file") {
+      return await (handle as FileHandleLike).getFile();
+    }
+    if (!mrecStoreRootPath(name)) {
       throw new Error(
-        `${entry.name} is a folder; only *.mrec store folders can be opened`,
+        `${name} is a folder; only *.mrec store folders can be opened`,
       );
     }
-    return {
-      kind: "mrec-directory",
-      name: entry.name,
-      files: await collectMrecFilesFromEntry(entry as DirectoryEntryLike),
-    };
+    const files = handle
+      ? await collectMrecFilesFromHandle(handle as DirectoryHandleLike)
+      : await collectMrecFilesFromEntry(source as DirectoryEntryLike);
+    return { kind: "mrec-directory", name, files };
+  } catch (error) {
+    throw new DropLookupError(name, error);
   }
-  return plainFile ?? fallbackFile ?? null;
 }
 
 /**

@@ -55,6 +55,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .commands.drawing import MATERIAL, STYLE
+
 __all__ = ["Panel", "RenderSpec", "RenderSpecError", "load_spec", "render"]
 
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -138,6 +140,12 @@ def _positive_int(where: str, value: Any) -> int:
     return value
 
 
+def _choice(where: str, value: Any, names: tuple[str, ...]) -> str:
+    if value not in names:
+        raise _fail(where, f"must be one of {list(names)}, got {value!r}")
+    return value
+
+
 def _view(where: str, value: Any) -> str | tuple[float, float]:
     if isinstance(value, str):
         if value not in _VIEW_NAMES:
@@ -185,19 +193,29 @@ def _anchors(where: str, value: Any) -> tuple[int, ...]:
     return tuple(value)
 
 
-def _materials(where: str, raw: Any) -> dict[str, dict[str, Any]]:
+def _materials(
+    where: str,
+    raw: Any,
+    defaults: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, Mapping):
         raise _fail(where, "must be an object mapping atom/bond to material parameters")
     _unknown_keys(where, raw, {"atom", "bond"})
+    custom_fields = {"shading", "specular", "specularPower"}
+    result = {target: dict(params) for target, params in (defaults or {}).items()}
     for target, material in raw.items():
         if not isinstance(material, Mapping):
             raise _fail(f"{where}.{target}", "must be an object")
-        _unknown_keys(
-            f"{where}.{target}",
-            material,
-            {"preset", "shading", "specular", "specularPower"},
-        )
-    return {target: dict(material) for target, material in raw.items()}
+        _unknown_keys(f"{where}.{target}", material, {"preset", *custom_fields})
+        if "preset" in material:
+            _choice(f"{where}.{target}.preset", material["preset"], MATERIAL)
+        # A preset or complete custom material replaces the target. Partial
+        # overrides keep the other fields from the spec, including its preset.
+        if "preset" in material or custom_fields <= material.keys():
+            result[target] = dict(material)
+        else:
+            result.setdefault(target, {}).update(material)
+    return result
 
 
 def _panel(
@@ -215,19 +233,15 @@ def _panel(
     color_by = raw.get("color_by")
     if color_by is not None and not isinstance(color_by, str):
         raise _fail(f"{where}.color_by", "must name an atom column")
-    merged_materials = {
-        **_materials(f"{where}.materials", materials or {}),
-        **_materials(f"{where}.materials", raw.get("materials", {})),
-    }
     return Panel(
         structure=base / raw["structure"],
         output=output,
-        style=str(raw.get("style", style)),
+        style=_choice(f"{where}.style", raw.get("style", style), STYLE),
         view=_view(f"{where}.view", raw.get("view", "iso")),
         color_by=color_by,
         colors=_colors(f"{where}.colors", raw.get("colors", {})),
         anchors=_anchors(f"{where}.anchors", raw.get("anchors", [])),
-        materials=merged_materials,
+        materials=_materials(f"{where}.materials", raw.get("materials", {}), materials),
     )
 
 
@@ -247,9 +261,7 @@ def load_spec(path: Path) -> RenderSpec:
     scale = raw.get("scale", 1)
     if not isinstance(scale, (int, float)) or isinstance(scale, bool) or scale <= 0:
         raise _fail("scale", f"must be a number > 0, got {scale!r}")
-    theme = raw.get("theme", "light")
-    if theme not in _THEMES:
-        raise _fail("theme", f"must be one of {list(_THEMES)}, got {theme!r}")
+    theme = _choice("theme", raw.get("theme", "light"), _THEMES)
     crop = raw.get("crop_margin")
     if crop is not None and not _is_index(crop):
         raise _fail("crop_margin", f"must be a non-negative integer, got {crop!r}")
@@ -266,9 +278,9 @@ def load_spec(path: Path) -> RenderSpec:
     panels = raw.get("panels")
     if not isinstance(panels, list) or not panels:
         raise _fail("panels", "must be a non-empty list")
-    style = str(raw.get("style", "ball-and-stick"))
+    style = _choice("style", raw.get("style", "ball-and-stick"), STYLE)
     materials = _materials("materials", raw.get("materials", {}))
-    return RenderSpec(
+    spec = RenderSpec(
         width=_positive_int("width", raw.get("width", 1200)),
         height=_positive_int("height", raw.get("height", 900)),
         scale=float(scale),
@@ -284,6 +296,25 @@ def load_spec(path: Path) -> RenderSpec:
             for k, p in enumerate(panels)
         ),
     )
+    outputs: dict[Path, int] = {}
+    for k, panel in enumerate(spec.panels):
+        try:
+            is_file = panel.structure.is_file()
+        except OSError as exc:
+            raise _fail(f"panels[{k}].structure", str(exc)) from exc
+        if not is_file:
+            raise _fail(f"panels[{k}].structure", f"not a file: {panel.structure}")
+        try:
+            output = panel.output.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise _fail(f"panels[{k}].output", str(exc)) from exc
+        if output in outputs:
+            raise _fail(
+                f"panels[{k}].output",
+                f"duplicates panels[{outputs[output]}].output: {output}",
+            )
+        outputs[output] = k
+    return spec
 
 
 def _value_colors(
@@ -360,11 +391,19 @@ def render(
     module docstring describes, one entry per panel.
 
     Raises:
-        RenderSpecError: when a panel names an atom its structure lacks, or
-            colors by a column that is missing or has a value the palette
-            lacks; checked for every panel before anything is drawn.
+        RenderSpecError: if a structure cannot be read, an atom or column
+            is missing, or the palette lacks a value. Every panel is checked
+            before anything is drawn.
     """
-    frames = [load(panel.structure) for panel in spec.panels]
+    frames = []
+    for k, panel in enumerate(spec.panels):
+        try:
+            frame = load(panel.structure)
+        except Exception as exc:
+            raise _fail(
+                f"panels[{k}].structure", f"failed to read {panel.structure}: {exc}"
+            ) from exc
+        frames.append(frame)
     _check_atoms(spec, frames)
     by_value = [
         _value_colors(spec, panel, frame, f"panels[{k}]")

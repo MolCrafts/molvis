@@ -9,12 +9,15 @@ from types import SimpleNamespace
 import molpy as mp
 import numpy as np
 import pytest
+from molvis import cli
 from molvis.commands.snapshot import Capture
 from molvis.render import RenderSpecError, load_spec, render
 
 
 def write_spec(tmp_path: Path, **fields) -> Path:
     spec = {"panels": [{"structure": "a.pdb", "output": "a.png"}], **fields}
+    for name in ("a.pdb", "b.pdb", "small.pdb", "big.pdb", "a.mol2"):
+        (tmp_path / name).touch()
     path = tmp_path / "spec.json"
     path.write_text(json.dumps(spec))
     return path
@@ -107,6 +110,11 @@ class TestLoadSpec:
         [
             ({"scale": 0}, "scale"),
             ({"theme": "sepia"}, "theme"),
+            ({"style": "unknown"}, "^style:"),
+            (
+                {"materials": {"atom": {"preset": "chrome"}}},
+                r"^materials\.atom\.preset:",
+            ),
             ({"crop_margin": -1}, "crop_margin"),
             ({"crop_margin": 4, "transparent": False}, "transparent"),
             ({"panels": []}, "panels"),
@@ -146,8 +154,69 @@ class TestLoadSpec:
         with pytest.raises(RenderSpecError, match=where):
             load_spec(write_spec(tmp_path, **fields))
 
+    @pytest.mark.parametrize(
+        ("override", "field"),
+        [
+            ({"style": "unknown"}, "style"),
+            ({"materials": {"bond": {"preset": "chrome"}}}, "materials.bond.preset"),
+            ({"structure": "missing.pdb"}, "structure"),
+            ({"structure": "."}, "structure"),
+            ({"output": "a.png"}, "output"),
+            ({"output": "out/../a.png"}, "output"),
+        ],
+    )
+    def test_names_the_invalid_panel_field(self, tmp_path, override, field):
+        path = write_spec(
+            tmp_path,
+            panels=[
+                {"structure": "a.pdb", "output": "a.png"},
+                {"structure": "b.pdb", "output": "b.png", **override},
+            ],
+        )
+        with pytest.raises(RenderSpecError) as error:
+            load_spec(path)
+        assert str(error.value).startswith(f"panels[1].{field}:")
+
+    def test_cli_rejects_invalid_spec_before_starting_transport(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        path = write_spec(tmp_path, style="unknown")
+        monkeypatch.setattr(
+            cli.mv, "WebSocketTransport", lambda **kw: pytest.fail("started transport")
+        )
+        assert cli.main(["render", str(path)]) == 1
+        assert "style: " in capsys.readouterr().err
+
 
 class TestRender:
+    @pytest.mark.parametrize(
+        "failure", [OSError("access denied"), ValueError("bad PDB")]
+    )
+    def test_unreadable_second_structure_stops_before_drawing(self, tmp_path, failure):
+        spec = load_spec(
+            write_spec(
+                tmp_path,
+                panels=[
+                    {"structure": "a.pdb", "output": "a.png"},
+                    {"structure": "b.pdb", "output": "b.png"},
+                ],
+            )
+        )
+
+        def load(path):
+            if path.name == "b.pdb":
+                raise failure
+            return frame(2)
+
+        scene = FakeScene({2: 1.0})
+        with pytest.raises(
+            RenderSpecError, match=r"panels\[1\]\.structure: .*b\.pdb"
+        ) as error:
+            render(spec, scene, load)
+        assert error.value.__cause__ is failure
+        assert scene.calls == []
+        assert not list(tmp_path.glob("*.png"))
+
     def test_one_panel_draws_colors_and_reports_anchors_in_png_pixels(self, tmp_path):
         spec = load_spec(
             write_spec(
@@ -273,7 +342,50 @@ class TestColorBy:
             load_spec(write_spec(tmp_path, palette={"oh": "red"}))
 
 
-def test_panel_materials_override_global_values_and_do_not_leak(tmp_path):
+def test_panel_material_fields_inherit_defaults_without_changing_other_panels(tmp_path):
+    spec = load_spec(
+        write_spec(
+            tmp_path,
+            style="flat",
+            materials={"atom": {"preset": "glossy"}, "bond": {"preset": "unlit"}},
+            panels=[
+                {
+                    "structure": "a.pdb",
+                    "output": "a.png",
+                    "materials": {"atom": {"specular": 0.1}},
+                },
+                {"structure": "a.pdb", "output": "b.png", "style": "tube"},
+            ],
+        )
+    )
+    scene = FakeScene({3: 1.0})
+    render(spec, scene, lambda _: frame(3))
+    assert [c for c in scene.calls if c[0] == "style"] == [
+        ("style", "flat"),
+        ("style", "tube"),
+    ]
+    assert [c for c in scene.calls if c[0] == "material" and c[2] != "matte"] == [
+        ("material", "atom", "glossy", {"specular": 0.1}),
+        ("material", "bond", "unlit", {}),
+        ("material", "atom", "glossy", {}),
+        ("material", "bond", "unlit", {}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("material", "preset", "params"),
+    [
+        ({"preset": "matte"}, "matte", {}),
+        (
+            {"shading": "lit", "specular": 0.3, "specularPower": 30},
+            None,
+            {"shading": "lit", "specular": 0.3, "specular_power": 30},
+        ),
+    ],
+)
+def test_panel_materials_override_global_values_and_do_not_leak(
+    tmp_path, material, preset, params
+):
     spec = load_spec(
         write_spec(
             tmp_path,
@@ -283,7 +395,7 @@ def test_panel_materials_override_global_values_and_do_not_leak(tmp_path):
                 {
                     "structure": "b.pdb",
                     "output": "b.png",
-                    "materials": {"atom": {"preset": "matte"}},
+                    "materials": {"atom": material},
                 },
             ],
         )
@@ -292,7 +404,7 @@ def test_panel_materials_override_global_values_and_do_not_leak(tmp_path):
     render(spec, scene, lambda _: frame(3))
     assignments = [call for call in scene.calls if call[0] == "material"]
     assert ("material", "atom", "glossy", {"specular_power": 48}) in assignments
-    assert assignments[-1] == ("material", "atom", "matte", {})
+    assert assignments[-1] == ("material", "atom", preset, params)
     assert assignments.count(("material", "bond", "matte", {})) == 2
 
 

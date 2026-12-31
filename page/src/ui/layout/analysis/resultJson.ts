@@ -4,9 +4,9 @@ export function isTypedArray(
   return ArrayBuffer.isView(value) && "length" in value;
 }
 
-// JSON.stringify visits every element of a replacement array, including
-// bigint columns. Ordinary arrays and records keep their original structure.
-function resultValue(key: string, value: unknown): unknown {
+// Normalize the original data first. JSON.stringify calls toJSON before a
+// replacer can validate the value or read the elements of a typed array.
+function resultValue(value: unknown, key: string | number = "result"): unknown {
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "number") {
     if (Object.is(value, -0)) return "-0";
@@ -14,17 +14,24 @@ function resultValue(key: string, value: unknown): unknown {
   }
   if (value === null || typeof value === "string" || typeof value === "boolean")
     return value;
-  if (isTypedArray(value)) return Array.from(value);
-  if (Array.isArray(value)) return value;
+  if (isTypedArray(value) || Array.isArray(value))
+    return Array.from(value, resultValue);
   if (typeof value === "object") {
     const prototype = Object.getPrototypeOf(value);
-    if (prototype === Object.prototype || prototype === null) return value;
+    if (prototype === Object.prototype || prototype === null) {
+      return Object.fromEntries(
+        Object.entries(value).map(([name, entry]) => [
+          name,
+          resultValue(entry, name),
+        ]),
+      );
+    }
   }
-  throw new TypeError(`Unsupported JSON value at ${key || "result"}`);
+  throw new TypeError(`Unsupported JSON value at ${key}`);
 }
 
 export function resultJsonBlob(payload: unknown): Blob {
-  return new Blob([JSON.stringify(payload, resultValue)], {
+  return new Blob([JSON.stringify(resultValue(payload))], {
     type: "application/json",
   });
 }

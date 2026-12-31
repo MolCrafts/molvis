@@ -11,17 +11,17 @@ control or the arrow keys to change the active index.
 
 ```molvis {format="xyz" controls="view trajectory"}
 3
-name="water frame 0" Connct="[0,1,0,2]"
+name=water_0 Connct="[0,1,0,2]"
 O  0.0000  0.0000  0.0000
 H  0.9572  0.0000  0.0000
 H -0.2390  0.9266  0.0000
 3
-name="water frame 1" Connct="[0,1,0,2]"
+name=water_1 Connct="[0,1,0,2]"
 O  0.0000  0.0000  0.0800
 H  0.9300  0.0900 -0.0200
 H -0.1800  0.9000  0.0800
 3
-name="water frame 2" Connct="[0,1,0,2]"
+name=water_2 Connct="[0,1,0,2]"
 O  0.0000  0.0000 -0.0600
 H  0.9000 -0.1000  0.0600
 H -0.3000  0.8800 -0.0200
@@ -56,6 +56,11 @@ to make it active. Replacing a frame without a box override makes
 Playback advances indices on a clock. `Space` toggles playback; Left and Right
 step one frame. Rendering can skip work when only coordinates changed, while a
 topology change requires a fuller scene rebuild.
+
+In the web app, playback waits for each frame to load. If a frame cannot be
+read, playback pauses, the timeline returns to the active frame, and the viewer
+shows which frame failed and why. You can retry or choose another frame. When
+you drag the slider faster than frames load, the latest position wins.
 
 ## Checkpoint
 

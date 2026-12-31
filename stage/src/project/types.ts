@@ -97,6 +97,10 @@ export interface MolvisProject {
   createdAt: string;
   /** Human label (download basename stem). */
   title?: string;
+  /** Zero-based index on the combined timeline. Defaults to frame 0. */
+  frameIndex?: number;
+  /** Wrap atoms into the periodic cell after composition. Defaults to off. */
+  wrapEnabled?: boolean;
   view: ProjectViewState;
   /** Pipeline in execution order; at least one DataSource entry. */
   pipeline: ProjectPipelineEntry[];

@@ -56,6 +56,15 @@ export async function hydrateProject(
     .map((entry) => ({ entry, ds: materializeDataSource(entry) }));
 
   bootstrapEmptyPipeline(app.system, app.modifierPipeline);
+  const { wrapEnabled = false } = project;
+  if (typeof wrapEnabled !== "boolean") {
+    logger.warn(
+      "[molvis.project] ignored wrapEnabled",
+      wrapEnabled,
+      "— expected a boolean, leaving Wrap PBC off",
+    );
+  }
+  app.modifierPipeline.setWrapEnabled(wrapEnabled === true);
   app.styleManager.setRepresentation(view.representation);
   app.styleManager.setMaterial("atom", view.materials.atom);
   app.styleManager.setMaterial("bond", view.materials.bond);
@@ -91,6 +100,25 @@ export async function hydrateProject(
         await app.addDataSource(ds);
       }
       idMap.set(entry.id, ds.id);
+    }
+  }
+
+  // A later source can supply the timeline. New trajectories start at 0.
+  const { frameIndex } = project;
+  if (frameIndex !== undefined) {
+    const length = app.system.trajectory.indexedLength;
+    if (
+      !Number.isInteger(frameIndex) ||
+      frameIndex < 0 ||
+      frameIndex >= length
+    ) {
+      logger.warn(
+        "[molvis.project] ignored frameIndex",
+        frameIndex,
+        `— expected an integer from 0 to ${length - 1}, loading frame 0`,
+      );
+    } else {
+      await app.system.seekFrame(frameIndex);
     }
   }
 

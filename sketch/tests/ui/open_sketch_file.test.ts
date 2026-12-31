@@ -83,6 +83,43 @@ M  END`;
     expect(allowed).toContain(orders.slice(0, 6).join(""));
   });
 
+  it.each([
+    "H",
+    "D",
+    "T",
+    "Cl",
+    "*",
+    "R#",
+  ])("keeps a %s substituent when localizing an aromatic ring", (symbol) => {
+    const board = new SketchBoard();
+    const group = symbol === "R#" ? "M  RGP  1   7   1\n" : "";
+    const phenyl = `Substituted benzene
+  Sketch            2D
+
+  7  7  0  0  0  0  0  0  0  0999 V2000
+    1.4000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.7000    1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.7000    1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.4000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.7000   -1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.7000   -1.2124    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.5000    0.0000    0.0000 ${symbol.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  4  0
+  2  3  4  0
+  3  4  4  0
+  4  5  4  0
+  5  6  4  0
+  6  1  4  0
+  1  7  1  0
+${group}M  END`;
+    openSketchFile(board, "phenyl.mol", phenyl);
+    const { atoms, bonds } = board.getMoleculeData();
+    expect(atoms[6]).toMatchObject({ element: symbol, x: 2.5, y: 0 });
+    expect(bonds[6]).toEqual({ i: 0, j: 6, order: 1 });
+    const ring = bonds.slice(0, 6).map((bond) => bond.order);
+    expect(["121212", "212121"]).toContain(ring.join(""));
+  });
+
   it("lays out a 3D conformer and ignores trailing whitespace after the last record", () => {
     const board = new SketchBoard();
     const conformer = sdf.replace("2D", "3D").replace("0.0000 O", "1.5000 O");

@@ -109,6 +109,47 @@ describe("SliceModifier", () => {
     expect(mod.visibilityMask).toEqual([true, true, false, false]);
   });
 
+  for (const tilted of [false, true]) {
+    const shape = tilted ? "triclinic" : "cubic";
+    it(`keeps Miller masks unchanged when only the ${shape} cell origin moves`, () => {
+      const frame = makeFrame([
+        [2, 2, 1],
+        [3, 3, 1],
+        [2, 3, 1],
+        [3, 2, 1],
+      ]);
+      const ctx = createDefaultContext(frame, mockApp);
+      const mod = new SliceModifier();
+      // Both planes are x = y. In the tilted cell, (1,-1,0) projects
+      // onto the three lattice vectors as (4,-2,0).
+      mod.millerIndices = tilted ? [2, -1, 0] : [1, -1, 0];
+      mod.offset = 0;
+      mod.slabThickness = 0;
+      for (const origin of [
+        [0, 0, 0],
+        [0, 0.4, 0],
+        [0.4, 0, 0],
+      ]) {
+        frame.box = new Box(
+          tilted
+            ? Cell.matrix(new Float64Array([4, 2, 1, 0, 4, 1, 0, 0, 4]))
+            : Cell.lengths(new Float64Array([4, 4, 4])),
+          new Float64Array(origin),
+          [true, true, true],
+        );
+        mod.isSlab = false;
+        mod.apply(frame, ctx);
+        const plane = mod.visibilityMask?.slice();
+        mod.isSlab = true;
+        mod.apply(frame, ctx);
+        expect({ plane, slab: mod.visibilityMask }).toEqual({
+          plane: [false, false, false, true],
+          slab: [true, true, false, false],
+        });
+      }
+    });
+  }
+
   it("uses the reciprocal normal for the initial center and keeps it on later frames", () => {
     const frame = makeFrame([
       [0, 0, 0],

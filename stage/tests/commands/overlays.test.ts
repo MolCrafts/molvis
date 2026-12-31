@@ -1,3 +1,4 @@
+import { type StandardMaterial, Vector3 } from "@babylonjs/core";
 import { expect, it } from "@rstest/core";
 import {
   AddOverlayCommand,
@@ -187,4 +188,111 @@ it("leaves the user's redo stack intact during registry edits", async () => {
   expect(history.canRedo()).toBe(true);
   await history.redo();
   expect(overlays.list().map((o) => o.id)).toEqual([arrow.id]);
+});
+
+it("replays a user arrow after registry removal before undo", async () => {
+  const { app, history, overlays, changes } = overlayHost();
+  const arrow = await history.execute(
+    new AddOverlayCommand(app, {
+      type: "arrow3d",
+      from: [0, 0, 0],
+      to: [1, 2, 3],
+    }),
+  );
+  const { id } = arrow;
+  await commands.execute("remove_overlay", app, { id });
+  await history.undo();
+  expect(changes).toEqual([`+${id}`, `-${id}`]);
+  await history.redo();
+  expect(overlays.list().map((item) => item.id)).toEqual([id]);
+  expect(overlays.get(id)).not.toBe(arrow);
+  expect(changes).toEqual([`+${id}`, `-${id}`, `+${id}`]);
+});
+
+it("replays vector field material colors across update and removal", async () => {
+  const { app, history, scene } = overlayHost();
+  const { id } = await history.execute(
+    new AddOverlayCommand(app, {
+      type: "vector_field",
+      positions: new Float32Array([0, 0, 0]),
+      vectors: new Float32Array([1, 0, 0]),
+      colorMode: "uniform",
+      color: "#ff0000",
+    }),
+  );
+  const colors = () =>
+    scene.meshes.map((mesh) =>
+      (mesh.material as StandardMaterial).diffuseColor.toHexString(),
+    );
+  const before = colors();
+  await history.execute(
+    new UpdateOverlayCommand(app, { id, patch: { color: "#00ff00" } }),
+  );
+  const edited = colors();
+  await history.execute(new RemoveOverlayCommand(app, { id }));
+  await history.undo();
+  const restored = colors();
+  await history.undo();
+  expect(colors()).toEqual(before);
+  expect(restored).toEqual(edited);
+  expect(edited).not.toEqual(before);
+  await history.redo();
+  expect(colors()).toEqual(edited);
+});
+
+it("replays line coordinates supplied as Babylon vectors on update and removal", async () => {
+  const { app, scene, overlays, history } = overlayHost();
+  const line = overlays.add(
+    LineSystemOverlay.create(scene, {
+      lines: [[new Vector3(1, 2, 3), new Vector3(4, 5, 6)]],
+    }),
+  );
+  const positions = () =>
+    Array.from(scene.meshes[0].getVerticesData("position")!);
+  const before = positions();
+  expect(before).toEqual([1, 2, 3, 4, 5, 6]);
+  const { id } = line;
+  await history.execute(new RemoveOverlayCommand(app, { id }));
+  await history.undo();
+  expect(positions()).toEqual(before);
+  await history.execute(
+    new UpdateOverlayCommand(app, {
+      id,
+      patch: { lines: [[new Vector3(7, 8, 9), new Vector3(4, 5, 6)]] },
+    }),
+  );
+  expect(positions()).toEqual([7, 8, 9, 4, 5, 6]);
+  await history.undo();
+  expect(positions()).toEqual(before);
+});
+
+it("keeps user history usable when a plugin overlay cannot be restored", async () => {
+  const { app, history, overlays } = overlayHost();
+  let disposed = false;
+  const { id } = overlays.add({
+    id: "plugin-guide",
+    type: "guide",
+    visible: true,
+    dispose() {
+      disposed = true;
+    },
+  });
+  const arrow = await history.execute(
+    new AddOverlayCommand(app, {
+      type: "arrow3d",
+      from: [0, 0, 0],
+      to: [1, 2, 3],
+    }),
+  );
+  expect(() => {
+    history.execute(new RemoveOverlayCommand(app, { id }));
+  }).toThrow();
+  expect(disposed).toBe(false);
+  expect(overlays.get(id)).toBeDefined();
+  await history.undo();
+  expect(overlays.get(arrow.id)).toBeUndefined();
+  await commands.execute("remove_overlay", app, { id });
+  expect(disposed).toBe(true);
+  expect(overlays.get(id)).toBeUndefined();
+  expect(history.canRedo()).toBe(true);
 });

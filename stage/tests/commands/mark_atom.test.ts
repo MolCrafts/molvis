@@ -155,3 +155,44 @@ it("restores a registry mark removed by the generic command without recording re
   expect(history.canUndo()).toBe(false);
   expect(history.canRedo()).toBe(true);
 });
+
+it.each([12, 20])(
+  "replays a pinned %i px mark after projecting its automatic size on undo",
+  async (fontSize) => {
+    const { app, history, overlays, labels } = overlayHost();
+    const { id } = await history.execute(
+      new MarkAtomCommand(app, { anchorAtomId: 7, label: { text: "C7" } }),
+    );
+    const projectedSize = () => {
+      overlays.updateScreenPositions();
+      return [...labels][0].fontSizeInPixels;
+    };
+    await history.execute(
+      new UpdateOverlayCommand(app, { id, patch: { label: { fontSize } } }),
+    );
+    expect(projectedSize()).toBe(fontSize);
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await history.undo();
+      expect(projectedSize()).toBeGreaterThan(20);
+      await history.redo();
+      expect(projectedSize()).toBe(fontSize);
+    }
+  },
+);
+
+it("replays a user mark after registry unmark removed it before undo", async () => {
+  const { app, history, overlays, scene, changes, place } = overlayHost();
+  const mark = await history.execute(
+    new MarkAtomCommand(app, { anchorAtomId: 7, label: { text: "C7" } }),
+  );
+  const { id } = mark;
+  await commands.execute("unmark_atom", app, { id });
+  await history.undo();
+  expect(changes).toEqual([`+${id}`, `-${id}`]);
+  place(7, 5);
+  await history.redo();
+  expect(overlays.list().map((item) => item.id)).toEqual([id]);
+  expect(overlays.get(id)).not.toBe(mark);
+  expect(scene.getTransformNodeByName(`${id}_root`)?.position.x).toBe(5);
+  expect(changes).toEqual([`+${id}`, `-${id}`, `+${id}`]);
+});

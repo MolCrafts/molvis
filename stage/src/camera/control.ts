@@ -37,6 +37,64 @@ function poseVector(field: string, values: number[]): Vector3 {
   return Vector3.FromArray(values);
 }
 
+// Use the same scaling for both vectors so proportional inputs cancel exactly
+// in the cross product. Division also works when 1 / scale would overflow.
+function scaledDirection(v: Vector3): Vector3 {
+  const scale = Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z));
+  if (scale === 0) return Vector3.Zero();
+  return new Vector3(v.x / scale, v.y / scale, v.z / scale);
+}
+
+function setOrbit(
+  camera: ArcRotateCamera,
+  target: Vector3,
+  lookAt?: { position: Vector3; up?: Vector3 },
+): void {
+  const position = lookAt?.position ?? camera.position.clone();
+  const offset = position.subtract(target);
+  const distance = Math.hypot(offset.x, offset.y, offset.z);
+  if (!Number.isFinite(distance) || (lookAt && distance === 0)) {
+    throw new CameraPoseError(
+      "position and target must be a finite, nonzero distance apart",
+    );
+  }
+
+  if (lookAt) {
+    const up = scaledDirection(lookAt.up ?? camera.upVector);
+    if (up.lengthSquared() === 0) {
+      throw new CameraPoseError("up must be nonzero");
+    }
+    const axis = Vector3.Cross(scaledDirection(offset), up);
+    if (axis.length() <= Number.EPSILON) {
+      throw new CameraPoseError(
+        "up must not be parallel to the view direction",
+      );
+    }
+    if (lookAt.up) camera.upVector = up;
+  }
+
+  // Babylon squares the offset to derive both radius and angles. When that
+  // square overflows or is subnormal, derive angles with a bounded offset
+  // about the origin, then restore world coordinates and the true radius.
+  const squared = distance * distance;
+  const rescale =
+    distance > 0 &&
+    (!Number.isFinite(squared) || squared < Number.MIN_VALUE / Number.EPSILON);
+  camera.setTarget(target, false, false, true);
+  if (rescale) {
+    const center = camera.target.clone();
+    camera.target.setAll(0);
+    camera.position.copyFrom(scaledDirection(offset));
+    camera.rebuildAnglesAndRadius();
+    camera.target.copyFrom(center);
+    camera.position.copyFrom(position);
+    camera.radius = distance;
+  } else {
+    camera.position.copyFrom(position);
+    camera.rebuildAnglesAndRadius();
+  }
+}
+
 export function readCameraPose(camera: ArcRotateCamera): CameraPosePayload {
   const target = camera.getTarget();
   return {
@@ -67,7 +125,7 @@ export function setCameraPose(
 
   // Target first so subsequent α/β/r are relative to the new look-at center.
   if (params.target !== undefined) {
-    camera.setTarget(poseVector("target", params.target));
+    setOrbit(camera, poseVector("target", params.target));
   }
 
   const hasSpherical =
@@ -97,9 +155,6 @@ export function setCameraPose(
   // ArcRotateCamera derives position from α/β/r inside getViewMatrix.
   if (hasSpherical) {
     camera.getViewMatrix();
-  } else if (params.target !== undefined) {
-    // Target-only update: keep world position, re-derive spherical coords.
-    camera.rebuildAnglesAndRadius();
   }
 
   return readCameraPose(camera);
@@ -113,38 +168,10 @@ export function lookAtCamera(
     up?: number[];
   },
 ): CameraPosePayload {
-  const position = poseVector("position", params.position);
-  const target = poseVector("target", params.target);
-  const direction = target.subtract(position);
-  const distance = direction.length();
-  if (distance === 0 || !Number.isFinite(distance)) {
-    throw new CameraPoseError(
-      "position and target must be a finite, nonzero distance apart",
-    );
-  }
-
-  // Check the effective up before changing Babylon's up-axis rotation matrices.
-  const up =
-    params.up === undefined ? camera.upVector : poseVector("up", params.up);
-  const scale = Math.max(Math.abs(up.x), Math.abs(up.y), Math.abs(up.z));
-  if (scale === 0) {
-    throw new CameraPoseError("up must be nonzero");
-  }
-  // Rescale before normalization so even tiny or huge up vectors retain their direction.
-  const unitUp = new Vector3(
-    up.x / scale,
-    up.y / scale,
-    up.z / scale,
-  ).normalize();
-  const axis = Vector3.Cross(direction.normalizeFromLength(distance), unitUp);
-  if (axis.length() <= Number.EPSILON) {
-    throw new CameraPoseError("up must not be parallel to the view direction");
-  }
-
-  if (params.up !== undefined) camera.upVector = unitUp;
-  camera.setTarget(target);
-  camera.setPosition(position);
-  camera.rebuildAnglesAndRadius();
+  setOrbit(camera, poseVector("target", params.target), {
+    position: poseVector("position", params.position),
+    up: params.up === undefined ? undefined : poseVector("up", params.up),
+  });
   return readCameraPose(camera);
 }
 

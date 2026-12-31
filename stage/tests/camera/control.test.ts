@@ -68,6 +68,23 @@ describe("camera pose control", () => {
   });
 
   it.each([
+    1e-200, 1e-160, 1e160,
+  ])("preserves world coordinates when retargeting at radius %d", (radius) => {
+    const position = [radius, 2, 3];
+    const pose = lookAtCamera(camera, { position, target: [0, 2, 3], up });
+    expect(pose.radius).toBe(radius);
+    expect(pose.position).toEqual(position);
+    expect(pose.target).toEqual([0, 2, 3]);
+
+    const target = [-radius, 2, 3];
+    const next = setCameraPose(camera, { target });
+    expect(Object.values(next).flat().every(Number.isFinite)).toBe(true);
+    expect(next.radius).toBe(2 * radius);
+    expect(next.position).toEqual(position);
+    expect(next.target).toEqual(target);
+  });
+
+  it.each([
     { field: "position", change: { position: target } },
     { field: "position", change: { position: [1, 2, Infinity] } },
     { field: "target", change: { target: [1, NaN, 3] } },

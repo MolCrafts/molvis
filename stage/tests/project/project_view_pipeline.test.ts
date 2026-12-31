@@ -712,6 +712,8 @@ describe("project color, structure and visual steps", () => {
   it("restores all ten configured steps from project JSON on an argon frame", async () => {
     const property = new ColorByPropertyModifier();
     property.columnName = "cluster_1";
+    property.colorMap = "grayscale";
+    property.reverse = true;
     property.range = { min: -1, max: 4 };
     property.clampOutOfRange = false;
     property.categorical = true;
@@ -810,6 +812,8 @@ describe("project color, structure and visual steps", () => {
     ).toEqual([
       {
         columnName: "cluster_1",
+        colorMap: "grayscale",
+        reverse: true,
         range: { min: -1, max: 4 },
         clampOutOfRange: false,
         categorical: true,
@@ -898,11 +902,15 @@ describe("project color, structure and visual steps", () => {
     property.fromProjectParams({
       range: { min: 0, max: Infinity },
       columnName: 42,
+      colorMap: "unknown",
+      reverse: "true",
       categorical: "false",
     });
     expect(property.range).toEqual({ min: -1, max: 2 });
     expect(property.columnName).toBe("x");
     expect(property.categorical).toBe(false);
+    expect(property.colorMap).toBe("viridis");
+    expect(property.reverse).toBe(false);
     property.fromProjectParams(automatic);
     expect(property.range).toBeNull();
     frame.free();

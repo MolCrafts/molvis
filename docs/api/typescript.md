@@ -755,7 +755,8 @@ Saving and reopening a project keeps the settings for Color by Property,
 Assign Color, Steinhardt order, Solid-liquid, Vector field, Generate trajectory
 lines, Isosurface, Volume cloud, Center of mass and Radius of gyration.
 Their `toProjectParams()` records also work with `fromProjectParams(record)`.
-For example, Color by Property stores `columnName` and a `range` of
+For example, Color by Property stores `columnName`, `colorMap`, `reverse`,
+`categorical`, `clampOutOfRange` and a `range` of
 `{ min, max }` or `null` for automatic limits.
 
 Automatic grid channels, isovalues, negative-lobe visibility and solid-liquid

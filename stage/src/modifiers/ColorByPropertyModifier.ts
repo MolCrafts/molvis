@@ -3,6 +3,7 @@ import {
   buildCategoricalColorLookup,
   getColorMap,
   type LinearRGB,
+  listContinuousColorMaps,
 } from "../artist/palette";
 import {
   COLOR_OVERRIDE_B,
@@ -11,7 +12,12 @@ import {
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
-import { type ProjectParams, readBoolean, readString } from "../project/params";
+import {
+  type ProjectParams,
+  readBoolean,
+  readEnum,
+  readString,
+} from "../project/params";
 import { DType } from "../utils/dtype";
 import { cloneFrameWithAtoms } from "./structure_order_shared";
 
@@ -121,6 +127,12 @@ export class ColorByPropertyModifier extends BaseModifier {
 
   fromProjectParams(params: ProjectParams): void {
     this.columnName = readString(params.columnName, this.columnName);
+    this.colorMap = readEnum(
+      params.colorMap,
+      listContinuousColorMaps(),
+      this.colorMap,
+    );
+    this.reverse = readBoolean(params.reverse, this.reverse);
     this.clampOutOfRange = readBoolean(
       params.clampOutOfRange,
       this.clampOutOfRange,

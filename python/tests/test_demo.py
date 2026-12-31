@@ -217,6 +217,42 @@ while len(seen) < 3:
         interrupt.clear()
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "while True:\n    await cancel()\n    continue",
+        "for i in range(2):\n    while i == 0:\n        await cancel()",
+        """
+async def show():
+    async for i in values():
+        await cancel()
+await show()
+""",
+    ],
+    ids=["while", "nested-for-while", "awaited-async-for"],
+)
+def test_cancelled_demo_does_not_wait_for_more_loop_delays(monkeypatch, source):
+    sleeps = []
+    real_sleep = asyncio.sleep
+
+    async def record(dt):
+        sleeps.append(dt)
+
+    async def values():
+        yield 1
+
+    async def cancel():
+        sleeps.clear()  # Ignore pauses between earlier statements.
+        asyncio.current_task().cancel()
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", record)
+    ns = {"cancel": cancel, "values": values}
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(run_demo(source, ns, delay=0.01))
+    assert sum(sleeps) == 0
+
+
 def test_demo_cell_transform_rewrites_magic_to_awaited_call():
     out = demo_cell_transform(["%%mv.demo delay=0.5\n", "stage.set_style(s)\n"])
 

@@ -369,6 +369,12 @@ app.commandManager.undo();
 app.commandManager.redo();
 ```
 
+`app.commandManager.clearHistory()` empties both stacks and emits
+`history-change` with `canUndo` and `canRedo` set to `false`. Pending commands
+still resolve or reject, but their completion cannot change the new history
+or emit another history event. Sketch starts a new history this way when
+`loadSketchDocument()` replaces the drawing.
+
 Built-in commands:
 
 | Name | Purpose |

@@ -53,7 +53,10 @@ export interface AsyncFrameProvider {
  */
 export class Trajectory {
   private _frames: Frame[];
-  private _boxes: (Box | undefined)[];
+  // Only explicit overrides need storage. Provider indices can exceed 2^32.
+  private readonly _boxes = new Map<number, Box>();
+  // Keep box keys stable when a bounded live stream drops its oldest frame.
+  private _boxOffset = 0;
   private _currentIndex: number;
   private _provider?: FrameProvider;
   private _asyncProvider?: AsyncFrameProvider;
@@ -67,21 +70,17 @@ export class Trajectory {
   private _providerOverrides = new Map<number, Frame>();
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
-    // Copy, never alias: `dropOldestFrame` and `addFrame` mutate these arrays,
-    // and callers hand us arrays they still own (`renderer.ts` takes a user's
-    // `Frame[]`, `state_sync.ts` passes a live state object's arrays). The
-    // Frames themselves are still shared — only the containers are ours.
+    // Copy the caller's containers, sharing the Frame and Box handles.
     this._frames = [...frames];
-    this._boxes = [...boxes];
+    // Enumerate supplied entries only, even for a sparse override array.
+    for (const key of Object.keys(boxes)) {
+      const index = Number(key);
+      const box = boxes[index];
+      if (box) this._boxes.set(index, box);
+    }
     this._indexedLength = frames.length;
     this._knownLength = frames.length;
     this._indexComplete = true;
-    // Ensure boxes array matches frames length if not provided
-    if (this._boxes.length < this._frames.length) {
-      // Fill with undefined
-      const missing = this._frames.length - this._boxes.length;
-      for (let i = 0; i < missing; i++) this._boxes.push(undefined);
-    }
 
     this._currentIndex = 0;
     if (this._indexedLength > 0) {
@@ -102,11 +101,6 @@ export class Trajectory {
     traj._indexedLength = provider.length;
     traj._knownLength = provider.length;
     traj._indexComplete = true;
-    // Ensure boxes array matches provider length
-    if (traj._boxes.length < traj._indexedLength) {
-      const missing = traj._indexedLength - traj._boxes.length;
-      for (let i = 0; i < missing; i++) traj._boxes.push(undefined);
-    }
     if (traj._indexedLength > 0) {
       logger.debug(
         `[Trajectory] lazy provider with ${traj._indexedLength} frame(s)`,
@@ -141,10 +135,6 @@ export class Trajectory {
       traj._indexedLength = provider.length;
       traj._knownLength = provider.length;
       traj._indexComplete = true;
-    }
-    if (traj._boxes.length < traj._indexedLength) {
-      const missing = traj._indexedLength - traj._boxes.length;
-      for (let i = 0; i < missing; i++) traj._boxes.push(undefined);
     }
     if (traj._indexedLength > 0) {
       logger.debug(
@@ -275,14 +265,7 @@ export class Trajectory {
       );
     }
 
-    if (this._provider) {
-      const providerLength = this._provider.length;
-      if (index < providerLength) {
-        return this._provider.get(index);
-      }
-
-      return this._frames[index - providerLength];
-    }
+    if (this._provider) return this._provider.get(index);
     return this._frames[index];
   }
 
@@ -305,7 +288,8 @@ export class Trajectory {
       return undefined;
     }
     return (
-      this._boxes[this._currentIndex] ?? this._getFrame(this._currentIndex)?.box
+      this._boxes.get(this._boxOffset + this._currentIndex) ??
+      this._getFrame(this._currentIndex)?.box
     );
   }
 
@@ -405,11 +389,8 @@ export class Trajectory {
    * Add a frame to the trajectory.
    */
   addFrame(frame: Frame, box?: Box): void {
-    this._frames.push(frame);
-    this._boxes.push(box);
-    this._indexedLength = this._provider
-      ? this._indexedLength + 1
-      : this._frames.length;
+    this._setFrame(this._indexedLength, frame, box);
+    this._indexedLength++;
     if (this._indexComplete) this._knownLength = this._indexedLength;
   }
 
@@ -435,9 +416,10 @@ export class Trajectory {
    * provider-backed (a lazily-read file has no head to evict).
    */
   dropOldestFrame(): boolean {
-    if (this._provider || this._frames.length === 0) return false;
+    if (this.isLazy || this._frames.length === 0) return false;
     this._frames.splice(0, 1);
-    this._boxes.splice(0, 1);
+    this._boxes.delete(this._boxOffset);
+    this._boxOffset++;
     this._indexedLength = this._frames.length;
     if (this._indexComplete) this._knownLength = this._indexedLength;
     if (this._currentIndex > 0) this._currentIndex--;
@@ -532,7 +514,7 @@ export class Trajectory {
       // Replacements are also held by edit/scene owners; drop our handles.
       this._providerOverrides.clear();
       this._frames = [];
-      this._boxes = [];
+      this._boxes.clear();
       this._indexedLength = 0;
       this._knownLength = 0;
       this._indexComplete = true;
@@ -546,7 +528,7 @@ export class Trajectory {
       frame.free();
     }
     this._frames = [];
-    this._boxes = [];
+    this._boxes.clear();
     this._indexedLength = 0;
     this._knownLength = 0;
     this._indexComplete = true;
@@ -563,28 +545,22 @@ export class Trajectory {
       return false;
     }
 
-    if (this._asyncProvider) {
-      // Edits survive LRU eviction and invalidate the provider's section ids.
+    this._setFrame(index, frame, box);
+    return true;
+  }
+
+  private _setFrame(index: number, frame: Frame, box?: Box): void {
+    if (this.isLazy) {
+      // Both edits and appends live outside the provider and its LRU.
       this._providerOverrides.set(index, frame);
       this._asyncCache.delete(index);
-      this._boxes[index] = box;
-      return true;
+    } else {
+      this._frames[index] = frame;
     }
 
-    if (this._provider) {
-      const providerLength = this._provider.length;
-      if (index < providerLength) {
-        this._providerOverrides.set(index, frame);
-      } else {
-        this._frames[index - providerLength] = frame;
-      }
-      this._boxes[index] = box;
-      return true;
-    }
-
-    this._frames[index] = frame;
-    this._boxes[index] = box;
-    return true;
+    const key = this._boxOffset + index;
+    if (box) this._boxes.set(key, box);
+    else this._boxes.delete(key);
   }
 }
 

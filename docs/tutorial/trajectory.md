@@ -44,6 +44,13 @@ sources may expose random-access readers so MolVis loads or decodes the requeste
 frame without retaining every expanded frame in memory. The timeline contract
 stays the same: a frame count, a current index, and a way to seek.
 
+`Trajectory.fromProvider` and `Trajectory.fromAsyncProvider` can open an index
+with more than 2³² frames. MolVis stores only explicit box overrides. Otherwise,
+`currentBox` reads the active frame's cell. With an async provider, use
+`await trajectory.frame(index)` to load the frame, then `trajectory.seek(index)`
+to make it active. Replacing a frame without a box override makes
+`currentBox` read the replacement's cell.
+
 ## Playback is repeated seeking
 
 Playback advances indices on a clock. `Space` toggles playback; Left and Right

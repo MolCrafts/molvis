@@ -95,6 +95,15 @@ fields. Big integers (including uint64 IDs) use exact decimal strings.
 Negative zero and non-finite numbers use the strings `"-0"`, `"NaN"`,
 `"Infinity"` and `"-Infinity"`.
 
+**Mean squared displacement (MSD)** needs unwrapped positions. For a periodic
+trajectory, Compute checks suspected jumps between sampled frames against
+the cell’s minimum-image displacement. Motion along a nonperiodic axis
+counts in full. The **Unwrap trajectories** modifier can restore
+continuous coordinates in the pipeline. Compute reads the source trajectory,
+so load unwrapped coordinates for MSD. If the sampling interval is large,
+try a smaller stride. Without a cell, MSD uses the supplied positions and
+cannot check for wrapping.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.

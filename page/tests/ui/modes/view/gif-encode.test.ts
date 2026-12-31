@@ -91,6 +91,7 @@ function viewer() {
     trajectory,
     seeks,
     captured,
+    rendered: () => rendered,
     captureStream,
     recorder,
     download,
@@ -108,6 +109,61 @@ afterEach(() => {
 });
 
 describe("Export trajectory", () => {
+  for (const first of [1, 2]) {
+    it(`waits for frame ${first} with a timeline draw of frame 2 still pending`, async () => {
+      const v = viewer();
+      const scrub = v.app.seekFrame(2);
+      await rstest.advanceTimersByTimeAsync(10);
+      await scrub;
+      expect(v.trajectory.currentIndex).toBe(2);
+      expect(v.rendered()).toBe(4);
+
+      const result = recordTrajectoryVideo(
+        v.app,
+        { ...range, first },
+        v.download,
+      );
+      await rstest.advanceTimersByTimeAsync(500);
+      await result;
+      expect(v.captured).toEqual([first, first + 2, first + 4]);
+      expect(v.download).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  for (const interrupt of ["cancel", "recorder error"]) {
+    it(`waits for the original frame to draw after ${interrupt} during a pending draw`, async () => {
+      const v = viewer();
+      const controller = new AbortController();
+      const seek = v.app.seekFrame;
+      v.app.seekFrame = async (index) => {
+        await seek(index);
+        if (index !== 3) return;
+        if (interrupt === "cancel") controller.abort();
+        else v.recorder.onerror({ error: new Error("Encoder crashed") });
+      };
+      const result = recordTrajectoryVideo(
+        v.app,
+        { ...range, signal: controller.signal },
+        v.download,
+      );
+      // A late draw after rejection must not hide the frame shown at rejection.
+      const atRejection = result.catch((error) => ({
+        error,
+        rendered: v.rendered(),
+      }));
+      await rstest.advanceTimersByTimeAsync(500);
+      v.expectStopped();
+      expect(v.download).not.toHaveBeenCalled();
+      expect(await atRejection).toMatchObject({
+        error:
+          interrupt === "cancel"
+            ? { name: "AbortError" }
+            : { message: "Encoder crashed" },
+        rendered: 4,
+      });
+    });
+  }
+
   it("waits for each seek and draw, combines chunks, and restores before downloading", async () => {
     const v = viewer();
     expect(canEncodeVideo(v.app.canvas)).toBe(true);

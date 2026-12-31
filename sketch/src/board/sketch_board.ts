@@ -520,6 +520,7 @@ export class SketchBoard {
 
   removeAnnotation(index: number): void {
     if (this.disabled || this.readonlyMode || !this.annotations[index]) return;
+    this.invalidateTouchSelection();
     this.clearSelection();
     this.executeCommand(
       this.replaceAnnotationsCommand(
@@ -621,6 +622,7 @@ export class SketchBoard {
     );
     const next = [...selected, ...rest];
     if (next.every((item, index) => item === this.annotations[index])) return;
+    this.invalidateTouchSelection();
     this.selectedAnnotations.clear();
     for (let index = 0; index < selected.length; index++)
       this.selectedAnnotations.add(index);
@@ -697,6 +699,8 @@ export class SketchBoard {
         ),
       );
     }
+    if (commands.length === 0) return;
+    this.invalidateTouchSelection();
     this.clearSelection();
     this.executeCommands(commands);
   }
@@ -1905,6 +1909,12 @@ export class SketchBoard {
     this.clearPointerGesture();
   }
 
+  private invalidateTouchSelection(): void {
+    // Deletion and reordering can remap both drag and saved selection indices.
+    // Keep the touch captured so a second finger can still start a pinch.
+    if (this.selectionBeforeTouch) this.clearPointerGesture();
+  }
+
   private clearPointerGesture(): void {
     this.activePointerId = null;
     this.touchTap = null;
@@ -1990,9 +2000,6 @@ export class SketchBoard {
 
   private executeCommand(command: SketchCommand): void {
     if (this.disabled) return;
-    // A document edit can remap indices in both the drag and its saved
-    // selection. Keep the touch captured so a second finger can still pan.
-    if (this.selectionBeforeTouch) this.clearPointerGesture();
     this.history.execute(command);
     this.hover = { kind: "none" };
     this.emitState();

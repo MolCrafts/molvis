@@ -205,9 +205,9 @@ abstract class BaseMode {
       // `:hover` is the browser's own hit state, so it is correct even when
       // the pointer was already inside the canvas before this mode attached
       // (an enter/leave flag of our own would miss that case, and does).
-      if (!canvas.matches(":hover") && doc.activeElement !== canvas) {
-        return;
-      }
+      // In a notebook, document.activeElement is the shadow host even
+      // when the canvas itself matches :focus.
+      if (!canvas.matches(":hover, :focus")) return;
       const kbInfo = {
         type: KeyboardEventTypes.KEYDOWN,
         event,

@@ -148,14 +148,8 @@ export class SelectModifier extends BaseModifier {
       // Selection by indices
       mask = SelectionMask.fromIndices(atomCount, this._expression);
     } else {
-      try {
-        const indices = this.selector.indices(input, this._expression, context);
-        mask = SelectionMask.fromIndices(atomCount, indices);
-      } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-        // Direct callers historically clear an uncompilable selection.
-        mask = SelectionMask.none(atomCount);
-      }
+      const indices = this.selector.indices(input, this._expression, context);
+      mask = SelectionMask.fromIndices(atomCount, indices);
     }
 
     let nextMask = mask;

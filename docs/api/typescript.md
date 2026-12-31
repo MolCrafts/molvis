@@ -443,6 +443,15 @@ records one failure with its source frame number. For the runner's selection,
 RDF group B reports its own per-frame failures. MSD frame numbers identify
 the frames that contributed to the series.
 
+### Trajectory RDF
+
+For a `RDF_ANALYSIS_ID` worker job, omit `params.rMax` to use the smallest
+usable cutoff estimated across the selected frames. This keeps the radial
+bins aligned as the cell changes. For example, cubic cells of 20, 18 and
+22 Å normally share an 8.1 Å cutoff. The result averages g(r) per bin and
+sums raw pair counts across frames. Pass `rMax` in Å to skip the estimation
+pass or when no usable estimate exceeds `rMin`.
+
 ## Commands
 
 ### `CommandManager`
@@ -571,6 +580,16 @@ The first frame with coordinates supplies defaults only for unset distances.
 The plane passes through the atom bounds' center by default, and the slab
 width defaults to 10% of the bounds' diagonal rounded up to a whole Å.
 
+### Selection expressions
+
+`app.world.selectionManager.selectByExpression(expr)` evaluates the live
+scene, including edits. `new ExpressionSelectionModifier(id, expr)` and
+`new SelectModifier(id, expr)` evaluate their input frame. All three accept
+[atom columns](../tutorial/selection.md#select-by-atom-columns) such as
+`atom.charge < 0 && atom.res_name === 'HOH'`. An unknown variable or missing
+column throws on access, before the selection changes. A valid expression
+with no matches produces an empty set in replace mode.
+
 ### Built-in modifiers
 
 | Class | Category | What it does |
@@ -662,6 +681,32 @@ Automatic grid channels, isovalues, negative-lobe visibility and solid-liquid
 thresholds stay `null` in the project even after a frame has been drawn.
 Invalid fields leave the corresponding settings unchanged. Older entries
 without parameters open with the modifier defaults.
+
+### Modification settings in projects
+
+`serializeProjectJson(app)` saves the following fields through each step's
+`toProjectParams()`. When you call `hydrateProject(app, JSON.parse(json))`,
+`fromProjectParams(params)` restores them before the pipeline runs.
+
+| Step | Saved fields |
+|---|---|
+| Slice | `normal`, `offset`, `invert`, `isSlab`, `slabThickness` |
+| Affine transformation | `matrix` (nine row-major numbers), `translation`, `transformCell` |
+| Replicate | `nx`, `ny`, `nz`, `adjustBox` |
+| Compute property | `expression`, `outputColumn` |
+| Freeze property | `column` |
+| Edit types | `element`, `typeValue` (use `null` to leave either unchanged on the atoms) |
+| Unwrap trajectories | `moleculeAware` |
+
+Missing or malformed fields keep the step's current settings. An older project
+without parameters opens with defaults. Slice fits only missing dimensions to
+the first frame with atoms. Freeze property takes a fresh snapshot and Unwrap
+trajectories starts a new history.
+
+Compute property preserves the expression text. On open, use numeric formulas
+such as `Math.sqrt(x*x + y*y + z*z)`, atom fields, and element comparisons.
+The pipeline reports a validation error and skips expressions that require
+other JavaScript.
 
 ### `ModifierRegistry`
 

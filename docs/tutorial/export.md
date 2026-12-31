@@ -32,6 +32,14 @@ image across the boundary. Atom positions stay as given in the frame. The
 model contains spheres and cylinders and omits screen labels and lighting
 effects.
 
+## Reopen an editable project
+
+Save a MolVis project to keep the settings of Slice, Affine transformation,
+Replicate, Compute property, Freeze property, Edit types and Unwrap trajectories.
+For example, a 2 × 2 × 2 supercell reopens with eight copies and the slice plane
+stays where you placed it. The project keeps the column chosen for Freeze
+property and takes a fresh snapshot when the step runs again.
+
 ## A reproducible export checklist
 
 Before exporting, record or verify:
@@ -53,6 +61,12 @@ Before exporting, record or verify:
   file is the center of the workflow.
 
 ## Export a Sketch figure
+
+Choose **Open Sketch document** to start from a V2000 MOL or SDF file.
+Sketch keeps planar coordinates and lays out 3D structures in 2D. If an
+SDF contains several records, Sketch opens the first and tells you that
+others were skipped. **Undo** restores the previous drawing, including
+its labels and artwork.
 
 Use the molecular tools in the left rail to draw the structure, and the
 figure tools for labels, colored panels and repeat brackets. Drag a shape

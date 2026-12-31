@@ -171,3 +171,33 @@ def test_fences_validate_background_like_stage(fence):
     assert 'background="a0B1c2"' in html
     with pytest.raises(ValueError, match="background.*#12345g"):
         render(f'```{fence} {{src="a.pdb" background="#12345g"}}\n```')
+
+
+@pytest.mark.parametrize(
+    "attribute, value, valid",
+    [
+        ("height", "calc(100vh - 64px)", True),
+        ("width", "min(100%, 60rem)", True),
+        ("height", "max(20em, 40vh)", True),
+        ("width", "clamp(20rem, 60vw, 48rem)", True),
+        ("height", "-0px", True),
+        ("width", "0e0", True),
+        ("height", "-0.1px", False),
+        ("width", "1e0", False),
+        ("height", "calc(100vh - )", False),
+        ("width", "min(100%, 2s)", False),
+        ("height", "max(20em, wide)", False),
+        ("width", "clamp(20rem, 60vw)", False),
+    ],
+)
+def test_molvis_fence_css_calculations_and_zero_lengths(attribute, value, valid):
+    attrs = {"format": "xyz", attribute: value}
+    source = "1\nH\nH 0 0 0"
+    if valid:
+        html = molvis_fence(source, "molvis", "molvis", {}, None, attrs=attrs)
+        assert f'{attribute}="{value}"' in html
+    else:
+        with pytest.raises(ValueError) as error:
+            molvis_fence(source, "molvis", "molvis", {}, None, attrs=attrs)
+        assert attribute in str(error.value)
+        assert value in str(error.value)

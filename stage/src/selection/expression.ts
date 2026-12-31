@@ -25,21 +25,17 @@ class AtomColumns {
   }
 
   get(
-    atom: { atomId: number; [key: string]: unknown },
+    atom: { row: number; attributes?: Record<string, unknown> },
     key: string | symbol,
   ): unknown {
-    if (typeof key === "symbol") return Reflect.get(atom, key);
-    const field = Reflect.get(atom, key);
-    // Live edits and the coordinate/species aliases win. The scene's "atom"
-    // type tag, however, must not shadow a force-field type column.
-    if (field !== undefined && key !== "type" && Object.hasOwn(atom, key)) {
-      return field;
+    if (typeof key === "symbol") return undefined;
+    if (atom.attributes && Object.hasOwn(atom.attributes, key)) {
+      return atom.attributes[key];
     }
 
     let column = this.columns.get(key);
     if (!column) {
       if (!this.block?.has(key)) {
-        if (field !== undefined) return field;
         throw new ReferenceError(`Unknown atom column: ${key}`);
       }
       const data = this.block.copy(key);
@@ -51,7 +47,7 @@ class AtomColumns {
     }
 
     // An edit-only atom has no corresponding frame row.
-    const row = atom.atomId;
+    const row = atom.row;
     if (row >= this.count) return undefined;
     if (column.length !== this.count) {
       const width = column.length / this.count;
@@ -82,9 +78,18 @@ export class ExpressionSelector {
       const meta = atomSource.getMeta(atomId);
       if (!meta) continue;
 
-      const { x, y, z } = meta.position;
-      const atom = new Proxy({ ...meta, x, y, z }, columns);
-      if (evaluator(atom, x, y, z, meta.element, atomId, atomId)) {
+      // Only extra attributes (e.g. an edited charge) override frame data.
+      // Scene identity, position and display species are separate variables.
+      const {
+        type: _type,
+        atomId: _id,
+        position,
+        element,
+        ...attributes
+      } = meta;
+      const { x, y, z } = position;
+      const atom = new Proxy({ row: atomId, attributes }, columns);
+      if (evaluator(atom, x, y, z, element, atomId, atomId)) {
         matchingAtomIds.push(atomId);
       }
     }
@@ -115,7 +120,7 @@ export class ExpressionSelector {
       const y = coords?.y[i];
       const z = coords?.z[i];
       const element = elements?.[i];
-      const atom = new Proxy({ x, y, z, element, atomId: i }, columns);
+      const atom = new Proxy({ row: i }, columns);
       if (evaluator(atom, x, y, z, element, i, i)) {
         indices.push(i);
       }

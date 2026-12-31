@@ -94,6 +94,15 @@ Trust model: remote code runs in the page; no allowlist. Only install trusted so
 
 `localStorage` (`molvis.plugins.v1`) persists Settings installs; host inject merges and enables listed sources.
 
+If `activate(api)` throws or rejects, **Settings → Plugins** shows the error.
+Use **Reload** to retry. Disabling, removing, or reloading a plugin cancels
+its pending activation. MolVis removes its contributions and ignores later
+registrations through that API.
+
+Implement `deactivate(api)` to unsubscribe listeners and release resources
+you acquired directly. MolVis calls it even if activation failed or is still
+pending, so handle partial setup and cancel outstanding work.
+
 ## Package layout
 
 What the scaffolder writes:

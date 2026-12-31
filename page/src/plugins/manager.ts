@@ -1,5 +1,5 @@
 import type { Molvis } from "@molcrafts/molvis-stage";
-import { createPluginAPI } from "./api/create_api";
+import { type CreatedPluginAPI, createPluginAPI } from "./api/create_api";
 import { HOST_LOG_TAG } from "./constants";
 import { registerBuiltinModifierPanels } from "./contributions/builtins";
 import { type ContributionListener, Emitter } from "./contributions/emitter";
@@ -19,18 +19,16 @@ import {
   setInstallEnabled,
   upsertInstallRecord,
 } from "./storage";
-import type {
-  Disposer,
-  MolvisPluginModule,
-  PluginAPI,
-  PluginRuntimeState,
-} from "./types";
+import type { MolvisPluginModule, PluginRuntimeState } from "./types";
 
 interface ActivePlugin {
   state: PluginRuntimeState;
+  activation?: Activation;
+}
+
+interface Activation {
   module?: MolvisPluginModule;
-  api?: PluginAPI;
-  disposeApi?: Disposer;
+  created?: CreatedPluginAPI;
   /** Entry the module graph was loaded from; needed to free its blobs. */
   entryUrl?: string;
 }
@@ -86,6 +84,8 @@ export class PluginManager {
       const source = canonicalizePluginSourceKey(entry.source);
       if (!source) continue;
       const prev = this.plugins.get(source);
+      // An install already in progress owns its runtime state and API.
+      if (prev?.activation) continue;
       this.plugins.set(source, {
         state: {
           source,
@@ -136,7 +136,8 @@ export class PluginManager {
       if (active.state.enabled) toActivate.add(source);
     }
     for (const source of toActivate) {
-      await this.loadAndActivate(source);
+      if (!this.plugins.get(source)?.activation)
+        await this.loadAndActivate(source);
     }
   }
 
@@ -167,25 +168,25 @@ export class PluginManager {
     if (!raw) throw new Error("Empty plugin source");
     const sourceKey = canonicalizePluginSourceKey(raw);
 
-    const installedAt =
-      this.plugins.get(sourceKey)?.state.installedAt ??
-      new Date().toISOString();
-
-    this.plugins.set(sourceKey, {
-      state: {
-        source: sourceKey,
-        enabled: true,
-        status: "loading",
-        installedAt,
-      },
-    });
+    const existing = this.plugins.get(sourceKey);
+    const installedAt = existing?.state.installedAt ?? new Date().toISOString();
+    if (existing) {
+      this.patchState(sourceKey, { enabled: true });
+    } else {
+      this.plugins.set(sourceKey, {
+        state: {
+          source: sourceKey,
+          enabled: true,
+          status: "idle",
+          installedAt,
+        },
+      });
+    }
     upsertInstallRecord({
       source: sourceKey,
       enabled: true,
       installedAt,
     });
-    this.emit();
-
     await this.loadAndActivate(sourceKey);
   }
 
@@ -194,14 +195,18 @@ export class PluginManager {
     if (!active) return;
 
     if (!enabled) {
-      await this.deactivate(source);
       this.patchState(source, {
         enabled: false,
         status: "disabled",
         error: undefined,
       });
-      setInstallEnabled(source, false);
-      this.emit();
+      try {
+        setInstallEnabled(source, false);
+      } finally {
+        const cleanup = this.deactivate(active);
+        this.emit();
+        await cleanup;
+      }
       return;
     }
 
@@ -211,64 +216,89 @@ export class PluginManager {
   }
 
   async reload(source: string): Promise<void> {
-    await this.deactivate(source);
-    const active = this.plugins.get(source);
-    if (!active?.state.enabled) return;
     await this.loadAndActivate(source);
   }
 
   async uninstall(source: string): Promise<void> {
-    await this.deactivate(source);
+    const active = this.plugins.get(source);
     this.plugins.delete(source);
-    removeInstallRecord(source);
-    this.emit();
+    try {
+      removeInstallRecord(source);
+    } finally {
+      const cleanup = active && this.deactivate(active);
+      this.emit();
+      await cleanup;
+    }
   }
 
-  private async deactivate(source: string): Promise<void> {
-    const active = this.plugins.get(source);
-    if (!active) return;
+  private async deactivate(
+    active: ActivePlugin,
+    next?: Activation,
+  ): Promise<void> {
+    // Transfer ownership before calling plugin code, which can itself
+    // trigger a reload. Only the detached activation is ours to clean up.
+    const previous = active.activation;
+    active.activation = next;
+    if (!previous) return;
 
+    const { module, created, entryUrl } = previous;
     try {
-      if (active.module?.deactivate && active.api) {
-        await active.module.deactivate(active.api);
+      let pending: void | Promise<void>;
+      try {
+        pending = created && module?.deactivate?.(created.api);
+      } finally {
+        // Close registrations synchronously, even if the hook throws or
+        // awaits work while the user starts another activation.
+        created?.disposeAll();
+        if (module && entryUrl) releasePluginModuleGraph(entryUrl);
       }
+      await pending;
     } catch (err) {
-      console.error(`${HOST_LOG_TAG} deactivate failed for ${source}`, err);
+      console.error(
+        `${HOST_LOG_TAG} deactivate failed for ${active.state.source}`,
+        err,
+      );
     }
-
-    try {
-      active.disposeApi?.();
-    } catch (err) {
-      console.error(`${HOST_LOG_TAG} dispose failed for ${source}`, err);
-    }
-    if (active.entryUrl) {
-      releasePluginModuleGraph(active.entryUrl);
-      active.entryUrl = undefined;
-    }
-    active.disposeApi = undefined;
-    active.api = undefined;
-    active.module = undefined;
   }
 
   private async loadAndActivate(source: string): Promise<void> {
+    const active = this.plugins.get(source);
+    if (!active?.state.enabled) return;
     if (!this.app) {
-      this.setError(source, "App not ready");
-      return;
+      return this.setError(active, "App not ready");
     }
 
-    const active = this.plugins.get(source);
-    if (!active) return;
-
+    const activation: Activation = {};
+    const isCurrent = () => this.plugins.get(source)?.activation === activation;
     this.patchState(source, { status: "loading", error: undefined });
+    const cleanup = this.deactivate(active, activation);
     this.emit();
 
     try {
+      await cleanup;
+      if (!isCurrent()) return;
       const resolved = await resolvePluginSource(source);
+      if (!isCurrent()) return;
       const manifest = await fetchPluginManifest(resolved.manifestUrl);
+      if (!isCurrent()) return;
       const entryUrl = resolvePluginEntryUrl(manifest.entry, resolved.baseUrl, {
         layout: resolved.layout,
       });
-      const mod = await loadPluginModule(entryUrl);
+      activation.entryUrl = entryUrl;
+      try {
+        activation.module = await loadPluginModule(entryUrl);
+      } finally {
+        // The loader shares in-flight graphs by URL. A late import must
+        // never revoke the blobs of a replacement using the same entry.
+        const current = this.plugins.get(source)?.activation;
+        const inUse =
+          current === activation
+            ? !!activation.module
+            : current?.entryUrl === entryUrl;
+        if (!inUse) releasePluginModuleGraph(entryUrl);
+      }
+      if (!isCurrent()) return;
+      const mod = activation.module;
 
       if (mod.id !== manifest.id) {
         throw new Error(
@@ -278,16 +308,10 @@ export class PluginManager {
         );
       }
 
-      // Tear down previous activation if reloading
-      await this.deactivate(source);
+      activation.created = createPluginAPI(this.app, manifest.id);
+      await mod.activate(activation.created.api);
+      if (!isCurrent()) return;
 
-      const { api, disposeAll } = createPluginAPI(this.app, manifest.id);
-      await mod.activate(api);
-
-      active.module = mod;
-      active.api = api;
-      active.disposeApi = disposeAll;
-      active.entryUrl = entryUrl;
       this.patchState(source, {
         id: manifest.id,
         name: manifest.name || mod.name || manifest.id,
@@ -295,7 +319,6 @@ export class PluginManager {
         resolvedRef: resolved.resolvedRef,
         status: "active",
         error: undefined,
-        enabled: true,
       });
       upsertInstallRecord({
         source,
@@ -305,8 +328,9 @@ export class PluginManager {
       });
       this.emit();
     } catch (err) {
+      if (!isCurrent()) return;
       const message = err instanceof Error ? err.message : String(err);
-      this.setError(source, message);
+      await this.setError(active, message);
     }
   }
 
@@ -337,10 +361,13 @@ export class PluginManager {
    * reads exactly like a plugin that was never installed, which is how a
    * build-time breakage went unnoticed until someone opened that panel.
    */
-  private setError(source: string, message: string): void {
+  private async setError(active: ActivePlugin, message: string): Promise<void> {
+    const { source } = active.state;
     console.error(`${HOST_LOG_TAG} plugin failed: ${source} — ${message}`);
-    if (!this.patchState(source, { status: "error", error: message })) return;
+    this.patchState(source, { status: "error", error: message });
+    const cleanup = this.deactivate(active);
     this.emit();
+    await cleanup;
   }
 }
 

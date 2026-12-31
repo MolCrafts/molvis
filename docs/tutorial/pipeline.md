@@ -93,6 +93,8 @@ post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
 **Iron law:** only steps that change the canvas belong in the pipeline. Charts
 and pure numerical analyses (RDF, MSD, spectra, Rings, …) live in the **left
 Compute** panel, driven by the molrs compute catalog plus product entries.
+Compute updates availability when the current frame gains or loses a simulation
+cell. For example, Radical Voronoi is available only on frames with a cell.
 
 **Left compute / right draw:** analysis-nature pipeline modifiers (Steinhardt,
 solid–liquid, molecular surface, vector field, isosurface, …) open the **left**

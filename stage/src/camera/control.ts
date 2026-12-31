@@ -70,17 +70,17 @@ function setOrbit(
     if (unitUp.lengthSquared() === 0) {
       throw new CameraPoseError("up must be nonzero");
     }
-    // A caller can set camera.upVector directly. Match Babylon's unscaled
-    // normalization too, since scaling first can round differently.
+    // Match Babylon's direct normalization for inherited up when safe.
+    // Proportional inputs can round differently in each unit component.
     const squared = offset.lengthSquared();
-    const direct =
+    const comparison =
       !up && Number.isFinite(squared) && squared >= minNormal
         ? offset.normalizeToNew()
-        : undefined;
+        : direction;
     if (
       horizontal <= Number.EPSILON ||
-      direct?.equals(unitUp) ||
-      direct?.negateInPlace().equals(unitUp)
+      comparison.equalsWithEpsilon(unitUp, Number.EPSILON) ||
+      comparison.equalsWithEpsilon(unitUp.negate(), Number.EPSILON)
     ) {
       throw new CameraPoseError(
         "up must not be parallel to the view direction",

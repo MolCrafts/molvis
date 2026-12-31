@@ -6,6 +6,7 @@ import asyncio
 import importlib
 
 import pytest
+from molvis import interrupt
 
 
 def _load_demo():
@@ -44,6 +45,53 @@ def test_strip_demo_magic_rejects_unclear_option():
 
     with pytest.raises(ValueError, match="delay"):
         strip_demo_magic("%%mv.demo rate=3\ny = 2\n")
+
+
+@pytest.mark.parametrize("value", ["abc", "-1", "nan", "inf", ""])
+def test_invalid_delay_quotes_the_magic_line(value):
+    magic = f"%%mv.demo delay={value}"
+    with pytest.raises(ValueError) as exc:
+        demo_cell_transform([magic + "\n", "pass\n"])
+    assert repr(magic) in str(exc.value)
+
+
+@pytest.mark.parametrize("delay", [-1, float("nan"), float("inf")])
+def test_run_demo_rejects_invalid_delay_before_execution(delay):
+    ns = {}
+    with pytest.raises(ValueError, match="delay"):
+        asyncio.run(run_demo("started = True", ns, delay=delay))
+    assert "started" not in ns
+
+
+def test_demo_helpers_produce_plain_python_results():
+    source = """
+def expand(counts):
+    atoms = []
+    for symbol, count in counts:
+        while count:
+            atoms.append(symbol)
+            count -= 1
+    return atoms
+
+class Water:
+    atoms = []
+    for symbol in expand([("H", 2), ("O", 1)]):
+        atoms.append(symbol)
+
+    def heavy_atoms(self, copies):
+        while copies:
+            copies -= 1
+            for symbol in self.atoms:
+                if symbol == "H":
+                    continue
+                yield symbol
+
+indices = lambda atoms: [f"{symbol}{i}" for i, symbol in enumerate(atoms)]
+result = indices(Water().heavy_atoms(2))
+"""
+    ns = {}
+    asyncio.run(run_demo(source, ns, delay=0))
+    assert ns["result"] == ["O0", "O1"]
 
 
 def test_run_demo_executes_statements_in_order(monkeypatch):
@@ -90,7 +138,9 @@ def test_run_demo_paces_each_loop_iteration(monkeypatch):
 
     monkeypatch.setattr(asyncio, "sleep", _record)
     ns = {"seen": []}
-    asyncio.run(run_demo("for value in range(3):\n    seen.append(value)\n", ns, delay=0.25))
+    asyncio.run(
+        run_demo("for value in range(3):\n    seen.append(value)\n", ns, delay=0.25)
+    )
 
     assert ns["seen"] == [0, 1, 2]
     # Three iterations, 0.25 s of pacing each.
@@ -98,6 +148,109 @@ def test_run_demo_paces_each_loop_iteration(monkeypatch):
     # Sliced, so Interrupt is noticed within ~50 ms — a single long sleep is
     # unresponsive under Pyodide (see `_interruptible_sleep`).
     assert max(sleeps) <= 0.05
+
+
+def test_continue_paces_each_iteration_before_loop_else(monkeypatch):
+    events = []
+
+    async def record(_dt):
+        events.append("pause")
+
+    monkeypatch.setattr(asyncio, "sleep", record)
+    source = """
+for i in range(2):
+    while i:
+        i -= 1
+        events.append("inner")
+        continue
+    else:
+        events.append("outer")
+    continue
+else:
+    events.append("done")
+"""
+    asyncio.run(run_demo(source, {"events": events}, delay=0.01))
+    assert events == ["outer", "pause", "inner", "pause", "outer", "pause", "done"]
+
+
+def test_awaited_helper_paces_async_for(monkeypatch):
+    events = []
+
+    async def values():
+        for value in (1, 2):
+            yield value
+
+    async def record(_dt):
+        events.append("pause")
+
+    monkeypatch.setattr(asyncio, "sleep", record)
+    source = """
+async def display():
+    async for value in values():
+        events.append(value)
+        if value == 1:
+            continue
+    else:
+        events.append("done")
+await display()
+"""
+    asyncio.run(run_demo(source, {"events": events, "values": values}, delay=0.01))
+    assert events == ["pause", 1, "pause", 2, "pause", "done"]
+
+
+def test_interrupt_stops_a_loop_that_always_continues():
+    def request():
+        asyncio.get_running_loop().call_soon(interrupt.request)
+
+    ns = {"request": request, "seen": []}
+    source = """
+while len(seen) < 3:
+    seen.append(1)
+    request()
+    continue
+"""
+    try:
+        with pytest.raises(interrupt.InterruptRequested):
+            asyncio.run(run_demo(source, ns, delay=0))
+        assert ns["seen"] == [1]
+    finally:
+        interrupt.clear()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "while True:\n    await cancel()\n    continue",
+        "for i in range(2):\n    while i == 0:\n        await cancel()",
+        """
+async def show():
+    async for i in values():
+        await cancel()
+await show()
+""",
+    ],
+    ids=["while", "nested-for-while", "awaited-async-for"],
+)
+def test_cancelled_demo_does_not_wait_for_more_loop_delays(monkeypatch, source):
+    sleeps = []
+    real_sleep = asyncio.sleep
+
+    async def record(dt):
+        sleeps.append(dt)
+
+    async def values():
+        yield 1
+
+    async def cancel():
+        sleeps.clear()  # Ignore pauses between earlier statements.
+        asyncio.current_task().cancel()
+        await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", record)
+    ns = {"cancel": cancel, "values": values}
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(run_demo(source, ns, delay=0.01))
+    assert sum(sleeps) == 0
 
 
 def test_demo_cell_transform_rewrites_magic_to_awaited_call():

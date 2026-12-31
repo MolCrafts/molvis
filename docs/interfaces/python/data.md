@@ -12,6 +12,32 @@ Python also reports `WireError` for multidimensional strings, which its native
 binding cannot currently insert. Numeric conversions must preserve every value;
 integer overflow and precision loss are rejected.
 
+## Draw atoms and bonds
+
+```python
+scene.new_frame()
+scene.draw_atom(x=0, y=0, z=0, element="O")
+scene.draw_atom(x=1.21, y=0, z=0, element="O")
+scene.draw_bond(0, 1, order=2)
+scene.commit()
+```
+
+`new_frame()` clears the scene by default. Pass `clear=False` to leave it
+unchanged. Python bond endpoints are zero-based indices into the atoms drawn
+in this session. Use `commit()` to save the edits to the current frame.
+
+For direct JSON-RPC calls, supply named `params` as an object. Omitting
+`params` means `{}`. The router rejects malformed inputs with
+`-32602` (Invalid params) before changing the scene or undo history.
+
+- `scene.new_frame` accepts a boolean `clear` (default `true`).
+- `scene.draw_atom` requires finite `x`, `y`, and `z` numbers or nonblank
+  numeric strings, plus a nonblank `element` or `symbol` string.
+- `scene.draw_bond` takes existing scene atom IDs in `atomi` and `atomj`,
+  as returned by `scene.draw_atom` or `scene.draw_frame`. Each ID must be
+  an integer from 0 through 9007199254740991. The numeric bond `order`
+  can be 1, 2, or 3 and defaults to 1.
+
 ## Draw one frame
 
 ```python
@@ -40,6 +66,11 @@ shorter than `frames` silently left the later frames unboxed.
 `set_trajectory` **replaces** the trajectory and rebuilds the scene. To add
 frames to a run that is still going, see
 [Streaming a live simulation](streaming.md).
+
+When the browser reconnects, it restores the saved trajectory with the same
+rules as the initial load. It reads unwrapped `xu/yu/zu` coordinates as
+`x/y/z`, fills missing atomic numbers from explicit element symbols, and
+treats a zero-size box as absent. It does not guess missing elements.
 
 A frame's metadata travels with it: numbers, strings and JSON documents
 (lists and objects) reach the page as `frame.meta` holds them. Booleans and

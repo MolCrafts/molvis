@@ -72,6 +72,18 @@ api.overlays.add(overlay);
 api.rpc.registerMethod("ping", () => "pong");
 ```
 
+### Command palette
+
+Pass `toolbar` to `api.commands.register` to list the command under
+`toolbar.label` in the command palette (Ctrl/Cmd+Shift+P). Return the promise
+for any asynchronous work. The palette opens `toolbar.opensDialog` only after
+the command succeeds.
+
+If the command throws or its promise rejects, the viewer shows the command
+label and error message and logs the error with the plugin ID. Successful
+commands produce no automatic status message. When you call `app.execute`
+directly, handle the thrown error or rejected promise in your own code.
+
 ## Install
 
 Users only ever type a **GitHub repo** — never a release download URL.
@@ -209,7 +221,7 @@ import { Button } from "@fluentui/react-components";
 | Path | Contents |
 |------|----------|
 | `@molcrafts/molvis-plugin` | `MolvisPlugin` base, contract types, `pluginExternals` |
-| `@molcrafts/molvis-plugin/testing` | `fakePluginAPI`, `mapStorage` for unit tests |
+| `@molcrafts/molvis-plugin/testing` | `recordingPluginAPI`, `fakePluginAPI`, `mapStorage` for unit tests |
 
 The umbrella re-exports the same values under `@molcrafts/molvis/plugin*`, but
 prefer the scoped spelling above: it is the package that is actually
@@ -217,6 +229,42 @@ published and injected, and one name per thing is worth more than a synonym.
 
 Implementation may live under monorepo `plugin/` + `page/` (host loader), but
 plugin **authors** must not name `page` in import paths. Use Fluent controls and tokens directly in contributed panels.
+
+### Test a plugin in Node
+
+Use `recordingPluginAPI` to check what your plugin registers during activation.
+Pass your plugin's id so the recorded names match the page.
+
+```ts
+import assert from "node:assert/strict";
+import { recordingPluginAPI } from "@molcrafts/molvis-plugin/testing";
+
+const host = recordingPluginAPI({ pluginId: "org.lab.viewer" });
+host.api.commands.register("io.label", (_app, filename: string) =>
+  filename.toUpperCase()
+);
+assert.equal(host.contributions[0].id, "plugin.org.lab.viewer.io.label");
+assert.equal(host.runCommand("io.label", "water.xyz"), "WATER.XYZ");
+host.disposeAll();
+assert.equal(host.contributions.length, 0);
+```
+
+For an existing plugin, call `await plugin.activate(host.api)` in place of the
+registration above. Each call adds one entry with `domain`, `method`, namespaced
+`id` and `args` in call order. For analyses, `args` holds a shallow copy of the
+spec with its namespaced id, so reusing a spec preserves each registered handler.
+The recorder uses `namespacePluginId`
+from `@molcrafts/molvis-stage/plugin-id` for every entry. For overlays the
+instance keeps its own id, which the page uses for removal.
+Only bottom panels are accepted. The recorder
+doesn't render UI or construct a Stage. Supply `app`, `log` or `storage` alongside
+`pluginId` if your plugin needs them.
+
+Use `runCommand(name, args)`, `runAnalysis(name, params)` or
+`callRpc(name, params, buffers)` with local names, including dotted names.
+Each returns the handler's result or promise. Unknown names throw and list
+the available names in that domain. `disposeAll()` clears the list and handlers.
+For no-op domains with optional overrides, use `fakePluginAPI`.
 
 ## Relation to compile-time extension
 

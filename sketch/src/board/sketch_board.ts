@@ -230,7 +230,12 @@ export class SketchBoard {
 
   private activePointerId: number | null = null;
   private readonly touches = new Map<number, Point>();
-  private pinch: { center: Point; scalePerPixel: number } | null = null;
+  private pinch: {
+    center: Point;
+    span: number;
+    scale: number;
+    pan: Point;
+  } | null = null;
   private touchTap: Point | null = null;
   private selectionBeforeTouch: {
     atoms: number[];
@@ -1527,29 +1532,35 @@ export class SketchBoard {
     const points = [...this.touches.values()];
     const center = centroid(points);
     const span = distance(points[0], points[1]);
-    const scale = this.viewport.getScale();
-    if (this.pinch) {
-      const previous = this.pinch.center;
+    if (!this.pinch) {
+      this.pinch = {
+        center,
+        span,
+        scale: this.viewport.getScale(),
+        pan: this.viewport.getPan(),
+      };
+    } else {
+      // Clamp against the starting view, even when fit placed it outside the
+      // zoom range. The order of the two move events must not affect a pan.
+      const start = this.pinch;
+      this.viewport.setScale(start.scale);
+      this.viewport.setPan(start.pan.x, start.pan.y);
       this.viewportCtrl.panByScreen(
-        center.x - previous.x,
-        center.y - previous.y,
+        center.x - start.center.x,
+        center.y - start.center.y,
       );
+      // Coincident fingers establish the initial span when they separate.
+      if (start.span === 0) start.span = span;
       const rect = this.canvas?.getBoundingClientRect();
-      if (rect && this.pinch.scalePerPixel > 0) {
+      if (rect && start.span > 0) {
         this.viewportCtrl.zoomAtScreen(
           center.x - rect.left,
           center.y - rect.top,
-          (span * this.pinch.scalePerPixel) / scale,
+          span / start.span,
           this.annotations.length > 0 ? 0.1 : undefined,
         );
       }
     }
-    // Use the initial span even when one finger temporarily hits a zoom limit.
-    // Coincident fingers establish the ratio only once they separate.
-    this.pinch = {
-      center,
-      scalePerPixel: this.pinch?.scalePerPixel || (span > 0 ? scale / span : 0),
-    };
     this.markDirty();
   }
 
@@ -1979,6 +1990,9 @@ export class SketchBoard {
 
   private executeCommand(command: SketchCommand): void {
     if (this.disabled) return;
+    // A document edit can remap indices in both the drag and its saved
+    // selection. Keep the touch captured so a second finger can still pan.
+    if (this.selectionBeforeTouch) this.clearPointerGesture();
     this.history.execute(command);
     this.hover = { kind: "none" };
     this.emitState();

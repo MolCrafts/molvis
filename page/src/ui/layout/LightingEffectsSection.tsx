@@ -7,6 +7,7 @@ import type {
 } from "@molcrafts/molvis-stage";
 import { useEffect, useState } from "react";
 import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+import { changeViewerSettings, type ViewerPatch } from "@/lib/viewer-settings";
 import { NumericSetting } from "./NumericSetting";
 
 export function LightingEffectsSection({
@@ -39,8 +40,9 @@ export function LightingEffectsSection({
       app.events.off("effects-change", sync);
     };
   }, [app]);
-  const update = (task: () => void) => {
-    void run(task, {
+  const update = (patch: Pick<ViewerPatch, "lighting" | "effects">) => {
+    if (!app) return;
+    void run(() => changeViewerSettings(app.settings, patch), {
       running: "Updating scene lighting and effects…",
       success: "Scene updated",
       error: "Could not update scene",
@@ -60,9 +62,7 @@ export function LightingEffectsSection({
               value={state.lighting[key]}
               min={0}
               step={0.05}
-              onCommit={(value) =>
-                update(() => app.settings.setLighting({ [key]: value }))
-              }
+              onCommit={(value) => update({ lighting: { [key]: value } })}
             />
           ))}
           {(["X", "Y", "Z"] as const).map((axis, i) => (
@@ -78,7 +78,7 @@ export function LightingEffectsSection({
                   number,
                 ];
                 lightDir[i] = value;
-                update(() => app.settings.setLighting({ lightDir }));
+                update({ lighting: { lightDir } });
               }}
             />
           ))}
@@ -87,7 +87,7 @@ export function LightingEffectsSection({
               aria-label="Outlines"
               checked={state.effects.outlineEnabled}
               onChange={(_, { checked: outlineEnabled }) =>
-                update(() => app.settings.setEffects({ outlineEnabled }))
+                update({ effects: { outlineEnabled } })
               }
             />
           </Field>
@@ -104,9 +104,7 @@ export function LightingEffectsSection({
                 value={state.effects[key]}
                 min={0}
                 step={0.01}
-                onCommit={(value) =>
-                  update(() => app.settings.setEffects({ [key]: value }))
-                }
+                onCommit={(value) => update({ effects: { [key]: value } })}
               />
             ))}
           <Field
@@ -116,9 +114,7 @@ export function LightingEffectsSection({
             <Switch
               aria-label="Ambient occlusion"
               checked={state.effects.ssao}
-              onChange={(_, { checked: ssao }) =>
-                update(() => app.settings.setEffects({ ssao }))
-              }
+              onChange={(_, { checked: ssao }) => update({ effects: { ssao } })}
             />
           </Field>
           <Field
@@ -128,9 +124,7 @@ export function LightingEffectsSection({
             <Switch
               aria-label="Depth of field"
               checked={state.effects.dof}
-              onChange={(_, { checked: dof }) =>
-                update(() => app.settings.setEffects({ dof }))
-              }
+              onChange={(_, { checked: dof }) => update({ effects: { dof } })}
             />
           </Field>
         </fieldset>

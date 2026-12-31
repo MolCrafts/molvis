@@ -68,6 +68,13 @@ Settings → Lighting & effects controls scene illumination, outlines, ambient
 occlusion and depth of field. Settings → Graphics contains anti-aliasing and
 render scale.
 
+The web app remembers changes you make in Settings to camera speeds and
+inertia, grid, graphics, lighting, effects and the frame rate display. They
+apply on your next visit in the same browser when local storage is available.
+Host settings take precedence for the fields they specify. Choose **Settings →
+Appearance → Restore viewer defaults** to reset these controls and remove
+their saved values. The theme, scene style and materials stay unchanged.
+
 The current glossy model adds a white Blinn–Phong highlight. It does not
 simulate metallic environment reflection or glass refraction. `metal-tube`
 selects a metal-aware geometry policy, not a metallic material. New material

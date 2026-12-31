@@ -111,6 +111,19 @@ Use the eye control to mute a modifier without deleting its configuration.
 Drag to reorder. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z to undo and redo command
 history.
 
+## Smooth trajectory
+
+Choose **Pipeline Add → Modification → Smooth trajectory** to average each
+atom's coordinates. The default **Window half-width** of 1 includes the
+current pipeline input and one trajectory frame on either side. At the first
+and last frames it averages just two frames. Set the half-width to 0 to pass
+the current frame through unchanged.
+
+MolVis matches atoms by `id` and keeps the current row order. If every frame
+lacks IDs, rows must stay in the same order. If a frame is unreadable, lacks
+coordinates, has a different atom count, or has inconsistent or duplicate
+IDs, smoothing stops and reports the frame index.
+
 ## A prediction exercise
 
 Imagine selecting `element O`, assigning those atoms red, then hiding the same

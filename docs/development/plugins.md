@@ -72,6 +72,18 @@ api.overlays.add(overlay);
 api.rpc.registerMethod("ping", () => "pong");
 ```
 
+### Command palette
+
+Pass `toolbar` to `api.commands.register` to list the command under
+`toolbar.label` in the command palette (Ctrl/Cmd+Shift+P). Return the promise
+for any asynchronous work. The palette opens `toolbar.opensDialog` only after
+the command succeeds.
+
+If the command throws or its promise rejects, the viewer shows the command
+label and error message and logs the error with the plugin ID. Successful
+commands produce no automatic status message. When you call `app.execute`
+directly, handle the thrown error or rejected promise in your own code.
+
 ## Install
 
 Users only ever type a **GitHub repo** — never a release download URL.

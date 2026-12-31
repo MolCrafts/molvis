@@ -174,18 +174,12 @@ export function workspaceMolecularIncludeGlobs(): string[] {
   ];
 }
 
-/**
- * The same set as one pattern, for callers that walk the tree.
- *
- * `findFiles` costs a directory walk per pattern, not per match, so running
- * the list above one glob at a time pays for the whole workspace eleven times
- * over. Anything that scans uses this; the list stays for `createFileSystemWatcher`,
- * which takes one pattern per watcher by construction.
- */
+/** The Files watcher sees creation and deletion of the store directory itself. */
 export function workspaceMolecularIncludeGlob(): string {
   const alternatives = [
     ...EXTENSIONS.map((ext) => `*.${ext}`),
     `*${DUMP_LOCAL_SUFFIX}`,
+    "*.mrec",
     "*.mrec.zip",
     "*.stl",
     "CHGCAR",

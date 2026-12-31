@@ -97,6 +97,95 @@ export class ExpressionSelector {
     return ExpressionSelector.createEvaluator(expression);
   }
 
+  /**
+   * Project files and RPC parameters are untrusted. The interactive compiler
+   * accepts JavaScript, so check every token before compiling an imported
+   * predicate. Allow frame fields, Math and array membership, never arbitrary
+   * property access, globals, assignments or statements.
+   */
+  static isPortable(value: unknown): value is string {
+    if (typeof value !== "string") return false;
+    if (!value.trim()) return true;
+    // Sticky matching rejects gaps. An array literal can only end in a
+    // membership test, so brackets cannot introduce property access.
+    const token = new RegExp(
+      [
+        /(?:x|y|z|element|id|index|true|false|atom\.(?:x|y|z|element|atomId))\b/
+          .source,
+        /Math\.(\w+)\b/.source,
+        /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|'[\w +.-]*'|"[\w +.-]*"/.source,
+        /\s+|\)/.source,
+        /(\[|\]\s*\.\s*includes\s*\(|\/(?![*/])|[!=]==?|[<>]=?|&&|\|\||\?\?|[!%*(,?:]|\+(?!\+)|-(?!-))/
+          .source,
+      ].join("|"),
+      "y",
+    );
+    // Grouping can preserve a function reference. Math calls and array
+    // membership tests always return values, regardless of their arguments.
+    const groups: {
+      call: boolean;
+      priorBranchesCallable: boolean;
+      bareReference: boolean;
+    }[] = [];
+    let previous: "operator" | "value" | "function" = "operator";
+    while (token.lastIndex < value.length) {
+      const match = token.exec(value);
+      if (!match) return false;
+      const [text, mathName, operator] = match;
+      if (!text.trim()) continue;
+      if (mathName) {
+        if (!Object.hasOwn(Math, mathName)) return false;
+        previous =
+          typeof Math[mathName as keyof Math] === "function"
+            ? "function"
+            : "value";
+        continue;
+      }
+      if (text === ")") {
+        const group = groups.pop();
+        if (!group) return false;
+        if (group.call || !group.priorBranchesCallable || !group.bareReference)
+          previous = "value";
+        continue;
+      }
+      // Division requires a left operand. Never admit a regexp literal.
+      if (operator === "/" && previous !== "value") return false;
+      const group = groups.at(-1);
+      if (operator === "(" || operator === "[") {
+        if (previous === "value") return false;
+        if (operator === "[" && previous !== "operator") return false;
+        // The token between the array and the includes arguments consumes
+        // both delimiters, so one stack entry spans the whole test.
+        groups.push({
+          call: operator === "[" || previous === "function",
+          priorBranchesCallable: true,
+          bareReference: true,
+        });
+      } else if (operator && group && !group.call) {
+        // A condition does not determine the result type. Every result
+        // branch must yield a function before the group may be called.
+        if (operator === ":") {
+          group.priorBranchesCallable &&=
+            group.bareReference && previous === "function";
+        }
+        if (operator === ",") group.priorBranchesCallable = true;
+        // Every operand of a ?? chain can supply this branch's result.
+        // Check each left operand here and the last one at ':' or ')'.
+        group.bareReference =
+          operator === "??"
+            ? group.bareReference && previous === "function"
+            : operator === "?" || operator === ":" || operator === ",";
+      }
+      previous = operator ? "operator" : "value";
+    }
+    try {
+      ExpressionSelector.compile(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private static createEvaluator(expression: string): ExpressionEvaluator {
     if (_cachedExpression === expression && _cachedEvaluator) {
       return _cachedEvaluator;

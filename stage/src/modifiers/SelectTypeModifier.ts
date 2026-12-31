@@ -4,6 +4,7 @@ import { readAtomTypeKeys } from "../atom_type";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
 import { SelectionMask } from "../pipeline/types";
+import type { ProjectParams } from "../project/params";
 
 /**
  * OVITO-style **Select Type**: select atoms by `element` and/or type
@@ -43,6 +44,22 @@ export class SelectTypeModifier extends BaseModifier {
 
   set types(value: readonly string[]) {
     this._types = [...value];
+  }
+
+  toProjectParams(): ProjectParams {
+    return { elements: [...this.elements], types: [...this.types] };
+  }
+
+  fromProjectParams({ elements, types }: ProjectParams): void {
+    if (
+      Array.isArray(elements) &&
+      elements.every((e) => typeof e === "string")
+    ) {
+      this.elements = elements;
+    }
+    if (Array.isArray(types) && types.every((t) => typeof t === "string")) {
+      this.types = types;
+    }
   }
 
   getCacheKey(): string {

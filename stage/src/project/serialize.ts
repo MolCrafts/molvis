@@ -40,14 +40,6 @@ async function captureDataSource(
   };
 }
 
-function pipelineTypeName(mod: {
-  name: string;
-  constructor: { name: string };
-}): string {
-  // Registry uses human names ("Hide Hydrogens"); prefer that for hydrate.
-  return mod.name;
-}
-
 /**
  * Build a project snapshot from the current committed pipeline + view.
  */
@@ -81,9 +73,10 @@ export async function serializeProject(
     }
 
     const mod = entry as Modifier;
+    const carrier = carriesProjectParams(mod) ? mod : undefined;
     const base = {
       id: mod.id,
-      type: pipelineTypeName(mod),
+      type: carrier?.projectType ?? mod.name,
       enabled: mod.enabled,
       selection_scope_id: mod.selectionScopeId,
       source_owner_id: mod.sourceOwnerId,
@@ -91,7 +84,7 @@ export async function serializeProject(
     const colorParams =
       mod.highlightColor !== null ? { highlightColor: mod.highlightColor } : {};
     const params = {
-      ...(carriesProjectParams(mod) ? mod.toProjectParams() : {}),
+      ...carrier?.toProjectParams(),
       ...colorParams,
     };
     pipeline.push(Object.keys(params).length > 0 ? { ...base, params } : base);

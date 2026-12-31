@@ -166,11 +166,6 @@ export interface TrajectoryFrameRunOptions {
   selection?: AnalysisAtomSelection;
   /** Range, reference frame, progress, cancellation, failure policy. */
   run?: AnalysisRunOptions;
-  /** Reuse a preliminary pass's exact range and report its errors once, in order. */
-  prepass?: {
-    frameIndices: number[];
-    failures: ReadonlyMap<number, unknown>;
-  };
 }
 
 export interface TrajectoryFrameRunResult<T> {
@@ -553,12 +548,10 @@ export async function runTrajectoryFrames<T>(
   options: TrajectoryFrameRunOptions,
   visit: (context: TrajectoryFrameContext) => T | Promise<T>,
 ): Promise<TrajectoryFrameRunResult<T>> {
-  const frameIndices =
-    options.prepass?.frameIndices ??
-    expandFrameRange(
-      resolveVisitLength(options.trajectory, options.run?.frameRange),
-      options.run?.frameRange,
-    );
+  const frameIndices = expandFrameRange(
+    resolveVisitLength(options.trajectory, options.run?.frameRange),
+    options.run?.frameRange,
+  );
   const results: Array<{ frameIndex: number; value: T }> = [];
   const failures: AnalysisFrameFailure[] = [];
   if (frameIndices.length === 0) {
@@ -583,10 +576,11 @@ export async function runTrajectoryFrames<T>(
   for (let ordinal = 0; ordinal < frameIndices.length; ordinal++) {
     if (options.run?.abortSignal?.aborted) throw new AnalysisAbortError();
     const frameIndex = frameIndices[ordinal];
-    const priorFailures = options.prepass?.failures;
-    const prepared: FramePreparation = priorFailures?.has(frameIndex)
-      ? { kind: "unreadable", error: asError(priorFailures.get(frameIndex)) }
-      : await prepareFrame(options.trajectory, frameIndex, trackedSelection);
+    const prepared = await prepareFrame(
+      options.trajectory,
+      frameIndex,
+      trackedSelection,
+    );
     // Decided *before* the try below, on purpose: "throw" is a verdict on the
     // whole run, and inside the try the catch would record it as this frame's
     // own failure — which is how the switch came to mean nothing at all.

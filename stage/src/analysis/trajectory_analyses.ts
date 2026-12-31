@@ -25,6 +25,7 @@
  * throughout, volumes in Å³.
  */
 
+import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { yieldToUi } from "../utils/yield_ui";
 import { MsdAnalyzer, type MsdResult } from "./msd";
 import { computeRdf } from "./rdf";
@@ -99,7 +100,7 @@ export interface MsdTrajectoryResult {
   trackedSelection: TrackedAtomSelection;
 }
 
-/** Resolve one grid for the range without retaining decoded frames. */
+/** Resolve one grid, retaining only the reference and the frame that sets it. */
 async function resolveRdfRange(
   trajectory: AnalysisTrajectorySource,
   params: RdfTrajectoryParams,
@@ -110,6 +111,7 @@ async function resolveRdfRange(
   if (frameIndices.length === 0) return null;
   if (params.rMax != null) {
     return {
+      source: trajectory,
       rMax: params.rMax,
       referenceFrameIndex: run.referenceFrameIndex ?? frameIndices[0],
     };
@@ -117,31 +119,62 @@ async function resolveRdfRange(
 
   const rMin = params.rMin ?? 0;
   const noCutoff = `Cannot estimate a cutoff above ${rMin} Å. Pass rMax explicitly.`;
-  const failures = new Map<number, unknown>();
-  let rMax = Infinity;
+  const readErrors = new Map<number, unknown>();
+  const cutoffErrors = new Map<number, unknown>();
+  let minimum: { index: number; frame: Frame; rMax: number } | undefined;
   let referenceFrameIndex = run.referenceFrameIndex;
+  let referenceFrame: Frame | undefined;
   for (const index of frameIndices) {
     await yieldToUi();
     if (run.abortSignal?.aborted) throw new AnalysisAbortError();
+    let frame: Frame;
     try {
-      const frame = await trajectory.frame(index);
-      referenceFrameIndex ??= index;
+      frame = await trajectory.frame(index);
+    } catch (error) {
+      if (error instanceof AnalysisAbortError) throw error;
+      readErrors.set(index, error);
+      continue;
+    }
+    referenceFrameIndex ??= index;
+    if (index === referenceFrameIndex) referenceFrame = frame;
+    try {
       const estimate = estimateRMax(frame);
       if (Number.isFinite(estimate) && estimate > 0 && estimate > rMin) {
-        rMax = Math.min(rMax, estimate);
+        if (!minimum || estimate < minimum.rMax) {
+          minimum = { index, frame, rMax: estimate };
+        }
       } else if (frame.has("atoms") && frame.get("atoms").nRows >= 2) {
-        failures.set(index, new Error(noCutoff));
+        cutoffErrors.set(index, new Error(noCutoff));
       }
     } catch (error) {
       if (error instanceof AnalysisAbortError) throw error;
-      failures.set(index, error);
+      cutoffErrors.set(index, error);
     }
   }
   if (run.abortSignal?.aborted) throw new AnalysisAbortError();
-  if (!Number.isFinite(rMax) || referenceFrameIndex === undefined) {
-    throw new Error(noCutoff);
-  }
-  return { rMax, referenceFrameIndex, prepass: { frameIndices, failures } };
+  if (referenceFrameIndex === undefined) throw new Error(noCutoff);
+
+  // Keep the scanned window fixed. A lazy source may evict any frame between
+  // passes, but no failed reread can now remove the frame defining the grid.
+  const source: AnalysisTrajectorySource = {
+    length,
+    async frame(index) {
+      if (readErrors.has(index)) throw readErrors.get(index);
+      if (index === referenceFrameIndex) {
+        referenceFrame ??= await trajectory.frame(index);
+        return referenceFrame;
+      }
+      if (index === minimum?.index) return minimum.frame;
+      return trajectory.frame(index);
+    },
+  };
+  return {
+    source,
+    rMax: minimum?.rMax,
+    referenceFrameIndex,
+    cutoffErrors,
+    noCutoff,
+  };
 }
 
 function averageRdfResults(
@@ -246,7 +279,7 @@ export async function computeRdfTrajectory(
 ): Promise<RdfTrajectoryResult | null> {
   const range = await resolveRdfRange(trajectory, params, run);
   if (!range) return null;
-  const { rMax, referenceFrameIndex, prepass } = range;
+  const { source, rMax, referenceFrameIndex, cutoffErrors } = range;
 
   // Group A is the selection the runner follows for us. Group B is resolved
   // here, on the same reference frame, and looked up per frame in the visit
@@ -254,7 +287,7 @@ export async function computeRdfTrajectory(
   // first field of an options bag.
   const trackedGroupB = params.groupBSelection
     ? resolveTrackedAtomSelection(
-        await trajectory.frame(referenceFrameIndex),
+        await source.frame(referenceFrameIndex),
         params.groupBSelection,
         referenceFrameIndex,
       )
@@ -270,8 +303,7 @@ export async function computeRdfTrajectory(
 
   const frames = await runTrajectoryFrames<RdfResult | null>(
     {
-      trajectory,
-      prepass,
+      trajectory: source,
       selection: params.groupASelection,
       run: { ...run, referenceFrameIndex },
     },
@@ -284,6 +316,10 @@ export async function computeRdfTrajectory(
           `Group B tracked atoms are missing in frame ${frameIndex}`,
         );
       }
+      // An unusable estimate is a histogram error on a readable frame. Both
+      // groups must be checked first, including group A's strict throw policy.
+      if (cutoffErrors?.has(frameIndex)) throw cutoffErrors.get(frameIndex);
+      if (rMax === undefined) return null;
       // Both groups "all" → full-frame self-RDF (no sub-frame clone).
       const bothAll =
         trackedSelection?.mode === "all" &&
@@ -295,6 +331,8 @@ export async function computeRdfTrajectory(
       });
     },
   );
+
+  if (rMax === undefined) throw new Error(range.noCutoff);
 
   // A frame with too few atoms histograms to `null`: visited, not failed, and
   // not part of the average either.

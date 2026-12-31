@@ -1,12 +1,13 @@
+import type { Point } from "../geometry/plane";
 import { buildRingTemplate, type RingKind } from "../geometry/ring_template";
 import { DEFAULT_BOND_LENGTH, findAtom, SNAP_RADIUS } from "../geometry/snap";
 import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { Bond2D, MoleculeData } from "../types";
+import { CompositeCommand } from "./composite_command";
+import { PlacementCommand } from "./placement_command";
 
-export class PlaceRingCommand extends SketchCommand {
-  private before: MoleculeData | null = null;
-
+export class PlaceRingCommand extends PlacementCommand {
   /**
    * @param bondLength - edge length (document units). Same as sketcher bond
    *   length; ring circumradius is derived (RDKit/OpenBabel), not free-form.
@@ -14,7 +15,7 @@ export class PlaceRingCommand extends SketchCommand {
    *   must pass bond length or omit for DEFAULT_BOND_LENGTH.
    */
   constructor(
-    private readonly graph: MoleculeGraph,
+    graph: MoleculeGraph,
     private readonly size: number,
     private readonly cx: number,
     private readonly cy: number,
@@ -24,11 +25,10 @@ export class PlaceRingCommand extends SketchCommand {
     private readonly clockwise = false,
     private readonly color?: string,
   ) {
-    super();
+    super(graph);
   }
 
-  do(): void {
-    this.before = this.graph.getMoleculeData();
+  protected place(): void {
     const ring = buildRingTemplate(
       this.size,
       this.cx,
@@ -78,13 +78,6 @@ export class PlaceRingCommand extends SketchCommand {
         ...(this.color ? { color: this.color } : {}),
       });
     });
-  }
-
-  undo(): void {
-    if (this.before) {
-      this.graph.replaceAll(this.before);
-      this.before = null;
-    }
   }
 }
 
@@ -216,7 +209,7 @@ export class SetBondStereoCommand extends SketchCommand {
 }
 
 export class AdjustAtomChargeCommand extends SketchCommand {
-  private prev = 0;
+  private prev: number | undefined;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -228,10 +221,10 @@ export class AdjustAtomChargeCommand extends SketchCommand {
 
   do(): void {
     const a = this.graph.getAtom(this.atomIndex);
-    this.prev = a.charge ?? 0;
+    this.prev = a.charge;
     this.graph.setAtomInternal(this.atomIndex, {
       ...a,
-      charge: this.prev + this.delta,
+      charge: (this.prev ?? 0) + this.delta,
     });
   }
 
@@ -241,39 +234,50 @@ export class AdjustAtomChargeCommand extends SketchCommand {
   }
 }
 
-export class MoveSelectionCommand extends SketchCommand {
-  private readonly atomIndices: number[];
+class MoveAtomCommand extends SketchCommand {
+  private before?: Point;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    atomIndices: number[],
+    private readonly index: number,
     private readonly dx: number,
     private readonly dy: number,
   ) {
     super();
-    this.atomIndices = [...new Set(atomIndices)].sort((a, b) => a - b);
   }
 
   do(): void {
-    for (const i of this.atomIndices) {
-      const a = this.graph.getAtom(i);
-      this.graph.setAtomInternal(i, {
-        ...a,
-        x: a.x + this.dx,
-        y: a.y + this.dy,
-      });
-    }
+    const atom = this.graph.getAtom(this.index);
+    this.graph.setAtomInternal(this.index, {
+      ...atom,
+      x: atom.x + this.dx,
+      y: atom.y + this.dy,
+    });
+    this.before = { x: atom.x, y: atom.y };
   }
 
   undo(): void {
-    for (const i of this.atomIndices) {
-      const a = this.graph.getAtom(i);
-      this.graph.setAtomInternal(i, {
-        ...a,
-        x: a.x - this.dx,
-        y: a.y - this.dy,
-      });
-    }
+    if (!this.before) return;
+    this.graph.setAtomInternal(this.index, {
+      ...this.graph.getAtom(this.index),
+      ...this.before,
+    });
+    this.before = undefined;
+  }
+}
+
+export class MoveSelectionCommand extends CompositeCommand {
+  constructor(
+    graph: MoleculeGraph,
+    atomIndices: number[],
+    dx: number,
+    dy: number,
+  ) {
+    super(
+      [...new Set(atomIndices)]
+        .sort((a, b) => a - b)
+        .map((index) => new MoveAtomCommand(graph, index, dx, dy)),
+    );
   }
 }
 

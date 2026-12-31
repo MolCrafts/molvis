@@ -119,6 +119,20 @@ describe("CompositeCommand", () => {
     });
   }
 
+  it("removes a new bond start if its second endpoint is invalid", () => {
+    const graph = new MoleculeGraph();
+    const history = new CommandManager({ events: { emit: () => {} } });
+    const before = graph.getMoleculeData();
+    const edit = new CompositeCommand([
+      new AddAtomCommand(graph, { element: "O", x: 0, y: 0 }),
+      new PlaceBondFromPointCommand(graph, 2, 0, Number.NaN, 0, 1),
+    ]);
+    expect(() => history.execute(edit)).toThrow(/coordinates must be finite/);
+    expect(graph.getMoleculeData()).toStrictEqual(before);
+    expect(history.canUndo()).toBe(false);
+    expect(history.canRedo()).toBe(false);
+  });
+
   it("keeps structure and artwork together through failed undo, redo and retry", () => {
     const graph = new MoleculeGraph();
     const history = new CommandManager({ events: { emit: () => {} } });

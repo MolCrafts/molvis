@@ -138,11 +138,13 @@ function remapTopology(
   if (count === 0) return;
   const removed = result && new Uint8Array(count);
   for (const key of endpoints) {
+    const validity = source.validity(key);
     const indices = source.view(key);
     const width = indices.length / count;
-    // Validate every endpoint, including rows already marked for removal.
+    // Validate every present endpoint, even on rows marked for removal.
     for (let i = 0; i < indices.length; i++) {
       const row = Math.floor(i / width);
+      if (validity?.[row] === 0) continue;
       const atom = toRowIndex(indices[i]);
       if (atom >= indexMap.length)
         throw new RangeError(
@@ -162,8 +164,11 @@ function remapTopology(
   const block = result.get(name);
   // Only write through views of the freshly gathered output, one at a time.
   for (const key of endpoints) {
+    const validity = block.validity(key);
     const column = block.view(key);
+    const width = column.length / rows.length;
     for (let i = 0; i < column.length; i++) {
+      if (validity?.[Math.floor(i / width)] === 0) continue;
       const mapped = indexMap[toRowIndex(column[i])];
       column[i] = typeof column[i] === "bigint" ? BigInt(mapped) : mapped;
     }

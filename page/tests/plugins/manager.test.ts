@@ -24,7 +24,7 @@ import {
   setInstallEnabled,
   upsertInstallRecord,
 } from "../../src/plugins/storage";
-import type { PluginAPI } from "../../src/plugins/types";
+import type { MolvisPluginModule, PluginAPI } from "../../src/plugins/types";
 
 rstest.mock("../../src/plugins/contributions/builtins", () => ({
   registerBuiltinModifierPanels() {},
@@ -303,6 +303,71 @@ describe("PluginManager", () => {
       }
       expect(events).toEqual(["load cleanup chunk", "revoke chunks"]);
       expect(releasePluginModuleGraph).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  for (const [action, stop, replace] of [
+    ["reload", () => manager.reload(source), () => manager.reload(source)],
+    [
+      "disable",
+      () => manager.setEnabled(source, false),
+      () => manager.setEnabled(source, true),
+    ],
+    [
+      "uninstall",
+      () => manager.uninstall(source),
+      () => manager.install(source),
+    ],
+  ] as const) {
+    it(`loads updated code while cleanup from ${action} is pending`, async () => {
+      const started = deferred();
+      const resume = deferred();
+      let deployed: MolvisPluginModule = {
+        id: manifest.id,
+        activate: (api) => contribute(api, "Old"),
+        async deactivate() {
+          started.resolve();
+          await resume.promise;
+        },
+      };
+      // As in rewriteModuleGraph, an entry URL hits the cache until released.
+      const cache = new Map<string, MolvisPluginModule>();
+      const load = async (url: string) => {
+        const mod = cache.get(url) ?? deployed;
+        cache.set(url, mod);
+        return mod;
+      };
+      rstest
+        .mocked(loadPluginModule)
+        .mockImplementationOnce(load)
+        .mockImplementationOnce(load);
+      rstest.mocked(releasePluginModuleGraph).mockImplementationOnce((url) => {
+        cache.delete(url);
+      });
+      await manager.install(source);
+      expect(commands.execute(command, app, {})).toBe("Old");
+      deployed = {
+        id: manifest.id,
+        activate: (api) => contribute(api, "Updated"),
+      };
+      rstest.mocked(fetchPluginManifest).mockResolvedValue({
+        ...manifest,
+        version: "2.0.0",
+      });
+      const pending = stop();
+      await started.promise;
+      const replacement = replace();
+      // Drain the mock loader's microtasks without requiring the replacement
+      // to finish before the pending hook is allowed to return.
+      await new Promise<void>((done) => setTimeout(done, 0));
+      resume.resolve();
+      await Promise.all([pending, replacement]);
+      expect(manager.list()[0]).toMatchObject({
+        status: "active",
+        version: "2.0.0",
+      });
+      expect(commands.execute(command, app, {})).toBe("Updated");
+      expect(listBottomPanels().map((p) => p.title)).toEqual(["Updated"]);
     });
   }
 

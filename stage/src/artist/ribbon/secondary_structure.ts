@@ -14,6 +14,7 @@
  *
  * Sources (MIT, molstar/molstar) — do not invent alternate rules.
  */
+import { baseChainId } from "./backbone_block";
 import { assignDssp, canRunDssp } from "./dssp";
 import type {
   Residue,
@@ -142,11 +143,6 @@ function assignZhangSkolnickSegment(
     }
     rows[i].ss = ss;
   }
-}
-
-function baseChainId(chainId: string): string {
-  const i = chainId.indexOf("__brk");
-  return i >= 0 ? chainId.slice(0, i) : chainId;
 }
 
 /**

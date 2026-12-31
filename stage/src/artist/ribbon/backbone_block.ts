@@ -16,6 +16,11 @@ import {
 
 export const RESIDUES_BLOCK = "residues";
 
+/** Strip only the numbered piece suffix added by splitChainsAtBreaks. */
+export function baseChainId(chainId: string): string {
+  return chainId.replace(/__brk[1-9]\d*$/, "");
+}
+
 /**
  * Write a flat residues block from already-grouped backbone rows.
  * Shared by every ingress that produces a `residues` block —
@@ -158,9 +163,8 @@ export function readBackboneBlock(frame: Frame): ChainTrace[] {
   const chains: ChainTrace[] = [];
   for (const [chainId, residues] of byChain) {
     residues.sort((a, b) => a.resSeq - b.resSeq);
-    if (residues.length >= 2) {
-      chains.push({ chainId, residues });
-    }
+    // Singletons have no spline but still occupy a position in the spectrum.
+    chains.push({ chainId, residues });
   }
   return chains;
 }

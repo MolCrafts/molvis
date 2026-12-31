@@ -21,7 +21,7 @@ import {
   VertexData,
 } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { readBackboneBlock } from "./backbone_block";
+import { baseChainId, readBackboneBlock } from "./backbone_block";
 import { computeSideVectors } from "./orientation";
 import type { ChainTrace, SecondaryStructureType } from "./pdb_backbone";
 import {
@@ -37,12 +37,19 @@ import {
 } from "./ribbon_style";
 import { catmullRomSpline } from "./spline";
 
-/** Metadata attached to each ribbon chain mesh for picking / info. */
+interface ChainSpan {
+  chainId: string;
+  chainIndex: number;
+  offset: number;
+  length: number;
+}
+
+/** Chain identity is shared across breaks. Residue lookups are mesh-local. */
 export interface RibbonMeshMeta {
   type: "ribbon";
   chainId: string;
   chainIndex: number;
-  /** Residue name per residue along this chain. */
+  /** Residue name per residue along this piece. */
   resNames: string[];
   /** Residue sequence number per residue. */
   resSeqs: number[];
@@ -77,16 +84,40 @@ export class RibbonRenderer {
     frame: Frame,
     style: RibbonStyle = DEFAULT_RIBBON_STYLE,
   ): void {
-    const chains = readBackboneBlock(frame);
+    const traces = readBackboneBlock(frame);
     this.dispose();
-    if (chains.length === 0) return;
+    if (!traces.some((trace) => trace.residues.length >= 2)) return;
+
+    // DrawRibbonModifier writes pieces in N→C order. Keep their splines
+    // independent while assigning colors over the whole original chain.
+    const byChain = new Map<string, ChainTrace[]>();
+    for (const trace of traces) {
+      const id = baseChainId(trace.chainId);
+      const pieces = byChain.get(id);
+      if (pieces) pieces.push(trace);
+      else byChain.set(id, [trace]);
+    }
 
     const material = this.getOrCreateMaterial();
     this.applyOpacity(material, style.opacity);
-    chains.forEach((chain, chainIdx) => {
-      const mesh = this.buildChainMesh(chain, chainIdx, style, material);
-      if (mesh) this.meshes.push(mesh);
-    });
+    let chainIndex = 0;
+    for (const [chainId, pieces] of byChain) {
+      // An entirely invisible chain must not consume a palette entry.
+      if (pieces.every((piece) => piece.residues.length < 2)) continue;
+      const length = pieces.reduce((n, piece) => n + piece.residues.length, 0);
+      let offset = 0;
+      for (const piece of pieces) {
+        const mesh = this.buildChainMesh(
+          piece,
+          { chainId, chainIndex, offset, length },
+          style,
+          material,
+        );
+        if (mesh) this.meshes.push(mesh);
+        offset += piece.residues.length;
+      }
+      chainIndex++;
+    }
   }
 
   /**
@@ -139,12 +170,12 @@ export class RibbonRenderer {
   }
 
   private buildChainMesh(
-    chain: ChainTrace,
-    chainIdx: number,
+    piece: ChainTrace,
+    chain: ChainSpan,
     style: RibbonStyle,
     material: StandardMaterial,
   ): Mesh | null {
-    const residues = chain.residues;
+    const residues = piece.residues;
     const n = residues.length;
     if (n < 2) return null;
 
@@ -172,7 +203,7 @@ export class RibbonRenderer {
       ssTypes.push(r.ss);
       resNames.push(r.resName);
       resSeqs.push(r.resSeq);
-      residueColors.push(this.colorFor(r.ss, i, m, chainIdx, style));
+      residueColors.push(this.colorFor(r.ss, i, chain, style));
     }
 
     const sides = computeSideVectors(positions);
@@ -199,7 +230,7 @@ export class RibbonRenderer {
       style.widthScale,
     );
 
-    const mesh = new Mesh(`ribbon_${chain.chainId}`, this.scene);
+    const mesh = new Mesh(`ribbon_${piece.chainId}`, this.scene);
     const vertexData = new VertexData();
     vertexData.positions = geo.positions;
     vertexData.normals = geo.normals;
@@ -227,7 +258,7 @@ export class RibbonRenderer {
     const meta: RibbonMeshMeta = {
       type: "ribbon",
       chainId: chain.chainId,
-      chainIndex: chainIdx,
+      chainIndex: chain.chainIndex,
       resNames,
       resSeqs,
       residueOfPoint,
@@ -238,16 +269,10 @@ export class RibbonRenderer {
     return mesh;
   }
 
-  /**
-   * Resolve the RGB triple for residue `i` of `n` in chain `chainIdx`
-   * under `style`. All modes draw from the stage palette
-   * (`ss` / `chain` → the categorical sequence, `spectrum` → viridis).
-   */
   private colorFor(
     ss: SecondaryStructureType,
     i: number,
-    n: number,
-    chainIdx: number,
+    chain: ChainSpan,
     style: RibbonStyle,
   ): [number, number, number] {
     switch (style.colorMode) {
@@ -260,12 +285,9 @@ export class RibbonRenderer {
           style.uniformColor[2],
         ];
       case "chain":
-        return chainColor(chainIdx);
-      case "spectrum": {
-        // Full viridis ramp N→C (tame scientific continuum, not rainbow).
-        const t = n <= 1 ? 0 : i / (n - 1);
-        return spectrumColor(t);
-      }
+        return chainColor(chain.chainIndex);
+      case "spectrum":
+        return spectrumColor((chain.offset + i) / (chain.length - 1));
     }
   }
 

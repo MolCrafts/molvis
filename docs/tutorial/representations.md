@@ -86,6 +86,14 @@ For declarative PNG renders, `materials` is accepted globally and per panel:
 Each panel starts from default surface coefficients before applying its style
 and material overrides, so a previous panel's material cannot leak into it.
 
+## Protein ribbons
+
+The **Cartoon** layer leaves a gap where the backbone breaks or crosses a
+periodic boundary. **By Chain** keeps the same color on both sides, and
+**Spectrum (N→C)** runs once across the chain. An isolated residue counts
+toward the spectrum even though it draws no ribbon. Picking a ribbon on
+either side selects the residue by its original chain and residue number.
+
 ## Checkpoint
 
 Switching from ball-and-stick to spacefill changes the visible radius contract;

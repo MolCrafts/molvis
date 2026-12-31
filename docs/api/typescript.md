@@ -140,6 +140,15 @@ Older projects default to frame 0 with wrapping off. If the index is not an
 integer within the restored trajectory or the wrap setting is not a boolean,
 Stage warns with the invalid value and resets just that setting to its default.
 
+### Point markers
+
+`PointMarkersOverlay.create(app.scene, { points })` draws one sphere instance
+per finite `position: [x, y, z]`. Each point can override the overlay’s
+`radius` (default 0.35 Å) and `color` (default `"#ff6644"`). The shared
+`opacity` defaults to 0.95. Call `overlay.update({ points })` to replace the
+markers while keeping visibility, or pass an empty array to draw none.
+Call `overlay.dispose()` to release the shared sphere and material.
+
 ### Geometry, material and complete looks
 
 Representation controls geometry. Material controls surface shading. Coloring,

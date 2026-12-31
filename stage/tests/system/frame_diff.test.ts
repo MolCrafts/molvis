@@ -411,6 +411,19 @@ describe("classifyFrameTransition with store section updates", () => {
   const updates = (atoms: number, extra: Record<string, number> = {}) =>
     new Map<string, number>([["atoms", atoms], ...Object.entries(extra)]);
 
+  it("keeps sparse position updates only while the same rows are drawable", () => {
+    const sparse = (...xs: number[]) =>
+      buildFrame(xs.map((x) => ({ x, y: 0, z: 0, element: "C" })));
+    const indexed = { previous: updates(1), next: updates(2) };
+    const first = sparse(0, 1, 0);
+    expect(classifyFrameTransition(first, sparse(0, 2, 0), indexed).kind).toBe(
+      "position",
+    );
+    expect(classifyFrameTransition(first, sparse(0, 0, 2), indexed).kind).toBe(
+      "full",
+    );
+  });
+
   it("keeps a position pass when only the atoms section updated", () => {
     // Elements differ on purpose: the index says topology is unchanged, so
     // the O(N) element compare must not even run.

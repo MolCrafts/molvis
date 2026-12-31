@@ -1,5 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
 import type { Block } from "@molcrafts/molvis-core/molrs";
+import { viewAtomCoords } from "../io/atom_coords";
 import { encodePickingColorInto } from "../picker";
 import type { AtomCoords } from "./bond_plane";
 import { BondTopology } from "./bond_topology";
@@ -320,10 +321,8 @@ export function buildBondBuffers(
   if (!topology) return undefined;
   const { atomi: iAtoms, atomj: jAtoms, orders: orderCol } = topology;
 
-  const xCoords = atomsBlock.view("x") as Float64Array;
-  const yCoords = atomsBlock.view("y") as Float64Array;
-  const zCoords = atomsBlock.view("z") as Float64Array;
-  if (!xCoords || !yCoords || !zCoords) return undefined;
+  const coords = viewAtomCoords(atomsBlock);
+  if (!coords) return undefined;
 
   // Size buffers exactly. Without an order column every bond is one instance;
   // with one, countBondInstances() sums the per-bond instance counts in a
@@ -340,7 +339,6 @@ export function buildBondBuffers(
   const maxInstances = stickInstances * placements;
 
   // Only multiple bonds need a plane to be offset in.
-  const coords: AtomCoords = { x: xCoords, y: yCoords, z: zCoords };
   const planeFrame =
     orderMode === "multiple" && topology.hasMultipleSticks
       ? topology.plane(atomsBlock.nRows)
@@ -380,9 +378,9 @@ export function buildBondBuffers(
     eachBondPlacement(
       i,
       j,
-      xCoords,
-      yCoords,
-      zCoords,
+      coords.x,
+      coords.y,
+      coords.z,
       miDisp,
       b,
       placements === 2,

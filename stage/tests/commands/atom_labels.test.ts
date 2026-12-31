@@ -7,7 +7,7 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import { AdvancedDynamicTexture, type TextBlock } from "@babylonjs/gui";
-import { Frame } from "@molcrafts/molvis-core/molrs";
+import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { afterEach, beforeEach, expect, it, rstest } from "@rstest/core";
 import "../setup_wasm";
 import { MolvisApp } from "../../src/app";
@@ -337,4 +337,42 @@ it("set_atom_labels follows unwrapped coordinates during playback", async () => 
   await advance(first, next);
   expect(text()).toEqual(["2.000"]);
   expect([...controls][0].left).not.toBe(initial);
+});
+
+it("keeps sparse unwrapped labels with the bond and restores only placed skeletal symbols", async () => {
+  const { app, text } = view;
+  app.styleManager.setRepresentation(SKELETAL);
+  function bonded(x: number) {
+    const frame = new Frame();
+    frame.box = new Box(
+      Cell.lengths(Float64Array.of(10, 10, 10)),
+      new Float64Array(3),
+      [true, true, true],
+    );
+    const atoms = frame.createBlock("atoms");
+    atoms.set("xu", Float64Array.of(0, x, 0, x + 1));
+    atoms.set("yu", new Float64Array(4));
+    atoms.set("zu", new Float64Array(4));
+    atoms.set("element", ["N", "C", "S", "O"]);
+    const bonds = frame.createBlock("bonds");
+    bonds.set("atomi", BigUint64Array.of(1n));
+    bonds.set("atomj", BigUint64Array.of(3n));
+    bonds.set("bond_type", BigUint64Array.of(1n));
+    bonds.set("bond_number", BigUint64Array.of(1n));
+    return frame;
+  }
+  const first = bonded(1);
+  const next = bonded(2);
+  await app.artist.drawBonds(first);
+  await app.artist.drawAtoms(first);
+  expect(text()).toEqual(["O"]);
+  await app.execute("set_atom_labels", { mode: "all", template: "{xu}" });
+  expect(text()).toEqual(["1.000", "2.000"]);
+  app.artist.refreshBondPositions(next);
+  await advance(first, next);
+  const bonds = app.world.sceneIndex.meshRegistry.getBondState();
+  expect(bonds?.buffers.get("instanceData0")?.data[0]).toBeCloseTo(2.5);
+  expect(text()).toEqual(["2.000", "3.000"]);
+  await app.commandManager.undo();
+  expect(text()).toEqual(["O"]);
 });

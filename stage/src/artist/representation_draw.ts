@@ -15,6 +15,7 @@ import {
   COLOR_OVERRIDE_G,
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
+import { viewAtomCoords } from "../io/atom_coords";
 import { normalizeElement } from "../system/elements";
 import {
   type AtomBufferOptions,
@@ -245,10 +246,8 @@ function syncSkeletalLabels(
   }
 
   const elements = readElements(atomsBlock);
-  const x = atomsBlock.view("x") as Float64Array;
-  const y = atomsBlock.view("y") as Float64Array;
-  const z = atomsBlock.view("z") as Float64Array;
-  if (!elements || !x || !y || !z) {
+  const coords = viewAtomCoords(atomsBlock);
+  if (!elements || !coords) {
     host.labelRenderer.clearLabels();
     return;
   }
@@ -258,8 +257,10 @@ function syncSkeletalLabels(
     frame.has("bonds") ? frame.get("bonds") : undefined,
   );
   const indices: number[] = [];
+  const state = host.app.world.sceneIndex.meshRegistry.getAtomState();
   const colors = new Array<string>(atomsBlock.nRows);
   for (let i = 0; i < atomsBlock.nRows; i++) {
+    if (state?.getIndex(i) === undefined) continue;
     const element = normalizeElement(elements[i] ?? "");
     colors[i] = host.app.styleManager.getAtomStyle(element).color;
     if (element !== "C" && !hiddenHydrogens.has(i)) indices.push(i);
@@ -278,9 +279,9 @@ function syncSkeletalLabels(
   });
   host.labelRenderer.build({
     count: atomsBlock.nRows,
-    x,
-    y,
-    z,
+    x: coords.x,
+    y: coords.y,
+    z: coords.z,
     elements,
     indices,
     colors,

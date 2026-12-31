@@ -1,6 +1,7 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
 import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
-import { occupiedAtomCountForFrame } from "./occupancy";
+import { viewAtomCoords } from "../io/atom_coords";
+import { isExactOrigin, occupiedAtomCountForFrame } from "./occupancy";
 import type { SectionUpdates } from "./trajectory";
 
 export type FrameUpdateKind = "position" | "bond" | "full";
@@ -90,13 +91,29 @@ function compareOptionalElement(
   return equalStringArray(left, right);
 }
 
-function occupiedCount(frame: Frame, atoms: Block, n: number): number | null {
-  if (!atoms.has("x") || !atoms.has("y") || !atoms.has("z")) return null;
-  const x = atoms.view("x") as Float64Array;
-  const y = atoms.view("y") as Float64Array;
-  const z = atoms.view("z") as Float64Array;
-  if (x.length < n) return null;
-  return occupiedAtomCountForFrame(frame, x, y, z, n);
+function occupancyChange(
+  previous: Frame,
+  prevAtoms: Block,
+  next: Frame,
+  nextAtoms: Block,
+): string | undefined {
+  const n = nextAtoms.nRows;
+  const a = viewAtomCoords(prevAtoms);
+  const b = viewAtomCoords(nextAtoms);
+  if (!a || !b || a.x.length < n || b.x.length < n) return;
+  const before = occupiedAtomCountForFrame(previous, a.x, a.y, a.z, n);
+  const after = occupiedAtomCountForFrame(next, b.x, b.y, b.z, n);
+  if (before !== after) return `Occupancy changed: ${before} -> ${after}`;
+  if (before === n) return;
+
+  // A sparse slot can change owners even when the occupied count is stable.
+  for (let i = 0; i < n; i++) {
+    if (
+      isExactOrigin(a.x[i], a.y[i], a.z[i]) !==
+      isExactOrigin(b.x[i], b.y[i], b.z[i])
+    )
+      return `Occupancy changed at atom row ${i}`;
+  }
 }
 
 function hasSameBondTopology(leftBonds: Block, rightBonds: Block): boolean {
@@ -255,43 +272,20 @@ export function classifyFrameTransition(
     );
   }
 
-  const occupancyChanged = (): boolean => {
-    const prevOcc = occupiedCount(previous, prevAtoms, prevAtomCount);
-    const nextOcc = occupiedCount(next, nextAtoms, nextAtomCount);
-    return prevOcc !== null && nextOcc !== null && prevOcc !== nextOcc;
-  };
-
   // Index path first: skip the O(N) occupancy walk when the store already
   // knows topology changed. Occupancy still runs when the index says
   // "position" (molpack growth keeps nrows fixed).
-  if (updates?.previous && updates.next) {
-    const indexed = classifyBySectionUpdates(updates.previous, updates.next);
-    if (indexed) {
-      if (indexed.kind === "full") {
-        return decision("full", nextAtomCount, nextBondCount, indexed.reason);
-      }
-      if (occupancyChanged()) {
-        return decision(
-          "full",
-          nextAtomCount,
-          nextBondCount,
-          "Occupancy changed",
-        );
-      }
-      return decision("position", nextAtomCount, nextBondCount, indexed.reason);
-    }
-  }
+  const indexed =
+    updates?.previous && updates.next
+      ? classifyBySectionUpdates(updates.previous, updates.next)
+      : null;
+  if (indexed?.kind === "full")
+    return decision("full", nextAtomCount, nextBondCount, indexed.reason);
 
-  if (occupancyChanged()) {
-    const prevOcc = occupiedCount(previous, prevAtoms, prevAtomCount);
-    const nextOcc = occupiedCount(next, nextAtoms, nextAtomCount);
-    return decision(
-      "full",
-      nextAtomCount,
-      nextBondCount,
-      `Occupancy changed: ${prevOcc} -> ${nextOcc}`,
-    );
-  }
+  const changed = occupancyChange(previous, prevAtoms, next, nextAtoms);
+  if (changed) return decision("full", nextAtomCount, nextBondCount, changed);
+  if (indexed)
+    return decision("position", nextAtomCount, nextBondCount, indexed.reason);
 
   if (!compareOptionalElement(previous, prevAtoms, next, nextAtoms)) {
     return decision(

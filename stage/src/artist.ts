@@ -58,6 +58,7 @@ import {
 import { findSliceModifier, updateVisualGuide } from "./artist/visual_guide";
 import { createWarmupMesh } from "./artist/warmup";
 import type { AtomMeta, BondMeta } from "./entity_source";
+import { viewAtomCoords } from "./io/atom_coords";
 import type { ImpostorState } from "./scene_index";
 import { registerImpostorShaders } from "./shaders/impostor";
 import { isMetalElement } from "./system/elements";
@@ -156,10 +157,9 @@ export function computeBondMIDisplacements(
   if (nbonds === 0 || !topology) return undefined;
   const { atomi: iAtoms, atomj: jAtoms } = topology;
 
-  const x = atomsBlock.view("x") as Float64Array;
-  const y = atomsBlock.view("y") as Float64Array;
-  const z = atomsBlock.view("z") as Float64Array;
-  if (!x || !y || !z) return undefined;
+  const coords = viewAtomCoords(atomsBlock);
+  if (!coords) return undefined;
+  const { x, y, z } = coords;
 
   const flatLen = nbonds * 3;
   if (MI_A_SCRATCH.length < flatLen) {
@@ -807,11 +807,10 @@ export class Artist {
     const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
     if (!atomsBlock || atomsBlock.nRows === 0) return;
 
-    const x = atomsBlock.view("x") as Float64Array;
-    const y = atomsBlock.view("y") as Float64Array;
-    const z = atomsBlock.view("z") as Float64Array;
+    const coords = viewAtomCoords(atomsBlock);
     const atomState = this.app.world.sceneIndex.meshRegistry.getAtomState();
-    if (!x || !y || !z || !atomState) return;
+    if (!coords || !atomState) return;
+    const { x, y, z } = coords;
 
     refreshAtomPositions(x, y, z, atomState);
     this.labelFrame = frame;
@@ -836,11 +835,9 @@ export class Artist {
     const bondsBlock = frame.has("bonds") ? frame.get("bonds") : undefined;
     if (!atomsBlock || !bondsBlock) return;
 
-    const x = atomsBlock.view("x") as Float64Array;
-    const y = atomsBlock.view("y") as Float64Array;
-    const z = atomsBlock.view("z") as Float64Array;
+    const coords = viewAtomCoords(atomsBlock);
     const bondState = this.app.world.sceneIndex.meshRegistry.getBondState();
-    if (!x || !y || !z || !bondState) return;
+    if (!coords || !bondState) return;
 
     // Carried from the last full build; the row-count check only guards a
     // gross mismatch, `"position"` already means identical bond columns.
@@ -853,9 +850,9 @@ export class Artist {
 
     refreshBondPositions(
       bondsBlock,
-      x,
-      y,
-      z,
+      coords.x,
+      coords.y,
+      coords.z,
       bondState,
       computeBondMIDisplacements(frame, atomsBlock, bondsBlock, topology),
       this.app.styleManager.getRepresentation().bondOrderMode,

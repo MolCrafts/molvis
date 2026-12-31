@@ -97,6 +97,42 @@ describe("lazy reader lifetime", () => {
     }
   });
 
+  it.each([
+    "restored",
+    "appended",
+  ])("rejects reads after disposal when a reader frame was %s", async (slot) => {
+    const { trajectory, dispose } = loadTextTrajectory(
+      XYZ_TRAJECTORY_FIXTURE,
+      "traj.xyz",
+    );
+    const index = slot === "restored" ? 0 : trajectory.indexedLength;
+    try {
+      const original = trajectory.currentFrame;
+      if (slot === "restored") {
+        // Undo a replacement by restoring the original reader handle.
+        trajectory.replaceFrame(0, trajectory.get(1)!);
+        expect(trajectory.currentFrame).not.toBe(original);
+        trajectory.replaceFrame(0, original);
+      } else {
+        // Close a loop by repeating the first frame at the end.
+        trajectory.addFrame(original);
+        trajectory.seek(index);
+      }
+      expect(trajectory.currentFrame).toBe(original);
+      expect(trajectory.get(index)).toBe(original);
+      expect(await trajectory.frame(index)).toBe(original);
+      expect(original.get("atoms").nRows).toBe(2);
+    } finally {
+      dispose();
+    }
+
+    dispose();
+    expect(() => trajectory.get(1)).toThrow(/disposed/i);
+    expect(() => trajectory.get(index)).toThrow(/disposed/i);
+    expect(() => trajectory.currentFrame).toThrow(/disposed/i);
+    await expect(trajectory.frame(index)).rejects.toThrow(/disposed/i);
+  });
+
   it("releases cached frames and the reader once and rejects further reads", async () => {
     const { trajectory, dispose } = loadTextTrajectory(
       XYZ_TRAJECTORY_FIXTURE,

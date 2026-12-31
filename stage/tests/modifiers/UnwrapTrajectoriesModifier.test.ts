@@ -2,13 +2,17 @@ import { Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
+import { AffineTransformationModifier } from "../../src/modifiers/AffineTransformationModifier";
+import { HideHydrogensModifier } from "../../src/modifiers/HideHydrogensModifier";
 import { UnwrapTrajectoriesModifier } from "../../src/modifiers/UnwrapTrajectoriesModifier";
 import {
   FileDataSource,
   MemoryDataSource,
 } from "../../src/pipeline/data_source";
+import { DrawBoxModifier } from "../../src/pipeline/draw_box";
 import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { createDefaultContext } from "../../src/pipeline/types";
+import { extendFrames } from "../../src/system/source_composition";
 import { Trajectory } from "../../src/system/trajectory";
 
 function frameAt(...x: number[]): Frame {
@@ -39,6 +43,122 @@ async function unwrap(
   );
   return Array.from(output.get("atoms").copy("x") as Float64Array);
 }
+
+describe("Unwrap replay inputs", () => {
+  function scene(frames: Frame[], topology?: Frame) {
+    const trajectory = new Trajectory(frames);
+    const pipeline = new ModifierPipeline();
+    if (topology) pipeline.addSource(new MemoryDataSource(topology));
+    pipeline.addSource(new FileDataSource(trajectory));
+    let draws = 0;
+    const app = {
+      modifierPipeline: pipeline,
+      system: { trajectory },
+      styleManager: { getShowBox: () => true },
+      artist: { drawBox: () => draws++ },
+    } as unknown as MolvisApp;
+    async function positions(index: number) {
+      const frame = await pipeline.compute(index, app);
+      return Array.from(frame.get("atoms").copy("x") as Float64Array);
+    }
+    return { pipeline, trajectory, positions, draws: () => draws };
+  }
+
+  test("uses the manual simulation cell on every frame without extra draws", async () => {
+    const frames = [frameAt(9), frameAt(2), frameAt(5), frameAt(8)];
+    for (const frame of frames) frame.box = undefined;
+    const { pipeline, positions, draws } = scene(frames);
+    const cell = new DrawBoxModifier("manual", {
+      lengths: [10, 10, 10],
+      tilts: [0, 0, 0],
+      origin: [0, 0, 0],
+      pbc: [true, true, true],
+    });
+    pipeline.addModifier(cell);
+    pipeline.addModifier(new UnwrapTrajectoriesModifier());
+    expect(await positions(0)).toEqual([9]);
+    expect(await positions(1)).toEqual([12]);
+    expect(await positions(3)).toEqual([18]);
+    expect(draws()).toBe(3);
+    cell.enabled = false;
+    await expect(positions(2)).rejects.toThrow(/cell/i);
+  });
+
+  test("keeps an upstream translation across crossings and setting changes", async () => {
+    const { pipeline, positions } = scene([9, 2, 5, 8].map((x) => frameAt(x)));
+    const affine = new AffineTransformationModifier();
+    affine.setTranslation([6, 0, 0]);
+    pipeline.addModifier(affine);
+    pipeline.addModifier(new UnwrapTrajectoriesModifier());
+    expect(await positions(0)).toEqual([15]);
+    expect(await positions(1)).toEqual([18]);
+    expect(await positions(3)).toEqual([24]);
+    expect(await positions(2)).toEqual([21]);
+    affine.setTranslation([-6, 0, 0]);
+    expect(await positions(3)).toEqual([12]);
+    affine.enabled = false;
+    expect(await positions(3)).toEqual([18]);
+  });
+
+  test("compares atom counts after a stable upstream hydrogen filter", async () => {
+    const frames = [9, 2, 5].map((x) => {
+      const frame = frameAt(0, x);
+      frame.get("atoms").set("element", ["H", "C"]);
+      return frame;
+    });
+    const { pipeline, positions } = scene(frames);
+    pipeline.addModifier(new HideHydrogensModifier());
+    pipeline.addModifier(new UnwrapTrajectoriesModifier());
+    expect(await positions(0)).toEqual([9]);
+    expect(await positions(1)).toEqual([12]);
+    expect(await positions(2)).toEqual([15]);
+  });
+
+  test.each([
+    "zero atoms",
+    "missing atoms",
+    "missing x",
+  ])("rejects a trajectory gap with %s even when topology supplies coordinates", async (gap) => {
+    const bad = gap === "zero atoms" ? frameAt() : new Frame();
+    if (gap === "missing x") {
+      const atoms = bad.createBlock("atoms");
+      atoms.set("y", Float64Array.of(0));
+      atoms.set("z", Float64Array.of(0));
+    }
+    const { pipeline, trajectory, positions } = scene(
+      [frameAt(9), bad, frameAt(5)],
+      frameAt(9),
+    );
+    pipeline.addModifier(new UnwrapTrajectoriesModifier());
+    await expect(positions(2)).rejects.toThrow(/frame 1/i);
+    const repaired = frameAt(2);
+    repaired.box = undefined;
+    trajectory.replaceFrame(1, repaired);
+    expect(await positions(2)).toEqual([15]);
+  });
+
+  test("tracks repeated IDs from distinct Extend sources but rejects duplicates within one", async () => {
+    function atom(x: number) {
+      const frame = frameAt(x);
+      frame.get("atoms").set("id", BigUint64Array.of(1n));
+      return frame;
+    }
+    const trajectory = new Trajectory([
+      extendFrames([atom(9), atom(1)]),
+      extendFrames([atom(2), atom(8)]),
+      extendFrames([atom(5), atom(5)]),
+    ]);
+    const mod = new UnwrapTrajectoriesModifier();
+    expect(await unwrap(mod, trajectory, 0)).toEqual([9, 1]);
+    expect(await unwrap(mod, trajectory, 1)).toEqual([12, -2]);
+    expect(await unwrap(mod, trajectory, 2)).toEqual([15, -5]);
+    const duplicate = frameAt(2, 8);
+    duplicate.get("atoms").set("id", BigUint64Array.of(1n, 1n));
+    duplicate.get("atoms").set("source_id", Int32Array.of(0, 0));
+    trajectory.replaceFrame(1, duplicate);
+    await expect(unwrap(mod, trajectory, 2)).rejects.toThrow(/frame 1.*ID/i);
+  });
+});
 
 describe("UnwrapTrajectoriesModifier", () => {
   test("accumulates adjacent inputs even without a trajectory", async () => {

@@ -195,9 +195,8 @@ export function isNotFound(err: unknown): boolean {
 
 /**
  * Filesystem-safe key — strips characters that may not round-trip on
- * every platform. Defense in depth: production fingerprints already pass
- * through `encodeURIComponent`, but maintenance UIs and tests can supply
- * arbitrary keys.
+ * every platform. File fingerprints already use safe characters, but
+ * callers can also supply arbitrary keys.
  */
 export function safeKey(fingerprint: string): string {
   return fingerprint.replace(/[^A-Za-z0-9._%-]/g, "_");
@@ -207,23 +206,22 @@ export type Fingerprint = string;
 
 /**
  * Fingerprint a source file so the cache can recognise it across page
- * reloads. Real `File` objects (drag-drop, `<input type=file>`) carry
- * name + size + lastModified, which together are a good-enough key.
- *
- * `kind` distinguishes otherwise-identical files cached by different
- * readers (a trajectory format, a sketch document type, …) so engines
- * cannot collide on one key.
- *
- * On a false positive — the user edits a file in place without bumping
- * mtime — the cached entry is stale and the consumer surfaces a parse
- * error. Degraded, not corrupted.
+ * reloads. This uses metadata only: changing the contents without
+ * changing the name, size or mtime can still leave a stale entry.
  *
  * Anonymous `Blob`s (no name, no mtime) cannot be fingerprinted
  * reliably; callers branch on `file instanceof File` and skip caching.
  */
 export function fingerprintFile(file: File, kind: string): Fingerprint {
-  const safeName = encodeURIComponent(file.name).slice(0, 64);
-  return `${safeName}-${file.size}-${file.lastModified}-${kind}`;
+  // FNV-1a (64-bit) keeps even long Unicode names within the OPFS filename
+  // limit, including Stage's .molidx suffix. Frame the two strings before
+  // hashing so delimiters and filesystem sanitization can't merge them.
+  const identity = JSON.stringify([file.name, kind]);
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(identity)) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  }
+  return `file.${hash.toString(16)}.${file.size}.${file.lastModified}`;
 }
 
 /**
@@ -250,21 +248,29 @@ export const OpfsBlobCache = {
     if (!dir) {
       throw new Error("OpfsBlobCache: OPFS unavailable");
     }
-    const handle = await dir.getFileHandle(safeKey(fingerprint), {
-      create: true,
+    const filename = safeKey(fingerprint);
+    // Only a confirmed miss permits cleanup. Aborting a replacement keeps
+    // the last committed file, which may itself be a valid empty blob.
+    const previous = await dir.getFileHandle(filename).catch((err) => {
+      if (!isNotFound(err)) throw err;
+      return null;
     });
-    const writable = await handle.createWritable();
+    const handle =
+      previous ?? (await dir.getFileHandle(filename, { create: true }));
+    let writable: FileSystemWritableFileStream | undefined;
     try {
+      writable = await handle.createWritable();
       // `FileSystemWritableFileStream` supports `pipeTo`, which overlaps
       // reads from the Blob with writes to OPFS for ~2× throughput on
       // multi-GB blobs versus a serial loop.
       await blob.stream().pipeTo(writable);
     } catch (err) {
       try {
-        await writable.abort();
+        await writable?.abort();
       } catch {
         // best-effort
       }
+      if (!previous) await removeEntryIfExists("blob", filename);
       throw err;
     }
   },

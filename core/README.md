@@ -55,3 +55,17 @@ picker.addEventListener("input", () => {
 Use the `compact` attribute in a toolbar and `disabled` to match native input
 semantics. User selection emits bubbling, composed `input` followed by
 `change`.
+
+### Persistent source cache
+
+`fingerprintFile(file, kind)` from `@molcrafts/molvis-core/opfs` gives repeated
+opens of a local `File` a stable key. It uses the full filename, reader kind,
+byte length and `lastModified`. Stage uses this key for trajectory indexes.
+Files with identical metadata can still share a key, since fingerprinting
+doesn't read the contents or include the parent directory.
+
+To persist source bytes too, call `await OpfsBlobCache.set(key, file)`.
+A failed write rejects. On the first write the cache removes the new empty
+entry so `has(key)` returns `false` and worker-side `openSync(key)` returns
+`null`. A failed replacement leaves the previously committed bytes available,
+including a successfully stored empty blob.

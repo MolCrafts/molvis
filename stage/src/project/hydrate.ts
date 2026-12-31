@@ -95,12 +95,11 @@ export async function hydrateProject(
   }
 
   const loaded: Modifier[] = [];
+  const skipped = new Set<string>();
   for (const entry of otherEntries) {
     const factory = factoryByRegistryName(entry.type);
     if (!factory) {
-      console.warn(
-        `[molvis.project] no factory for modifier "${entry.type}" — skipping`,
-      );
+      skipped.add(entry.type);
       continue;
     }
     const mod = factory();
@@ -114,10 +113,7 @@ export async function hydrateProject(
     if (carriesProjectParams(mod) && entry.params) {
       mod.fromProjectParams(entry.params);
     }
-    if (entry.selection_scope_id) {
-      mod.selectionScopeId =
-        idMap.get(entry.selection_scope_id) ?? entry.selection_scope_id;
-    }
+    mod.selectionScopeId = entry.selection_scope_id ?? null;
     if (entry.source_owner_id) {
       mod.sourceOwnerId =
         idMap.get(entry.source_owner_id) ?? entry.source_owner_id;
@@ -131,6 +127,13 @@ export async function hydrateProject(
     idMap.set(entry.id, mod.id);
     loaded.push(mod);
   }
+  // A transform can precede its selection in display order. Wait for all
+  // pipeline IDs, and never bind a skipped producer to a reused NATO ID.
+  for (const mod of loaded) {
+    const scope = mod.selectionScopeId;
+    if (scope !== null)
+      mod.selectionScopeId = idMap.get(scope) ?? "missing-selection";
+  }
   warnOrphanPolyhedra(loaded);
 
   await app.applyPipeline({ fullRebuild: true });
@@ -139,6 +142,12 @@ export async function hydrateProject(
   app.events.emit("material-change", view.materials);
   app.events.emit("coloring-change", undefined);
   app.world.renderOnce();
+  if (skipped.size > 0) {
+    app.events.emit("status-message", {
+      type: "warning",
+      text: `Project opened without these unavailable steps: ${[...skipped].join(", ")}`,
+    });
+  }
 }
 
 /**
@@ -149,7 +158,7 @@ export async function hydrateProject(
  */
 function warnOrphanPolyhedra(loaded: readonly Modifier[]): void {
   for (const mod of loaded) {
-    if (mod.name !== CoordinationPolyhedraModifier.NAME) continue;
+    if (!(mod instanceof CoordinationPolyhedraModifier)) continue;
     const owner = loaded.find((m) => m.id === mod.sourceOwnerId);
     if (owner instanceof ComputeBondsModifier) continue;
     logger.warn(

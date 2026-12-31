@@ -23,7 +23,10 @@ import { MolecularSurfaceModifier } from "../modifiers/MolecularSurfaceModifier"
 import { RadiusOfGyrationModifier } from "../modifiers/RadiusOfGyrationModifier";
 import { ReplicateModifier } from "../modifiers/ReplicateModifier";
 import { SelectMaskModifier } from "../modifiers/SelectMaskModifier";
-import { ClearSelectionModifier } from "../modifiers/SelectModifier";
+import {
+  ClearSelectionModifier,
+  SelectModifier,
+} from "../modifiers/SelectModifier";
 import { SelectOverlappingModifier } from "../modifiers/SelectOverlappingModifier";
 import { SelectTypeModifier } from "../modifiers/SelectTypeModifier";
 import { SliceModifier } from "../modifiers/SliceModifier";
@@ -183,9 +186,15 @@ export class ModifierRegistry {
     // Expand / Hide. Manual selection stays on Select mode → SelectModifier
     // (not Add-menu).
     ModifierRegistry.register(
-      "Expression Select",
+      ExpressionSelectionModifier.NAME,
       "Selection",
       () => new ExpressionSelectionModifier(nextModifierId("expr-sel"), ""),
+    );
+    ModifierRegistry.register(
+      SelectModifier.NAME,
+      "Selection",
+      () => new SelectModifier(nextModifierId("select"), []),
+      { userAddable: false },
     );
     ModifierRegistry.register(
       ClearSelectionModifier.NAME,

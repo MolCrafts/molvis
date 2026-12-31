@@ -97,6 +97,40 @@ export class ExpressionSelector {
     return ExpressionSelector.createEvaluator(expression);
   }
 
+  /**
+   * Project files and RPC parameters are untrusted. The interactive compiler
+   * accepts JavaScript, so check every token before compiling an imported
+   * predicate. Only expose the frame fields and Math, never arbitrary property
+   * access, globals, assignments or statements.
+   */
+  static isPortable(value: unknown): value is string {
+    if (typeof value !== "string") return false;
+    if (!value.trim()) return true;
+    // Sticky matching rejects gaps. A slash must divide a value, never
+    // open a regular expression or a comment.
+    const token = new RegExp(
+      [
+        /(?:x|y|z|element|id|index|true|false|atom\.(?:x|y|z|element|atomId))\b/
+          .source,
+        /Math\.(\w+)\b/.source,
+        /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|'[\w +.-]*'|"[\w +.-]*"/.source,
+        /(?<=[\w)])[ \t]*\/(?![*/])/.source,
+        /\s+|[!=]==?|[<>]=?|&&|\|\||[!%*(),?:]|\+(?!\+)|-(?!-)/.source,
+      ].join("|"),
+      "y",
+    );
+    while (token.lastIndex < value.length) {
+      const match = token.exec(value);
+      if (!match || (match[1] && !Object.hasOwn(Math, match[1]))) return false;
+    }
+    try {
+      ExpressionSelector.compile(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private static createEvaluator(expression: string): ExpressionEvaluator {
     if (_cachedExpression === expression && _cachedEvaluator) {
       return _cachedEvaluator;

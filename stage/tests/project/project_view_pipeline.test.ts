@@ -8,9 +8,23 @@ import {
   getCameraProjection,
   setCameraProjection,
 } from "../../src/camera/control";
+import { COLOR_OVERRIDE_R } from "../../src/color_override_keys";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
-import { MemoryDataSource } from "../../src/pipeline/data_source";
+import { loadTextTrajectory } from "../../src/io/reader";
+import { AssignColorModifier } from "../../src/modifiers/AssignColorModifier";
+import { ClusterModifier } from "../../src/modifiers/ClusterModifier";
+import { ExpandSelectionModifier } from "../../src/modifiers/ExpandSelectionModifier";
+import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
+import { SelectModifier } from "../../src/modifiers/SelectModifier";
+import { SelectOverlappingModifier } from "../../src/modifiers/SelectOverlappingModifier";
+import { SelectTypeModifier } from "../../src/modifiers/SelectTypeModifier";
+import {
+  FileDataSource,
+  MemoryDataSource,
+} from "../../src/pipeline/data_source";
+import { DrawAtomModifier } from "../../src/pipeline/draw_atom";
 import type { Modifier } from "../../src/pipeline/modifier";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { hydrateProject } from "../../src/project/hydrate";
 import { serializeProject } from "../../src/project/serialize";
 import { ViewportSettings } from "../../src/viewport_settings";
@@ -158,6 +172,235 @@ describe("project camera projection", () => {
     expect(warn.mock.calls.flat().join(" ")).toMatch(
       /view\.projection.*fisheye/,
     );
+  });
+});
+
+describe("project selections", () => {
+  it("colours and clusters only oxygen in water.xyz before and after reopening a forward scope", async () => {
+    const { app } = fakeApp();
+    const pipeline = new ModifierPipeline();
+    const water = loadTextTrajectory(
+      '3\nname=water Connct="[0,1,0,2]"\nO 0 0 0\nH 0.9572 0 0\nH -0.239 0.927 0\n',
+      "water.xyz",
+    );
+    const colours: boolean[][] = [];
+    const masks: number[][] = [];
+    Object.assign(app, {
+      modifierPipeline: pipeline,
+      async applyPipeline() {
+        const frame = await pipeline.compute(0, app);
+        const red = frame.get("atoms").copy(COLOR_OVERRIDE_R) as Float64Array;
+        colours.push(Array.from(red, Number.isFinite));
+        masks.push(
+          Array.from(frame.get("atoms").copy("cluster_4") as Int32Array),
+        );
+      },
+    });
+    pipeline.addSource(
+      new FileDataSource(water.trajectory, { filename: "water.xyz" }),
+    );
+    // Transforms are inserted before Particles, selections after it.
+    const particles = new DrawAtomModifier();
+    particles.enabled = false;
+    pipeline.addModifier(particles);
+    const oxygen = new ExpressionSelectionModifier(
+      "sel",
+      "element === 'O' && Math.abs(x) < 1",
+      "DataSource",
+    );
+    pipeline.addModifier(oxygen);
+    const paint = new AssignColorModifier();
+    paint.selectionScopeId = oxygen.id;
+    pipeline.addModifier(paint);
+    const cluster = new ClusterModifier("cluster", 4);
+    cluster.setMode("bonds");
+    cluster.setColorScene(false);
+    cluster.selectionScopeId = oxygen.id;
+    pipeline.addModifier(cluster);
+    await app.applyPipeline();
+
+    const project = JSON.parse(JSON.stringify(await serializeProject(app)));
+    await hydrateProject(app, project);
+    expect(colours).toEqual([
+      [true, false, false],
+      [true, false, false],
+    ]);
+    expect(masks).toEqual([
+      [0, -1, -1],
+      [0, -1, -1],
+    ]);
+    const restored = pipeline
+      .modifiers()
+      .find((m) => m instanceof ExpressionSelectionModifier);
+    expect(restored?.name).toBe("DataSource");
+    expect(restored?.expression).toBe(oxygen.expression);
+    expect(restored?.id).not.toBe(oxygen.id);
+    expect(
+      pipeline.modifiers().find((m) => m instanceof AssignColorModifier)
+        ?.selectionScopeId,
+    ).toBe(restored?.id);
+    pipeline.clear();
+  });
+
+  it("does not repaint a different selection when a skipped producer's ID is reused", async () => {
+    const { app } = fakeApp();
+    const pipeline = new ModifierPipeline();
+    Object.assign(app, { modifierPipeline: pipeline });
+    pipeline.addSource(new MemoryDataSource(argonFrame()));
+    const removed = new SelectModifier("old", []);
+    pipeline.addModifier(removed);
+    pipeline.addModifier(new SelectModifier("other", [0]));
+    const paint = new AssignColorModifier();
+    paint.selectionScopeId = removed.id;
+    pipeline.addModifier(paint);
+    const project = await serializeProject(app);
+    project.pipeline[1].type = "Unknown selection";
+    await hydrateProject(app, project);
+    expect(pipeline.modifiers()[0].id).toBe(removed.id);
+    const frame = await pipeline.compute(0, app);
+    expect(frame.get("atoms").has(COLOR_OVERRIDE_R)).toBe(false);
+    pipeline.clear();
+  });
+
+  it("round-trips manual picks, type filters, expansion, overlaps and cluster settings", async () => {
+    const saved = fakeApp();
+    const manual = new SelectModifier("pick", [0, 2], "toggle", [1]);
+    manual.highlight = false;
+    manual.highlightColor = "#112233";
+    const types = new SelectTypeModifier();
+    types.elements = ["C", "O"];
+    types.types = ["12", "Ow"];
+    const expand = new ExpandSelectionModifier();
+    expand.selectionScopeId = manual.id;
+    expand.mode = "both";
+    expand.cutoff = 2.1;
+    const overlap = new SelectOverlappingModifier();
+    overlap.setCutoff(0.8);
+    const cluster = new ClusterModifier("group", 4);
+    cluster.setMode("bonds");
+    cluster.setRMax(1.6);
+    cluster.setColorScene(false);
+    cluster.selectionScopeId = expand.id;
+    const expression = new SelectModifier(
+      "expr",
+      "index % 2 === 0 && atom.x / 2 > -1e-3",
+      "remove",
+    );
+    saved.entries.push(
+      new MemoryDataSource(argonFrame()),
+      manual,
+      types,
+      expand,
+      overlap,
+      cluster,
+      expression,
+    );
+    const project = await serializeProject(saved.app);
+    manual.setManualSelection([]);
+    const { app, added } = fakeApp();
+    await hydrateProject(app, JSON.parse(JSON.stringify(project)));
+    expect(added).toHaveLength(6);
+    expect(added[0]).toBeInstanceOf(SelectModifier);
+    expect(added[0]).toMatchObject({
+      selectionSource: [0, 2],
+      selectedBondIds: [1],
+      mode: "toggle",
+      highlight: false,
+      highlightColor: "#112233",
+    });
+    expect(added[1]).toMatchObject({
+      elements: ["C", "O"],
+      types: ["12", "Ow"],
+    });
+    expect(added[2]).toMatchObject({
+      mode: "both",
+      cutoff: 2.1,
+      selectionScopeId: added[0].id,
+    });
+    expect(added[3]).toMatchObject({ cutoff: 0.8 });
+    expect(added[4]).toMatchObject({
+      name: "Cluster 4",
+      slot: 4,
+      mode: "bonds",
+      rMax: 1.6,
+      colorScene: false,
+      selectionScopeId: added[2].id,
+    });
+    expect(added[5]).toMatchObject({
+      selectionSource: expression.selectionSource,
+      mode: "remove",
+    });
+  });
+
+  it("keeps defaults for invalid parameters and reports all unknown types once", async () => {
+    const { app, added } = fakeApp();
+    const warnings: string[] = [];
+    app.events.on("status-message", ({ type, text }) => {
+      if (type === "warning") warnings.push(text);
+    });
+    await hydrateProject(
+      app,
+      emptyProject(
+        [
+          {
+            type: "Expression Select",
+            params: { expression: "element ==", selectionName: 7 },
+          },
+          { type: "Missing plugin" },
+          {
+            type: "Manual Select",
+            params: {
+              selectionSource: [-1],
+              bondIds: [1.5],
+              mode: "merge",
+              highlight: "yes",
+            },
+          },
+          { type: "Select Type", params: { elements: ["H", 2], types: "A" } },
+          { type: "Expand Selection", params: { mode: "near", cutoff: 0 } },
+          { type: "Select overlapping", params: { cutoff: -1 } },
+          { type: "Missing plugin" },
+          { type: "Future step" },
+          {
+            type: "Cluster",
+            params: { slot: 2.5, mode: "all", rMax: "2", colorScene: 0 },
+          },
+          {
+            type: "Expression Select",
+            params: { expression: "globalThis.someFunction()" },
+          },
+          {
+            type: "Manual Select",
+            params: { selectionSource: "atom.constructor()" },
+          },
+        ].map((entry, i) => ({ ...entry, id: String(i), enabled: true })),
+      ),
+    );
+    expect(added).toHaveLength(8);
+    expect(added[0]).toMatchObject({
+      expression: "",
+      selectionName: undefined,
+    });
+    expect(added[1]).toMatchObject({
+      selectionSource: [],
+      selectedBondIds: [],
+      mode: "replace",
+      highlight: true,
+    });
+    expect(added[2]).toMatchObject({ elements: [], types: [] });
+    expect(added[3]).toMatchObject({ mode: "cutoff", cutoff: 3 });
+    expect(added[4]).toMatchObject({ cutoff: 0.5 });
+    expect(added[5]).toMatchObject({
+      slot: 1,
+      mode: "cutoff",
+      rMax: 3.2,
+      colorScene: true,
+    });
+    expect(added[6]).toMatchObject({ expression: "" });
+    expect(added[7]).toMatchObject({ selectionSource: [] });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/Missing plugin.*Future step/);
+    expect(warnings[0].match(/Missing plugin/g)).toHaveLength(1);
   });
 });
 

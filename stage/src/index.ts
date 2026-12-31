@@ -306,6 +306,10 @@ export type {
 } from "./camera/track";
 export { KeyframeTrack, TurntableTrack } from "./camera/track";
 export { commands, registerDefaultCommands } from "./commands";
+export {
+  type SetAttributeArgs,
+  SetAttributeCommand,
+} from "./commands/attributes";
 export { MarkAtomCommand, UnmarkAtomCommand } from "./commands/mark_atom";
 export {
   AddOverlayCommand,

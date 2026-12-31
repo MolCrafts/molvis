@@ -5,7 +5,7 @@
  */
 
 import { Matrix, Vector3 } from "@babylonjs/core";
-import { type Box, Frame } from "@molcrafts/molvis-core/molrs";
+import { Frame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../../app";
 import { Material } from "../../artist/material";
 import {
@@ -121,6 +121,31 @@ function normalizedFrame(frame: Frame): Frame {
   normalizeAtomElements(frame);
   normalizeFrameBox(frame);
   return frame;
+}
+
+function decodeTrajectoryFrames(
+  rawFrames: readonly unknown[],
+  buffers: readonly DataView[],
+  method: string,
+) {
+  const frames: Frame[] = [];
+  for (const [i, raw] of rawFrames.entries()) {
+    const context = `${method} frames[${i}]`;
+    try {
+      const frame = decodeFrame(raw, buffers, context);
+      // Claim ownership before normalization, which can itself fail.
+      frames.push(frame);
+      normalizedFrame(frame);
+    } catch (error) {
+      for (const frame of frames) frame.free();
+      if (error instanceof FramePayloadError) throw error;
+      throw new FramePayloadError(
+        context,
+        error instanceof Error ? error : String(error),
+      );
+    }
+  }
+  return { frames, boxes: frames.map((frame) => frame.box) };
 }
 
 export class BinaryResult {
@@ -814,12 +839,11 @@ export class RPCRouter {
       );
     }
 
-    const frames: Frame[] = rawFrames.map((raw, i) =>
-      normalizedFrame(
-        decodeFrame(raw, buffers, `scene.set_trajectory frames[${i}]`),
-      ),
+    const { frames, boxes } = decodeTrajectoryFrames(
+      rawFrames,
+      buffers,
+      "scene.set_trajectory",
     );
-    const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
 
     const sessionLabel = this.sessionLabel(frames.length);
     await this.app.setTrajectory(new Trajectory(frames, boxes), {
@@ -954,12 +978,11 @@ export class RPCRouter {
     });
 
     const rawFrames = Array.isArray(decoded.frames) ? decoded.frames : [];
-    const frames: Frame[] = rawFrames.map((raw, i) =>
-      decodeFrame(raw, buffers, `scene.apply_state frames[${i}]`),
+    const { frames, boxes } = decodeTrajectoryFrames(
+      rawFrames,
+      buffers,
+      "scene.apply_state",
     );
-    // Each frame carries its own box, exactly as on the draw_frame path — the
-    // snapshot no longer replays a separate parallel array.
-    const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
 
     this.app.events.emit("backend-state-sync", {
       pipeline,

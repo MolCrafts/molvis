@@ -378,7 +378,7 @@ export function decodeFrame(
     }
 
     if (wire.box != null) {
-      frame.box = decodeBox(wire.box, buffers);
+      frame.box = decodeFrameBox(wire.box, buffers);
     }
 
     if (wire.meta !== undefined) {
@@ -482,6 +482,15 @@ export function decodeBox(
   payload: unknown,
   buffers: readonly DataView[] = [],
 ): Box {
+  const box = decodeFrameBox(payload, buffers);
+  if (!box) throw new WireError("box.h", "expected a nonzero cell matrix");
+  return box;
+}
+
+function decodeFrameBox(
+  payload: unknown,
+  buffers: readonly DataView[],
+): Box | undefined {
   const wire = asRecord(payload, "box", "box payload");
   const h = resolveCarrier("box.h", "f64", wire.h, buffers) as Float64Array;
   const origin = resolveCarrier(
@@ -515,7 +524,14 @@ export function decodeBox(
     );
   }
 
-  return new Box(Cell.matrix(h), origin, pbc as [boolean, boolean, boolean]);
+  // A frame can carry nine zeros for an absent cell. MolRS rejects a
+  // singular matrix before the loader can strip the zero-size box.
+  if (h.every((value) => value === 0)) return undefined;
+  try {
+    return new Box(Cell.matrix(h), origin, pbc as [boolean, boolean, boolean]);
+  } catch (error) {
+    throw new WireError("box.h", messageOf(error));
+  }
 }
 
 // ---------------------------------------------------------------------------

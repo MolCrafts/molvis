@@ -447,6 +447,12 @@ Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
 
+### `SmoothTrajectoryModifier`
+
+Use `await smooth.apply(frame, context)` for direct calls. Smoothing loads
+neighbors across the indexed window even on a cold stream. A failed frame
+read rejects the operation so Freeze cannot capture a partial average.
+
 ### `FreezePropertyModifier`
 
 Freeze a column from a zero-based trajectory frame. The default reference

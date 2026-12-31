@@ -84,7 +84,9 @@ export class SliceModifier extends BaseModifier {
   /**
    * Main Compute Function (Synchronous)
    */
-  apply(input: Frame, _context: PipelineContext): Frame {
+  apply(input: Frame, context: PipelineContext): Frame {
+    // The mask, bounds and guides belong only to the displayed frame.
+    if (context.isReference) return input;
     logger.info(`SliceModifier.apply: start. offset=${this._offset}`);
     // 1. Validation (Strict)
     if (!input.has("atoms")) {

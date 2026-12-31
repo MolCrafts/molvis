@@ -3,8 +3,10 @@
  * sliding window of neighboring trajectory frames (center = current).
  */
 
-import { Frame } from "@molcrafts/molvis-core/molrs";
-import { viewAtomCoords } from "../io/atom_coords";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { readAtomCoords } from "../coords/frame_coords";
+import { resolveAtomCoordColumns } from "../io/atom_coords";
+import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
 import { logger } from "../utils/logger";
@@ -35,22 +37,22 @@ export class SmoothTrajectoryModifier extends BaseModifier {
     return `${super.getCacheKey()}:${this._windowHalf}`;
   }
 
-  apply(input: Frame, context: PipelineContext): Frame {
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
     if (this._windowHalf === 0) return input;
 
     const traj = context.app?.system?.trajectory;
-    if (!traj || typeof traj.length !== "number" || traj.length < 2) {
+    if (!traj || traj.indexedLength < 2) {
       logger.warn("Smooth trajectory: need multi-frame trajectory");
       return input;
     }
 
     if (!input.has("atoms")) return input;
     const atoms = input.get("atoms");
-    const coords = viewAtomCoords(atoms);
-    if (!coords?.x || !coords.y || !coords.z) return input;
+    const columns = resolveAtomCoordColumns(atoms);
+    if (!columns) return input;
     const n = atoms.nRows;
     const frameIndex = context.frameIndex ?? 0;
-    const len = traj.length;
+    const len = traj.indexedLength;
     const i0 = Math.max(0, frameIndex - this._windowHalf);
     const i1 = Math.min(len - 1, frameIndex + this._windowHalf);
 
@@ -59,17 +61,12 @@ export class SmoothTrajectoryModifier extends BaseModifier {
     const sz = new Float64Array(n);
     let count = 0;
 
+    // Read the whole window even on a cold stream. Consume each frame's
+    // borrowed coordinates before the next read can grow WASM memory.
     for (let f = i0; f <= i1; f++) {
-      let fr: Frame | null = null;
-      try {
-        fr = traj.get(f) ?? null;
-      } catch {
-        fr = null;
-      }
-      if (!fr) continue;
-      const a = fr.has("atoms") ? fr.get("atoms") : undefined;
-      const c = a ? viewAtomCoords(a) : null;
-      if (!c?.x || !c.y || !c.z || !a || a.nRows !== n) continue;
+      const fr = await traj.frame(f);
+      const c = readAtomCoords(fr);
+      if (!c || c.n !== n) continue;
       for (let i = 0; i < n; i++) {
         sx[i] += c.x[i];
         sy[i] += c.y[i];
@@ -86,22 +83,11 @@ export class SmoothTrajectoryModifier extends BaseModifier {
       sz[i] *= inv;
     }
 
-    const result = new Frame();
-    result.set("atoms", atoms);
-    if (!result.has("atoms")) return input;
+    const result = frameWithBox(input, input.box);
     const out = result.get("atoms");
-    out.set(coords.columns.x, sx);
-    out.set(coords.columns.y, sy);
-    out.set(coords.columns.z, sz);
-
-    const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-    if (bonds) result.set("bonds", bonds);
-    for (const name of input.keys()) {
-      if (name === "atoms" || name === "bonds") continue;
-      const block = input.has(name) ? input.get(name) : undefined;
-      if (block) result.set(name, block);
-    }
-    if (input.box) result.box = input.box;
+    out.set(columns.x, sx);
+    out.set(columns.y, sy);
+    out.set(columns.z, sz);
     return result;
   }
 }

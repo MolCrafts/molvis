@@ -1,13 +1,12 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { listFilesTreeDirectory } from "../loading/filesTree";
 import { IgnoreStack } from "../loading/gitignore";
 import {
-  IGNORED_DIRECTORY_NAMES,
   isMolecularPath,
   isSketchPath,
   workspaceMolecularIncludeGlob,
 } from "../loading/molecularMatch";
-import { mrecStoreRootPath } from "../loading/pathUtils";
 import type { RecentFilesStore } from "../loading/recentFiles";
 
 /**
@@ -17,6 +16,7 @@ import type { RecentFilesStore } from "../loading/recentFiles";
 
 export type FilesNode =
   | { kind: "section"; id: "recent" | "workspace" }
+  | { kind: "hidden"; count: number }
   /**
    * A real directory, read only when the user opens it. `ignores` is the
    * `.gitignore` state inherited down to here, carried on the node so
@@ -53,13 +53,6 @@ export function uriFromFilesArg(arg: unknown): vscode.Uri | undefined {
 }
 
 const REFRESH_DEBOUNCE_MS = 200;
-
-/**
- * A directory read that came back with this many entries or more is reported
- * truncated rather than rendered whole. A tree row the user did not ask for
- * costs nothing to skip and a great deal to draw ten thousand of.
- */
-const DIR_ENTRY_CAP = 2000;
 
 export class MolvisFilesViewProvider
   implements vscode.TreeDataProvider<FilesNode>, vscode.Disposable
@@ -108,6 +101,13 @@ export class MolvisFilesViewProvider
   }
 
   getTreeItem(element: FilesNode): vscode.TreeItem {
+    if (element.kind === "hidden") {
+      return new vscode.TreeItem(
+        `${element.count} more molecular ${element.count === 1 ? "file" : "files"} hidden`,
+        vscode.TreeItemCollapsibleState.None,
+      );
+    }
+
     if (element.kind === "section") {
       const item = new vscode.TreeItem(
         element.id === "recent" ? "Recent" : "Workspace",
@@ -246,37 +246,26 @@ export class MolvisFilesViewProvider
     }
 
     const ignores = await this.withGitignore(dir, inherited, dirRel, entries);
-    const dirs: FilesNode[] = [];
-    const files: FilesNode[] = [];
-
-    for (const [name, type] of entries.slice(0, DIR_ENTRY_CAP)) {
-      const uri = vscode.Uri.joinPath(dir, name);
-      const rel = dirRel ? `${dirRel}/${name}` : name;
-      const isDir = (type & vscode.FileType.Directory) !== 0;
-
-      if (isDir) {
-        // An `*.mrec` store is a directory on disk and a single record to
-        // open; it is a leaf here, never something to walk into.
-        if (mrecStoreRootPath(name)) {
-          files.push({ kind: "file", uri, source: "workspace" });
-          continue;
-        }
-        if (IGNORED_DIRECTORY_NAMES.has(name)) continue;
-        if (ignores.ignores(rel, true)) continue;
-        dirs.push({ kind: "dir", uri, label: name, ignores });
-        continue;
-      }
-
-      if (!isMolecularPath(name)) continue;
-      if (ignores.ignores(rel, false)) continue;
-      files.push({ kind: "file", uri, source: "workspace" });
+    const { dirs, files, hidden } = listFilesTreeDirectory(
+      entries,
+      ignores,
+      dirRel,
+    );
+    const nodes: FilesNode[] = dirs.map((label) => ({
+      kind: "dir",
+      uri: vscode.Uri.joinPath(dir, label),
+      label,
+      ignores,
+    }));
+    for (const name of files) {
+      nodes.push({
+        kind: "file",
+        uri: vscode.Uri.joinPath(dir, name),
+        source: "workspace",
+      });
     }
-
-    const byName = (a: FilesNode, b: FilesNode) =>
-      nodeLabel(a).localeCompare(nodeLabel(b));
-    dirs.sort(byName);
-    files.sort(byName);
-    return [...dirs, ...files];
+    if (hidden > 0) nodes.push({ kind: "hidden", count: hidden });
+    return nodes;
   }
 
   /** `inherited` plus this directory's own `.gitignore`, when it has one. */
@@ -300,12 +289,6 @@ export class MolvisFilesViewProvider
       return inherited;
     }
   }
-}
-
-function nodeLabel(node: FilesNode): string {
-  if (node.kind === "dir") return node.label;
-  if (node.kind === "file") return path.basename(node.uri.fsPath);
-  return "";
 }
 
 function workspaceRelativePath(uri: vscode.Uri): string {

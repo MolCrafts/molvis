@@ -237,6 +237,8 @@ the drawing and appear in image exports. Use **Atom** to change the element.
 
 In Select, Pan, or a figure tool, V selects, H pans, R draws rectangles, O
 draws ellipses, and E erases. Chemical tools keep their element shortcuts.
+With the canvas focused, Ctrl+A (Cmd+A on macOS) selects all atoms, bonds,
+and artwork. Holding Ctrl, Cmd, or Alt disables element and bond-order shortcuts.
 Shift+1 fits the whole drawing. The Atom tool offers `*` for attachment points.
 
 Use **Save Sketch document** and **Open Sketch document** in the command bar to save or reopen a `.molvis-sketch.json` drawing.

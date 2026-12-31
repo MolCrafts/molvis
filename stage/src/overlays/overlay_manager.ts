@@ -40,8 +40,15 @@ export class OverlayManager extends EventEmitter<OverlayEventMap> {
 
   // ── CRUD ───────────────────────────────────────────────────────────────────
 
-  add<T extends Overlay>(overlay: T): T {
-    this._overlays.set(overlay.id, overlay);
+  add<T extends Overlay>(overlay: T, index = this.size): T {
+    if (index >= 0 && index < this.size) {
+      // Undo must preserve list() order without replaying other overlays' events.
+      const entries = Array.from(this._overlays);
+      entries.splice(index, 0, [overlay.id, overlay]);
+      this._overlays = new Map(entries);
+    } else {
+      this._overlays.set(overlay.id, overlay);
+    }
     this.emit("overlay-added", { overlay });
     return overlay;
   }

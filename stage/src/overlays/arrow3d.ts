@@ -75,6 +75,12 @@ export class Arrow3DOverlay implements Overlay {
     return this._props;
   }
 
+  snapshotForRemoval(): () => Arrow3DOverlay {
+    const { id, _scene } = this;
+    const props = structuredClone(this._props);
+    return () => new Arrow3DOverlay(id, props, _scene);
+  }
+
   get visible(): boolean {
     return this._root.isEnabled();
   }

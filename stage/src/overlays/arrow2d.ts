@@ -69,6 +69,12 @@ export class Arrow2DOverlay implements Overlay {
     return this._props;
   }
 
+  snapshotForRemoval(): () => Arrow2DOverlay {
+    const { id, _scene } = this;
+    const props = structuredClone(this._props);
+    return () => new Arrow2DOverlay(id, props, _scene);
+  }
+
   get visible(): boolean {
     return this._root?.isEnabled() ?? true;
   }

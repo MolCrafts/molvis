@@ -244,6 +244,7 @@ export const PER_FRAME_KINDS: ReadonlySet<string> = new Set(["frame"]);
  * called and freed inside {@link CatalogAccumulator.result}.
  */
 export class CatalogAccumulator implements TrajectoryAccumulateSink<unknown> {
+  readonly requiresCompleteSeries = true;
   private readonly params: ResolvedParams;
   private readonly inputs: TrajectoryInputs;
 

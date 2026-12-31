@@ -482,8 +482,6 @@ async function runByShape(
   const accumulator = new CatalogAccumulator(definition, values);
   try {
     const fed = await runTrajectoryAccumulate(frameRun, accumulator);
-    // A hole in the middle of a time series is not a time series.
-    if (fed.failures.length > 0) throw fed.failures[0].error;
     return {
       frameIndices: fed.fedFrameIndices,
       perFrame: false,

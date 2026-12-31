@@ -195,6 +195,8 @@ export interface TrajectoryFrameRunResult<T> {
  * from under its owner.
  */
 export interface TrajectoryAccumulateSink<T> {
+  /** A gap invalidates the series. Report the first failed frame before computing. */
+  readonly requiresCompleteSeries?: boolean;
   /**
    * Take one frame.
    *
@@ -699,6 +701,8 @@ export async function runTrajectoryFrames<T>(
  * @param options frame source, atom selection, and the run knobs
  * @param sink what the frames are fed to
  * @returns the sink's result plus which frames reached it
+ * @throws Error for the first failed frame if the sink requires a complete
+ *   series. The walk finishes but the sink never computes a partial series.
  * @throws AnalysisAbortError when the run was cancelled — `sink.result()` is
  *   then never read, and the sink keeps whatever it had accumulated
  * @throws Error when a frame cannot locate the tracked atoms and
@@ -729,6 +733,9 @@ export async function runTrajectoryAccumulate<T>(
       );
     },
   );
+  if (sink.requiresCompleteSeries && run.failures.length > 0) {
+    throw run.failures[0].error;
+  }
   return {
     value: sink.result(),
     // A visit that returned is a frame the sink took; the failures are the rest.

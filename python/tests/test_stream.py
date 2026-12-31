@@ -123,6 +123,51 @@ def test_restart_during_append_discards_pending_work(producer, pending):
     assert drawn == [b"first", b"new"]
 
 
+@pytest.mark.parametrize("reconnect", [False, True])
+def test_restart_after_stop_timeout_keeps_newest_frame_last(producer, reconnect):
+    appending = threading.Event()
+    release = threading.Event()
+    new_drawn = threading.Event()
+    drawn = []
+
+    async def live(*payloads):
+        for payload in payloads:
+            yield payload
+        await asyncio.Future()
+
+    class Viewer(RecordingViewer):
+        def append_frame(self, frame, *, follow):
+            if frame == b"old":
+                appending.set()
+                assert release.wait(5)
+            drawn.append(frame)
+            if frame == b"new":
+                new_drawn.set()
+
+    producer.extend([live(b"old", b"pending"), live(b"new")])
+    stream = FrameStream(Viewer(), "ws://producer", reconnect=reconnect)
+    stream.start()
+    try:
+        assert appending.wait(5)
+        try:
+            stream.stop(timeout=0)
+            stream.start(timeout=1)
+        except (StreamError, TimeoutError):
+            # A reported timeout lets the caller finish stopping before retrying.
+            release.set()
+            stream.stop()
+            stream.start()
+        else:
+            # Allow a serialized worker to proceed if it waits behind the old append.
+            new_drawn.wait(1)
+            release.set()
+        assert stream.wait_for_frames(2, timeout=2) == 2
+        assert drawn == [b"old", b"new"]
+    finally:
+        release.set()
+        stream.stop()
+
+
 def test_end_waits_for_the_last_append(producer):
     appending = threading.Event()
     sent = threading.Event()

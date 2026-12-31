@@ -42,7 +42,9 @@ readings. Leaving Measure mode clears them.
 ## Try a restricted viewer
 
 Click the viewer, press `2`, then click an atom. Hold Shift to extend the
-selection and Ctrl/Cmd to toggle membership. Press `1` to return to camera
+selection with another atom, bond, or ribbon residue. Shift-clicking a selected
+item or empty space leaves the selection unchanged. Ctrl/Cmd-click toggles
+membership even when Shift is held. Press `1` to return to camera
 navigation; the selected identifiers remain selected.
 
 ```molvis {format="xyz" controls="view mode context-menu" modes="view select" mode="view"}

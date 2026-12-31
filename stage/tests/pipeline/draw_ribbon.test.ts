@@ -318,6 +318,25 @@ describe("DrawRibbonModifier.apply", () => {
     }
   });
 
+  it("reserves literal chain IDs when naming split ribbon segments", () => {
+    const frame = pdbShapedFrame(
+      { x: [0, 20, 0, 20], y: [0, 0, 9, 9], z: [0, 0, 0, 0] },
+      {
+        name: ["CA", "CA", "CA", "CA"],
+        res_name: ["ALA", "GLY", "ALA", "GLY"],
+        res_id: [1, 2, 1, 2],
+        chain: ["A", "A", "A__brk1", "A__brk1"],
+      },
+    );
+    try {
+      new DrawRibbonModifier().apply(frame, testContext());
+      const chains = frame.get("residues").copy("chain_id") as string[];
+      expect([...chains]).toEqual(["A", "A__brk2", "A__brk1", "A__brk1__brk1"]);
+    } finally {
+      frame.free();
+    }
+  });
+
   it("does not split at normal peptide-bond CA–CA spacing without a simbox", () => {
     // 3.8 Å CA spacing — a real peptide bond — must never break the
     // chain. Guards against an over-aggressive gap threshold that

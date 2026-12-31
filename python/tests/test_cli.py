@@ -222,3 +222,72 @@ def test_sketch_preview_unreadable_file(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == f"molvis: cannot sketch {path}: Denied\n"
+
+
+@pytest.mark.parametrize("component", ["missing", "file", "directory"])
+def test_stage_output_checks_path_before_parent_traversal(
+    stage_output, tmp_path, capsys, component
+):
+    args, transport = stage_output
+    parent = tmp_path / component
+    if component == "file":
+        parent.touch()
+    elif component == "directory":
+        parent.mkdir()
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"previous image")
+
+    status = cli.main([*args, str(parent / ".." / shot.name)])
+    captured = capsys.readouterr()
+    transport.stop.assert_called_once()
+    if component == "directory":
+        assert status == 0
+        assert shot.read_bytes() == b"\x89PNG"
+        assert captured.out == "molvis: opened water.xyz\n"
+        assert captured.err == ""
+    else:
+        assert (status, shot.read_bytes()) == (1, b"previous image")
+        assert captured.out == ""
+        assert captured.err.startswith("molvis: ")
+        assert captured.err.count("molvis: ") == 1
+        assert component in captured.err
+        assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize("flag", ["--follow", "--preview"])
+def test_stage_output_dash_keeps_conflicts_off_stdout(stage_output, flag, capsys):
+    args, transport = stage_output
+    assert cli.main([*args, "-", flag]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("molvis: ")
+    assert flag in captured.err and "--output" in captured.err
+    transport.start.assert_not_called()
+
+
+@pytest.mark.parametrize("command", ["stage", "sketch"])
+@pytest.mark.parametrize(
+    ("error", "reason"), [(TimeoutError(), "time"), (ConnectionError(), "connect")]
+)
+def test_headless_reports_reason_for_empty_transport_errors(
+    command, error, reason, stage_output, tmp_path, monkeypatch, capsys
+):
+    args, transport = stage_output
+    transport.send_request.side_effect = error
+    target = tmp_path / "shot.png"
+    if command == "sketch":
+        board = cli.mv.Sketch("shot", transport=transport)
+        monkeypatch.setattr(cli.mv, "Sketch", lambda *args, **kwargs: board)
+        argv = ["sketch", "CCO", "--output", str(target)]
+    else:
+        argv = [*args, "-"]
+
+    assert cli.main(argv) == 1
+    captured = capsys.readouterr()
+    transport.stop.assert_called_once()
+    assert not target.exists()
+    assert captured.out == ""
+    assert captured.err.startswith("molvis: ")
+    assert captured.err.count("molvis: ") == 1
+    assert "Traceback" not in captured.err
+    assert reason in captured.err.lower()

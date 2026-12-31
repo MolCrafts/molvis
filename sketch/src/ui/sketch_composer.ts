@@ -48,6 +48,7 @@ import {
 } from "./command_menu";
 import { BRACKET_CHOICES, renderFigureProperties } from "./figure_properties";
 import { showSketchExport } from "./image_export_dialog";
+import { SELECTION_COMMANDS } from "./selection_commands";
 import { sketchDialog } from "./sketch_dialog";
 import { composerStyles } from "./styles";
 import { toolIcon } from "./tool_icons";
@@ -465,6 +466,9 @@ export class SketchComposer {
       control.addEventListener(inline ? "click" : "change", action);
       this.commands.push([label, control]);
     };
+    for (const [label, run] of Object.entries(SELECTION_COMMANDS)) {
+      addCommand(more.list, label, () => run(this.board, this.root));
+    }
     for (const [label, icon, shortcut, run] of [
       ["Undo", "undo", `${getModifierName()}+Z`, () => this.board.undo()],
       ["Redo", "redo", `${getModifierName()}+Shift+Z`, () => this.board.redo()],
@@ -1389,7 +1393,9 @@ export class SketchComposer {
                   "Fit",
                 ].includes(name)
               ? this.board.hasContent()
-              : true;
+              : Object.hasOwn(SELECTION_COMMANDS, name)
+                ? state.selectedBondCount > 0 || state.selectedAtomCount > 1
+                : true;
       item.toggleAttribute("disabled", state.disabled || !enabled);
     }
     const figure =

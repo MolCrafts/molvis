@@ -51,6 +51,10 @@ import {
 import { PlaceFragmentCommand } from "../commands/place_fragment_command";
 import { PlaceTerminalBondCommand } from "../commands/place_terminal_bond_command";
 import {
+  type SelectionTransform,
+  TransformSelectionCommand,
+} from "../commands/transform_selection_command";
+import {
   type SketchExportOptions,
   SketchImageExporter,
 } from "../export/sketch_image_exporter";
@@ -658,6 +662,30 @@ export class SketchBoard {
     }
     this.executeCommand(
       new PlaceChainCommand(this.graph, start, x1, y1, step, order, color),
+    );
+  }
+
+  /** Rotate selected atoms and bond ends clockwise about their centroid. */
+  rotateSelection(degrees: number): void {
+    if (!Number.isFinite(degrees))
+      throw new Error("Selection rotation angle must be finite");
+    const angle = degrees % 360;
+    if (angle !== 0) this.transformSelection((-angle * Math.PI) / 180);
+  }
+
+  /** Mirror left to right or top to bottom, preserving drawn stereochemistry. */
+  flipSelection(direction: "horizontal" | "vertical"): void {
+    if (direction !== "horizontal" && direction !== "vertical")
+      throw new Error("Flip direction must be horizontal or vertical");
+    this.transformSelection(direction);
+  }
+
+  private transformSelection(transform: SelectionTransform): void {
+    if (this.disabled || this.readonlyMode) return;
+    const atoms = this.atomsForSelectionMove();
+    if (atoms.length < 2) return;
+    this.executeCommand(
+      new TransformSelectionCommand(this.graph, atoms, transform),
     );
   }
 

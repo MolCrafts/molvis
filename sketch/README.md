@@ -79,6 +79,22 @@ board.loadMoleculeData(data);
 const frame = board.toFrame();
 ```
 
+Use `board.rotateSelection(degrees)` for a clockwise rotation (negative for
+counterclockwise) and `board.flipSelection("horizontal")` or
+`board.flipSelection("vertical")` to mirror left to right or top to bottom.
+The centre is the centroid of the selected atoms and both ends of selected
+bonds, counting each atom once. For example, to turn a three-atom group:
+
+```ts
+board.replaceSelectedAtoms([0, 1, 2]);
+board.rotateSelection(30);
+board.flipSelection("horizontal");
+board.undo(); // Keep the rotation and undo the flip.
+```
+
+A non-finite angle throws before editing. Full turns, fewer than two atoms,
+and disabled or read-only boards leave history unchanged.
+
 SVG and PNG exports are fitted to the molecule and omit editor-only selection,
 hover, marquee, and gesture feedback:
 
@@ -99,6 +115,10 @@ const png = await board.toPng({
   segments, while shorter drags are ignored.
 - Drag selected atoms or bonds with the select tool. Drag empty canvas for a
   marquee selection.
+- In **More sketch commands**, rotate the selection by 90° in either
+  direction, choose **Rotate selection…** for another angle, or flip it
+  horizontally or vertically. A flip swaps up and down wedges only where
+  both endpoints move with the group. Figure objects stay in place.
 - Attach 3–8 membered rings to empty canvas, atoms, or bonds.
 - Color is an independent override, not a drawing tool. Enable it while using
   Atom, Bond, Chain, Ring, Charge, or Stereo to color affected content; disable

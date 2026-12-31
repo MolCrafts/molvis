@@ -268,7 +268,7 @@ export function extractBondRows(frame: Frame): BondRow[] {
   return rows;
 }
 
-function formatNumber(value: number): string {
+export function formatNumber(value: number): string {
   if (!Number.isFinite(value)) return "—";
   // Use fixed 3 for typical coordinate precision
   return Math.abs(value) < 0.001 && value !== 0

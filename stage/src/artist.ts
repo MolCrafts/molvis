@@ -18,6 +18,7 @@ import {
   type AtomBufferOptions,
   refreshAtomPositions,
 } from "./artist/atom_buffer";
+import { type AtomLabelResult, AtomLabels } from "./artist/atom_labels";
 import {
   buildSubBondInstanceBuffers,
   refreshBondPositions,
@@ -40,6 +41,7 @@ import {
   drawBondsRepresentation,
   type RepresentationDrawHost,
   resolveAtomColorForBondsFallback,
+  syncRepresentationLabels,
 } from "./artist/representation_draw";
 import { RibbonRenderer } from "./artist/ribbon/ribbon_renderer";
 import { ShaderCompileTracker } from "./artist/shader_compile_tracker";
@@ -254,6 +256,35 @@ export class Artist {
   private surfaceLayers = new Map<string, SurfaceMeshRenderer>();
   private cloudLayers = new Map<string, VolumeCloudRenderer>();
   public labelRenderer: LabelRenderer;
+  // Position-only passes leave SceneIndex registration intact. Read label
+  // properties from the latest drawn Frame, never a cached Block or HEAD.
+  private labelFrame: Frame | null = null;
+  private _atomLabels = new AtomLabels({ mode: "none" });
+
+  get atomLabels(): AtomLabels {
+    return this._atomLabels;
+  }
+
+  setAtomLabels(labels: AtomLabels, validate = true): AtomLabelResult {
+    const result = syncRepresentationLabels(
+      this.representationDrawHost(),
+      this.labelFrame,
+      labels,
+      validate,
+    );
+    this._atomLabels = labels;
+    return result;
+  }
+
+  private readonly onLabelSelectionChange = (): void => {
+    if (this.atomLabels.config.mode === "selected") {
+      syncRepresentationLabels(
+        this.representationDrawHost(),
+        this.labelFrame,
+        this.atomLabels,
+      );
+    }
+  };
 
   get globalOpacity(): number {
     return this._globalOpacity;
@@ -395,7 +426,10 @@ export class Artist {
   private readonly onEffectsChange = (effects: {
     outlineEnabled: boolean;
   }): void => {
-    if (this.app.styleManager.getRepresentation().labels === "skeletal") {
+    if (
+      this.atomLabels.config.mode === "none" &&
+      this.app.styleManager.getRepresentation().labels === "skeletal"
+    ) {
       this.labelRenderer.setOutlineWidth(effects.outlineEnabled ? 4 : 2);
     }
   };
@@ -418,6 +452,10 @@ export class Artist {
     this.ribbonRenderer = new RibbonRenderer(scene);
     this.labelRenderer = new LabelRenderer(scene);
     this.app.events.on("effects-change", this.onEffectsChange);
+    this.app.world.selectionManager.on(
+      "selection-change",
+      this.onLabelSelectionChange,
+    );
     this.registerRuntimeLayers();
   }
 
@@ -483,6 +521,7 @@ export class Artist {
     this.ribbonRenderer.dispose();
     this.disposeSurfaceLayers();
     this.labelRenderer.clearLabels();
+    this.labelFrame = null;
 
     this.app.world.sceneIndex.clear();
     this.frameBondTopology = null;
@@ -502,6 +541,11 @@ export class Artist {
 
   public dispose(): void {
     this.app.events.off("effects-change", this.onEffectsChange);
+    this.app.world.selectionManager.off(
+      "selection-change",
+      this.onLabelSelectionChange,
+    );
+    this.labelFrame = null;
     this.atomMesh.dispose();
     this.bondMesh.dispose();
     this.ribbonRenderer.dispose();
@@ -578,11 +622,10 @@ export class Artist {
     frame: Frame,
     options?: AtomBufferOptions & { impostor?: boolean },
   ): Promise<void> {
-    await drawAtomsRepresentation(
-      this.representationDrawHost(),
-      frame,
-      options,
-    );
+    const host = this.representationDrawHost();
+    await drawAtomsRepresentation(host, frame, options);
+    this.labelFrame = frame;
+    syncRepresentationLabels(host, frame, this.atomLabels);
   }
 
   /**
@@ -771,7 +814,16 @@ export class Artist {
     if (!x || !y || !z || !atomState) return;
 
     refreshAtomPositions(x, y, z, atomState);
-    this.labelRenderer.updatePositions(x, y, z);
+    this.labelFrame = frame;
+    if (!this.atomLabels.usesColumns) {
+      this.labelRenderer.updatePositions(x, y, z);
+    } else {
+      syncRepresentationLabels(
+        this.representationDrawHost(),
+        frame,
+        this.atomLabels,
+      );
+    }
   }
 
   /**

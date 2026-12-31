@@ -21,6 +21,7 @@ import {
   buildAtomBuffers,
   buildAtomColorOnly,
 } from "./atom_buffer";
+import type { AtomLabelResult, AtomLabels } from "./atom_labels";
 import { buildBondBuffers } from "./bond_buffer";
 import { BondTopology } from "./bond_topology";
 import { type LabelRenderer, skeletalLabelFontSize } from "./label_renderer";
@@ -125,7 +126,6 @@ export async function drawAtomsRepresentation(
     buffers: built.buffers,
     instanceMap: built.instanceMap,
   });
-  syncRepresentationLabels(host, frame, atomsBlock);
 }
 
 /**
@@ -204,7 +204,36 @@ export async function drawBondsRepresentation(
   return BondTopology.of(bondsBlock);
 }
 
-function syncRepresentationLabels(
+export function syncRepresentationLabels(
+  host: RepresentationDrawHost,
+  frame: Frame | null,
+  labels: AtomLabels,
+  validate = false,
+): AtomLabelResult {
+  const atoms = frame?.has("atoms") ? frame.get("atoms") : undefined;
+  const missing =
+    validate || labels.config.mode !== "none"
+      ? labels.missingColumn(atoms)
+      : undefined;
+  if (missing) {
+    const text = `Missing atom label column: ${missing}`;
+    if (validate) throw new Error(text);
+    // A later trajectory frame can lack a property. Keep the template for
+    // subsequent frames without showing old values or stopping playback.
+    host.app.events.emit("status-message", { type: "warning", text });
+    host.labelRenderer.clearLabels();
+  } else if (!frame || !atoms?.nRows) {
+    host.labelRenderer.clearLabels();
+  } else if (labels.config.mode !== "none") {
+    return labels.build(host.app, host.labelRenderer, atoms);
+  } else {
+    host.labelRenderer.setConfig(labels.config);
+    syncSkeletalLabels(host, frame, atoms);
+  }
+  return { shown: 0, omitted: 0 };
+}
+
+function syncSkeletalLabels(
   host: RepresentationDrawHost,
   frame: Frame,
   atomsBlock: Block,

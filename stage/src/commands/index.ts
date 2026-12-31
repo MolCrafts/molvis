@@ -27,6 +27,7 @@ export { Command, command, getCommandMetadata } from "./base";
 export type { CommandFn } from "./registry";
 export { CommandRegistry, commands } from "./registry";
 
+import { SetAtomLabelsCommand } from "./atom_labels";
 import { SetAttributeCommand } from "./attributes";
 import { CameraAnimateCommand } from "./camera";
 import { ClearSceneCommand } from "./clear";
@@ -75,6 +76,7 @@ export {
   RemarkAtomCommand,
   RemoveOverlayCommand,
   SelectAtomByIdCommand,
+  SetAtomLabelsCommand,
   SetAttributeCommand,
   SetVisualStyleCommand,
   TakeSnapshotCommand,
@@ -100,6 +102,7 @@ const REGISTERED_COMMAND_CLASSES = [
   DeleteBondCommand,
   ClearSceneCommand,
   SelectAtomByIdCommand,
+  SetAtomLabelsCommand,
   SetAttributeCommand,
   NewFrameCommand,
   ExportFrameCommand,

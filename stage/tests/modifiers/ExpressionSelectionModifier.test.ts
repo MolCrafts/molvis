@@ -9,6 +9,50 @@ describe("ExpressionSelectionModifier", () => {
   // Mock app
   const mockApp = {} as MolvisApp;
 
+  test.each([
+    "['C', 'O'].includes(element)",
+    "[1, 3].includes(index)",
+    "2. / (x + 1) === 1",
+    "x\n / 2 === .5",
+    "Math.abs(atom.x) / 2 === .5 && y < Math.PI",
+  ])("project parameters preserve the selected atoms for %s", (expression) => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", new Float64Array([0, 1, 2]));
+    atoms.set("y", new Float64Array(3));
+    atoms.set("z", new Float64Array(3));
+    atoms.set("element", ["H", "C", "H"]);
+    frame.set("atoms", atoms);
+
+    const original = new ExpressionSelectionModifier("old", expression, "site");
+    const restored = new ExpressionSelectionModifier("new", "");
+    restored.fromProjectParams(
+      JSON.parse(JSON.stringify(original.toProjectParams())),
+    );
+    for (const modifier of [original, restored]) {
+      const context = createDefaultContext(frame, mockApp);
+      modifier.apply(frame, context);
+      expect(context.currentSelection.getIndices()).toEqual([1]);
+      expect(modifier.expression).toBe(expression);
+      expect(modifier.selectionName).toBe("site");
+    }
+  });
+
+  test.each([
+    "x(2) > 0",
+    "element('C')",
+    "Math.PI() > 0",
+    "Math.abs(x)()",
+    "Math.unknown(x)",
+    "x / /2",
+    "atom.constructor()",
+  ])("invalid project predicate %s keeps the default expression", (expression) => {
+    const restored = new ExpressionSelectionModifier("new", "");
+    restored.fromProjectParams({ expression, selectionName: "site" });
+    expect(restored.expression).toBe("");
+    expect(restored.selectionName).toBe("site");
+  });
+
   test("Should support selection by element", () => {
     // Setup Frame
     const frame = new Frame();

@@ -1,6 +1,7 @@
 import type { LoadMode } from "@molcrafts/molvis-stage/io";
 import {
   type DataTransferItemLike,
+  DropLookupError,
   type OpenTarget,
   resolveDropTarget,
 } from "./mrec-open";
@@ -75,7 +76,11 @@ export class DropQueue {
         await this.waitForViewer();
         await this.load(file, mode ?? this.dropMode());
       } catch (error) {
-        this.failures.push({ name, error });
+        this.failures.push(
+          error instanceof DropLookupError
+            ? { name: error.targetName, error: error.cause }
+            : { name, error },
+        );
       } finally {
         // Later Stage progress replaces the overlay. Leave failures visible
         // after the last load, including failures from earlier drops.

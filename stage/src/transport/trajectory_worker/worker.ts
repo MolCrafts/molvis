@@ -59,6 +59,7 @@ import { frameMessageTransferList, isMrecSourceHandle } from "./protocol";
 import {
   type MolrsTrajStream,
   makeStream,
+  parseStreamFrame,
   takeFrameOffsets,
   writeStreamInput,
 } from "./streams";
@@ -412,8 +413,7 @@ async function handleLoadFrame(
     throw new Error("cancelled");
   }
 
-  writeStreamInput(state.parseStream, slice);
-  const frame = state.parseStream.parseRangeInInput(0, slice.byteLength);
+  const frame = parseStreamFrame(state.parseStream, slice);
   try {
     const msg = encodeFrame(frame, job.frameId);
     return { result: msg, transfer: frameMessageTransferList(msg) };

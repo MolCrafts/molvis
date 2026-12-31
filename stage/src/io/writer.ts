@@ -19,8 +19,10 @@ import { frameWithBox } from "../pipeline/draw_box";
 import type { SceneIndex } from "../scene_index";
 import { buildFrameFromScene } from "../scene_sync";
 import type { Trajectory } from "../system/trajectory";
+import { DType } from "../utils/dtype";
 import { logger } from "../utils/logger";
 import { yieldToUi } from "../utils/yield_ui";
+import { CELL_TILT_EPS } from "./box_lammps";
 import {
   FILE_FORMAT_REGISTRY,
   type FileFormat,
@@ -176,6 +178,29 @@ export function writeFrame(
   return { content, mime: mimeForFormat(format), suggestedName: filename };
 }
 
+/** MolRS writes restricted triclinic bounds, with lattice vectors as columns. */
+function checkDumpBox(frame: Frame): void {
+  const box = frame.box;
+  if (!box) return; // The native writer reports a missing box.
+  const matrix = box.h();
+  try {
+    const h = matrix.toCopy();
+    if (
+      h[0] <= 0 ||
+      h[4] <= 0 ||
+      h[8] <= 0 ||
+      [h[3], h[6], h[7]].some((value) => Math.abs(value) > CELL_TILT_EPS)
+    ) {
+      throw new Error(
+        "LAMMPS dump requires a restricted triclinic or axis-aligned box. Use XYZ to preserve the cell orientation.",
+      );
+    }
+  } finally {
+    matrix.free();
+    box.free();
+  }
+}
+
 function serializeFrame(
   frame: Frame,
   format: FileFormat,
@@ -195,9 +220,39 @@ function serializeFrame(
       ["pdb", "xyz", "cif", "gro", "poscar"].includes(format) &&
       frame.has("atoms") &&
       frame.get("atoms").has("atomic_number");
-    if (needsSymbols || boxOverride) {
-      prepared = frameWithBox(frame, boxOverride?.clone() ?? frame.box);
+    if (needsSymbols || boxOverride || format === "xyz") {
+      const box = boxOverride?.clone() ?? frame.box;
+      // Extended XYZ takes pbc from metadata. Capture the actual flags
+      // before frameWithBox takes ownership of the box.
+      const pbc = format === "xyz" ? box?.pbc() : undefined;
+      prepared = frameWithBox(frame, box);
       if (needsSymbols) fillSymbols(prepared);
+      if (format === "xyz") {
+        if (pbc) prepared.setMeta("pbc", pbc);
+        // The XYZ reader treats quoted, space-separated values as vectors.
+        // Use the compact Hermann–Mauguin spelling (e.g. P1 for P 1).
+        const group = prepared.getMeta("space_group");
+        if (typeof group === "string") {
+          prepared.setMeta("space_group", group.replace(/\s+/g, ""));
+        }
+      }
+    }
+    if (format === "lammps-dump") checkDumpBox(prepared ?? frame);
+    if ((format === "xyz" || format === "lammps-dump") && frame.has("atoms")) {
+      // Both formats require one token per field. Preserve nonblank values in
+      // optional columns (e.g. PDB altloc and icode) on an owned copy only.
+      const atoms = frame.get("atoms");
+      for (const key of atoms.keys()) {
+        if (key === "element" || atoms.dtype(key) !== DType.String) continue;
+        const values = atoms.copy(key) as string[];
+        if (!values.some((value) => !value.trim())) continue;
+        prepared ??= frameWithBox(frame, frame.box);
+        prepared.get("atoms").set(
+          key,
+          values.map((value) => (value.trim() ? value : ".")),
+          atoms.shape(key),
+        );
+      }
     }
     return write(prepared ?? frame);
   } catch (e) {

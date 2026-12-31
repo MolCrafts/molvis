@@ -533,6 +533,9 @@ const { content, mime, suggestedName } = await writeTrajectory(trajectory, {
 
 Set `format` to `"xyz"` or `"lammps-dump"`, or let the filename select it.
 XYZ requires element symbols or atomic numbers. LAMMPS dump requires a box.
+Use XYZ for rotated cells. Dump export accepts axis-aligned and restricted
+triclinic cells. Both formats write a dot for blank optional atom fields.
+
 Both bounds are zero-based and inclusive. Invalid ranges and nonpositive or
 fractional strides reject before reading. Pass `signal: controller.signal` to
 cancel between frames. A failed read or write rejects with the original

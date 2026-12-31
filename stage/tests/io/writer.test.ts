@@ -198,7 +198,10 @@ END
         for (const i of [0, 1]) {
           const frame = await out.trajectory.frame(i);
           expect(frame.get("atoms").copy("x")).toEqual(
-            new Float64Array([i === 0 ? 1.25 : 2.5]),
+            Object.assign(new Float64Array([i === 0 ? 1.25 : 2.5]), {
+              shape: [1],
+              dtype: "f64",
+            }),
           );
           expect(lammpsCellFromBox(frame.box!).lengths).toEqual([10, 10, 10]);
         }

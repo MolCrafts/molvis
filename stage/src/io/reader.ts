@@ -12,6 +12,7 @@ import { type FrameProvider, Trajectory } from "../system/trajectory";
 import {
   type MolrsTrajStream,
   makeStream,
+  parseStreamFrame,
   takeFrameOffsets,
   writeStreamInput,
 } from "../transport/trajectory_worker/streams";
@@ -102,11 +103,10 @@ class StreamFrameReader implements MultiFrameReader {
   readFrame(index: number): Frame | undefined {
     const pos = this.offsets[index];
     if (!pos) return undefined;
-    writeStreamInput(
+    return parseStreamFrame(
       this.parser,
       this.bytes.subarray(pos.byteOffset, pos.byteOffset + pos.byteLen),
     );
-    return this.parser.parseRangeInInput(0, pos.byteLen);
   }
 
   free(): void {

@@ -16,6 +16,14 @@ A screenshot changes when you orbit. An XYZ export does not. Hiding atoms with a
 pipeline modifier can affect both because those atoms are no longer in the
 rendered/output working frame.
 
+## Reopen an editable project
+
+Save a MolVis project to keep the settings of Slice, Affine transformation,
+Replicate, Compute property, Freeze property, Edit types and Unwrap trajectories.
+For example, a 2 × 2 × 2 supercell reopens with eight copies and the slice plane
+stays where you placed it. The project keeps the column chosen for Freeze
+property and takes a fresh snapshot when the step runs again.
+
 ## A reproducible export checklist
 
 Before exporting, record or verify:

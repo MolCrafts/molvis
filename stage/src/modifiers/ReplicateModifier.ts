@@ -8,9 +8,17 @@ import { type Frame, replicateCell } from "@molcrafts/molvis-core/molrs";
 import { hasPresentBox } from "../io/box_presence";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  type ProjectParamsCarrier,
+  readNumber,
+} from "../project/params";
 import { logger } from "../utils/logger";
 
-export class ReplicateModifier extends BaseModifier {
+export class ReplicateModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
   static readonly NAME = "Replicate";
 
   private _nx = 1;
@@ -51,6 +59,28 @@ export class ReplicateModifier extends BaseModifier {
 
   setAdjustBox(v: boolean): void {
     this._adjustBox = v;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      nx: this._nx,
+      ny: this._ny,
+      nz: this._nz,
+      adjustBox: this._adjustBox,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const nx = readNumber(params.nx, this._nx);
+    const ny = readNumber(params.ny, this._ny);
+    const nz = readNumber(params.nz, this._nz);
+    this.setCounts(
+      nx >= 1 ? nx : this._nx,
+      ny >= 1 ? ny : this._ny,
+      nz >= 1 ? nz : this._nz,
+    );
+    if (typeof params.adjustBox === "boolean")
+      this.setAdjustBox(params.adjustBox);
   }
 
   getCacheKey(): string {

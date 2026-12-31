@@ -30,6 +30,40 @@ describe("SliceModifier", () => {
   // The modifier never reads `context.app`; the seam only has to exist.
   const mockApp = {} as MolvisApp;
 
+  it("fits only missing dimensions and keeps a restored zero offset", () => {
+    const frame = makeFrame([
+      [0, 1, 0],
+      [0, 14, 0],
+    ]);
+    const ctx = createDefaultContext(frame, mockApp);
+    const mod = new SliceModifier();
+    mod.fromProjectParams({
+      normal: [0, 1, 0],
+      offset: 0,
+      slabThickness: "3",
+      isSlab: true,
+    });
+    mod.apply(frame, ctx);
+    expect(mod.offset).toBe(0);
+    expect(mod.slabThickness).toBe(2);
+    expect(mod.visibilityMask).toEqual([true, false]);
+
+    mod.fromProjectParams({
+      normal: [1, 2, Number.NaN],
+      offset: Infinity,
+      slabThickness: null,
+      isSlab: "false",
+      invert: 1,
+    });
+    expect(mod.toProjectParams()).toEqual({
+      normal: [0, 1, 0],
+      offset: 0,
+      slabThickness: 2,
+      isSlab: true,
+      invert: false,
+    });
+  });
+
   describe("plane clipping (half-space)", () => {
     it("should show atoms on positive side of X plane", () => {
       // Atoms at x = -5, 0, 5, 10
@@ -106,13 +140,7 @@ describe("SliceModifier", () => {
       const vis = getVisibility(mod);
 
       expect(vis).not.toBeNull();
-      // Auto-init overrides offset to center (0) and thickness to ceil(diag*0.1)=2
-      // With thickness=2, slab from -1 to +1:
-      // x=-10: |dist|=10 > 1 → hidden
-      // x=-1:  |dist|=1  <= 1 → visible
-      // x=0:   |dist|=0  <= 1 → visible
-      // x=1:   |dist|=1  <= 1 → visible
-      // x=10:  |dist|=10 > 1 → hidden
+      expect(mod.slabThickness).toBe(4);
       expect(vis?.[0]).toBe(false);
       expect(vis?.[1]).toBe(true);
       expect(vis?.[2]).toBe(true);

@@ -6,6 +6,31 @@ import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModi
 import { createDefaultContext } from "../../src/pipeline/types";
 
 describe("ComputePropertyModifier", () => {
+  test("keeps imported formulas editable without running arbitrary JavaScript on open", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("element", ["Si"]);
+    for (const axis of ["x", "y", "z"]) atoms.set(axis, new Float64Array([3]));
+    frame.set("atoms", atoms);
+    const ctx = createDefaultContext(frame, {} as MolvisApp);
+    const mod = new ComputePropertyModifier();
+    mod.fromProjectParams({ expression: "Date.now()", outputColumn: "value" });
+    mod.fromProjectParams({ expression: 42, outputColumn: false });
+    expect(mod.expression).toBe("Date.now()");
+    expect(mod.outputColumn).toBe("value");
+    expect(mod.validate(frame, ctx).valid).toBe(false);
+    expect(mod.apply(frame, ctx)).toBe(frame);
+
+    mod.fromProjectParams({
+      expression: 'element === "Si" ? Math.hypot(atom.x, y, z) / 2 : 0',
+    });
+    expect(mod.validate(frame, ctx).valid).toBe(true);
+    const output = mod.apply(frame, ctx);
+    expect((output.get("atoms").view("value") as Float64Array)[0]).toBeCloseTo(
+      Math.sqrt(27) / 2,
+    );
+  });
+
   test("writes x + 1 column", () => {
     const frame = new Frame();
     const atoms = new Block();

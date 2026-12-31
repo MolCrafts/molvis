@@ -3,6 +3,11 @@ import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  type ProjectParams,
+  type ProjectParamsCarrier,
+  readNumberTuple,
+} from "../project/params";
 import { calculateBoundingBox } from "../utils/bbox";
 import { logger } from "../utils/logger";
 
@@ -17,14 +22,16 @@ export interface GuideLine {
  * The Artist reads these properties to update the GPU state.
  * Does NOT mutate the input Frame or touch the scene directly.
  */
-export class SliceModifier extends BaseModifier {
-  // Defaults
-  private _offset = 0;
+export class SliceModifier
+  extends BaseModifier
+  implements ProjectParamsCarrier
+{
+  // Missing dimensions are fitted independently to the first frame with atoms.
+  private _offset?: number;
   private _normal: [number, number, number] = [1, 0, 0];
   private _invert = false;
   private _isSlab = false;
-  private _slabThickness = 5.0;
-  private _initialized = false;
+  private _slabThickness?: number;
 
   // Public state for UI
   public bounds: {
@@ -43,7 +50,7 @@ export class SliceModifier extends BaseModifier {
     this._offset = v;
   }
   get offset() {
-    return this._offset;
+    return this._offset ?? 0;
   }
 
   set normal(v: [number, number, number]) {
@@ -71,7 +78,29 @@ export class SliceModifier extends BaseModifier {
     this._slabThickness = v;
   }
   get slabThickness() {
-    return this._slabThickness;
+    return this._slabThickness ?? 5;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      offset: this._offset,
+      normal: [...this._normal],
+      invert: this._invert,
+      isSlab: this._isSlab,
+      slabThickness: this._slabThickness,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const { offset, normal, invert, isSlab, slabThickness } = params;
+    if (typeof offset === "number" && Number.isFinite(offset))
+      this.offset = offset;
+    this.normal = readNumberTuple(normal, this._normal);
+    if (typeof invert === "boolean") this.invert = invert;
+    if (typeof isSlab === "boolean") this.isSlab = isSlab;
+    if (typeof slabThickness === "number" && Number.isFinite(slabThickness)) {
+      this.slabThickness = slabThickness;
+    }
   }
 
   /**
@@ -85,7 +114,7 @@ export class SliceModifier extends BaseModifier {
    * Main Compute Function (Synchronous)
    */
   apply(input: Frame, _context: PipelineContext): Frame {
-    logger.info(`SliceModifier.apply: start. offset=${this._offset}`);
+    logger.info(`SliceModifier.apply: start. offset=${this.offset}`);
     // 1. Validation (Strict)
     if (!input.has("atoms")) {
       logger.warn("SliceModifier: No atoms block found");
@@ -112,14 +141,15 @@ export class SliceModifier extends BaseModifier {
     }
     this.bounds = rawBox;
 
-    // --- Auto-Initialization Logic ---
-    if (!this._initialized) {
-      const { min, max } = rawBox;
-      // 1. Center Offset
-      const cx = (min[0] + max[0]) / 2;
-      const cy = (min[1] + max[1]) / 2;
-      const cz = (min[2] + max[2]) / 2;
+    const { min, max } = rawBox;
+    const cx = (min[0] + max[0]) / 2;
+    const cy = (min[1] + max[1]) / 2;
+    const cz = (min[2] + max[2]) / 2;
+    const w = max[0] - min[0];
+    const h = max[1] - min[1];
+    const d = max[2] - min[2];
 
+    if (this._offset === undefined) {
       // Normalize normal
       let len = Math.sqrt(
         this._normal[0] ** 2 + this._normal[1] ** 2 + this._normal[2] ** 2,
@@ -130,32 +160,10 @@ export class SliceModifier extends BaseModifier {
       const nz = this._normal[2] / len;
 
       this._offset = cx * nx + cy * ny + cz * nz;
-
-      // 2. Dynamic Thickness (10% of diagonal, rounded up)
-      const dx = max[0] - min[0];
-      const dy = max[1] - min[1];
-      const dz = max[2] - min[2];
-      const diag = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-      this._slabThickness = Math.ceil(diag * 0.1);
-
-      this._initialized = true;
-      logger.info(
-        `SliceModifier: Auto-initialized. Offset=${this._offset}, Thickness=${this._slabThickness}`,
-      );
     }
+    this._slabThickness ??= Math.ceil(Math.sqrt(w * w + h * h + d * d) * 0.1);
 
     // Apply 110% Scale (from center) for Visualization
-    const { min, max } = rawBox;
-    const cx = (min[0] + max[0]) / 2;
-    const cy = (min[1] + max[1]) / 2;
-    const cz = (min[2] + max[2]) / 2;
-
-    const w = max[0] - min[0];
-    const h = max[1] - min[1];
-    const d = max[2] - min[2];
-
-    // 1.1x Scaling
     const scaledBox = {
       min: [cx - w * 0.55, cy - h * 0.55, cz - d * 0.55] as [
         number,
@@ -196,13 +204,13 @@ export class SliceModifier extends BaseModifier {
     const nx = this._normal[0] / len;
     const ny = this._normal[1] / len;
     const nz = this._normal[2] / len;
-    const offset = this._offset;
+    const offset = this.offset;
 
     for (let i = 0; i < count; i++) {
       const dist = x[i] * nx + y[i] * ny + z[i] * nz - offset;
       let visible = true;
       if (this._isSlab) {
-        visible = Math.abs(dist) <= this._slabThickness / 2;
+        visible = Math.abs(dist) <= this.slabThickness / 2;
       } else {
         visible = dist > 0;
       }
@@ -332,10 +340,10 @@ export class SliceModifier extends BaseModifier {
     };
 
     if (this._isSlab) {
-      addRect(this._offset - this._slabThickness / 2);
-      addRect(this._offset + this._slabThickness / 2);
+      addRect(this.offset - this.slabThickness / 2);
+      addRect(this.offset + this.slabThickness / 2);
     } else {
-      addRect(this._offset);
+      addRect(this.offset);
     }
 
     this.guideLines = lines;

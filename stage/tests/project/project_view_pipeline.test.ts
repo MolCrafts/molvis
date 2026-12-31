@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ArcRotateCamera, NullEngine, Scene, Vector3 } from "@babylonjs/core";
 import { afterEach, describe, expect, it, rstest } from "@rstest/core";
 import "../setup_wasm";
@@ -9,10 +10,23 @@ import {
   setCameraProjection,
 } from "../../src/camera/control";
 import { EventEmitter, type MolvisEventMap } from "../../src/events";
+import { readFrames } from "../../src/io/reader";
+import { AffineTransformationModifier } from "../../src/modifiers/AffineTransformationModifier";
+import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
+import { EditTypesModifier } from "../../src/modifiers/EditTypesModifier";
+import { FreezePropertyModifier } from "../../src/modifiers/FreezePropertyModifier";
+import { ReplicateModifier } from "../../src/modifiers/ReplicateModifier";
+import { SliceModifier } from "../../src/modifiers/SliceModifier";
+import { UnwrapTrajectoriesModifier } from "../../src/modifiers/UnwrapTrajectoriesModifier";
 import { MemoryDataSource } from "../../src/pipeline/data_source";
 import type { Modifier } from "../../src/pipeline/modifier";
+import { ModifierPipeline } from "../../src/pipeline/pipeline";
+import { createDefaultContext } from "../../src/pipeline/types";
 import { hydrateProject } from "../../src/project/hydrate";
-import { serializeProject } from "../../src/project/serialize";
+import {
+  serializeProject,
+  serializeProjectJson,
+} from "../../src/project/serialize";
 import { ViewportSettings } from "../../src/viewport_settings";
 
 const LIGHTING = { lightDir: [0, 0, -1], ambient: 0.3, diffuse: 0.5 };
@@ -36,7 +50,7 @@ function argonFrame(): Frame {
 }
 
 /** Enough of an app for serialize → hydrate, around a real camera. */
-function fakeApp() {
+function fakeApp(pipeline?: ModifierPipeline) {
   const scene = new Scene(new NullEngine());
   const camera = new ArcRotateCamera("cam", 0, 1, 20, Vector3.Zero(), scene);
   const entries: unknown[] = [];
@@ -50,7 +64,7 @@ function fakeApp() {
       viewportSettings: new ViewportSettings(scene, camera),
       renderOnce() {},
     },
-    modifierPipeline: {
+    modifierPipeline: pipeline ?? {
       getEntries: () => entries,
       clear: () => {
         entries.length = 0;
@@ -158,6 +172,112 @@ describe("project camera projection", () => {
     expect(warn.mock.calls.flat().join(" ")).toMatch(
       /view\.projection.*fisheye/,
     );
+  });
+});
+
+describe("project modification steps", () => {
+  it("reopens the silicon CIF with all seven steps and computes the saved 2 × 3 × 4 supercell", async () => {
+    const filename = "si_cod_9011998.cif";
+    const [cell] = readFrames(
+      readFileSync(
+        new URL("../fixtures/si_cod_9011998.cif", import.meta.url),
+        "utf8",
+      ),
+      filename,
+    );
+    const saved = fakeApp();
+    const slice = new SliceModifier();
+    slice.apply(cell, createDefaultContext(cell, saved.app));
+    slice.normal = [0, 1, 0];
+    slice.offset = 0.25;
+    slice.slabThickness = 0.75;
+    slice.isSlab = true;
+    slice.invert = true;
+    const affine = new AffineTransformationModifier();
+    affine.setMatrix([1, 0.5, 0, 0, 2, 0, 0, 0, 1]);
+    affine.setTranslation([-1, 2, 3]);
+    affine.setTransformCell(false);
+    const replicate = new ReplicateModifier();
+    replicate.setCounts(2, 3, 4);
+    replicate.setAdjustBox(false);
+    const compute = new ComputePropertyModifier();
+    compute.setExpression("Math.sqrt(x*x + y*y + z*z)");
+    compute.setOutputColumn("radius");
+    const freeze = new FreezePropertyModifier();
+    freeze.setColumn("radius");
+    const edit = new EditTypesModifier();
+    edit.setElement(null);
+    edit.setTypeValue("Si1");
+    const unwrap = new UnwrapTrajectoriesModifier();
+    unwrap.setMoleculeAware(false);
+    saved.entries.push(
+      new MemoryDataSource(cell, { filename }),
+      slice,
+      affine,
+      replicate,
+      compute,
+      freeze,
+      edit,
+      unwrap,
+    );
+
+    const pipeline = new ModifierPipeline();
+    const { app } = fakeApp(pipeline);
+    await hydrateProject(
+      app,
+      JSON.parse(await serializeProjectJson(saved.app)),
+    );
+    const output = await pipeline.compute(0, app);
+    const steps = pipeline.modifiers();
+    expect(steps).toMatchObject([
+      {
+        normal: [0, 1, 0],
+        offset: 0.25,
+        slabThickness: 0.75,
+        isSlab: true,
+        invert: true,
+      },
+      {
+        matrix: [1, 0.5, 0, 0, 2, 0, 0, 0, 1],
+        translation: [-1, 2, 3],
+        transformCell: false,
+      },
+      { nx: 2, ny: 3, nz: 4, adjustBox: false },
+      { expression: "Math.sqrt(x*x + y*y + z*z)", outputColumn: "radius" },
+      { column: "radius" },
+      { element: null, typeValue: "Si1" },
+      { moleculeAware: false },
+    ]);
+    expect(
+      (steps[0] as SliceModifier).visibilityMask?.filter(Boolean),
+    ).toHaveLength(6);
+    const atoms = output.get("atoms");
+    expect(atoms.nRows).toBe(8 * 2 * 3 * 4);
+    expect((atoms.view("radius") as Float64Array)[0]).toBeCloseTo(
+      Math.sqrt(14),
+    );
+    expect((atoms.copy("type") as string[])[0]).toBe("Si1");
+  });
+
+  it("uses the default counts and centers a slice for entries without params", async () => {
+    const { app, added } = fakeApp();
+    await hydrateProject(
+      app,
+      emptyProject(
+        ["Slice", "Replicate"].map((type) => ({
+          type,
+          id: type,
+          enabled: true,
+          selection_scope_id: null,
+          source_owner_id: null,
+        })),
+      ),
+    );
+    const frame = argonFrame();
+    frame.get("atoms").set("x", new Float64Array([7]));
+    await added[0].apply(frame, createDefaultContext(frame, app));
+    expect(added[0]).toMatchObject({ offset: 7, slabThickness: 0 });
+    expect(added[1]).toMatchObject({ nx: 1, ny: 1, nz: 1, adjustBox: true });
   });
 });
 

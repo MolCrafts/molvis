@@ -6,6 +6,15 @@ import { EditTypesModifier } from "../../src/modifiers/EditTypesModifier";
 import { createDefaultContext, SelectionMask } from "../../src/pipeline/types";
 
 describe("EditTypesModifier", () => {
+  test("restores explicit nulls and ignores non-string type edits", () => {
+    const mod = new EditTypesModifier();
+    mod.setTypeValue("7");
+    mod.fromProjectParams({ element: "Ge", typeValue: 3 });
+    expect(mod.toProjectParams()).toEqual({ element: "Ge", typeValue: "7" });
+    mod.fromProjectParams({ element: false, typeValue: null });
+    expect(mod.toProjectParams()).toEqual({ element: "Ge", typeValue: null });
+  });
+
   test("sets element on selection only", () => {
     const frame = new Frame();
     const atoms = new Block();

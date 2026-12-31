@@ -447,6 +447,32 @@ Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
 
+### Modification settings in projects
+
+`serializeProjectJson(app)` saves the following fields through each step's
+`toProjectParams()`. When you call `hydrateProject(app, JSON.parse(json))`,
+`fromProjectParams(params)` restores them before the pipeline runs.
+
+| Step | Saved fields |
+|---|---|
+| Slice | `normal`, `offset`, `invert`, `isSlab`, `slabThickness` |
+| Affine transformation | `matrix` (nine row-major numbers), `translation`, `transformCell` |
+| Replicate | `nx`, `ny`, `nz`, `adjustBox` |
+| Compute property | `expression`, `outputColumn` |
+| Freeze property | `column` |
+| Edit types | `element`, `typeValue` (use `null` to leave either unchanged on the atoms) |
+| Unwrap trajectories | `moleculeAware` |
+
+Missing or malformed fields keep the step's current settings. An older project
+without parameters opens with defaults. Slice fits only missing dimensions to
+the first frame with atoms. Freeze property takes a fresh snapshot and Unwrap
+trajectories starts a new history.
+
+Compute property preserves the expression text. On open, use numeric formulas
+such as `Math.sqrt(x*x + y*y + z*z)`, atom fields, and element comparisons.
+The pipeline reports a validation error and skips expressions that require
+other JavaScript.
+
 ### `ModifierRegistry`
 
 ```typescript

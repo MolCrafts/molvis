@@ -18,23 +18,35 @@ import os
 import socket
 import threading
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("molvis")
 
 __all__ = [
+    "KernelBusy",
     "KernelClient",
+    "KernelError",
     "KernelPipe",
     "KernelUnavailable",
     "kernel_file",
 ]
 
 _HOST = "127.0.0.1"
+_CONNECT_TIMEOUT = 2.0
 _BUFFER = 8 * 1024 * 1024
 
 
-class KernelUnavailable(RuntimeError):
+class KernelError(RuntimeError):
+    """A kernel operation failed."""
+
+
+class KernelBusy(KernelError):
+    """The client stopped waiting for a submitted request."""
+
+
+class KernelUnavailable(KernelError):
     """No live kernel is listening. Callers map this to exit code 2."""
 
 
@@ -231,7 +243,9 @@ class KernelPipe:
             "error_in_exec": f"unknown op: {op!r}",
         }
 
-    def serve(self, path: Path | None = None) -> None:
+    def serve(
+        self, path: Path | None = None, *, on_ready: Callable[[], None] | None = None
+    ) -> None:
         """Listen on localhost and write the address file. Blocks until :meth:`stop`."""
         import secrets
 
@@ -240,12 +254,14 @@ class KernelPipe:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((_HOST, 0))
-        sock.listen(5)
+        sock.listen()
         sock.settimeout(0.5)
-        self._server = sock
         port = sock.getsockname()[1]
-        _write_address(address, {"host": _HOST, "port": port, "token": token})
         try:
+            _write_address(address, {"host": _HOST, "port": port, "token": token})
+            self._server = sock
+            if on_ready is not None:
+                on_ready()
             while not self._stop.is_set():
                 try:
                     conn, _peer = sock.accept()
@@ -269,13 +285,15 @@ class KernelPipe:
                             "error_before_exec": None,
                             "error_in_exec": _exc_text(exc),
                         }
-                    _reply(conn, reply)
+                    if reply is not None:
+                        _reply(conn, reply)
                 finally:
                     conn.close()
         finally:
-            sock.close()
+            if self._server is not None:
+                _unlink_if_token(address, token)
             self._server = None
-            _unlink_if_token(address, token)
+            sock.close()
 
     def stop(self) -> None:
         """Ask :meth:`serve` to return and close its socket."""
@@ -287,8 +305,10 @@ class KernelPipe:
             except OSError:
                 pass
 
-    def _respond(self, conn: socket.socket, token: str) -> dict[str, Any]:
+    def _respond(self, conn: socket.socket, token: str) -> dict[str, Any] | None:
         raw = _read_message(conn)
+        if not raw:  # A second serve probes the listener without sending a cell.
+            return None
         try:
             request = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -332,10 +352,12 @@ class KernelClient:
         self.path = path or kernel_file()
 
     def call(self, payload: dict[str, Any], *, timeout: float = 300.0) -> dict[str, Any]:
-        """Send *payload* and return the kernel's JSON object.
+        """Send *payload* and wait *timeout* seconds for a reply (0 waits forever).
 
         Raises:
             KernelUnavailable: The address file is missing or nothing is listening.
+            KernelBusy: The reply timed out. The request was not cancelled.
+            KernelError: The reply is invalid or exceeds the message size limit.
         """
         if not self.path.is_file():
             raise KernelUnavailable(f"no kernel at {self.path}; run molvis serve")
@@ -349,30 +371,78 @@ class KernelClient:
         message = dict(payload)
         message["token"] = token
         try:
-            with socket.create_connection((host, port), timeout=timeout) as conn:
-                _write_message(conn, message)
-                raw = _read_message(conn)
-        except (ConnectionRefusedError, TimeoutError, OSError) as exc:
+            conn = socket.create_connection((host, port), timeout=_CONNECT_TIMEOUT)
+        except OSError as exc:
             raise KernelUnavailable(
                 f"kernel at {host}:{port} is not reachable; run molvis serve"
             ) from exc
+        with conn:
+            conn.settimeout(timeout or None)
+            try:
+                _write_message(conn, message)
+            except OSError as exc:
+                raise KernelError(
+                    f"cannot send request to kernel at {host}:{port}: {exc}"
+                ) from exc
+            try:
+                raw = _read_message(conn)
+            except TimeoutError as exc:
+                detail = (
+                    "the cell is still running or queued"
+                    if payload.get("op") == "exec"
+                    else "the request is still pending"
+                )
+                raise KernelBusy(
+                    f"kernel at {host}:{port} is busy after {timeout:g}s, {detail}"
+                ) from exc
+            except OSError as exc:
+                raise KernelError(f"cannot read kernel reply: {exc}") from exc
         try:
             reply = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise KernelUnavailable(f"kernel reply was not JSON: {exc}") from exc
+            raise KernelError(f"kernel reply was not JSON: {exc}") from exc
         if not isinstance(reply, dict):
-            raise KernelUnavailable("kernel reply was not a JSON object")
+            raise KernelError("kernel reply was not a JSON object")
         return reply
 
 
 def _write_address(path: Path, info: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(info).encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, payload)
-    finally:
-        os.close(fd)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "r+b") as address:
+        # Serialize simultaneous starts through the check and write only.
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            old = json.load(address)
+            port = int(old["port"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            port = 0
+        # Our own ephemeral port may have been reused after a crash.
+        if 0 < port <= 65535 and port != info["port"]:
+            # A busy IPython shell cannot answer a request, but TCP can connect.
+            try:
+                probe = socket.create_connection(
+                    (_HOST, port), timeout=_CONNECT_TIMEOUT
+                )
+            except ConnectionRefusedError:
+                pass
+            except OSError as exc:
+                raise KernelError(
+                    f"cannot verify kernel at {_HOST}:{port}: {exc}"
+                ) from exc
+            else:
+                probe.close()
+                raise KernelError(f"kernel already running at {_HOST}:{port} ({path})")
+        address.seek(0)
+        address.write(json.dumps(info).encode("utf-8"))
+        address.truncate()
 
 
 def _unlink_if_token(path: Path, token: str) -> None:
@@ -413,6 +483,6 @@ def _read_message(conn: socket.socket) -> str:
             break
     raw = b"".join(chunks)
     if len(raw) > _BUFFER:
-        raise KernelUnavailable("kernel message exceeds 8 MiB")
+        raise KernelError("kernel message exceeds 8 MiB")
     line, _sep, _rest = raw.partition(b"\n")
     return line.decode("utf-8")

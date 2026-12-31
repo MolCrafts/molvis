@@ -5,7 +5,9 @@ from __future__ import annotations
 import shutil
 import subprocess
 from collections.abc import Iterable
+from contextlib import suppress
 from pathlib import Path
+from tempfile import TemporaryFile
 
 __all__ = ["FfmpegNotFoundError", "write_video"]
 
@@ -63,8 +65,8 @@ def write_video(
         Resolved absolute path of the written file.
 
     Raises:
-        FfmpegNotFoundError: If ``ffmpeg`` is not available on PATH.
-        RuntimeError: If ffmpeg exits with a non-zero status.
+        FfmpegNotFoundError: If neither system nor bundled FFmpeg is available.
+        RuntimeError: If FFmpeg closes its input early or exits with an error.
     """
     executable = _find_ffmpeg_executable()
     if executable is None:
@@ -81,6 +83,7 @@ def write_video(
         "-y",
         "-loglevel",
         "error",
+        "-xerror",  # Fail on a corrupt frame even if other frames decode.
         "-f",
         "image2pipe",
         "-vcodec",
@@ -101,24 +104,42 @@ def write_video(
         str(out),
     ]
 
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    assert proc.stdin is not None and proc.stderr is not None
+    # A stderr pipe can fill while we're still writing frames to stdin.
+    with TemporaryFile() as stderr:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=stderr)
+        assert proc.stdin is not None
+        pipe_closed = False
+        try:
+            for png in frames:
+                try:
+                    proc.stdin.write(png)
+                except OSError:
+                    pipe_closed = True
+                    break
+            try:
+                proc.stdin.close()
+            except OSError:
+                # A buffered write may first fail when close flushes it.
+                pipe_closed = True
 
-    try:
-        for png in frames:
-            proc.stdin.write(png)
-        proc.stdin.close()
-        rc = proc.wait()
-        if rc != 0:
-            stderr = proc.stderr.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"ffmpeg exited with status {rc}\n{stderr.strip()}")
-    finally:
-        if not proc.stdin.closed:
-            proc.stdin.close()
-        proc.stderr.close()
+            # Allow final diagnostics on a broken pipe without limiting valid encodes.
+            try:
+                rc = proc.wait(timeout=5 if pipe_closed else None)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                rc = proc.wait()
+        except BaseException:
+            # Stop the reader before flushing, preserving the producer's error.
+            proc.kill()
+            with suppress(OSError):
+                proc.stdin.close()
+            proc.wait()
+            raise
+
+        if rc != 0 or pipe_closed:
+            stderr.seek(max(0, stderr.tell() - 64 * 1024))
+            detail = stderr.read().decode("utf-8", errors="replace").strip()
+            reason = "ffmpeg closed its input early" if pipe_closed else "ffmpeg exited"
+            raise RuntimeError(f"{reason} with status {rc}\n{detail}")
 
     return out

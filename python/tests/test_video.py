@@ -1,13 +1,137 @@
 from __future__ import annotations
 
+import subprocess
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from molvis import video
 
 
+class EncoderInput(BytesIO):
+    fail_write = False
+    fail_close = False
+
+    def write(self, data):
+        if self.fail_write:
+            raise BrokenPipeError
+        return super().write(data)
+
+    def close(self):
+        super().close()
+        if self.fail_close:
+            raise BrokenPipeError
+
+
+class FakeEncoder:
+    def __init__(self):
+        self.stdin = EncoderInput()
+        self.diagnostics = b""
+        self.status = 0
+        self.stuck = False
+        self.killed = False
+        self.waited = False
+
+    def start(self, cmd, *, stdin, stderr):
+        assert stdin == subprocess.PIPE
+        self.cmd = cmd
+        if stderr == subprocess.PIPE:
+            self.stderr = BytesIO(self.diagnostics)
+        else:
+            self.stderr = stderr
+            self.stderr.write(self.diagnostics)
+        return self
+
+    def kill(self):
+        self.killed = True
+
+    def wait(self, timeout=None):
+        assert self.stdin.closed
+        if isinstance(self.stderr, BytesIO):
+            unread = len(self.diagnostics) - self.stderr.tell()
+            assert unread <= 64 * 1024, "wait would block on a full stderr pipe"
+        if self.stuck and not self.killed:
+            assert timeout is not None
+            raise subprocess.TimeoutExpired("ffmpeg", timeout)
+        self.waited = True
+        return -9 if self.killed else self.status
+
+
+@pytest.fixture
+def encoder(monkeypatch):
+    proc = FakeEncoder()
+    monkeypatch.setattr(video, "_find_ffmpeg_executable", lambda: "ffmpeg")
+    monkeypatch.setattr(subprocess, "Popen", proc.start)
+    return proc
+
+
 def test_write_video_raises_when_ffmpeg_missing(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(video, "_find_ffmpeg_executable", lambda: None)
 
-    with pytest.raises(video.FfmpegNotFoundError, match="ffmpeg"):
+    with pytest.raises(video.FfmpegNotFoundError, match=r"molcrafts-molvis\[video\]"):
         video.write_video([b"\x89PNG\r\n\x1a\n"], tmp_path / "out.mp4")
+
+
+def test_write_video_streams_frames(encoder, tmp_path):
+    def frames():
+        yield b"first"
+        assert encoder.stdin.getvalue() == b"first"
+        yield b"second"
+        assert encoder.stdin.getvalue() == b"firstsecond"
+
+    out = tmp_path / "movies" / "out.mp4"
+    assert video.write_video(frames(), out) == out
+    assert "-xerror" in encoder.cmd
+    assert encoder.waited and not encoder.killed
+    assert encoder.stdin.closed and encoder.stderr.closed
+
+
+def test_write_video_reports_large_stderr(encoder, tmp_path):
+    encoder.status = 7
+    encoder.diagnostics = b"x" * 1_000_000 + b"\xffinvalid PNG"
+
+    with pytest.raises(RuntimeError, match="status 7") as error:
+        video.write_video([b"bad frame"], tmp_path / "out.mp4")
+
+    assert str(error.value).endswith("\ufffdinvalid PNG")
+    assert len(str(error.value)) < len(encoder.diagnostics)
+    assert encoder.waited and encoder.stderr.closed
+
+
+@pytest.mark.parametrize("failure", ["write", "close", "stuck"])
+def test_write_video_reports_closed_input(encoder, tmp_path, failure):
+    encoder.diagnostics = b"unknown encoder"
+    encoder.status = 0 if failure == "close" else 1
+    encoder.stuck = failure == "stuck"
+
+    encoder.stdin.fail_write = failure != "close"
+    encoder.stdin.fail_close = failure != "write"
+
+    def frames():
+        yield b"frame"
+        if failure != "close":
+            pytest.fail("requested another frame after a broken pipe")
+
+    with pytest.raises(RuntimeError, match="unknown encoder"):
+        video.write_video(frames(), tmp_path / "out.mp4")
+
+    assert encoder.waited and encoder.killed == encoder.stuck
+    assert encoder.stdin.closed and encoder.stderr.closed
+
+
+@pytest.mark.parametrize(
+    "error", [ValueError("snapshot failed"), BrokenPipeError(), KeyboardInterrupt()]
+)
+def test_write_video_preserves_producer_error(encoder, tmp_path, error):
+    encoder.stdin.fail_close = True
+
+    def frames():
+        yield b"first"
+        raise error
+
+    with pytest.raises(type(error)) as caught:
+        video.write_video(frames(), tmp_path / "out.mp4")
+
+    assert caught.value is error
+    assert encoder.killed and encoder.waited
+    assert encoder.stdin.closed and encoder.stderr.closed

@@ -47,6 +47,11 @@ write_video(
 )
 ```
 
-Invalid PNG data or encoder settings raise `RuntimeError` with FFmpeg stderr.
+MolVis asks FFmpeg to stop on decoding errors, even if only one frame is
+corrupt. Invalid PNG data, invalid encoder settings, or an early input pipe
+closure raise `RuntimeError` with the exit status and the last 64 KiB of
+FFmpeg stderr.
+If the frame iterable raises an exception, MolVis stops FFmpeg, waits for it
+to exit, and re-raises the original exception.
 If neither system nor bundled FFmpeg is available, MolVis raises
 `FfmpegNotFoundError` with installation guidance.

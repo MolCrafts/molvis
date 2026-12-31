@@ -464,6 +464,7 @@ Built-in commands:
 | `update_frame` | In-place buffer update for a frame (playback). |
 | `clear` | Drop all scene entities. |
 | `set_attribute` | Change a per-atom or per-bond attribute. |
+| `set_atom_labels` | [Label all or selected atoms by column](../tutorial/representations.md#label-atoms). Returns `{ shown, omitted }` and supports undo and redo. |
 | `select_*` | Selection operations (add, toggle, invert, expression). |
 | `add_modifier`, `remove_modifier`, `reorder_modifier` | Pipeline edits. |
 | `add_overlay`, `remove_overlay` | Overlay lifecycle. |

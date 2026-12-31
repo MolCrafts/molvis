@@ -101,6 +101,33 @@ periodic boundary. **By Chain** keeps the same color on both sides, and
 toward the spectrum even though it draws no ribbon. Picking a ribbon on
 either side selects the residue by its original chain and residue number.
 
+## Label atoms
+
+Use `app.execute` in TypeScript to label the atoms in the displayed frame.
+For a frame with an `id` column, the first command displays labels such as
+`O27`. The second follows the live selection and requires a `charge` column.
+
+```typescript
+const counts = await app.execute("set_atom_labels", {
+  mode: "all", template: "{element}{id}",
+});
+await app.execute("set_atom_labels", {
+  mode: "selected", template: "{element} q={charge}", maxVisible: 50,
+});
+await app.execute("set_atom_labels", { mode: "none" });
+await app.commandManager.undo(); // restore selected labels
+```
+
+The default template is `{element}`. Use `{index}` or `{atomId}` for the
+zero-based row and `{id}` for the ID stored in the file. Other placeholders
+read atom columns by name. Unknown modes and missing columns raise errors
+and leave the current labels unchanged. If a later frame lacks a requested
+column, labels resume when the column returns.
+
+The result gives `shown` and `omitted` counts for the requested atoms.
+`maxVisible` defaults to 200. In skeletal mode, `none` restores the usual
+heteroatom symbols.
+
 ## Checkpoint
 
 Switching from ball-and-stick to spacefill changes the visible radius contract;

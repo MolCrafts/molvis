@@ -40,6 +40,7 @@ import {
   runTrajectoryAccumulate,
   runTrajectoryFrames,
   type TrackedAtomSelection,
+  trackingError,
 } from "./trajectory_runner";
 
 export type {
@@ -206,7 +207,7 @@ export async function computeRdfTrajectory(
     ? resolveTrackedAtomSelection(
         await trajectory.frame(referenceFrameIndex),
         params.groupBSelection,
-        referenceFrameIndex,
+        trajectory.sourceIndex?.(referenceFrameIndex) ?? referenceFrameIndex,
       )
     : undefined;
 
@@ -224,10 +225,8 @@ export async function computeRdfTrajectory(
       const groupB = trackedGroupB
         ? resolveTrackedAtomIndices(frame, trackedGroupB)
         : undefined;
-      if (groupB && !groupB.ok) {
-        throw new Error(
-          `Group B tracked atoms are missing in frame ${frameIndex}`,
-        );
+      if (trackedGroupB && groupB && !groupB.ok) {
+        throw trackingError(trackedGroupB, groupB, frameIndex, "Group B");
       }
       // Both groups "all" → full-frame self-RDF (no sub-frame clone).
       const bothAll =

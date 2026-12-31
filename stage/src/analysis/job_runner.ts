@@ -456,7 +456,7 @@ async function runByShape(
   // fields through `postMessage` but loses its prototype, so shipping one would
   // hand the caller an object that lies to `instanceof`.
   const wireFailure = (failure: AnalysisFrameFailure) => ({
-    frameIndex: trajectory.sourceIndex(failure.frameIndex),
+    frameIndex: failure.frameIndex,
     message: failure.error.message,
   });
 
@@ -468,15 +468,10 @@ async function runByShape(
     );
     return {
       // The frames that produced a payload, not the frames the job listed.
-      frameIndices: frames.results.map((item) =>
-        trajectory.sourceIndex(item.frameIndex),
-      ),
+      frameIndices: frames.results.map((item) => item.frameIndex),
       perFrame: true,
       failures: frames.failures.map(wireFailure),
-      value: frames.results.map((item) => ({
-        frameIndex: trajectory.sourceIndex(item.frameIndex),
-        value: item.value,
-      })),
+      value: frames.results,
     };
   }
 
@@ -490,9 +485,7 @@ async function runByShape(
     // A hole in the middle of a time series is not a time series.
     if (fed.failures.length > 0) throw fed.failures[0].error;
     return {
-      frameIndices: fed.fedFrameIndices.map((frameIndex) =>
-        trajectory.sourceIndex(frameIndex),
-      ),
+      frameIndices: fed.fedFrameIndices,
       perFrame: false,
       failures: fed.failures.map(wireFailure),
       value: fed.value,
@@ -590,13 +583,17 @@ export async function runAnalysisJob(
 
   const controller = new AbortController();
   const frames = new SnapshotTrajectory(payload.frames);
+  let firstFailure: Error | undefined;
   const run: AnalysisRunOptions = {
     abortSignal: controller.signal,
+    onFrameError: ({ error }) => {
+      firstFailure ??= error;
+    },
     onProgress: (progress) => {
       // Cancel is cooperative and lands between frames: raising the flag here
       // makes the analysis throw AnalysisAbortError at its next checkpoint.
       if (shouldCancel?.()) controller.abort();
-      const frameIndex = frames.sourceIndex(progress.frameIndex);
+      const { frameIndex } = progress;
       visited.push(frameIndex);
       onProgress?.({
         kind: "frame",
@@ -615,6 +612,8 @@ export async function runAnalysisJob(
       run,
     );
     if (result === null) {
+      // MSD needs two usable frames. Surface the cause when tracking left fewer.
+      if (firstFailure) throw firstFailure;
       throw new Error(
         `${payload.analysisId}: produced no result — too few frames or atoms ` +
           "in the requested range",

@@ -33,6 +33,8 @@ export interface TrackedAtomSelection {
   idColumn?: string;
   idDtype?: ColumnDType;
   keys?: AtomTrackingKey[];
+  /** A selected ID repeated in the reference. No frame can resolve this selection. */
+  ambiguousKey?: AtomTrackingKey;
   warnings: string[];
 }
 
@@ -41,6 +43,8 @@ export interface ResolvedTrackedAtoms {
   atomCount: number;
   indices: number[];
   missing: AtomTrackingKey[];
+  /** First selected ID found on more than one row. */
+  ambiguousKey?: AtomTrackingKey;
 }
 
 export interface AnalysisFrameFailure {
@@ -55,9 +59,8 @@ export interface AnalysisProgress {
   /** Frames in the resolved {@link FrameRange}. */
   total: number;
   /**
-   * Index of the frame just finished **within the trajectory source** it was
-   * read from. For a worker job that source holds only the job's own snapshots,
-   * so the caller maps this back to its own numbering (see `./job_runner`).
+   * Original source index of the frame just finished, including for worker
+   * jobs that hold only a sparse set of snapshots.
    */
   frameIndex: number;
 }
@@ -92,7 +95,7 @@ export interface AnalysisRunOptions {
    */
   onFrameError?: (failure: AnalysisFrameFailure) => void;
   /**
-   * What to do when a frame does not contain the tracked atoms — record a
+   * What to do when a tracked atom is missing or ambiguous — record a
    * failure for that frame and move on (`"skip-frame"`, the default), or end
    * the whole run.
    *
@@ -132,6 +135,8 @@ export interface AnalysisTrajectorySource {
   readonly length: number | null;
   readonly indexedLength?: number;
   readonly indexComplete?: boolean;
+  /** Map a local read index to its original frame number for results and callbacks. */
+  sourceIndex?(index: number): number;
   /**
    * The frame at `index`. Async because a real trajectory may still have to
    * decode or fetch it.
@@ -332,7 +337,7 @@ function selectionToIndices(
 function readAtomKeys(
   frame: Frame,
   column: string,
-): { dtype: ColumnDType; values: AtomTrackingKey[] } | null {
+): { dtype: ColumnDType; values: BigUint64Array } | null {
   if (!frame.has("atoms")) return null;
   const atoms = frame.get("atoms");
   if (!atoms.has(column)) return null;
@@ -342,27 +347,38 @@ function readAtomKeys(
   // to domain uint / u64 — U64-or-absent is exhaustive.
   if (dtype === DType.Uint) {
     const values = atoms.copy(column) as BigUint64Array;
-    return values ? { dtype, values: Array.from(values) } : null;
+    return values ? { dtype, values } : null;
   }
   return null;
 }
 
-function keyId(key: AtomTrackingKey): string {
-  return `${typeof key}:${String(key)}`;
+/** Scan every row, but index only selected keys. Map preserves bigint identity. */
+function indexTrackedKeys(
+  values: BigUint64Array,
+  keys: readonly AtomTrackingKey[],
+) {
+  const rows = new Map<AtomTrackingKey, number | undefined>();
+  for (const key of keys) rows.set(key, undefined);
+  let ambiguousKey: AtomTrackingKey | undefined;
+  for (let row = 0; row < values.length; row++) {
+    const key = values[row];
+    if (!rows.has(key)) continue;
+    if (rows.get(key) !== undefined) ambiguousKey ??= key;
+    else rows.set(key, row);
+  }
+  return { rows, ambiguousKey };
 }
 
-function pickStableIdColumn(
-  frame: Frame,
-  indices: readonly number[],
-): { column: string; dtype: ColumnDType; keys: AtomTrackingKey[] } | null {
+function pickStableIdColumn(frame: Frame, indices: readonly number[]) {
   for (const column of STABLE_ATOM_ID_COLUMNS) {
     const data = readAtomKeys(frame, column);
     if (!data) continue;
     const keys = indices.map((idx) => data.values[idx]);
     if (keys.some((key) => key === undefined || key === null)) continue;
-    const unique = new Set(keys.map(keyId));
-    if (unique.size !== keys.length) continue;
-    return { column, dtype: data.dtype, keys };
+    // An ambiguous reference cannot be repaired by switching to row order,
+    // even when the requested range excludes the reference itself.
+    const { ambiguousKey } = indexTrackedKeys(data.values, keys);
+    return { column, dtype: data.dtype, keys, ambiguousKey };
   }
   return null;
 }
@@ -388,6 +404,11 @@ export function resolveTrackedAtomSelection(
 
   const stable = pickStableIdColumn(frame, indices);
   if (stable) {
+    if (stable.ambiguousKey !== undefined) {
+      warnings.push(
+        `Ambiguous atom ID ${stable.ambiguousKey} in reference frame ${referenceFrameIndex}`,
+      );
+    }
     return {
       mode: "id-column",
       referenceFrameIndex,
@@ -396,6 +417,7 @@ export function resolveTrackedAtomSelection(
       idColumn: stable.column,
       idDtype: stable.dtype,
       keys: stable.keys,
+      ambiguousKey: stable.ambiguousKey,
       warnings,
     };
   }
@@ -448,6 +470,16 @@ export function resolveTrackedAtomIndices(
     };
   }
 
+  if (tracked.ambiguousKey !== undefined) {
+    return {
+      ok: false,
+      atomCount,
+      indices: [],
+      missing: [],
+      ambiguousKey: tracked.ambiguousKey,
+    };
+  }
+
   const data = readAtomKeys(frame, tracked.idColumn);
   if (!data) {
     return {
@@ -458,26 +490,49 @@ export function resolveTrackedAtomIndices(
     };
   }
 
-  const indexByKey = new Map<string, number>();
-  data.values.forEach((key, idx) => {
-    const id = keyId(key);
-    if (!indexByKey.has(id)) indexByKey.set(id, idx);
-  });
-
+  const { rows, ambiguousKey } = indexTrackedKeys(data.values, tracked.keys);
   const indices: number[] = [];
   const missing: AtomTrackingKey[] = [];
   for (const key of tracked.keys) {
-    const idx = indexByKey.get(keyId(key));
-    if (idx === undefined) missing.push(key);
-    else indices.push(idx);
+    const row = rows.get(key);
+    if (row === undefined) missing.push(key);
+    else if (ambiguousKey === undefined) indices.push(row);
   }
-
   return {
-    ok: missing.length === 0,
+    ok: missing.length === 0 && ambiguousKey === undefined,
     atomCount,
     indices,
     missing,
+    ambiguousKey,
   };
+}
+
+export function trackingError(
+  tracked: TrackedAtomSelection,
+  resolved: ResolvedTrackedAtoms,
+  frameIndex: number,
+  group?: string,
+): Error {
+  if (resolved.ambiguousKey !== undefined) {
+    const prefix = group ? `${group}: ` : "";
+    const reason = `${prefix}Ambiguous atom ID ${resolved.ambiguousKey}`;
+    if (tracked.ambiguousKey === undefined) {
+      return new Error(`${reason} in frame ${frameIndex}`);
+    }
+    const reference = `${reason} in reference frame ${tracked.referenceFrameIndex}`;
+    return new Error(
+      frameIndex === tracked.referenceFrameIndex
+        ? reference
+        : `${reference} prevents tracking in frame ${frameIndex}`,
+    );
+  }
+  if (group)
+    return new Error(
+      `${group} tracked atoms are missing in frame ${frameIndex}`,
+    );
+  return new Error(
+    `Tracked atom selection is not valid for frame ${frameIndex}`,
+  );
 }
 
 function asError(thrown: unknown): Error {
@@ -513,8 +568,10 @@ async function prepareFrame(
   if (!resolved.ok) {
     return {
       kind: "missing-tracked-atoms",
-      error: new Error(
-        `Tracked atom selection is not valid for frame ${frameIndex}`,
+      error: trackingError(
+        tracked,
+        resolved,
+        trajectory.sourceIndex?.(frameIndex) ?? frameIndex,
       ),
     };
   }
@@ -530,8 +587,7 @@ async function prepareFrame(
  * visits the same atoms; a frame that fails on its own — unreadable, or missing
  * tracked atoms under the default `"skip-frame"` — becomes an entry in
  * `failures` and the walk goes on. Progress beats once per planned frame,
- * failures included, which is what `./job_runner` maps back to its own frame
- * numbering.
+ * failures included. Snapshot sources supply the original frame numbers.
  *
  * @param options frame source, atom selection, and the run knobs
  * @param visit what to compute for one frame; its return value lands in
@@ -548,10 +604,14 @@ export async function runTrajectoryFrames<T>(
   options: TrajectoryFrameRunOptions,
   visit: (context: TrajectoryFrameContext) => T | Promise<T>,
 ): Promise<TrajectoryFrameRunResult<T>> {
-  const frameIndices = expandFrameRange(
-    resolveVisitLength(options.trajectory, options.run?.frameRange),
+  const { trajectory } = options;
+  const localIndices = expandFrameRange(
+    resolveVisitLength(trajectory, options.run?.frameRange),
     options.run?.frameRange,
   );
+  const frameIndices = trajectory.sourceIndex
+    ? localIndices.map(trajectory.sourceIndex, trajectory)
+    : localIndices;
   const results: Array<{ frameIndex: number; value: T }> = [];
   const failures: AnalysisFrameFailure[] = [];
   if (frameIndices.length === 0) {
@@ -559,12 +619,12 @@ export async function runTrajectoryFrames<T>(
   }
 
   const referenceFrameIndex =
-    options.run?.referenceFrameIndex ?? frameIndices[0];
-  const referenceFrame = await options.trajectory.frame(referenceFrameIndex);
+    options.run?.referenceFrameIndex ?? localIndices[0];
+  const referenceFrame = await trajectory.frame(referenceFrameIndex);
   const trackedSelection = resolveTrackedAtomSelection(
     referenceFrame,
     options.selection,
-    referenceFrameIndex,
+    trajectory.sourceIndex?.(referenceFrameIndex) ?? referenceFrameIndex,
   );
 
   const fail = (frameIndex: number, error: Error) => {
@@ -577,8 +637,8 @@ export async function runTrajectoryFrames<T>(
     if (options.run?.abortSignal?.aborted) throw new AnalysisAbortError();
     const frameIndex = frameIndices[ordinal];
     const prepared = await prepareFrame(
-      options.trajectory,
-      frameIndex,
+      trajectory,
+      localIndices[ordinal],
       trackedSelection,
     );
     // Decided *before* the try below, on purpose: "throw" is a verdict on the

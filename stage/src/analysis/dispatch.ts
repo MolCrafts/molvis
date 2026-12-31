@@ -103,6 +103,7 @@ async function runAccumulate(
       );
       return {
         ...envelope,
+        frameIndices: fed.fedFrameIndices,
         payload: fed.value.frames,
         failures: fed.failures,
         trackedSelection: fed.trackedSelection,

@@ -359,6 +359,22 @@ const lazy = Trajectory.fromProvider(provider);
 Prefer `loadFileContent` / `loadFileStream` for ordinary product loads so the
 pipeline head stays a proper data source.
 
+### Tracking selected atoms in Compute
+
+For a subset, `runAnalysis` follows the selected atoms by their exact uint64
+`id` values across row reordering. Each selected ID must occur exactly once
+in the entire reference frame and once in each frame used for the calculation.
+If the reference is ambiguous, no frame can resolve that selection. Duplicates
+of unselected IDs do not affect tracking. Without an ID column, tracking uses
+row indices and records a warning.
+
+`resolveTrackedAtomIndices` returns `ok: false` and an `ambiguousKey` for a
+duplicate. By default, the trajectory runner skips each affected frame and
+records one failure with its source frame number. For the runner's selection,
+`AnalysisRunOptions.missingTrackedAtoms: "throw"` stops at the first such frame.
+RDF group B reports its own per-frame failures. MSD frame numbers identify
+the frames that contributed to the series.
+
 ## Commands
 
 ### `CommandManager`

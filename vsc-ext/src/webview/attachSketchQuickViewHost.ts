@@ -5,10 +5,18 @@
  * Handles init / loadFile / selectAtoms and publishes the sidebar outline.
  */
 
-import type { SketchComposer } from "@molcrafts/molvis-sketch";
 import type { HostToWebviewMessage, WebviewToHostMessage } from "../protocol";
-import { tryParseMolV2000 } from "./mol_v2000";
+import { type MolMoleculeData, tryParseMolV2000 } from "./mol_v2000";
 import { buildSketchOutline } from "./sketchOutline";
+
+type SketchComposer = {
+  board: {
+    subscribe(listener: () => void): () => void;
+    getMoleculeData(): Parameters<typeof buildSketchOutline>[0];
+    loadMoleculeData(data: MolMoleculeData): void;
+    replaceSelectedAtoms(indices: readonly number[]): void;
+  };
+};
 
 export type SketchHost = {
   postMessage: (message: WebviewToHostMessage) => void;
@@ -51,15 +59,17 @@ function publishOutline(composer: SketchComposer, host: SketchHost): void {
 
 export function attachSketchQuickViewHost(
   composer: SketchComposer,
-  options: { host: SketchHost },
+  options: { host: SketchHost; messages?: EventTarget },
 ): SketchQuickViewHostHandle {
-  const { host } = options;
+  const { host, messages = window } = options;
   const unsubscribe = composer.board.subscribe(() => {
     publishOutline(composer, host);
   });
 
-  const onMessage = (event: MessageEvent): void => {
-    const msg = event.data as HostToWebviewMessage | undefined;
+  const onMessage = (event: Event): void => {
+    const msg = (event as MessageEvent).data as
+      | HostToWebviewMessage
+      | undefined;
     if (!msg || typeof msg !== "object" || !("type" in msg)) return;
 
     switch (msg.type) {
@@ -81,18 +91,25 @@ export function attachSketchQuickViewHost(
         if (msg.indices) composer.board.replaceSelectedAtoms(msg.indices);
         break;
       case "triggerSave":
+        host.postMessage({
+          type: "error",
+          message:
+            "MolVis: Save is unavailable in Sketch. Use Save Sketch document for an editable copy or Export image… for an image.",
+          detail:
+            "Your edits remain unsaved in this tab. Neither export updates the source document.",
+        });
         break;
       default:
         break;
     }
   };
 
-  window.addEventListener("message", onMessage);
+  messages.addEventListener("message", onMessage);
 
   return {
     dispose() {
       unsubscribe();
-      window.removeEventListener("message", onMessage);
+      messages.removeEventListener("message", onMessage);
     },
   };
 }

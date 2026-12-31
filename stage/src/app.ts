@@ -581,24 +581,45 @@ export class MolvisApp implements App {
     const built = materializeFrameFromScene(this._world.sceneIndex, {
       sourceFrame,
     });
-    const saved = built.frame;
+    const { frame: saved, atomIdToFrameIndex, bondIdToFrameIndex } = built;
 
     // Remap live canvas selection through dense re-index before dropping
-    // the edit pool — sparse edit ids become 0..N-1 rows.
+    // the edit pool. Keep the original array when no ids moved or vanished.
+    const remap = (
+      ids: readonly number[],
+      rows: ReadonlyMap<number, number>,
+    ) =>
+      ids.every((id) => rows.get(id) === id)
+        ? ids
+        : ids.map((id) => rows.get(id)).filter((row) => row !== undefined);
     const sm = this._world.selectionManager;
     const prevAtoms = [...sm.getSelectedAtomIds()];
     const prevBonds = [...sm.getSelectedBondIds()];
-    if (
-      prevAtoms.some((id) => built.atomIdToFrameIndex.get(id) !== id) ||
-      prevBonds.some((id) => built.bondIdToFrameIndex.get(id) !== id)
-    ) {
-      const nextAtoms = prevAtoms
-        .map((id) => built.atomIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      const nextBonds = prevBonds
-        .map((id) => built.bondIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      sm.apply({ type: "replace", atoms: nextAtoms, bonds: nextBonds });
+    const atoms = remap(prevAtoms, atomIdToFrameIndex);
+    const bonds = remap(prevBonds, bondIdToFrameIndex);
+    if (atoms !== prevAtoms || bonds !== prevBonds) {
+      sm.apply({ type: "replace", atoms, bonds });
+    }
+
+    // The live highlight includes implicit bonds and the result of the
+    // operation. An ordinary save must remap the producer's own operands.
+    if (!pendingPick) {
+      const active = this._modifierPipeline
+        .modifiers()
+        .find((m) => m.id === this._activeSelectionId);
+      if (
+        active instanceof SelectModifier &&
+        Array.isArray(active.selectionSource)
+      ) {
+        const source = remap(active.selectionSource, atomIdToFrameIndex);
+        const explicit = remap(active.selectedBondIds, bondIdToFrameIndex);
+        if (
+          source !== active.selectionSource ||
+          explicit !== active.selectedBondIds
+        ) {
+          active.setManualSelection(source, explicit, active.mode);
+        }
+      }
     }
 
     commitSceneBox(this);
@@ -1048,7 +1069,7 @@ export class MolvisApp implements App {
 
     const mask = this._lastSelectionSet.get(id);
     const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
-    sm.setHighlightColor(mod?.highlightColor ?? null);
+    const color = mod?.highlightColor ?? null;
 
     const explicitBonds =
       mod instanceof SelectModifier ? [...mod.selectedBondIds] : [];
@@ -1056,6 +1077,7 @@ export class MolvisApp implements App {
     if (mod instanceof SelectModifier && !mask && mod.isManual) {
       const src = mod.selectionSource;
       if (Array.isArray(src)) {
+        sm.setHighlightColor(color);
         sm.apply({ type: "replace", atoms: src, bonds: explicitBonds });
         return;
       }
@@ -1065,6 +1087,24 @@ export class MolvisApp implements App {
     // Highlight bonds whose both endpoints are selected so an atom selection
     // carries its backbone/connectivity, not only manual bond picks.
     const bonds = mergeBonds(explicitBonds, this.bondsWithinMask(mask, frame));
+    // Rebuilding unchanged manual highlights must not publish a new revision.
+    if (
+      frame &&
+      mod instanceof SelectModifier &&
+      mod.isManual &&
+      !sm.hasExpressionSelectionContext()
+    ) {
+      const live = sm.getState();
+      if (
+        live.highlightColor === color &&
+        live.atoms.size === atoms.length &&
+        live.bonds.size === bonds.length &&
+        atoms.every((id) => live.atoms.has(id)) &&
+        bonds.every((id) => live.bonds.has(id))
+      )
+        return;
+    }
+    sm.setHighlightColor(color);
     sm.apply({ type: "replace", atoms, bonds });
   }
 

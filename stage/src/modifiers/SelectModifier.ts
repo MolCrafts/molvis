@@ -47,17 +47,20 @@ export class SelectModifier extends BaseModifier {
   }
 
   /**
-   * Replace the manual atom/bond sets. Converts expression-backed selects
+   * Set manual operands. Canvas picks replace the selection by default,
+   * while a scene save passes the current operation when remapping ids.
+   * Converts expression-backed selects
    * into index-backed ones (callers that need to keep the expression should
    * fork a new modifier instead).
    */
   setManualSelection(
     atoms: readonly number[],
     bonds: readonly number[] = [],
+    mode: SelectModifierMode = "replace",
   ): void {
     this._expression = [...atoms].sort((a, b) => a - b);
     this.bondIds = [...bonds].sort((a, b) => a - b);
-    this.mode = "replace";
+    this.mode = mode;
   }
 
   /** Human-readable summary for UI display. */

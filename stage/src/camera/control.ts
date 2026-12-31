@@ -37,8 +37,8 @@ function poseVector(field: string, values: number[]): Vector3 {
   return Vector3.FromArray(values);
 }
 
-// Use the same scaling for both vectors so proportional inputs cancel exactly
-// in the cross product. Division also works when 1 / scale would overflow.
+// Bound the components before normalization. Division also works when
+// 1 / scale would overflow.
 function scaledDirection(v: Vector3): Vector3 {
   const scale = Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z));
   if (scale === 0) return Vector3.Zero();
@@ -59,32 +59,36 @@ function setOrbit(
     );
   }
 
+  // Babylon normalizes a supplied up vector in its setter. Match that
+  // normalization once, and use an inherited up exactly as stored.
+  const direction = scaledDirection(offset).normalize();
+  const up = lookAt?.up && scaledDirection(lookAt.up);
+  const unitUp = up?.normalizeToNew() ?? camera.upVector;
+  const horizontal = Vector3.Cross(direction, unitUp).length();
   if (lookAt) {
-    const up = scaledDirection(lookAt.up ?? camera.upVector);
-    if (up.lengthSquared() === 0) {
+    if (unitUp.lengthSquared() === 0) {
       throw new CameraPoseError("up must be nonzero");
     }
-    const axis = Vector3.Cross(scaledDirection(offset), up);
-    if (axis.length() <= Number.EPSILON) {
+    if (horizontal <= Number.EPSILON) {
       throw new CameraPoseError(
         "up must not be parallel to the view direction",
       );
     }
-    if (lookAt.up) camera.upVector = up;
+    if (up) camera.upVector = up;
   }
 
-  // Babylon squares the offset to derive both radius and angles. When that
-  // square overflows or is subnormal, derive angles with a bounded offset
-  // about the origin, then restore world coordinates and the true radius.
-  const squared = distance * distance;
+  // Babylon squares the full offset for radius but only its projection
+  // perpendicular to up for alpha. Protect both calculations at any tilt.
+  const horizontalSquared = (distance * horizontal) ** 2;
   const rescale =
     distance > 0 &&
-    (!Number.isFinite(squared) || squared < Number.MIN_VALUE / Number.EPSILON);
+    (!Number.isFinite(distance * distance) ||
+      horizontalSquared < Number.MIN_VALUE / Number.EPSILON);
   camera.setTarget(target, false, false, true);
   if (rescale) {
     const center = camera.target.clone();
     camera.target.setAll(0);
-    camera.position.copyFrom(scaledDirection(offset));
+    camera.position.copyFrom(direction);
     camera.rebuildAnglesAndRadius();
     camera.target.copyFrom(center);
     camera.position.copyFrom(position);
@@ -116,31 +120,33 @@ export function setCameraPose(
     target?: number[];
   },
 ): CameraPosePayload {
-  if (
-    params.radius !== undefined &&
-    (!Number.isFinite(params.radius) || params.radius <= 0)
-  ) {
+  const { alpha, beta, radius } = params;
+  if (radius !== undefined && (!Number.isFinite(radius) || radius <= 0)) {
     throw new CameraPoseError("radius must be finite and positive");
   }
 
-  // Target first so subsequent α/β/r are relative to the new look-at center.
+  const hasAlpha = typeof alpha === "number" && Number.isFinite(alpha);
+  const hasBeta = typeof beta === "number" && Number.isFinite(beta);
+  const hasRadius = radius !== undefined;
+
   if (params.target !== undefined) {
-    setOrbit(camera, poseVector("target", params.target));
+    const target = poseVector("target", params.target);
+    if (hasAlpha && hasBeta && hasRadius) {
+      // No part of this orbit depends on the old world position.
+      camera.setTarget(target, false, false, true);
+    } else {
+      setOrbit(camera, target);
+    }
   }
 
-  const hasSpherical =
-    (typeof params.alpha === "number" && Number.isFinite(params.alpha)) ||
-    (typeof params.beta === "number" && Number.isFinite(params.beta)) ||
-    params.radius !== undefined;
-
-  if (typeof params.alpha === "number" && Number.isFinite(params.alpha)) {
-    camera.alpha = params.alpha;
+  if (hasAlpha) {
+    camera.alpha = alpha;
   }
-  if (typeof params.beta === "number" && Number.isFinite(params.beta)) {
-    camera.beta = params.beta;
+  if (hasBeta) {
+    camera.beta = beta;
   }
-  if (params.radius !== undefined) {
-    camera.radius = Math.max(0.01, params.radius);
+  if (hasRadius) {
+    camera.radius = Math.max(0.01, radius);
   }
 
   // Kill inertial leftover from pointer drag so the next render lands exactly.
@@ -153,7 +159,7 @@ export function setCameraPose(
   // silently undoes every alpha/beta/radius assignment — which is why
   // `camera.set_pose(alpha=…)` used to "succeed" with no visible motion.
   // ArcRotateCamera derives position from α/β/r inside getViewMatrix.
-  if (hasSpherical) {
+  if (hasAlpha || hasBeta || hasRadius) {
     camera.getViewMatrix();
   }
 

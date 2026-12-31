@@ -413,7 +413,7 @@ function remapTrajectoryBonds(
 // WASM-owned resources exactly once.
 const appCleanups = new WeakMap<Molvis, () => void>();
 
-/** In-flight {@link loadFileStream} worker cleanups — not yet committed to the pipeline. */
+/** Incoming readers still opening, decoding frame 0, or waiting for a mapping. */
 const streamInFlightCleanups = new WeakMap<Molvis, () => void>();
 
 function disposeInFlightStream(app: Molvis): void {
@@ -432,18 +432,16 @@ function disposeInFlightStream(app: Molvis): void {
  * Calling it more than once is safe.
  */
 export function disposeLoadedFile(app: Molvis): void {
+  disposeInFlightStream(app);
   const cleanup = appCleanups.get(app);
   if (!cleanup) return;
   appCleanups.delete(app);
   cleanup();
-  disposeInFlightStream(app);
 }
 
 /**
- * Install `trajectory` as the pipeline's single primary source (the
- * replace-scene path: register cleanup, swap the
- * trajectory, auto-attach Draw modifiers, run the optional bond-column
- * mapping prompt, rebuild, and reset the camera + mode.
+ * Resolve the incoming frame and bond mapping before replacing the scene.
+ * Until then the current source and its reader still belong to the app.
  */
 async function installPrimaryTrajectory(
   app: Molvis,
@@ -451,8 +449,42 @@ async function installPrimaryTrajectory(
   dispose: () => void,
   filename: string,
   pickBondMapping?: PickBondMapping,
+  signal?: AbortSignal,
 ): Promise<void> {
   disposeInFlightStream(app);
+  streamInFlightCleanups.set(app, dispose);
+  // The worker can finish opening before frame zero or the picker settles.
+  // Let abort release the reader even if either promise is still pending.
+  let onAbort: (() => void) | undefined;
+  const aborted =
+    signal &&
+    new Promise<never>((_, reject) => {
+      onAbort = () => reject(new CancellationError(-1));
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  const wait = <T>(pending: Promise<T>) =>
+    aborted ? Promise.race([pending, aborted]) : pending;
+  let mapping: BondColumnMapping | null;
+  try {
+    if (signal?.aborted) throw new CancellationError(-1);
+    // An empty index must fail here, before SceneSession replaces the source.
+    const frame = await wait(trajectory.frame(0));
+    // A newer open can release this reader during either await.
+    if (signal?.aborted || streamInFlightCleanups.get(app) !== dispose)
+      throw new CancellationError(-1);
+    mapping = await wait(
+      maybePromptBondMapping(app, frame, filename, pickBondMapping),
+    );
+    if (signal?.aborted || streamInFlightCleanups.get(app) !== dispose)
+      throw new CancellationError(-1);
+  } catch (error) {
+    if (streamInFlightCleanups.get(app) === dispose) disposeInFlightStream(app);
+    throw error;
+  } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
+  }
+  streamInFlightCleanups.delete(app);
+
   // Defer the OUTGOING file's cleanup until AFTER replaceScene has swapped
   // `_lastRenderedFrame` onto the incoming trajectory. Freeing first (the old
   // order) let a render scheduled against the previous frame deref a
@@ -480,19 +512,9 @@ async function installPrimaryTrajectory(
     : [];
   let pipelineChanged = attached.length > 0;
 
-  // OVITO-style bonds column mapping. Throws BondMappingCancelledError on
-  // user-cancel — the outer load wrapper reports it as "cancelled".
-  if (frame0 && headDS) {
-    const mapping = await maybePromptBondMapping(
-      app,
-      frame0,
-      filename,
-      pickBondMapping,
-    );
-    if (mapping !== null) {
-      attachBondMappingChildren(app, headDS, mapping);
-      pipelineChanged = true;
-    }
+  if (mapping && headDS) {
+    attachBondMappingChildren(app, headDS, mapping);
+    pipelineChanged = true;
   }
 
   if (pipelineChanged || !app.isRunning) {
@@ -740,6 +762,16 @@ async function takeMrecFrameSection(
   return wanted ? await readMrecFrameSection(input) : undefined;
 }
 
+// On failure discard provisional progress and read the active index afresh:
+// the previous trajectory may have continued indexing during the open.
+function emitLength(app: Molvis, trajectory = app.system.trajectory): void {
+  app.events.emit("length-changed", {
+    indexedLength: trajectory.indexedLength,
+    length: trajectory.length,
+    indexComplete: trajectory.indexComplete,
+  });
+}
+
 /**
  * mrec store ingress — every host door for a `*.mrec` directory or a packed
  * `*.mrec.zip` funnels here. `source` is either the async list/read host
@@ -761,10 +793,24 @@ export async function loadMrecSource(
   mode: LoadMode = "replace",
   pickBondMapping?: PickBondMapping,
 ): Promise<void> {
-  const input: MrecStoreInput = isMrecDirectorySource(source)
-    ? { kind: "files", files: await collectMrecDirectory(source) }
-    : source;
+  try {
+    const input: MrecStoreInput = isMrecDirectorySource(source)
+      ? { kind: "files", files: await collectMrecDirectory(source) }
+      : source;
+    await loadMrecSections(app, input, filename, mode, pickBondMapping);
+  } catch (error) {
+    emitLength(app);
+    throw error;
+  }
+}
 
+async function loadMrecSections(
+  app: Molvis,
+  input: MrecStoreInput,
+  filename: string,
+  mode: LoadMode,
+  pickBondMapping?: PickBondMapping,
+): Promise<void> {
   // Sections are independent, and the key set already names them — so decide
   // what this record is before touching it. A run commonly writes the topology
   // once as `frame` and the coordinates over time as `trajectory`; both are
@@ -829,13 +875,16 @@ export async function loadMrecSource(
   // Register before the open so destroy / a superseding load during the
   // open still terminates the worker (mirrors `loadFileStream`).
   disposeInFlightStream(app);
-  streamInFlightCleanups.set(app, () => void runtime.close());
+  const close = () => void runtime.close();
+  streamInFlightCleanups.set(app, close);
   let bundle: Awaited<ReturnType<typeof openMrecTrajectory>>;
   try {
     bundle = await openMrecTrajectory(runtime, input);
   } catch (err) {
+    // A superseded open must not clear a newer reader or install its snapshot.
+    if (streamInFlightCleanups.get(app) !== close) throw err;
+    // openMrecTrajectory already closed the failed runtime.
     streamInFlightCleanups.delete(app);
-    void runtime.close();
     if (frameSection) {
       // A packed store hides its keys, so its shape is only known now. It is
       // a snapshot after all.
@@ -852,13 +901,11 @@ export async function loadMrecSource(
     }
     throw err;
   }
+  if (streamInFlightCleanups.get(app) !== close)
+    throw new CancellationError(-1);
   const { trajectory, dispose } = bundle;
   streamInFlightCleanups.set(app, dispose);
-  app.events.emit("length-changed", {
-    indexedLength: trajectory.indexedLength,
-    length: trajectory.length,
-    indexComplete: true,
-  });
+  emitLength(app, trajectory);
 
   streamInFlightCleanups.delete(app);
   await commitLoadedTrajectory(
@@ -951,7 +998,7 @@ export interface LoadFileStreamOptions {
   onProgress?: IndexProgressCallback;
   /** Bytes per indexer chunk. Default 8 MiB. */
   chunkSize?: number;
-  /** Abort the blocking index pass. The worker drops at the next chunk. */
+  /** Abort indexing or preparation of the first frame before replacement. */
   signal?: AbortSignal;
   /** Sidecar cache key. Hosts that already indexed near the data pass this. */
   fingerprint?: string;
@@ -1014,22 +1061,47 @@ export async function loadFileStream(
       indexComplete: false,
     });
   }
-  // canStream narrows `format` to the worker's `Format` type, so
-  // the spawn accepts it without a cast.
-  const runtime = await spawnTrajectoryWorker(format);
-  const source = isTrajectorySource(file) ? file : new BlobRangeSource(file);
-  // Real Files have stable identity (size + lastModified) so we can
-  // key the OPFS index sidecar against them. Network-fetched Blobs
-  // come through `loadFileContent` (eager path) instead of this
-  // streaming path, so this only fingerprints user-dropped files.
-  const fingerprint =
-    options.fingerprint ??
-    (file instanceof File ? fingerprintFile(file, format) : undefined);
+  try {
+    // canStream narrows `format` to the worker's `Format` type, so
+    // the spawn accepts it without a cast.
+    const runtime = await spawnTrajectoryWorker(format);
+    const source = isTrajectorySource(file) ? file : new BlobRangeSource(file);
+    // Real Files have stable identity (size + lastModified) so we can
+    // key the OPFS index sidecar against them. Network-fetched Blobs
+    // come through `loadFileContent` (eager path) instead of this
+    // streaming path, so this only fingerprints user-dropped files.
+    const fingerprint =
+      options.fingerprint ??
+      (file instanceof File ? fingerprintFile(file, format) : undefined);
 
-  if (options.signal?.aborted) {
-    await runtime.close();
-    throw new CancellationError(-1);
+    if (options.signal?.aborted) {
+      await runtime.close();
+      throw new CancellationError(-1);
+    }
+    return await openFileStream(
+      app,
+      runtime,
+      source,
+      filename,
+      { ...options, fingerprint },
+      mode,
+      pickBondMapping,
+    );
+  } catch (error) {
+    emitLength(app);
+    throw error;
   }
+}
+
+async function openFileStream(
+  app: Molvis,
+  runtime: TrajectoryRuntime,
+  source: TrajectorySource,
+  filename: string,
+  options: LoadFileStreamOptions,
+  mode: LoadMode,
+  pickBondMapping?: PickBondMapping,
+): Promise<LoadFileStreamResult> {
   const onAbort = () => runtime.cancelOpen();
   options.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -1049,14 +1121,6 @@ export async function loadFileStream(
   disposeInFlightStream(app);
   streamInFlightCleanups.set(app, streamDispose);
 
-  const emitLength = (): void => {
-    app.events.emit("length-changed", {
-      indexedLength: trajectory.indexedLength,
-      length: trajectory.length,
-      indexComplete: trajectory.indexComplete,
-    });
-  };
-
   let opened: Awaited<ReturnType<typeof runtime.open>>;
   try {
     opened = await runtime.open(source, {
@@ -1064,24 +1128,32 @@ export async function loadFileStream(
         options.onProgress?.(event);
         if (event.framesIndexedSoFar > trajectory.indexedLength) {
           trajectory.recordIndexedLength(event.framesIndexedSoFar);
-          emitLength();
+          emitLength(app, trajectory);
         }
       },
       onIndexComplete: (result) => {
         trajectory.recordIndexedLength(result.indexedLength, result.length);
         if (!trajectory.indexComplete) trajectory.markIndexComplete();
-        emitLength();
+        emitLength(app, trajectory);
         app.events.emit("index-complete", {
           indexedLength: trajectory.indexedLength,
           length: trajectory.length,
         });
       },
       chunkSize: options.chunkSize,
-      fingerprint,
+      fingerprint: options.fingerprint,
     });
+    // The signal can fire while the runtime is still reading the source
+    // size, before cancelOpen has a worker job to cancel.
+    if (
+      options.signal?.aborted ||
+      streamInFlightCleanups.get(app) !== streamDispose
+    ) {
+      throw new CancellationError(-1);
+    }
   } catch (err) {
-    streamDispose();
-    streamInFlightCleanups.delete(app);
+    if (streamInFlightCleanups.get(app) === streamDispose)
+      disposeInFlightStream(app);
     if (err instanceof CancellationError || options.signal?.aborted) {
       throw err instanceof CancellationError ? err : new CancellationError(-1);
     }
@@ -1162,6 +1234,7 @@ export async function loadFileStream(
     streamDispose,
     filename,
     pickBondMapping,
+    options.signal,
   );
   return { runtime };
 }

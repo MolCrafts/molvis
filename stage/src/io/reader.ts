@@ -180,11 +180,14 @@ function openTextReader(content: string, format: FileFormat): MultiFrameReader {
       case "xsf": {
         // MolRS accepts PRIMCOORD under arbitrary headings and supplies a
         // unit cell when PRIMVEC is absent. Check the first non-comment line.
-        const header = /^[ \t\uFEFF]*([^#\s].*)/m.exec(content)?.[1].trim();
+        const header = /^[ \t\uFEFF]*([^#\s].*)/m
+          .exec(content)?.[1]
+          .trim()
+          .toUpperCase();
         if (header !== "CRYSTAL" && header !== "MOLECULE") {
           throw new Error("Expected a CRYSTAL or MOLECULE header.");
         }
-        if (header === "CRYSTAL" && !/^[ \t]*PRIMVEC[ \t]*$/m.test(content)) {
+        if (header === "CRYSTAL" && !/^[ \t]*PRIMVEC[ \t]*$/im.test(content)) {
           throw new Error("Expected a PRIMVEC section for CRYSTAL.");
         }
         const frame = readXsf(content);

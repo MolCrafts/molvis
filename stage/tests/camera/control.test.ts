@@ -33,6 +33,41 @@ describe("camera pose control", () => {
   afterEach(() => engine.dispose());
 
   it.each([
+    1, -1, 2, -2,
+  ])("rejects collinear up scaled by %d even when normalization rounds differently", (scale) => {
+    const position = [63, 65, 77];
+    const target = [0, 0, 0];
+    const up = position.map((value) => value * scale);
+    const before = readCameraPose(camera);
+    expect(() => lookAtCamera(camera, { position, target, up })).toThrow("up");
+    expect(readCameraPose(camera)).toEqual(before);
+  });
+
+  it.each([
+    { position: [63, 65, 77], up: [63, 65, 77.01] },
+    { position: [63, 65, 77], up: [-63, -65, -77.01] },
+    { position: [1e-160, 0, 0], up },
+    { position: [1e-200, 0, 0], up },
+    { position: [1e160, 0, 0], up },
+  ])("returns a finite pose for $position with noncollinear $up", ({
+    position,
+    up,
+  }) => {
+    const target = [0, 0, 0];
+    const pose = lookAtCamera(camera, { position, target, up });
+    expect(Object.values(pose).flat().every(Number.isFinite)).toBe(true);
+    expect(
+      Vector3.FromArray(pose.position).equalsWithEpsilon(
+        Vector3.FromArray(position),
+        1e-6,
+      ),
+    ).toBe(true);
+    expect(
+      Vector3.FromArray(pose.target).equalsWithEpsilon(Vector3.Zero(), 1e-6),
+    ).toBe(true);
+  });
+
+  it.each([
     { field: "position", change: { position: target } },
     { field: "position", change: { position: [1, 2, Infinity] } },
     { field: "target", change: { target: [1, NaN, 3] } },

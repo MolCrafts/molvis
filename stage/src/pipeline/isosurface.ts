@@ -23,6 +23,7 @@ import {
   readGridField,
 } from "../algo/surface/grid_field";
 import type { SurfacePart } from "../algo/surface_mesh";
+import { type ProjectParams, readAutoNumber } from "../project/params";
 import { DrawSurfaceModifier } from "./draw_surface";
 import {
   BaseModifier,
@@ -41,6 +42,10 @@ export class IsosurfaceModifier
   private _isovalue: number | null = null;
   private _showNegative: boolean | null = null;
 
+  // The first frame supplies defaults for display, never project overrides.
+  private _autoChannel: string | null = null;
+  private _autoIsovalue: number | null = null;
+
   constructor(id = "isosurface") {
     super(
       id,
@@ -55,22 +60,25 @@ export class IsosurfaceModifier
 
   /** `null` until the first run picks one from the frame's channels. */
   get channel(): string | null {
-    return this._channel;
+    return this._channel ?? this._autoChannel;
   }
   get isovalue(): number | null {
-    return this._isovalue;
+    return this._isovalue ?? this._autoIsovalue;
   }
   get showNegative(): boolean {
-    return this._showNegative ?? false;
+    return this._showNegative ?? channelIsSigned(this._autoChannel ?? "");
   }
 
   setChannel(channel: string): void {
-    if (channel === this._channel) return;
+    const changed = channel !== this.channel;
     this._channel = channel;
+    if (!changed) return;
     // A new channel's data range has nothing to do with the old one's, so a
     // carried-over isovalue would usually mesh nothing at all.
     this._isovalue = null;
     this._showNegative = null;
+    this._autoIsovalue = null;
+    this._autoChannel = null;
   }
 
   setIsovalue(isovalue: number): void {
@@ -79,6 +87,30 @@ export class IsosurfaceModifier
 
   setShowNegative(show: boolean): void {
     this._showNegative = show;
+  }
+
+  toProjectParams(): ProjectParams {
+    return {
+      channel: this._channel,
+      isovalue: this._isovalue,
+      showNegative: this._showNegative,
+    };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    const { channel, showNegative } = params;
+    if (
+      (channel === null || typeof channel === "string") &&
+      channel !== this._channel
+    ) {
+      this._channel = channel;
+      this._autoChannel = null;
+      this._autoIsovalue = null;
+    }
+    this._isovalue = readAutoNumber(params.isovalue, this._isovalue);
+    if (showNegative === null || typeof showNegative === "boolean") {
+      this._showNegative = showNegative;
+    }
   }
 
   /** A grid on the frame is a default visual layer, like atoms are. */
@@ -95,18 +127,17 @@ export class IsosurfaceModifier
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
-    const channel = this._channel ?? pickChannel(input);
+    const channel = this.channel ?? pickChannel(input);
     if (!channel) return input;
-    this._channel = channel;
+    this._autoChannel = channel;
 
     const field = readGridField(input, channel);
     if (!field) return input;
 
-    if (this._isovalue === null) {
-      this._isovalue = defaultIsovalueFor(channel, field.data);
-    }
-    if (this._showNegative === null) {
-      this._showNegative = channelIsSigned(channel);
+    let isovalue = this.isovalue;
+    if (isovalue === null) {
+      isovalue = defaultIsovalueFor(channel, field.data);
+      this._autoIsovalue = isovalue;
     }
 
     const parts: SurfacePart[] = [];
@@ -115,19 +146,19 @@ export class IsosurfaceModifier
       field.shape,
       field.cell,
       field.origin,
-      this._isovalue,
+      isovalue,
       field.gridType,
     );
     if (positive.indices.length > 0) {
       parts.push({ mesh: positive, role: "primary" });
     }
-    if (this._showNegative) {
+    if (this.showNegative) {
       const negative = marchingCubes(
         field.data,
         field.shape,
         field.cell,
         field.origin,
-        -this._isovalue,
+        -isovalue,
         field.gridType,
       );
       if (negative.indices.length > 0) {

@@ -129,6 +129,10 @@ const png = await board.toPng({
   it to use element and theme defaults. A current selection can be recolored or
   reset as one undoable edit.
 - Use the mouse wheel to zoom and hold Space while dragging to pan.
+- On a touch screen, pinch or spread two fingers to zoom around their midpoint.
+  Move both fingers together to pan. Adding a second finger cancels the current
+  drag or tap without adding an undo step. Lift both fingers before drawing again.
+  Two-finger navigation also works in read-only previews.
 - Use Undo/Redo for every molecular edit. Loading a molecule starts a fresh
   history root.
 

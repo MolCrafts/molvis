@@ -7,6 +7,7 @@ import {
 } from "../color_override_keys";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import { type ProjectParams, readHexColor } from "../project/params";
 
 /**
  * Modifier that assigns a uniform color to the current pipeline selection.
@@ -41,6 +42,14 @@ export class AssignColorModifier extends BaseModifier {
    */
   setPrimaryColor(color: string): void {
     this._color = color;
+  }
+
+  toProjectParams(): ProjectParams {
+    return { primaryColor: this.primaryColor };
+  }
+
+  fromProjectParams(params: ProjectParams): void {
+    this.setPrimaryColor(readHexColor(params.primaryColor, this.primaryColor));
   }
 
   getCacheKey(): string {

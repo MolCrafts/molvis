@@ -2,6 +2,7 @@ import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
+import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
 import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
 
@@ -116,6 +117,35 @@ describe("ExpressionSelectionModifier", () => {
     expect(context.currentSelection.isSelected(1)).toBe(true); // 10 > 5
     expect(context.currentSelection.isSelected(0)).toBe(false);
     expect(context.currentSelection.isSelected(2)).toBe(false);
+  });
+
+  test("selects from a computed column and validates against the current input", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", Float64Array.of(1, 3));
+    atoms.set("y", Float64Array.of(0, 0));
+    atoms.set("z", Float64Array.of(0, 0));
+    atoms.set("element", ["H", "C"]);
+    frame.set("atoms", atoms);
+    const context = createDefaultContext(frame, mockApp);
+    const compute = new ComputePropertyModifier();
+    compute.setExpression("x * x");
+    compute.setOutputColumn("squared");
+    const output = compute.apply(frame, context);
+    const select = new ExpressionSelectionModifier(
+      "sq",
+      "squared > 4",
+      "outer",
+    );
+
+    expect(select.validate(output, context).valid).toBe(true);
+    expect(select.apply(output, context)).toBe(output);
+    expect(context.selectionSet.get("outer")?.isSelected(1)).toBe(true);
+    expect(context.currentSelection.count()).toBe(1);
+    const invalid = select.validate(frame, context);
+    expect(invalid.valid).toBe(false);
+    expect(invalid.errors?.[0]).toMatch(/squared.*element/);
+    expect(() => select.apply(frame, context)).toThrow(/squared.*element/);
   });
 
   test("Should handle invalid expressions gracefully during apply", () => {

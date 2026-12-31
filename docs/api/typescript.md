@@ -590,6 +590,20 @@ Omit `selectedIndices` to include all rows. Duplicate and invalid indices
 are ignored. An empty array gives zero clusters and `-1` for every row.
 `ClusterModifier` applies the same rules to its `selectionScopeId`.
 
+### Project settings
+
+Saving and reopening a project keeps the settings for Color by Property,
+Assign Color, Steinhardt order, Solid-liquid, Vector field, Generate trajectory
+lines, Isosurface, Volume cloud, Center of mass and Radius of gyration.
+Their `toProjectParams()` records also work with `fromProjectParams(record)`.
+For example, Color by Property stores `columnName` and a `range` of
+`{ min, max }` or `null` for automatic limits.
+
+Automatic grid channels, isovalues, negative-lobe visibility and solid-liquid
+thresholds stay `null` in the project even after a frame has been drawn.
+Invalid fields leave the corresponding settings unchanged. Older entries
+without parameters open with the modifier defaults.
+
 ### `ModifierRegistry`
 
 ```typescript

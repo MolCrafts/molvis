@@ -47,7 +47,6 @@ import {
   type AnalysisJobProgress,
   type AnalysisJobResult,
   type AnalysisShapeResult,
-  CELL_TILT_EPS,
   snapshotCoversAnalysis,
 } from "./worker_protocol";
 
@@ -160,6 +159,12 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
           `${snapshot.boxTilts.length} box tilt factors, expected 3`,
       );
     }
+    if (snapshot.boxLowerTilts && snapshot.boxLowerTilts.length !== 3) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ` +
+          `${snapshot.boxLowerTilts.length} lower tilt factors, expected 3`,
+      );
+    }
 
     const frame = new Frame();
     const atoms = new Block();
@@ -179,38 +184,17 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
       // Box and nothing else may touch it afterwards.
       const origin =
         snapshot.boxOrigin ?? Float64Array.from(DEFAULT_BOX_ORIGIN);
-      // The packer omits tilts within CELL_TILT_EPS, and a hand-built zero
-      // triple means the same thing: rebuild the cell as orthorhombic.
-      const tilts = snapshot.boxTilts?.some(
-        (value) => Math.abs(value) > CELL_TILT_EPS,
-      )
-        ? snapshot.boxTilts
-        : undefined;
-      const cell = tilts
-        ? Cell.matrix(SnapshotTrajectory.hMatrix(snapshot.boxLengths, tilts))
-        : Cell.lengths(snapshot.boxLengths);
+      // Box.h() and Cell.matrix use row-major order with lattice vectors
+      // as columns. Older snapshots omit the lower triangle.
+      const [xx, yy, zz] = snapshot.boxLengths;
+      const [xy, xz, yz] = snapshot.boxTilts ?? [0, 0, 0];
+      const [yx, zx, zy] = snapshot.boxLowerTilts ?? [0, 0, 0];
+      const cell = Cell.matrix(
+        Float64Array.of(xx, xy, xz, yx, yy, yz, zx, zy, zz),
+      );
       frame.box = new Box(cell, origin, boxPbc ?? [true, true, true]);
     }
     return frame;
-  }
-
-  /**
-   * Row-major 3×3 h for `new Box(h, …)` from the wire's LAMMPS pair — lattice
-   * vectors as the columns of h: `a = (lx, 0, 0)`, `b = (xy, ly, 0)`,
-   * `c = (xz, yz, lz)`.
-   *
-   * Same convention as `hMatrixFromLammps` (`pipeline/draw_box.ts`), spelled out
-   * here because that one lives on a Babylon-side pipeline module this
-   * worker-only path must not import, and takes tuples rather than the wire's
-   * `Float64Array`s.
-   */
-  private static hMatrix(
-    lengths: Float64Array,
-    tilts: Float64Array,
-  ): Float64Array {
-    const [lx, ly, lz] = lengths;
-    const [xy, xz, yz] = tilts;
-    return Float64Array.from([lx, xy, xz, 0, ly, yz, 0, 0, lz]);
   }
 }
 

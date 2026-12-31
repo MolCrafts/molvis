@@ -49,8 +49,8 @@ export interface AnalysisOnWorkerCallbacks {
  * {@link AnalysisOnWorkerCallbacks}.
  *
  * **The payload's typed arrays are transferred, not copied** — every frame's
- * `x`, `y`, `z` and optional `ids`, `masses`, `boxLengths`, `boxOrigin` and
- * `boxTilts` buffers are detached on this thread when the job is posted. Reading
+ * `x`, `y`, `z` and optional `ids`, `masses`, `boxLengths`, `boxOrigin`,
+ * `boxTilts` and `boxLowerTilts` buffers detach when the job is posted. Reading
  * them afterwards yields a zero-length array. Build the payload for this call
  * only, and read results off the returned envelope rather than off the payload
  * you passed in.

@@ -15,7 +15,6 @@ import { AtomSpecies } from "@molcrafts/molvis-core";
  */
 
 import type { Block, Frame, Pbc } from "@molcrafts/molvis-core/molrs";
-import { CELL_TILT_EPS, lammpsCellFromBox } from "../io/box_lammps";
 import { DType } from "../utils/dtype";
 import type {
   AnalysisDefinition,
@@ -28,8 +27,6 @@ import {
   type FrameRange,
   resolveVisitLength,
 } from "./trajectory_runner";
-
-export { CELL_TILT_EPS };
 
 /**
  * One trajectory frame as plain data for a cross-thread analysis job.
@@ -64,37 +61,20 @@ export interface AnalysisFrameSnapshot {
   /** Atom `mass` values in row order. Omit for unit masses. */
   masses?: Float64Array;
   /**
-   * The LAMMPS (Large-scale Atomic/Molecular Massively Parallel Simulator) cell diagonal `[lx, ly, lz]` (Å) of the simulation cell — the
-   * periodically repeating box the frame's atoms live in.
-   *
-   * Present whenever the source frame carries a cell (`frame.box`), absent
-   * otherwise; a snapshot without it makes the worker run free boundary, i.e.
-   * with no periodic images of the atoms. Same rule as the main-thread path
-   * (`frameHasBox` in `./rdf_params`), so worker and main thread agree frame by
-   * frame.
-   *
-   * The diagonal, **not** the lattice-vector norms molrs `Box.lengths()`
-   * reports: once the cell tilts, `|b| > ly`. Paired with {@link boxTilts},
-   * `hMatrixFromLammps(boxLengths, boxTilts)` (`pipeline/draw_box.ts`) rebuilds
-   * the source cell exactly.
+   * Diagonal of the cell matrix (Å). The lattice vectors are its columns.
+   * Together with {@link boxTilts} and {@link boxLowerTilts} this preserves
+   * all nine entries, including after an affine transform. Absent for a
+   * frame with no cell, which the worker searches with free boundaries.
    */
   boxLengths?: Float64Array;
   /** Cell origin `[ox, oy, oz]` (Å); `[0, 0, 0]` when omitted. */
   boxOrigin?: Float64Array;
   /** Periodic x/y/z axes. A cell without flags defaults to fully periodic. */
   boxPbc?: Pbc;
-  /**
-   * LAMMPS tilt factors `[xy, xz, yz]` (Å) of a triclinic cell, i.e. the
-   * off-diagonal entries of the h matrix whose diagonal is {@link boxLengths}.
-   *
-   * Absent for an orthorhombic cell — one whose three edges meet at right
-   * angles, so all tilts are within {@link CELL_TILT_EPS} — and the worker then
-   * rebuilds `Box(Cell.lengths(...), ...)` rather than reading a zero triple. A *triclinic* cell
-   * (edges not at right angles) is carried, not converted: the molrs kernels
-   * handle tilt directly, so the tilted cell travels as-is instead of being
-   * approximated by a right-angled box or rejected.
-   */
+  /** Upper entries `[xy, xz, yz]` (Å), as in LAMMPS. Omitted when all zero. */
   boxTilts?: Float64Array;
+  /** Lower entries `[yx, zx, zy]` (Å). Omitted when all zero. */
+  boxLowerTilts?: Float64Array;
 }
 
 /**
@@ -259,34 +239,33 @@ function copyIdColumn(
   return atoms.copy("id") as BigUint64Array;
 }
 
-/** LAMMPS cell dimensions, origin (Å) and per-axis periodicity. */
+/** Cell matrix, origin (Å) and per-axis periodicity. */
 interface SnapshotCell {
   boxLengths: Float64Array;
   boxOrigin: Float64Array;
   boxPbc: Pbc;
-  /** Absent for an orthorhombic cell — see {@link AnalysisFrameSnapshot}. */
   boxTilts?: Float64Array;
+  boxLowerTilts?: Float64Array;
 }
 
-/**
- * Read the cell as the LAMMPS diagonal + tilts + origin.
- *
- * See {@link lammpsCellFromBox}: a tilted cell must not forward
- * `box.lengths()` (vector norms). Orthorhombic snapshots omit tilts.
- */
+/** Box.tilts() only reports entries above the diagonal. Read the full H. */
 function describeSnapshotCell(frame: Frame): SnapshotCell | undefined {
   const box = frame.box;
   if (!box) return undefined;
+  const matrix = box.h();
+  const origin = box.origin();
   try {
-    const cell = lammpsCellFromBox(box);
-    const tilted = cell.tilts.some((value) => Math.abs(value) > CELL_TILT_EPS);
+    const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = matrix.toCopy();
     return {
-      boxLengths: Float64Array.from(cell.lengths),
-      boxOrigin: Float64Array.from(cell.origin),
-      boxPbc: cell.pbc,
-      boxTilts: tilted ? Float64Array.from(cell.tilts) : undefined,
+      boxLengths: Float64Array.of(xx, yy, zz),
+      boxOrigin: origin.toCopy(),
+      boxPbc: box.pbc(),
+      boxTilts: xy || xz || yz ? Float64Array.of(xy, xz, yz) : undefined,
+      boxLowerTilts: yx || zx || zy ? Float64Array.of(yx, zx, zy) : undefined,
     };
   } finally {
+    matrix.free();
+    origin.free();
     box.free();
   }
 }
@@ -295,10 +274,7 @@ function describeSnapshotCell(frame: Frame): SnapshotCell | undefined {
  * Pack one molrs frame into a handle-free snapshot for a worker job.
  *
  * Copies coordinates, elements, optional `id` and `mass` columns and, when
- * present, the cell and its periodic flags. A triclinic cell is carried as the
- * LAMMPS diagonal plus tilt factors — see {@link AnalysisFrameSnapshot.boxTilts}
- * — never approximated by a right-angled box. A frame with no cell yields a
- * snapshot with no cell, which the worker runs at free boundary.
+ * present, the full cell matrix, origin and periodic flags.
  *
  * The caller keeps the frame and its borrowed atoms block. Only the temporary
  * box copy is freed. Every array in the returned snapshot is a fresh JavaScript
@@ -532,6 +508,7 @@ export function analysisJobTransferList(
     if (frame.boxLengths) list.push(frame.boxLengths.buffer);
     if (frame.boxOrigin) list.push(frame.boxOrigin.buffer);
     if (frame.boxTilts) list.push(frame.boxTilts.buffer);
+    if (frame.boxLowerTilts) list.push(frame.boxLowerTilts.buffer);
   }
   return list;
 }

@@ -364,7 +364,9 @@ pipeline head stays a proper data source.
 `snapshotFrameForAnalysis(frame, frameIndex)` copies the optional atom
 `mass` column into `masses` and the cell's x/y/z periodic flags into
 `boxPbc`. For example, a slab with `[true, true, false]` has no periodic
-images across z, even in a tilted cell. Inertia uses unit masses when
+images across z, even in a tilted cell. Snapshots preserve all six shear
+directions using `boxTilts` for the upper triangle of the cell matrix and
+`boxLowerTilts` for the lower triangle. Inertia uses unit masses when
 `mass` is absent. A snapshot with a cell but no flags defaults to periodic
 on all axes.
 

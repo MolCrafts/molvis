@@ -4,7 +4,7 @@ import type { MoleculeData } from "../types";
 
 /** A placement can add several atoms before the final bond is validated. */
 export abstract class PlacementCommand extends SketchCommand {
-  private before: MoleculeData | null = null;
+  private readonly snapshots: MoleculeData[] = [];
 
   constructor(protected readonly graph: MoleculeGraph) {
     super();
@@ -13,12 +13,12 @@ export abstract class PlacementCommand extends SketchCommand {
   protected abstract place(): void;
 
   do(): void {
-    this.before = this.graph.getMoleculeData();
+    const before = this.graph.getMoleculeData();
     try {
       this.place();
     } catch (error) {
       try {
-        this.undo();
+        this.graph.replaceAll(before);
       } catch (recovery) {
         throw new AggregateError(
           [error, recovery],
@@ -28,11 +28,13 @@ export abstract class PlacementCommand extends SketchCommand {
       }
       throw error;
     }
+    this.snapshots.push(before);
   }
 
   undo(): void {
-    if (!this.before) return;
-    this.graph.replaceAll(this.before);
-    this.before = null;
+    const before = this.snapshots.at(-1);
+    if (!before) return;
+    this.graph.replaceAll(before);
+    this.snapshots.pop();
   }
 }

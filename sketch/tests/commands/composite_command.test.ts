@@ -148,6 +148,23 @@ describe("CompositeCommand", () => {
     });
   }
 
+  it("keeps each snapshot when charge and placement commands repeat", () => {
+    const graph = new MoleculeGraph();
+    const history = new CommandManager({ events: { emit: () => {} } });
+    graph.loadMoleculeData({
+      atoms: [{ element: "N", x: 0, y: 0 }],
+      bonds: [],
+    });
+    const before = graph.getMoleculeData();
+    const charge = new AdjustAtomChargeCommand(graph, 0, 1);
+    const bond = new PlaceTerminalBondCommand(graph, 0, 1, 0, 1);
+    history.execute(new CompositeCommand([charge, charge, bond, bond]));
+    expect(graph.getAtom(0).charge).toBe(2);
+    expect(graph.bondCount()).toBe(1);
+    expect(history.undo()).toBe(true);
+    expect(graph.getMoleculeData()).toStrictEqual(before);
+  });
+
   it("removes a new bond start if its second endpoint is invalid", () => {
     const graph = new MoleculeGraph();
     const history = new CommandManager({ events: { emit: () => {} } });

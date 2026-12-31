@@ -209,7 +209,7 @@ export class SetBondStereoCommand extends SketchCommand {
 }
 
 export class AdjustAtomChargeCommand extends SketchCommand {
-  private prev: number | undefined;
+  private readonly charges: (number | undefined)[] = [];
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -221,21 +221,26 @@ export class AdjustAtomChargeCommand extends SketchCommand {
 
   do(): void {
     const a = this.graph.getAtom(this.atomIndex);
-    this.prev = a.charge;
     this.graph.setAtomInternal(this.atomIndex, {
       ...a,
-      charge: (this.prev ?? 0) + this.delta,
+      charge: (a.charge ?? 0) + this.delta,
     });
+    this.charges.push(a.charge);
   }
 
   undo(): void {
+    if (!this.charges.length) return;
     const a = this.graph.getAtom(this.atomIndex);
-    this.graph.setAtomInternal(this.atomIndex, { ...a, charge: this.prev });
+    this.graph.setAtomInternal(this.atomIndex, {
+      ...a,
+      charge: this.charges.at(-1),
+    });
+    this.charges.pop();
   }
 }
 
 class MoveAtomCommand extends SketchCommand {
-  private before?: Point;
+  private readonly positions: Point[] = [];
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -253,16 +258,17 @@ class MoveAtomCommand extends SketchCommand {
       x: atom.x + this.dx,
       y: atom.y + this.dy,
     });
-    this.before = { x: atom.x, y: atom.y };
+    this.positions.push({ x: atom.x, y: atom.y });
   }
 
   undo(): void {
-    if (!this.before) return;
+    const before = this.positions.at(-1);
+    if (!before) return;
     this.graph.setAtomInternal(this.index, {
       ...this.graph.getAtom(this.index),
-      ...this.before,
+      ...before,
     });
-    this.before = undefined;
+    this.positions.pop();
   }
 }
 

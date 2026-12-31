@@ -44,6 +44,27 @@ describe("camera pose control", () => {
   });
 
   it.each([
+    1, -1, 2, -2,
+  ])("rejects a view along Babylon's inherited up scaled by %d", (scale) => {
+    const up = [63, 65, 77];
+    camera.upVector = Vector3.FromArray(up);
+    const inherited = readCameraPose(camera).up;
+    const target = [0, 0, 0];
+    const before = lookAtCamera(camera, {
+      position: [63 * scale, 65 * scale, 78 * scale],
+      target,
+    });
+    expect(before.up).toEqual(inherited);
+    expect(Object.values(before).flat().every(Number.isFinite)).toBe(true);
+
+    for (const direction of [inherited, up]) {
+      const position = direction.map((value) => value * scale);
+      expect(() => lookAtCamera(camera, { position, target })).toThrow("up");
+      expect(readCameraPose(camera)).toEqual(before);
+    }
+  });
+
+  it.each([
     1, -1,
   ])("rejects a view along the inherited up direction with sign %d", (sign) => {
     const target = [0, 0, 0];

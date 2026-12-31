@@ -225,6 +225,7 @@ export function refreshAtomPositions(
   z: ArrayLike<number>,
   atomState: {
     getTotalCount(): number;
+    getIdByIndex?(index: number): number | undefined;
     uploadBuffer(name: string): void;
     buffers: Map<string, { data: Float32Array }>;
   },
@@ -234,10 +235,13 @@ export function refreshAtomPositions(
   const count = Math.min(x.length, atomState.getTotalCount());
   const data = dataDesc.data;
   for (let i = 0; i < count; i++) {
+    // After sentinel removal, the render slot and atom row can differ.
+    const row = atomState.getIdByIndex ? atomState.getIdByIndex(i) : i;
+    if (row === undefined || row >= x.length) continue;
     const o = i * 4;
-    data[o] = x[i];
-    data[o + 1] = y[i];
-    data[o + 2] = z[i];
+    data[o] = x[row];
+    data[o + 1] = y[row];
+    data[o + 2] = z[row];
   }
   atomState.uploadBuffer("instanceData");
 }

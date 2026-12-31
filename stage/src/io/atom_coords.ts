@@ -39,3 +39,14 @@ export function viewAtomCoords(block: Block): AtomCoords | undefined {
 
   return { columns, x, y, z };
 }
+
+/** Draw passes need a usable position for every atom before updating the scene. */
+export function requireAtomCoords(block: Block): AtomCoords {
+  const coords = viewAtomCoords(block);
+  if (!coords) {
+    throw new Error(
+      "Atom coordinates require a complete set of columns: x/y/z or xu/yu/zu",
+    );
+  }
+  return coords;
+}

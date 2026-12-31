@@ -12,10 +12,22 @@ Consider this sequence:
 DataSource → Slice → ExpressionSelect → ColorByProperty → rendered frame
 ```
 
-Each modifier receives the previous modifier's output. Reordering therefore
-changes meaning. Selecting atoms before slicing can preserve a named selection
-that includes atoms later removed from view; slicing first limits what the
-expression can see.
+Each modifier receives the previous modifier's output. Slice changes which
+atoms are visible. An expression after Slice can still select hidden atoms.
+
+## Slice along a crystal plane
+
+Add **Modification → Slice**. By default the normal is Cartesian. To cut
+parallel to (110), turn on **Use Miller indices** and enter **h = 1, k = 1,
+l = 0**. The plane follows the reciprocal lattice as the cell changes from
+frame to frame. Slice shows a warning and skips frames without a cell in this
+mode.
+
+**Offset** is the signed distance from the Cartesian origin in Å. The
+positive side stays visible. **Slab mode** keeps atoms within half the
+**Slab thickness** on either side, including the faces. Use **Invert
+selection** to show the other atoms. To switch from (100) to (010), set k
+to 1 before setting h to 0, since (000) has no direction.
 
 ## Source versus derived frame
 

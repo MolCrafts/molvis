@@ -15,12 +15,14 @@ import {
   COLOR_OVERRIDE_G,
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
+import { requireAtomCoords } from "../io/atom_coords";
 import { normalizeElement } from "../system/elements";
 import {
   type AtomBufferOptions,
   buildAtomBuffers,
   buildAtomColorOnly,
 } from "./atom_buffer";
+import type { AtomLabelResult, AtomLabels } from "./atom_labels";
 import { buildBondBuffers } from "./bond_buffer";
 import { BondTopology } from "./bond_topology";
 import { type LabelRenderer, skeletalLabelFontSize } from "./label_renderer";
@@ -125,7 +127,6 @@ export async function drawAtomsRepresentation(
     buffers: built.buffers,
     instanceMap: built.instanceMap,
   });
-  syncRepresentationLabels(host, frame, atomsBlock);
 }
 
 /**
@@ -204,7 +205,36 @@ export async function drawBondsRepresentation(
   return BondTopology.of(bondsBlock);
 }
 
-function syncRepresentationLabels(
+export function syncRepresentationLabels(
+  host: RepresentationDrawHost,
+  frame: Frame | null,
+  labels: AtomLabels,
+  validate = false,
+): AtomLabelResult {
+  const atoms = frame?.has("atoms") ? frame.get("atoms") : undefined;
+  const missing =
+    validate || labels.config.mode !== "none"
+      ? labels.missingColumn(atoms)
+      : undefined;
+  if (missing) {
+    const text = `Missing atom label column: ${missing}`;
+    if (validate) throw new Error(text);
+    // A later trajectory frame can lack a property. Keep the template for
+    // subsequent frames without showing old values or stopping playback.
+    host.app.events.emit("status-message", { type: "warning", text });
+    host.labelRenderer.clearLabels();
+  } else if (!frame || !atoms?.nRows) {
+    host.labelRenderer.clearLabels();
+  } else if (labels.config.mode !== "none") {
+    return labels.build(host.app, host.labelRenderer, atoms);
+  } else {
+    host.labelRenderer.setConfig(labels.config);
+    syncSkeletalLabels(host, frame, atoms);
+  }
+  return { shown: 0, omitted: 0 };
+}
+
+function syncSkeletalLabels(
   host: RepresentationDrawHost,
   frame: Frame,
   atomsBlock: Block,
@@ -216,10 +246,8 @@ function syncRepresentationLabels(
   }
 
   const elements = readElements(atomsBlock);
-  const x = atomsBlock.view("x") as Float64Array;
-  const y = atomsBlock.view("y") as Float64Array;
-  const z = atomsBlock.view("z") as Float64Array;
-  if (!elements || !x || !y || !z) {
+  const coords = requireAtomCoords(atomsBlock);
+  if (!elements) {
     host.labelRenderer.clearLabels();
     return;
   }
@@ -229,8 +257,10 @@ function syncRepresentationLabels(
     frame.has("bonds") ? frame.get("bonds") : undefined,
   );
   const indices: number[] = [];
+  const state = host.app.world.sceneIndex.meshRegistry.getAtomState();
   const colors = new Array<string>(atomsBlock.nRows);
   for (let i = 0; i < atomsBlock.nRows; i++) {
+    if (state?.getIndex(i) === undefined) continue;
     const element = normalizeElement(elements[i] ?? "");
     colors[i] = host.app.styleManager.getAtomStyle(element).color;
     if (element !== "C" && !hiddenHydrogens.has(i)) indices.push(i);
@@ -249,9 +279,9 @@ function syncRepresentationLabels(
   });
   host.labelRenderer.build({
     count: atomsBlock.nRows,
-    x,
-    y,
-    z,
+    x: coords.x,
+    y: coords.y,
+    z: coords.z,
     elements,
     indices,
     colors,

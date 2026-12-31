@@ -5,13 +5,6 @@ import {
   Molvis,
   type MolvisConfig,
 } from "@molcrafts/molvis-stage";
-import {
-  describeFormat,
-  FILE_FORMAT_REGISTRY,
-  type FileFormat,
-  inferFormatFromFilename,
-  loadFileContent,
-} from "@molcrafts/molvis-stage/io";
 import type {
   MolvisStyleGalleryOptions,
   MolvisViewerOptions,
@@ -23,24 +16,9 @@ import {
   GALLERY_CAMERA_Z_OFFSET,
 } from "./gallery_camera";
 import { SharedViewerEngine } from "./shared_engine";
+import { loadResolvedSource, resolveSource } from "./viewer_source";
 
 export { advanceGalleryCameraRotation } from "./gallery_camera";
-
-function resolveFormat(
-  value: string | undefined,
-  filename: string,
-): FileFormat {
-  const candidate = value || inferFormatFromFilename(filename);
-  if (!candidate) {
-    throw new Error(
-      `Unable to infer a molecular format from "${filename}"; add format explicitly.`,
-    );
-  }
-  if (!FILE_FORMAT_REGISTRY.some((item) => item.format === candidate)) {
-    throw new Error(`Unsupported molecular format: ${candidate}.`);
-  }
-  return candidate as FileFormat;
-}
 
 /** Use only a decoded remote filename, never the loader's synthetic inline name. */
 export function canvasLabel(
@@ -65,57 +43,6 @@ function bindCanvasLabel(
   };
   setLabel(label ?? null);
   return setLabel;
-}
-
-interface ResolvedSource {
-  content: string | Uint8Array;
-  filename: string;
-  format: FileFormat;
-}
-
-async function resolveSource(
-  options: Pick<MolvisViewerOptions, "src" | "content" | "format">,
-  signal: AbortSignal,
-  baseURI = document.baseURI,
-): Promise<ResolvedSource> {
-  if (options.src) {
-    const url = new URL(options.src, baseURI);
-    const filename =
-      decodeURIComponent(url.pathname.split("/").pop() || "") ||
-      "remote-structure";
-    const format = resolveFormat(options.format, filename);
-    const response = await fetch(url, { signal });
-    if (!response.ok) {
-      throw new Error(
-        `Failed to load ${options.src}: HTTP ${response.status} ${response.statusText}.`,
-      );
-    }
-    const descriptor = describeFormat(format);
-    const content =
-      descriptor.payload === "binary"
-        ? new Uint8Array(await response.arrayBuffer())
-        : await response.text();
-    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-    return { content, filename, format };
-  }
-
-  const format = resolveFormat(options.format, `inline.${options.format}`);
-  return {
-    content: options.content ?? "",
-    filename: `inline.${describeFormat(format).extensions[0]}`,
-    format,
-  };
-}
-
-async function loadResolvedSource(
-  app: Molvis,
-  source: ResolvedSource,
-): Promise<void> {
-  const content =
-    typeof source.content === "string"
-      ? source.content
-      : new Uint8Array(source.content);
-  await loadFileContent(app, content, source.filename, source.format);
 }
 
 /** Heavy runtime loaded only after a MolVis Web Component connects. */
@@ -287,7 +214,6 @@ export async function mountMolvisStyleGallery(
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
   const { ownerDocument: document } = root;
-  const { IntersectionObserver } = document.defaultView ?? window;
   const masterCanvas = document.createElement("canvas");
   masterCanvas.dataset.molvisGalleryEngineCanvas = "";
   masterCanvas.width = 1;
@@ -409,6 +335,7 @@ export async function mountMolvisStyleGallery(
       );
     }
 
+    const { IntersectionObserver } = document.defaultView ?? window;
     cardObserver = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const canvas = entry.target.querySelector("canvas");

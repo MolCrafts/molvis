@@ -1,5 +1,9 @@
-import { type Block, Frame } from "@molcrafts/molvis-core/molrs";
-import { buildCategoricalColorLookup, getColorMap } from "../artist/palette";
+import type { Block, Frame, NumericColumn } from "@molcrafts/molvis-core/molrs";
+import {
+  buildCategoricalColorLookup,
+  getColorMap,
+  type LinearRGB,
+} from "../artist/palette";
 import {
   COLOR_OVERRIDE_B,
   COLOR_OVERRIDE_G,
@@ -9,18 +13,24 @@ import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
 import { type ProjectParams, readBoolean, readString } from "../project/params";
 import { DType } from "../utils/dtype";
-import { logger } from "../utils/logger";
+import { cloneFrameWithAtoms } from "./structure_order_shared";
+
+const NEUTRAL: LinearRGB = [0.5, 0.5, 0.5];
 
 export interface ColorByPropertyConfig {
   /** Column name in atoms Block. Empty string = disabled. */
   columnName: string;
+  /** Continuous map from listContinuousColorMaps(). */
+  colorMap: string;
+  /** Map low values to the high end of the ramp. */
+  reverse: boolean;
   /** Manual range override. null = auto-detect. */
   range: { min: number; max: number } | null;
   /** Clamp out-of-range values (true) or fade to gray (false). */
   clampOutOfRange: boolean;
   /**
    * Treat a NUMERIC column as categorical (distinct color per distinct value
-   * via the categorical palette) instead of the continuous viridis ramp. Used
+   * via the categorical palette) instead of the continuous ramp. Used
    * to color by `source_id`. String columns are always categorical regardless.
    */
   categorical: boolean;
@@ -29,7 +39,7 @@ export interface ColorByPropertyConfig {
 /**
  * ColorByPropertyModifier — colors atoms by any per-atom column.
  *
- * Numeric columns → fixed viridis ramp via `ColorMap.sample(t)`
+ * Numeric columns → selected continuous ramp via `ColorMap.sample(t)`
  * String columns → categorical coloring via the selected tab10/ovito strategy
  *
  * Injects __color_r/g/b Float64Array columns into the output Frame.
@@ -37,6 +47,8 @@ export interface ColorByPropertyConfig {
 export class ColorByPropertyModifier extends BaseModifier {
   private _config: ColorByPropertyConfig = {
     columnName: "",
+    colorMap: "viridis",
+    reverse: false,
     range: null,
     clampOutOfRange: true,
     categorical: false,
@@ -61,6 +73,25 @@ export class ColorByPropertyModifier extends BaseModifier {
   }
   set columnName(v: string) {
     this._config.columnName = v;
+  }
+
+  get colorMap(): string {
+    return this._config.colorMap;
+  }
+  set colorMap(name: string) {
+    if (getColorMap(name).kind !== "continuous") {
+      throw new Error(
+        `Color by Property requires a continuous colormap, got '${name}'`,
+      );
+    }
+    this._config.colorMap = name;
+  }
+
+  get reverse(): boolean {
+    return this._config.reverse;
+  }
+  set reverse(value: boolean) {
+    this._config.reverse = value;
   }
 
   get range(): { min: number; max: number } | null {
@@ -114,7 +145,7 @@ export class ColorByPropertyModifier extends BaseModifier {
   getCacheKey(): string {
     const r = this._config.range;
     const rangeStr = r ? `${r.min}:${r.max}` : "auto";
-    return `${super.getCacheKey()}:${this._config.columnName}:${rangeStr}:${this._config.clampOutOfRange}:cat=${this._config.categorical}`;
+    return `${super.getCacheKey()}:${this._config.columnName}:${rangeStr}:${this._config.clampOutOfRange}:cat=${this._config.categorical}:map=${this.colorMap}:reverse=${this.reverse}`;
   }
 
   /**
@@ -142,181 +173,105 @@ export class ColorByPropertyModifier extends BaseModifier {
       return;
     }
 
-    const dtype = atoms.dtype(this._config.columnName);
-    if (dtype === DType.Float) {
-      const data = atoms.view(this._config.columnName) as Float64Array;
-      if (data) {
-        this.detectedRange = detectRange(data, atoms.nRows);
-        return;
-      }
-    }
-    if (dtype === DType.Uint) {
-      const u64 = atoms.view(this._config.columnName) as BigUint64Array;
-      const f32 = new Float64Array(u64.length);
-      for (let i = 0; i < u64.length; i++) f32[i] = Number(u64[i]);
-      this.detectedRange = detectRange(f32, atoms.nRows);
-      return;
-    }
-    if (dtype === DType.Int) {
-      const i32 = atoms.view(this._config.columnName) as Int32Array;
-      const f32 = new Float64Array(i32.length);
-      for (let i = 0; i < i32.length; i++) f32[i] = i32[i];
-      this.detectedRange = detectRange(f32, atoms.nRows);
-      return;
-    }
-    this.detectedRange = null;
+    const data = numericValues(atoms, this.columnName);
+    this.detectedRange = data ? detectRange(data, atoms.nRows) : null;
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
-    if (!input.has("atoms")) return input;
+    const { columnName, categorical, range, clampOutOfRange, reverse } =
+      this._config;
+    if (!columnName || !input.has("atoms")) return input;
     const atoms = input.get("atoms");
-    if (!this._config.columnName) return input;
-
     const atomCount = atoms.nRows;
-    if (atomCount === 0) return input;
+    if (atomCount === 0 || !atoms.has(columnName)) return input;
 
-    if (!atoms.has(this._config.columnName)) return input;
-    const dtype = atoms.dtype(this._config.columnName);
+    const dtype = atoms.dtype(columnName);
+    const data =
+      dtype === DType.String
+        ? (atoms.copy(columnName) as string[])
+        : numericValues(atoms, columnName, dtype);
+    if (!data) return input;
 
     const colorR = new Float64Array(atomCount);
     const colorG = new Float64Array(atomCount);
     const colorB = new Float64Array(atomCount);
 
-    const isNumericDtype =
-      dtype === DType.Float ||
-      dtype === DType.Uint ||
-      dtype === DType.U32 ||
-      dtype === DType.Int;
-    // String columns are always categorical; numeric columns are categorical
-    // only when opted in (e.g. coloring by the integer source_id ordinal).
-    const useCategorical =
-      dtype === DType.String || (this._config.categorical && isNumericDtype);
-
-    if (useCategorical) {
-      const keys = readCategoricalKeys(atoms, this._config.columnName, dtype);
-      if (!keys) return input;
-
-      // Optional: a context built without an app (tests, headless frame
-      // conversion) falls back to the stock canvas rather than throwing.
-      const lookup = buildCategoricalColorLookup(keys, {
-        strategy: context.app?.styleManager?.getCategoricalStrategy(),
-      });
+    if (Array.isArray(data) || categorical) {
+      // Keep uint64 IDs exact. Missing numeric values do not take a swatch.
+      const keys = Array.from<string | number | bigint, string | null>(
+        data,
+        (v) =>
+          typeof v === "number" && !Number.isFinite(v)
+            ? null
+            : String(v ?? "UNK"),
+      );
+      const lookup = buildCategoricalColorLookup(
+        keys.filter((key) => key !== null),
+        {
+          strategy: context.app?.styleManager?.getCategoricalStrategy(),
+        },
+      );
       for (let i = 0; i < atomCount; i++) {
-        const rgb = lookup.get(keys[i]);
-        if (!rgb) continue;
-        const [r, g, b] = rgb;
-        colorR[i] = r;
-        colorG[i] = g;
-        colorB[i] = b;
+        const key = keys[i];
+        const rgb = key === null ? NEUTRAL : (lookup.get(key) ?? NEUTRAL);
+        [colorR[i], colorG[i], colorB[i]] = rgb;
       }
     } else {
-      const cm = getColorMap("viridis");
-      if (cm.kind !== "continuous") {
-        logger.warn(
-          `[ColorByPropertyModifier] Internal numeric colormap 'viridis' is unavailable; numeric coloring cannot proceed.`,
-        );
-        return input;
-      }
-
-      // Numeric: read as f32 and use sample()
-      let numData: Float64Array | null = null;
-      if (dtype === DType.Float) {
-        numData = atoms.view(this._config.columnName) as Float64Array;
-      } else if (dtype === DType.Uint) {
-        const u64 = atoms.view(this._config.columnName) as BigUint64Array;
-        numData = new Float64Array(u64.length);
-        for (let j = 0; j < u64.length; j++) numData[j] = Number(u64[j]);
-      } else if (dtype === DType.Int) {
-        const i32 = atoms.view(this._config.columnName) as Int32Array;
-        numData = new Float64Array(i32.length);
-        for (let j = 0; j < i32.length; j++) numData[j] = i32[j];
-      }
-      if (!numData) return input;
-
-      const { min, max } = detectRange(numData, atomCount);
-      const userRange = this._config.range;
-      const rMin = userRange ? userRange.min : min;
-      const rMax = userRange ? userRange.max : max;
-      const span = rMax - rMin;
-      const invSpan = span > 1e-12 ? 1 / span : 0;
-
+      const cm = getColorMap(this.colorMap);
+      const { min, max } = range ??
+        detectRange(data, atomCount) ?? { min: 0, max: 0 };
+      const span = max - min;
       for (let i = 0; i < atomCount; i++) {
-        let t = (numData[i] - rMin) * invSpan;
-        if (this._config.clampOutOfRange) {
-          t = Math.max(0, Math.min(1, t));
+        const value = Number(data[i]);
+        const outside = value < min || value > max;
+        if (!Number.isFinite(value) || (!clampOutOfRange && outside)) {
+          [colorR[i], colorG[i], colorB[i]] = NEUTRAL;
+          continue;
         }
-        const [r, g, b] = cm.sample(t);
-        colorR[i] = r;
-        colorG[i] = g;
-        colorB[i] = b;
+        const t = span > 0 ? (value - min) / span : 0;
+        [colorR[i], colorG[i], colorB[i]] = cm.sample(reverse ? 1 - t : t);
       }
     }
 
-    // Create new Frame with color override columns
-    const result = new Frame();
-    result.set("atoms", atoms);
-    if (!result.has("atoms")) return input;
+    const result = cloneFrameWithAtoms(input);
+    if (!result) return input;
     const resultAtoms = result.get("atoms");
-
     resultAtoms.set(COLOR_OVERRIDE_R, colorR);
     resultAtoms.set(COLOR_OVERRIDE_G, colorG);
     resultAtoms.set(COLOR_OVERRIDE_B, colorB);
-
-    const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-    if (bonds) {
-      result.set("bonds", bonds);
-    }
-
-    const box = input.box;
-    if (box) {
-      result.box = box;
-    }
-
     return result;
   }
 }
 
-/**
- * Read a column as categorical string keys. String columns map nullish → "UNK";
- * numeric columns (F64/U64/I32) are stringified so distinct values become
- * distinct categories. Returns null when the column is absent/unsupported.
- */
-function readCategoricalKeys(
+function numericValues(
   block: Block,
   columnName: string,
-  dtype: string,
-): string[] | null {
-  if (dtype === DType.String) {
-    const data = block.copy(columnName) as string[];
-    return data ? data.map((value) => value ?? "UNK") : null;
+  dtype = block.dtype(columnName),
+): NumericColumn | null {
+  switch (dtype) {
+    case DType.Float:
+    case DType.Uint:
+    case DType.U32:
+    case DType.Int:
+      return block.view(columnName);
+    default:
+      return null;
   }
-  if (dtype === DType.Float) {
-    const data = block.view(columnName) as Float64Array;
-    return data ? Array.from(data, (v) => String(v)) : null;
-  }
-  if (dtype === DType.Uint) {
-    const data = block.view(columnName) as BigUint64Array;
-    return data ? Array.from(data, (v) => String(v)) : null;
-  }
-  if (dtype === DType.Int) {
-    const data = block.view(columnName) as Int32Array;
-    return data ? Array.from(data, (v) => String(v)) : null;
-  }
-  return null;
 }
 
 function detectRange(
-  data: Float64Array,
+  data: NumericColumn,
   count: number,
-): { min: number; max: number } {
+): { min: number; max: number } | null {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (let i = 0; i < count; i++) {
-    const v = data[i];
+    const v = Number(data[i]);
+    if (!Number.isFinite(v)) continue;
     if (v < min) min = v;
     if (v > max) max = v;
   }
-  return { min, max };
+  return min <= max ? { min, max } : null;
 }
 
 const SKIP_COLUMNS = new Set(["atomi", "atomj"]);

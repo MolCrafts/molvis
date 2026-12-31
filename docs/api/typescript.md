@@ -676,6 +676,28 @@ thresholds stay `null` in the project even after a frame has been drawn.
 Invalid fields leave the corresponding settings unchanged. Older entries
 without parameters open with the modifier defaults.
 
+### Color by Property
+
+Set `ColorByPropertyModifier.colorMap` to any name returned by
+`listContinuousColorMaps()`. The default is `viridis`. Unknown names, categorical
+palettes and element lookups throw and leave the previous choice in place.
+
+```typescript
+import { ColorByPropertyModifier } from "@molcrafts/molvis-stage";
+
+const color = new ColorByPropertyModifier();
+color.columnName = "charge";
+color.range = { min: -1, max: 1 };
+color.colorMap = "blue-white-red";
+color.reverse = true; // red at −1, white at zero, blue at +1
+```
+
+With `range = null`, the ramp spans the finite values in each frame, including
+unsigned 32-bit properties. Call `color.inspect(frame)` to read `color.detectedRange`
+(`null` if there are no finite values). NaN and infinities appear gray.
+Strings and numeric columns with `categorical = true` use the categorical theme.
+The output preserves other blocks, the simulation cell and frame metadata.
+
 ### `ModifierRegistry`
 
 ```typescript

@@ -6,17 +6,14 @@
  * - Solid–liquid: `solid_liquid` (0/1), `solid_liquid_n_bonds`
  */
 
-import {
-  type Block,
-  type Frame,
-  Frame as MolrsFrame,
-} from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { getColorMap } from "../artist/palette";
 import {
   COLOR_OVERRIDE_B,
   COLOR_OVERRIDE_G,
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
+import { frameWithBox } from "../pipeline/draw_box";
 
 export const STEINHARDT_Q_PREFIX = "steinhardt_q";
 export const STEINHARDT_W_PREFIX = "steinhardt_w";
@@ -34,14 +31,7 @@ export function steinhardtWColumn(l: number): string {
 /** Deep-copy frame blocks + box so we can inject new atom columns. */
 export function cloneFrameWithAtoms(input: Frame): Frame | null {
   if (!input.has("atoms")) return null;
-  const atoms = input.get("atoms");
-  const result = new MolrsFrame();
-  result.set("atoms", atoms);
-  const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-  if (bonds) result.set("bonds", bonds);
-  // Share box handle — ColorByProperty does the same; callers must not free it.
-  if (input.box) result.box = input.box;
-  return result;
+  return frameWithBox(input, input.box);
 }
 
 export function writeAtomF64Column(

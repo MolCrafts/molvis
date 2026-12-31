@@ -36,6 +36,27 @@ const app = mountMolvis(document.getElementById("viewer")!, {
 await app.start();
 ```
 
+### `attachWebSocketBridge(app, options)`
+
+Connect a Python controller to a running app. The returned function disconnects
+the bridge and is safe to call while the handshake is in progress.
+
+```typescript
+import { attachWebSocketBridge } from "@molcrafts/molvis-stage";
+
+const disconnect = attachWebSocketBridge(app, {
+  wsUrl, token, session,
+  onConnected: () => console.log("Controller ready"),
+  onError: (error) => console.error("Handshake failed", error),
+  onDisconnected: (code, reason) => console.warn("Controller disconnected", code, reason),
+});
+```
+
+If the socket closes after the handshake, MolVis stops forwarding events,
+removes the Session row and calls `onDisconnected` once. The scene, trajectory
+and modifiers stay loaded. The reason can be empty. Calling `disconnect()` or
+removing the Session row yourself skips this callback.
+
 ### `class Molvis` (alias of `MolvisApp`)
 
 Re-exported for convenience and typing. `mountMolvis` returns a

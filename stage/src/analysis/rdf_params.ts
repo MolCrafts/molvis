@@ -56,6 +56,10 @@ export interface RdfParams {
 export interface RdfResult {
   /** Bin center distances */
   r: Float64Array;
+  /** Upper bin edges (Å) at which the coordination numbers are reported. */
+  rUpper: Float64Array;
+  /** Mean B neighbors per A atom from rMin through each bin, including self histograms. */
+  coordinationNumber: Float64Array;
   /**
    * Primary y-series for the resolved representation
    * (g(r), pair counts, or shell density).

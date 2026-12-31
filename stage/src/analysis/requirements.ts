@@ -247,8 +247,8 @@ export function frameHasStructure(frame: Frame | null | undefined): boolean {
 
 /**
  * Compact fingerprint of the structure facts that affect requirement probing.
- * Used by the page to skip re-probes when only the camera/frame index changed
- * without a topology or column change.
+ * Cell presence matters for analyses such as Voronoi. Coordinate changes and
+ * cell resizing during playback leave availability unchanged.
  */
 export function structureProbeKey(
   frame: Frame | null | undefined,
@@ -264,7 +264,7 @@ export function structureProbeKey(
   const bonds = f.has("bonds") ? f.get("bonds") : undefined;
   const nAtoms = atoms?.nRows ?? 0;
   const nBonds = bonds?.nRows ?? 0;
-  return `a=${nAtoms}|b=${nBonds}|c=${columns}|sel=${context.hasSelection ? 1 : 0}`;
+  return `a=${nAtoms}|b=${nBonds}|c=${columns}|box=${frameHasCell(f) ? 1 : 0}|sel=${context.hasSelection ? 1 : 0}`;
 }
 
 /**

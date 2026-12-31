@@ -161,7 +161,7 @@
         "command": "molvis.save",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
+        "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.quickViewSketch || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
       }
     ],
     "customEditors": [
@@ -310,7 +310,7 @@
         },
         {
           "command": "molvis.reload",
-          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
+          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.quickViewSketch || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
         },
         {
           "command": "molvis.quickViewSketch",
@@ -405,7 +405,7 @@
         },
         {
           "command": "molvis.reload",
-          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page",
+          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.quickViewSketch || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page",
           "group": "navigation"
         }
       ],

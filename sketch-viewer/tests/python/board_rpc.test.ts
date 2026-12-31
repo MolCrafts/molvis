@@ -187,9 +187,51 @@ describe("SketchBoardRpc", () => {
     const rpc = new SketchBoardRpc(board, placer, templates);
     await expect(rpc.execute("sketch.to_frame", {})).resolves.toEqual({
       blocks: {
-        atoms: { element: ["C", "O"] },
+        atoms: { element: ["C", "O"], formal_charge: [0, 0] },
         bonds: { atomi: [0], atomj: [1], bond_type: [2], bond_number: [2] },
       },
+    });
+  });
+
+  it("exports ammonium chloride as JSON without a bonds block", async () => {
+    const { board } = fakeBoard({
+      atoms: [
+        { element: "N", x: 0, y: 0, charge: 1, hydrogens: 4 },
+        { element: "Cl", x: 1, y: 0, charge: -1 },
+      ],
+      bonds: [],
+    });
+    const rpc = new SketchBoardRpc(board, placer, templates);
+    const frame = await rpc.execute("sketch.to_frame", {});
+    expect(JSON.parse(JSON.stringify(frame))).toEqual({
+      blocks: {
+        atoms: {
+          element: ["N", "Cl"],
+          formal_charge: [1, -1],
+          h_count: [4, 0],
+        },
+      },
+    });
+  });
+
+  it("keeps an explicit zero hydrogen count", async () => {
+    const { board } = fakeBoard({
+      atoms: [{ element: "He", x: 0, y: 0, hydrogens: 0 }],
+      bonds: [],
+    });
+    const rpc = new SketchBoardRpc(board, placer, templates);
+    await expect(rpc.execute("sketch.to_frame", {})).resolves.toEqual({
+      blocks: {
+        atoms: { element: ["He"], formal_charge: [0], h_count: [0] },
+      },
+    });
+  });
+
+  it("exports empty atom columns for an empty board", async () => {
+    const { board } = fakeBoard();
+    const rpc = new SketchBoardRpc(board, placer, templates);
+    await expect(rpc.execute("sketch.to_frame", {})).resolves.toEqual({
+      blocks: { atoms: { element: [], formal_charge: [] } },
     });
   });
 

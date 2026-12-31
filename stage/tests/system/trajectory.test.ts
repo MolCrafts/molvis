@@ -1,10 +1,18 @@
-import { Block, Frame } from "@molcrafts/molvis-core/molrs";
+import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { frameToTrajectory, Trajectory } from "../../src/system/trajectory";
 
 function makeFrames(n: number): Frame[] {
   return Array.from({ length: n }, () => new Frame());
+}
+
+function cubicBox(edge: number): Box {
+  return new Box(
+    Cell.lengths(new Float64Array([edge, edge, edge])),
+    new Float64Array(3),
+    [true, true, true],
+  );
 }
 
 describe("Trajectory", () => {
@@ -145,6 +153,19 @@ describe("Trajectory", () => {
   });
 
   describe("dropOldestFrame", () => {
+    it("keeps box overrides aligned as the retained window moves", () => {
+      const retained = cubicBox(6);
+      const appended = cubicBox(9);
+      const traj = new Trajectory(makeFrames(2), [undefined, retained]);
+      traj.dropOldestFrame();
+      expect(traj.currentBox).toBe(retained);
+      traj.addFrame(new Frame(), appended);
+      traj.dropOldestFrame();
+      expect(traj.currentBox).toBe(appended);
+      traj.replaceFrame(0, new Frame());
+      expect(traj.currentBox).toBeUndefined();
+    });
+
     it("does not free the evicted frame — consumers may still hold it", () => {
       const frames = makeFrames(3);
       const traj = new Trajectory(frames);
@@ -181,6 +202,63 @@ describe("Trajectory", () => {
       });
       expect(traj.dropOldestFrame()).toBe(false);
       expect(traj.length).toBe(2);
+    });
+  });
+
+  describe("sparse provider boxes", () => {
+    it.each([
+      "sync",
+      "async",
+    ])("reads only requested %s frames beyond the array length limit", async (mode) => {
+      const last = 2 ** 32;
+      const length = last + 1;
+      const reads: number[] = [];
+      const get = (index: number) => {
+        reads.push(index);
+        const frame = new Frame();
+        frame.box = cubicBox(index === 0 ? 5 : 7);
+        return frame;
+      };
+      const override = cubicBox(8);
+      const boxes: Box[] = [];
+      boxes[last - 2] = override;
+      const traj =
+        mode === "sync"
+          ? Trajectory.fromProvider({ length, get }, boxes)
+          : Trajectory.fromAsyncProvider(
+              { length, get: async (i) => get(i) },
+              boxes,
+            );
+      expect(traj.length).toBe(length);
+      expect(traj.indexedLength).toBe(length);
+      boxes.length = 0;
+      traj.seek(last - 2);
+      expect(traj.currentBox).toBe(override);
+      expect(reads).toEqual([]);
+
+      for (const index of [0, last]) {
+        traj.seek(index);
+        if (mode === "async") await traj.frame(index);
+        expect(traj.currentBox?.volume()).toBe(index === 0 ? 125 : 343);
+      }
+      expect(reads).toEqual([0, last]);
+
+      const replacement = new Frame();
+      replacement.box = cubicBox(9);
+      expect(traj.replaceFrame(last, replacement, override)).toBe(true);
+      expect(traj.currentBox).toBe(override);
+      traj.replaceFrame(last, replacement);
+      expect(traj.currentBox?.volume()).toBe(729);
+      const appended = new Frame();
+      traj.addFrame(appended, override);
+      expect(traj.length).toBe(length + 1);
+      expect(traj.dropOldestFrame()).toBe(false);
+      traj.seek(length);
+      expect(traj.currentBox).toBe(override);
+      expect(await traj.frame(length)).toBe(appended);
+      expect(reads).toEqual([0, last]);
+      traj.dispose();
+      if (mode === "async") expect(traj.currentBox).toBeUndefined();
     });
   });
 

@@ -67,6 +67,8 @@ export class VsCodeLogger implements Logger, vscode.Disposable {
 export interface PanelHandle {
   readonly webview: vscode.Webview;
   readonly visible: boolean;
+  /** Only editor panels can be active. Sidebar views have no active flag. */
+  readonly active?: boolean;
 }
 
 export interface WebviewPanelMeta {

@@ -334,8 +334,8 @@ function buildLazyTrajectory(
     );
   }
 
-  // Eviction drops only the cache reference. SceneIndex or an analysis may
-  // still own the Frame and borrow its columns.
+  // A wide smoothing window can evict its own input. Drop only the cache
+  // reference while the pipeline or SceneIndex may still own the Frame.
   const cache = new MrecFrameCache(FRAME_CACHE_SIZE);
   let disposed = false;
   const provider: FrameProvider = {

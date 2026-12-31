@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from unittest.mock import Mock
 
 import molpy as mp
 import pytest
 from molvis import cli
 from molvis.cli import _load_mrec_trajectory, _mrec_stride_indices
+from molvis.headless import INSTALL_HINT
 
 
 def test_stride_keeps_last_frame() -> None:
@@ -85,3 +88,137 @@ def test_missing_sections_raise(monkeypatch) -> None:
     _install_mrec(monkeypatch, secs=set())
     with pytest.raises(ValueError, match="no frame or trajectory"):
         _load_mrec_trajectory(Path("empty.mrec"))
+
+
+@pytest.fixture
+def stage_output(tmp_path, monkeypatch):
+    xyz = tmp_path / "water.xyz"
+    xyz.write_text("3\nwater\nO 0 0 0\nH 0.957 0 0\nH -0.240 0.927 0\n")
+    transport = Mock(spec=cli.mv.WebSocketTransport)
+    transport.send_request.return_value = {"result": {"data": "iVBORw=="}}
+    monkeypatch.setattr(cli.mv, "WebSocketTransport", lambda **kwargs: transport)
+    yield ["stage", str(xyz), "--name", "shot", "--output"], transport
+    if "shot" in cli.mv.Stage.list_scenes():
+        cli.mv.Stage.get_scene("shot").close()
+
+
+@pytest.mark.parametrize(
+    ("method", "error"),
+    [
+        ("start", cli.mv.HeadlessBrowserUnavailable(f"No Playwright.\n{INSTALL_HINT}")),
+        ("scene.set_trajectory", TimeoutError("Page never connected")),
+        ("view.set_style", ConnectionError("Page disconnected")),
+        ("snapshot.take", TimeoutError("No snapshot")),
+    ],
+)
+def test_stage_output_failure_closes_scene(stage_output, method, error, capsys):
+    args, transport = stage_output
+
+    def send(method_name, *args, **kwargs):
+        if method_name == method:
+            raise error
+        return {"result": {}}
+
+    if method == "start":
+        transport.start.side_effect = error
+    else:
+        transport.send_request.side_effect = send
+
+    assert cli.main([*args, "-"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"molvis: {error}\n"
+    transport.stop.assert_called_once()
+    assert "shot" not in cli.mv.Stage.list_scenes()
+
+
+def test_stage_rejected_rpc_has_one_diagnostic(stage_output, monkeypatch, capsys):
+    args, transport = stage_output
+    # Exercise logging's fallback to stderr without pytest's root log handlers.
+    monkeypatch.setattr(logging.getLogger("molvis"), "propagate", False)
+
+    def send(method, *args, **kwargs):
+        if method == "camera.fit":
+            return {"error": {"code": -1, "message": "Denied"}}
+        return {"result": {}}
+
+    transport.send_request.side_effect = send
+    assert cli.main([*args, "-"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "molvis: camera.fit failed (-1): Denied\n"
+    transport.stop.assert_called_once()
+
+
+def test_stage_output_missing_folder(stage_output, tmp_path, capsys):
+    args, transport = stage_output
+    target = tmp_path / "missing" / "shot.png"
+    assert cli.main([*args, str(target)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("molvis: ")
+    assert captured.err.count("molvis: ") == 1
+    assert "No such file or directory" in captured.err
+    assert str(target) in captured.err
+    assert not target.exists()
+    transport.stop.assert_called_once()
+
+
+def test_stage_replaces_png_after_success(stage_output, tmp_path, capsys):
+    args, transport = stage_output
+    target = tmp_path / "shot.png"
+    target.write_bytes(b"previous image")
+    target.chmod(0o600)
+    mode = target.stat().st_mode
+    assert cli.main([*args, str(target)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "molvis: opened water.xyz\n"
+    assert captured.err == ""
+    assert target.read_bytes() == b"\x89PNG"
+    assert target.stat().st_mode == mode
+    transport.stop.assert_called_once()
+
+
+@pytest.mark.parametrize("command", ["stage", "sketch"])
+def test_png_write_failure_preserves_existing_file(
+    command, stage_output, tmp_path, monkeypatch, capsys
+):
+    args, transport = stage_output
+    if command == "sketch":
+        args = ["sketch", "CCO", "--output"]
+        board = Mock(spec=cli.mv.Sketch)
+        board.export_png.return_value = b"\x89PNG"
+        monkeypatch.setattr(cli.mv, "Sketch", lambda *args, **kwargs: board)
+
+    target = tmp_path / "shot.png"
+    target.write_bytes(b"previous image")
+    before = set(tmp_path.iterdir())
+
+    def disk_full(path, data):
+        with path.open("wb") as stream:
+            stream.write(data[:2])
+            raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", disk_full)
+    assert cli.main([*args, str(target)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("molvis: ")
+    assert "No space left on device" in captured.err
+    assert target.read_bytes() == b"previous image"
+    assert set(tmp_path.iterdir()) == before
+    if command == "sketch":
+        board.close.assert_called_once()
+    else:
+        transport.stop.assert_called_once()
+
+
+def test_sketch_preview_unreadable_file(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "water.xyz"
+    path.touch()
+    monkeypatch.setattr(
+        cli, "_load_single_frame", Mock(side_effect=PermissionError("Denied"))
+    )
+    assert cli.main(["sketch", str(path), "--preview"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"molvis: cannot sketch {path}: Denied\n"

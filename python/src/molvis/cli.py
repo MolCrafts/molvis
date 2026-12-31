@@ -40,10 +40,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import os
 import sys
 import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, TextIO
 
 import molpy as mp
@@ -214,8 +217,29 @@ def _write_png(path: str, data: bytes) -> None:
     """Write snapshot bytes to a file, or to stdout when *path* is ``-``."""
     if path == "-":
         sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
         return
-    Path(path).expanduser().write_bytes(data)
+    target = Path(path).expanduser().resolve()
+    # Publish only a complete image, even when replacing an earlier snapshot.
+    try:
+        mode = None
+        if target.exists():
+            if not target.is_file():
+                # Never replace a pipe or device with a regular file.
+                target.write_bytes(data)
+                return
+            # A rename alone would bypass the file's write permissions.
+            if not os.access(target, os.W_OK):
+                raise PermissionError("Permission denied")
+            mode = target.stat().st_mode & 0o777
+        with TemporaryDirectory(dir=target.parent) as directory:
+            pending = Path(directory) / target.name
+            pending.write_bytes(data)
+            if mode is not None:
+                pending.chmod(mode)
+            pending.replace(target)
+    except OSError as exc:
+        raise OSError(f"cannot write {target}: {exc.strerror or exc}") from exc
 
 
 def _cmd_follow(args: argparse.Namespace, path: Path) -> int:
@@ -324,10 +348,10 @@ def _cmd_open(args: argparse.Namespace) -> int:
     )
     scene = mv.Molvis(name=args.name, transport=transport, gui=output is None)
 
-    def send() -> None:
+    def send() -> str:
         if is_stl:
             scene.add_mesh(path)
-            print(f"molvis: loaded mesh from {path.name}", file=log)
+            message = f"molvis: loaded mesh from {path.name}"
         elif is_trajectory:
             if len(payload) > _TRAJECTORY_STREAM_THRESHOLD:
                 # One set_trajectory message would carry every frame's buffers at
@@ -342,38 +366,50 @@ def _cmd_open(args: argparse.Namespace) -> int:
                 scene.add_data_source(overlay, filename=f"{path.name} (frame)")
             if steps is not None:
                 scene.set_frame_labels({"step": steps})
-            print(f"molvis: loaded {len(payload)} frame(s) from {path.name}", file=log)
+            message = f"molvis: loaded {len(payload)} frame(s) from {path.name}"
         else:
             # A file is viewed, not edited: one frame on the trajectory path keeps
             # the box and topology the file states, exactly as opening it on the
             # page does. ``draw_frame`` places atoms into the edit working tree.
             scene.set_trajectory([payload], wait=True)
-            print(f"molvis: opened {path.name}", file=log)
+            message = f"molvis: opened {path.name}"
         scene.set_style(style=args.style)
         if preview:
             # A structure file is often far from the origin; frame it so the
             # page does not open on an empty view.
             scene.fit()
+        return message
 
     if preview:
-        return _serve_preview(scene, transport, send, path.name, log)
-
-    # Live: say where the page is, try to open it, and send nothing until it
-    # attaches — a frame sent first would give up after a few seconds.
-    if output is None:
-        _attend(scene, no_browser=args.no_browser)
-    send()
+        return _serve_preview(
+            scene, transport, lambda: print(send(), file=log), path.name, log
+        )
 
     if output is not None:
+        # The controller logs rejected RPCs before raising. Avoid a second
+        # diagnostic from logging's fallback stderr handler in the CLI.
+        logger = logging.getLogger("molvis")
+        quiet = logging.NullHandler()
+        logger.addHandler(quiet)
         try:
+            message = send()
             # Frame the whole structure: a one-shot image has no user to
             # zoom out when the default view clips it.
             scene.fit()
             _write_png(output, scene.snapshot(timeout=_SNAPSHOT_TIMEOUT_S))
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"molvis: {exc}", file=sys.stderr)
+            return 1
         finally:
+            logger.removeHandler(quiet)
             scene.close()
+        print(message, file=log)
         return 0
 
+    # Live: say where the page is, try to open it, and send nothing until it
+    # attaches — a frame sent first would give up after a few seconds.
+    _attend(scene, no_browser=args.no_browser)
+    print(send(), file=log)
     print("molvis: viewer is live — press Ctrl+C to close", file=log)
     scene.wait()
     return 0
@@ -478,7 +514,13 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        frame = _load_single_frame(path, args.atom_style) if path.is_file() else None
+        try:
+            frame = (
+                _load_single_frame(path, args.atom_style) if path.is_file() else None
+            )
+        except Exception as exc:  # noqa: BLE001 — molpy readers raise format-specific errors
+            print(f"molvis: cannot sketch {source}: {exc}", file=sys.stderr)
+            return 1
         transport = mv.WebSocketTransport(
             dist=resolve_sketch_dist(),
             open_browser=False,
@@ -521,7 +563,8 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
             if target.suffix.lower() == ".svg":
                 board.export_svg(target, width=args.width, height=args.height)
             else:
-                board.export_png(target, width=args.width, height=args.height)
+                png = board.export_png(width=args.width, height=args.height)
+                _write_png(output, png)
             print(f"molvis: wrote {target}", flush=True)
             board.close()
             return 0

@@ -359,6 +359,15 @@ const lazy = Trajectory.fromProvider(provider);
 Prefer `loadFileContent` / `loadFileStream` for ordinary product loads so the
 pipeline head stays a proper data source.
 
+### Trajectory RDF
+
+For a `RDF_ANALYSIS_ID` worker job, omit `params.rMax` to use the smallest
+usable cutoff estimated across the selected frames. This keeps the radial
+bins aligned as the cell changes. For example, cubic cells of 20, 18 and
+22 Å normally share an 8.1 Å cutoff. The result averages g(r) per bin and
+sums raw pair counts across frames. Pass `rMax` in Å to skip the estimation
+pass or when no usable estimate exceeds `rMin`.
+
 ## Commands
 
 ### `CommandManager`

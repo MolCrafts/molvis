@@ -198,7 +198,7 @@ describe("exportFrameToGLB", () => {
   });
 
   it.each([
-    10, 200,
+    10, 200, 300,
   ])("preserves endpoint precision across the far face of a %i Å cell", async (size) => {
     const frame = makeFrame([0.77, size - 0.77]);
     frame.box = new Box(
@@ -210,7 +210,7 @@ describe("exportFrameToGLB", () => {
   });
 
   it.each([
-    0, 200, -200,
+    0, 200, -200, 300, -300,
   ])("preserves endpoint precision for a nonperiodic bond centred at x = %i Å", async (x) => {
     const frame = makeFrame([x - 0.77, x + 0.77]);
     await expectBonds(frame, 1, (s) => s.setBondColorMode("split"));

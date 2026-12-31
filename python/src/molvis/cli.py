@@ -629,15 +629,23 @@ def _print_cell(reply: dict[str, object]) -> int:
     return 0 if reply.get("success") else 1
 
 
-def _kernel_call(payload: dict[str, object]) -> int:
+def _kernel_call(payload: dict[str, object], *, timeout: float | None = None) -> int:
     """Send *payload* to the running kernel. Exit 2 when no kernel is listening."""
-    from molvis.kernel_pipe import KernelClient, KernelUnavailable
+    from molvis.kernel_pipe import KernelClient, KernelError, KernelUnavailable
 
     try:
-        reply = KernelClient().call(payload)
+        client = KernelClient()
+        reply = (
+            client.call(payload)
+            if timeout is None
+            else client.call(payload, timeout=timeout)
+        )
     except KernelUnavailable as exc:
         print(f"molvis: {exc}", file=sys.stderr)
         return 2
+    except KernelError as exc:
+        print(f"molvis: {exc}", file=sys.stderr)
+        return 1
     if payload.get("op") == "sessions":
         import json
 
@@ -661,30 +669,46 @@ def _kernel_call(payload: dict[str, object]) -> int:
 
 def _cmd_serve(_args: argparse.Namespace) -> int:
     """Run an IPython shell and accept ``exec`` / ``sessions`` / ``close``."""
-    from molvis.kernel_pipe import KernelPipe, kernel_file
+    from molvis.kernel_pipe import KernelError, KernelPipe, kernel_file
 
     pipe = KernelPipe()
     path = kernel_file()
-    print(f"molvis: kernel {path}", flush=True)
-    print(
-        "molvis: send a cell with `molvis exec`. Ctrl+C stops the kernel.", flush=True
-    )
+
+    def ready() -> None:
+        print(f"molvis: kernel {path}", flush=True)
+        print(
+            "molvis: send a cell with `molvis exec`. Ctrl+C stops the kernel.",
+            flush=True,
+        )
+
     try:
-        pipe.serve(path)
+        pipe.serve(path, on_ready=ready)
+    except (KernelError, OSError) as exc:
+        print(f"molvis: {exc}", file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         pipe.stop()
     return 0
 
 
+def _exec_timeout(value: str) -> float:
+    from threading import TIMEOUT_MAX
+
+    seconds = float(value)
+    if not 0 <= seconds <= TIMEOUT_MAX:
+        raise argparse.ArgumentTypeError("expected a non-negative timeout in seconds")
+    return seconds
+
+
 def _cmd_exec(args: argparse.Namespace) -> int:
     """Run one cell in the kernel started by ``molvis serve``."""
     code = sys.stdin.read() if args.code == "-" else args.code
-    return _kernel_call({"op": "exec", "code": code})
+    return _kernel_call({"op": "exec", "code": code}, timeout=args.timeout)
 
 
 def _cmd_sessions(_args: argparse.Namespace) -> int:
     """Print both viewer registries from the kernel."""
-    return _kernel_call({"op": "sessions"})
+    return _kernel_call({"op": "sessions"}, timeout=2.0)
 
 
 def _cmd_close(args: argparse.Namespace) -> int:
@@ -935,6 +959,13 @@ def _build_parser() -> argparse.ArgumentParser:
     exec_p.add_argument(
         "code",
         help="Python source for one cell, or '-' to read the cell from stdin",
+    )
+    exec_p.add_argument(
+        "--timeout",
+        type=_exec_timeout,
+        metavar="SECONDS",
+        help="wait for the reply (default: 300 seconds, 0 waits indefinitely). "
+        "Timing out leaves the cell running.",
     )
     exec_p.set_defaults(func=_cmd_exec)
 

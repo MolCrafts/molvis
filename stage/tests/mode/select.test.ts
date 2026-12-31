@@ -243,6 +243,66 @@ describe("Select mode Delete / Backspace", () => {
     expect(kit.active.selectionSource).toEqual([2]);
   });
 
+  for (const deleted of [42, 0]) {
+    it(`undo after another pick preserves prior edits when deleting atom ${deleted}`, async () => {
+      kit = fixture([deleted], []);
+      enableRebuilds(kit);
+      const { app, press, sceneIndex, history } = kit;
+      const position = { x: 1, y: 2, z: 3 };
+      sceneIndex.createAtom({ atomId: 42, element: "N", position }, new Map());
+      sceneIndex.updateAtom(1, 2, { element: "S" });
+      const before = snapshot(sceneIndex);
+      await press("Delete");
+      expect(sceneIndex.metaRegistry.atoms.getMeta(deleted)).toBeNull();
+      const picked = deleted === 42 ? 2 : 42;
+      app.world.selectionManager.apply({ type: "replace", atoms: [picked] });
+      await app.writeLiveSelectionToActive();
+      const committed = snapshot(sceneIndex);
+      expect(await history.undo()).toBe(true);
+      expect(snapshot(sceneIndex)).toEqual(before);
+      expect(app.world.selectionManager.getSelectedAtomIds()).toEqual(
+        new Set([picked]),
+      );
+      expect(kit.active.selectionSource).toEqual([picked]);
+      expect(await history.redo()).toBe(true);
+      expect(snapshot(sceneIndex)).toEqual(committed);
+    });
+  }
+
+  it("ordinary save reprojects an active expression after element changes", async () => {
+    kit = fixture([0, 1, 2, 3], [], "element == 'O'");
+    enableRebuilds(kit);
+    const { app, active, sceneIndex } = kit;
+    await app.applyPipeline({ changeKind: "full" });
+    expect(app.world.selectionManager.getSelectedAtomIds()).toEqual(
+      new Set([0, 1, 2, 3]),
+    );
+    sceneIndex.updateAtom(1, 2, { element: "N" });
+    sceneIndex.updateAtom(1, 4, { element: "O" });
+    await app.commitScene();
+    expect(app.selectionSet.get(active.id)?.getIndices()).toEqual([0, 1, 3, 4]);
+    expect(app.world.selectionManager.getSelectedAtomIds()).toEqual(
+      new Set([0, 1, 3, 4]),
+    );
+  });
+
+  for (const mode of ["replace", "add", "remove", "toggle"] as const) {
+    it(`ordinary save leaves a manual ${mode} producer intact`, async () => {
+      // A bond highlighted between selected atoms is not an explicit pick.
+      kit = fixture([2, 10], []);
+      enableRebuilds(kit);
+      const { app, active } = kit;
+      active.mode = mode;
+      await app.applyPipeline({ changeKind: "full" });
+      const before = app.world.selectionManager.getState();
+      await app.commitScene();
+      expect(active.mode).toBe(mode);
+      expect(active.selectionSource).toEqual([2, 10]);
+      expect(active.selectedBondIds).toEqual([]);
+      expect(app.world.selectionManager.getState()).toEqual(before);
+    });
+  }
+
   it("redo after a redraw removes atoms and bonds from the canvas again", async () => {
     kit = fixture([0], [0, 5]);
     enableRebuilds(kit);

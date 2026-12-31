@@ -289,6 +289,36 @@ def test_draw_bond_after_lost_clear_reply(bond_scene, i, j, reset) -> None:
         assert inv.calls[-1] == ("scene.draw_bond", {"atomi": i, "atomj": j})
 
 
+@pytest.mark.parametrize("reset", ["clear", "new_frame"])
+@pytest.mark.parametrize("reset_wait", [False, True])
+@pytest.mark.parametrize("frame_wait", [False, True])
+def test_draw_bond_after_interrupt_before_reset_dispatch(
+    bond_scene, reset, reset_wait, frame_wait
+) -> None:
+    from molvis import interrupt
+
+    stage, frame, inv = bond_scene
+    stage.draw_frame(frame, wait=frame_wait)
+    interrupt.request()
+    try:
+        with pytest.raises(interrupt.InterruptRequested):
+            getattr(stage, reset)(wait=reset_wait)
+    finally:
+        interrupt.clear()
+    assert not any(m == f"scene.{reset}" for m, _ in inv.calls)
+
+    # The next cell still sees the original frame ahead of these two atoms.
+    stage.draw_atom(element="H", x=2, y=0, z=0)
+    stage.draw_atom(element="H", x=3, y=0, z=0)
+    if frame_wait:
+        stage.draw_bond(0, 1)
+        assert inv.calls[-1] == ("scene.draw_bond", {"atomi": 41, "atomj": 42})
+    else:
+        with pytest.raises(RuntimeError, match="not awaited.*wait=True"):
+            stage.draw_bond(0, 1)
+        assert not any(m == "scene.draw_bond" for m, _ in inv.calls)
+
+
 def test_molvis_rpc_error_from_inprocess() -> None:
     inv = CatalogInvoker()
     scene = Molvis(

@@ -86,6 +86,15 @@ Chart-only analyses (RDF, MSD, histograms, Rings, bond distributions, …) stay
 in the **left Compute** panel — same iron law as before; they are not Add-menu
 items.
 
+Where available, **Compute → Result → Download JSON** saves the complete
+result to `compute.json`, including values beyond the chart preview. For
+per-frame results the file contains every returned `{frameIndex, value}`
+entry, even when the slider shows one frame. Typed arrays become JSON arrays.
+The file keeps nested data, original field names and any `shape` and `shapes`
+fields. Big integers (including uint64 IDs) use exact decimal strings.
+Negative zero and non-finite numbers use the strings `"-0"`, `"NaN"`,
+`"Infinity"` and `"-Infinity"`.
+
 **Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
@@ -93,6 +102,8 @@ post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
 **Iron law:** only steps that change the canvas belong in the pipeline. Charts
 and pure numerical analyses (RDF, MSD, spectra, Rings, …) live in the **left
 Compute** panel, driven by the molrs compute catalog plus product entries.
+Compute updates availability when the current frame gains or loses a simulation
+cell. For example, Radical Voronoi is available only on frames with a cell.
 
 **Left compute / right draw:** analysis-nature pipeline modifiers (Steinhardt,
 solid–liquid, molecular surface, vector field, isosurface, …) open the **left**
@@ -122,6 +133,19 @@ If a string `type` column exists, both steps use it even when `type_id`
 is present. A label such as `003` keeps its leading zeros. If neither
 column exists, **Edit types** creates string labels and leaves unselected
 rows blank.
+
+## Smooth trajectory
+
+Choose **Pipeline Add → Modification → Smooth trajectory** to average each
+atom's coordinates. The default **Window half-width** of 1 includes the
+current pipeline input and one trajectory frame on either side. At the first
+and last frames it averages just two frames. Set the half-width to 0 to pass
+the current frame through unchanged.
+
+MolVis matches atoms by `id` and keeps the current row order. If every frame
+lacks IDs, rows must stay in the same order. If a frame is unreadable, lacks
+coordinates, has a different atom count, or has inconsistent or duplicate
+IDs, smoothing stops and reports the frame index.
 
 ## A prediction exercise
 

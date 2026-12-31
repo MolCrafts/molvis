@@ -359,6 +359,26 @@ const lazy = Trajectory.fromProvider(provider);
 Prefer `loadFileContent` / `loadFileStream` for ordinary product loads so the
 pipeline head stays a proper data source.
 
+### Pair distribution and coordination number
+
+The `RDF_ANALYSIS_ID` worker result (`RdfTrajectoryResult`) contains an
+`RdfResult` for each frame in `perFrame` and one in `average`. The Compute
+panel shows the average in **Data** and exports it as CSV.
+
+| `RdfResult` field | Meaning |
+| --- | --- |
+| `r[i]` | Bin center in Å for `gr`, `counts`, `density` and the selected series `y`. |
+| `rUpper[i]` | Upper edge of bin `i` in Å (`r_upper` in CSV). |
+| `coordinationNumber[i]` | Mean number of B neighbors per A atom through bin `i` (**CN** in Data, `coordination_number` in CSV). |
+
+Read CN at the upper edge nearest the first minimum in g(r) to estimate
+first-shell coordination. The running count starts at `rMin`, so a positive
+`rMin` excludes closer neighbors. Self histograms count each pair for both
+atoms. Cross histograms count each pair once and divide by the size of group A.
+CN is independent of the reference volume and is available for `gr`, `pair`
+and `density`. Across frames, CN is the mean of the per-frame values and
+`counts` is the sum. The CSV preserves full numeric precision.
+
 ## Commands
 
 ### `CommandManager`
@@ -368,6 +388,12 @@ app.execute("draw_frame", { frame });
 app.commandManager.undo();
 app.commandManager.redo();
 ```
+
+`app.commandManager.clearHistory()` empties both stacks and emits
+`history-change` with `canUndo` and `canRedo` set to `false`. Pending commands
+still resolve or reject, but their completion cannot change the new history
+or emit another history event. Sketch starts a new history this way when
+`loadSketchDocument()` replaces the drawing.
 
 Built-in commands:
 
@@ -446,6 +472,13 @@ app.pipeline.setEnabled(id, false);
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
+
+`SmoothTrajectoryModifier.setWindowHalf(n)` includes up to `n` neighbors on
+each side of the current frame (default 1, zero passes through). Use
+`await modifier.apply(input, context)` because uncached frames load
+asynchronously. An incompatible or unreadable frame raises an error with
+its zero-based index. See [Smooth trajectory](../tutorial/pipeline.md#smooth-trajectory)
+for atom matching and endpoint behavior.
 
 ### `ModifierRegistry`
 

@@ -214,48 +214,25 @@ class SelectMode extends BaseMode {
       return;
     }
 
-    // Click = active region (replace); Ctrl+click = multi-toggle.
-    const isCtrl = isCtrlOrMeta(pointerInfo.event);
+    const type = isCtrlOrMeta(pointerInfo.event)
+      ? "toggle"
+      : pointerInfo.event.shiftKey
+        ? "add"
+        : "replace";
     const sm = this.app.world.selectionManager;
     const hit = await this.pickHit();
 
-    if (
-      !hit ||
-      (hit.type !== "atom" && hit.type !== "bond" && hit.type !== "ribbon")
-    ) {
-      if (!isCtrl) {
-        sm.apply({ type: "clear" });
-        this.commitLiveToActive();
-      }
-      return;
-    }
-
-    if (hit.type === "ribbon") {
-      const residueAtoms = atomIdsForResidue(this.app, hit.chainId, hit.resSeq);
-      if (residueAtoms.length === 0) return;
-      if (isCtrl) {
-        sm.apply({ type: "toggle", atoms: residueAtoms });
-      } else {
-        sm.apply({ type: "replace", atoms: residueAtoms });
-      }
-      this.commitLiveToActive();
-      return;
-    }
-
-    const meta = hit.metadata;
-
-    if (meta.type === "atom") {
-      if (isCtrl) {
-        sm.apply({ type: "toggle", atoms: [meta.atomId] });
-      } else {
-        sm.apply({ type: "replace", atoms: [meta.atomId] });
-      }
-    } else if (meta.type === "bond") {
-      if (isCtrl) {
-        sm.apply({ type: "toggle", bonds: [meta.bondId] });
-      } else {
-        sm.apply({ type: "replace", bonds: [meta.bondId] });
-      }
+    if (!hit || hit.type === "empty") {
+      if (type !== "replace") return;
+      sm.apply({ type: "clear" });
+    } else if (hit.type === "ribbon") {
+      const atoms = atomIdsForResidue(this.app, hit.chainId, hit.resSeq);
+      if (atoms.length === 0) return;
+      sm.apply({ type, atoms });
+    } else if (hit.type === "atom") {
+      sm.apply({ type, atoms: [hit.metadata.atomId] });
+    } else {
+      sm.apply({ type, bonds: [hit.metadata.bondId] });
     }
     this.commitLiveToActive();
   }

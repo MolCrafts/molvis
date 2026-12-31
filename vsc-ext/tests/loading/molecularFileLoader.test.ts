@@ -21,9 +21,20 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { MolecularFileLoader } =
-  require("../../src/extension/loading/molecularFileLoader") as typeof import("../../src/extension/loading/molecularFileLoader");
-hooks.deregister();
+// Keep this provider local even when activation uses the same loader in Mocha.
+const loaderPath = require.resolve(
+  "../../src/extension/loading/molecularFileLoader",
+);
+const cachedLoader = require.cache[loaderPath];
+let MolecularFileLoader: typeof import("../../src/extension/loading/molecularFileLoader").MolecularFileLoader;
+try {
+  delete require.cache[loaderPath];
+  ({ MolecularFileLoader } = require(loaderPath));
+} finally {
+  hooks.deregister();
+  if (cachedLoader) require.cache[loaderPath] = cachedLoader;
+  else delete require.cache[loaderPath];
+}
 
 function provider(path: string, size: number, scheme = "memfs") {
   const uri = { scheme, path, fsPath: path } as vscode.Uri;

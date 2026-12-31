@@ -33,6 +33,8 @@ export class EventEmitter {
   event = noop;
   fire = noop;
 }
+export class TabInputCustom {}
+export class TabInputText {}
 export class TreeItem {}
 export class ThemeIcon {}
 export const TreeItemCollapsibleState = { None: 0 };
@@ -71,6 +73,7 @@ export const workspace = {
 let files: MolvisFilesViewProvider;
 const loads: unknown[] = [];
 export const window = {
+  tabGroups: { activeTabGroup: { activeTab: undefined } },
   registerCustomEditorProvider: noop,
   createOutputChannel: () => ({ appendLine: noop }),
   createTreeView(

@@ -252,6 +252,22 @@ describe("runOptimizeJob (worker compute body)", () => {
     expect(forces).toEqual([false, false, true, true]);
   });
 
+  it("uses the same soft bond and angle forces across a periodic face as locally", async () => {
+    const job = softDampedJob();
+    const local = await runOptimizeJob(job);
+    const across = await runOptimizeJob({
+      ...job,
+      y: Float64Array.of(10, 0, 0.6),
+      boxLengths: Float64Array.of(12, 10, 8),
+      boxPbc: [false, true, false],
+    });
+    expect(across.energy).toBeCloseTo(local.energy, 10);
+    expect(across.maxForce).toBeCloseTo(local.maxForce, 10);
+    expect(across.y[0]).toBeCloseTo(local.y[0] + 10, 10);
+    expect(across.y[1]).toBeCloseTo(local.y[1], 10);
+    expect(across.y[2]).toBeCloseTo(local.y[2], 10);
+  });
+
   // --- coords beats (spec optimize-staging-04-live) ------------------------
   // The kernels already hold live coordinates every `reportEvery` steps
   // (`OptimizeStep.coords`); `onStep` used to drop them ("coords stay here"),

@@ -114,6 +114,8 @@ When you already have a molrs `Frame`, call `app.renderFrame(frame)` after
 and stages the result as one undoable edit. For UFF and MMFF, bond detection
 and neighbor searches respect each periodic axis of the source orthorhombic
 cell. For example, a slab periodic in x and y has no image contacts across z.
+Soft springs use minimum-image distances along those same periodic axes for
+bonds, angles and nonbonded repulsion.
 The native UFF energy can still miss nonbonded interactions between neighbors
 on opposite faces when their unwrapped separation exceeds the cutoff. Missing
 cells and placeholders (any edge ≤ 1 Å) use free boundaries. Optimization

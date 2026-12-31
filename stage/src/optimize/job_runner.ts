@@ -335,21 +335,27 @@ export async function runOptimizeJob(
       for (let i = 0; i < b0.bondI.length; i++) {
         softBonds.push([b0.bondI[i], b0.bondJ[i]]);
       }
-      outcome = await runDampedOptimize(
-        {
-          coords: packCoords(xyz0.x, xyz0.y, xyz0.z),
-          elements: xyz0.elements,
-          bonds: softBonds,
-          fixed,
-          potential: "soft",
-          maxSteps: job.maxSteps,
-          forceTol: job.forceTol,
-          reportEvery: job.reportEvery,
-          shouldCancel,
-          onStatus: emit,
-        },
-        onStep,
-      );
+      const box = frame.box;
+      try {
+        outcome = await runDampedOptimize(
+          {
+            coords: packCoords(xyz0.x, xyz0.y, xyz0.z),
+            box,
+            elements: xyz0.elements,
+            bonds: softBonds,
+            fixed,
+            potential: "soft",
+            maxSteps: job.maxSteps,
+            forceTol: job.forceTol,
+            reportEvery: job.reportEvery,
+            shouldCancel,
+            onStatus: emit,
+          },
+          onStep,
+        );
+      } finally {
+        safeFree(box);
+      }
     }
 
     const xyz = copyAtomColumns(frame);

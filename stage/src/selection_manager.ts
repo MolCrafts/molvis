@@ -286,12 +286,18 @@ export class SelectionManager extends EventEmitter<SelectionEventMap> {
    *
    * @param expression - The boolean expression (e.g. "element == 'C'")
    * @param op - The selection operation (default: "replace")
+   * @param onAllErrors - Throw before applying if every evaluated atom failed.
    */
   selectByExpression(
     expression: string,
     op: "replace" | "add" | "remove" | "toggle" = "replace",
+    onAllErrors: "ignore" | "throw" = "ignore",
   ): void {
-    const atomIds = ExpressionSelector.select(this.sceneIndex, expression);
+    const atomIds = ExpressionSelector.select(
+      this.sceneIndex,
+      expression,
+      onAllErrors,
+    );
     this.apply(
       { type: op, atoms: atomIds },
       { source: "expression", expression },

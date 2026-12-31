@@ -67,6 +67,7 @@ import type { Modifier } from "../../pipeline/modifier";
 import { ModifierRegistry } from "../../pipeline/modifier_registry";
 import { SESSION_CATEGORY, Session } from "../../pipeline/session";
 import { carriesProjectParams } from "../../project/params";
+import { SelectionExpressionError } from "../../selection/expression";
 import { Trajectory } from "../../system/trajectory";
 import { listRpcMethods, RPC_METHODS } from "./catalog";
 import {
@@ -1088,20 +1089,35 @@ export class RPCRouter {
     return { success: true };
   };
 
-  private handleSelectionSelectByExpression: RPCHandler = (params) => {
+  private handleSelectionSelectByExpression: RPCHandler = async (params) => {
     const expression =
       typeof params.expression === "string" ? params.expression : "";
     if (!expression) {
       throw invalidParams("expression must be a non-empty string");
     }
-    const op = params.op;
-    const mode: "replace" | "add" | "remove" | "toggle" =
-      op === "add" || op === "remove" || op === "toggle" || op === "replace"
-        ? op
-        : "replace";
-    this.app.world.selectionManager.selectByExpression(expression, mode);
-    void this.app.writeLiveSelectionToActive();
-    return { success: true };
+    const { op = "replace" } = params;
+    if (
+      op !== "replace" &&
+      op !== "add" &&
+      op !== "remove" &&
+      op !== "toggle"
+    ) {
+      throw invalidParams(`Unknown selection op: ${JSON.stringify(op)}`);
+    }
+    const selection = this.app.world.selectionManager;
+    try {
+      selection.selectByExpression(expression, op, "throw");
+    } catch (error) {
+      if (error instanceof SelectionExpressionError) {
+        throw invalidParams(error.message);
+      }
+      throw error;
+    }
+    // Saving edits can remap logical IDs. Read the same live sets the
+    // manual region uses, including selections without render keys.
+    await this.app.writeLiveSelectionToActive();
+    const { atoms, bonds } = selection.getState();
+    return { success: true, atom_ids: [...atoms], bond_ids: [...bonds] };
   };
 
   private handleStateGet: RPCHandler = () => {

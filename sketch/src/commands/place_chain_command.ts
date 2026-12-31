@@ -1,8 +1,7 @@
 import { buildChainPoints } from "../geometry/chain_builder";
 import type { MoleculeGraph } from "../molecule_graph";
-import { SketchCommand } from "../sketch_command";
-import type { MoleculeData } from "../types";
 import { AddBondCommand } from "./edit_commands";
+import { PlacementCommand } from "./placement_command";
 
 const CHAIN_POINT_EPSILON = 1e-8;
 
@@ -10,11 +9,9 @@ const CHAIN_POINT_EPSILON = 1e-8;
  * Place a carbon chain from atom `startIndex` toward (endX, endY)
  * as a fixed-length zig-zag with 120° internal angles.
  */
-export class PlaceChainCommand extends SketchCommand {
-  private before: MoleculeData | null = null;
-
+export class PlaceChainCommand extends PlacementCommand {
   constructor(
-    private readonly graph: MoleculeGraph,
+    graph: MoleculeGraph,
     private readonly startIndex: number,
     private readonly endX: number,
     private readonly endY: number,
@@ -22,10 +19,10 @@ export class PlaceChainCommand extends SketchCommand {
     private readonly order: number,
     private readonly color?: string,
   ) {
-    super();
+    super(graph);
   }
 
-  do(): void {
+  protected place(): void {
     validateChainPlacement(this.step, this.order);
     const start = this.graph.getAtom(this.startIndex);
     const { points } = buildChainPoints(
@@ -36,15 +33,7 @@ export class PlaceChainCommand extends SketchCommand {
       this.step,
     );
     if (points.length < 2) return;
-    this.before = this.graph.getMoleculeData();
     placeChainPoints(this.graph, this.startIndex, points, this.color);
-  }
-
-  undo(): void {
-    if (this.before) {
-      this.graph.replaceAll(this.before);
-      this.before = null;
-    }
   }
 }
 
@@ -52,11 +41,9 @@ export class PlaceChainCommand extends SketchCommand {
  * Place a carbon chain whose first atom is created on empty paper.
  * The start atom and all segments are one reversible history entry.
  */
-export class PlaceChainFromPointCommand extends SketchCommand {
-  private before: MoleculeData | null = null;
-
+export class PlaceChainFromPointCommand extends PlacementCommand {
   constructor(
-    private readonly graph: MoleculeGraph,
+    graph: MoleculeGraph,
     private readonly startX: number,
     private readonly startY: number,
     private readonly endX: number,
@@ -65,10 +52,10 @@ export class PlaceChainFromPointCommand extends SketchCommand {
     private readonly order: number,
     private readonly color?: string,
   ) {
-    super();
+    super(graph);
   }
 
-  do(): void {
+  protected place(): void {
     validateChainPlacement(this.step, this.order);
     const { points } = buildChainPoints(
       this.startX,
@@ -78,7 +65,6 @@ export class PlaceChainFromPointCommand extends SketchCommand {
       this.step,
     );
     if (points.length < 2) return;
-    this.before = this.graph.getMoleculeData();
     const startIndex =
       findCanonicalAtom(this.graph, this.startX, this.startY) ??
       this.graph.addAtomInternal({
@@ -88,12 +74,6 @@ export class PlaceChainFromPointCommand extends SketchCommand {
         ...(this.color ? { color: this.color } : {}),
       });
     placeChainPoints(this.graph, startIndex, points, this.color);
-  }
-
-  undo(): void {
-    if (!this.before) return;
-    this.graph.replaceAll(this.before);
-    this.before = null;
   }
 }
 

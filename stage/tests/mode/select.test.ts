@@ -13,10 +13,17 @@ import { EventEmitter } from "../../src/events";
 import { ModeType } from "../../src/mode/base";
 import { SelectMode } from "../../src/mode/select";
 import { SelectModifier } from "../../src/modifiers/SelectModifier";
-import { ModifierPipeline } from "../../src/pipeline";
+import {
+  MemoryDataSource,
+  ModifierPipeline,
+  PipelineEvents,
+} from "../../src/pipeline";
+import { DrawAtomModifier } from "../../src/pipeline/draw_atom";
+import { DrawBondModifier } from "../../src/pipeline/draw_bond";
 import { SelectionMask } from "../../src/pipeline/types";
 import { SceneIndex } from "../../src/scene_index";
 import { SelectionManager } from "../../src/selection_manager";
+import { System } from "../../src/system";
 
 rstest.mock("../../src/dom_helpers", () => ({}));
 rstest.mock("../../src/ui/manager", () => ({}));
@@ -96,6 +103,31 @@ function fixture(atoms: number[], bonds: number[], expression?: string) {
   return { app, press, sceneIndex, history, active, frame };
 }
 
+// A pick after a pending scene edit can run commitScene and redraw both layers.
+function enableRebuilds({ app, frame }: ReturnType<typeof fixture>) {
+  const source = new MemoryDataSource(frame);
+  const system = new System();
+  system.trajectory = source.trajectory;
+  Object.assign(app, { _system: system });
+  const pipeline = app.modifierPipeline;
+  pipeline.addSource(source);
+  const bondLayer = new DrawBondModifier();
+  pipeline.addModifier(bondLayer);
+  pipeline.addModifier(new DrawAtomModifier());
+  pipeline.on(PipelineEvents.COMPUTED, ({ context }) => {
+    Object.assign(app, { _lastSelectionSet: new Map(context.selectionSet) });
+  });
+  Object.assign(app.world, {
+    highlighter: { discardSavedOriginals() {}, invalidateAndRebuild() {} },
+  });
+  Object.assign(app.artist, {
+    atomMesh: { uniqueId: 1, setEnabled() {} },
+    bondMesh: { uniqueId: 2, setEnabled() {} },
+    labelRenderer: { clearLabels() {} },
+  });
+  return bondLayer;
+}
+
 function snapshot(index: SceneIndex) {
   const { atoms, bonds } = index.metaRegistry;
   return {
@@ -106,7 +138,115 @@ function snapshot(index: SceneIndex) {
 
 describe("Select mode Delete / Backspace", () => {
   let kit: ReturnType<typeof fixture>;
-  afterEach(() => kit.frame.free());
+  afterEach(() => {
+    const current = kit.app.system.frame;
+    if (current !== kit.frame) current.free();
+    kit.frame.free();
+  });
+
+  for (const { atoms, bonds, removedBonds } of [
+    { atoms: [2], bonds: [], removedBonds: [4] },
+    { atoms: [], bonds: [5], removedBonds: [5] },
+    { atoms: [2], bonds: [4, 5], removedBonds: [4, 5] },
+  ]) {
+    it(`deletes the next pick after Delete (atoms [${atoms}], bonds [${bonds}])`, async () => {
+      kit = fixture([0], []);
+      enableRebuilds(kit);
+      const { app, press, sceneIndex, history } = kit;
+      await press("Delete");
+      const first = snapshot(sceneIndex);
+      // As in SelectMode, persist the pick without blocking the keyboard.
+      app.world.selectionManager.apply({ type: "replace", atoms, bonds });
+      const pending = app.writeLiveSelectionToActive();
+      await press("Backspace");
+      await pending;
+      const second = snapshot(sceneIndex);
+      // Committing a sparse scene can renumber both sets of logical IDs.
+      expect(second.atoms.map((a) => a!.position)).toEqual(
+        first.atoms
+          .filter((a) => !atoms.includes(a!.atomId))
+          .map((a) => a!.position),
+      );
+      expect(second.bonds.map((b) => [b!.start, b!.end])).toEqual(
+        first.bonds
+          .filter((b) => !removedBonds.includes(b!.bondId))
+          .map((b) => [b!.start, b!.end]),
+      );
+      expect(app.activeSelectionIsNonEmpty()).toBe(false);
+      expect(await history.undo()).toBe(true);
+      expect(history.canUndo()).toBe(true);
+      expect(await history.redo()).toBe(true);
+      expect(snapshot(sceneIndex)).toEqual(second);
+    });
+  }
+
+  for (const atoms of [[42], [99], []]) {
+    it(`never deletes the previous region while saving a new pick [${atoms}]`, async () => {
+      kit = fixture([2], []);
+      enableRebuilds(kit);
+      const { app, press, sceneIndex, history } = kit;
+      const position = { x: 1, y: 2, z: 3 };
+      sceneIndex.createAtom({ atomId: 42, element: "N", position }, new Map());
+      const original = snapshot(sceneIndex);
+      app.world.selectionManager.apply({ type: "replace", atoms });
+      const pending = app.writeLiveSelectionToActive();
+      await press("Delete");
+      await pending;
+      expect(snapshot(sceneIndex).atoms.map((a) => a!.position)).toEqual(
+        original.atoms
+          .filter((a) => !atoms.includes(a!.atomId))
+          .map((a) => a!.position),
+      );
+      expect(snapshot(sceneIndex).bonds).toEqual(original.bonds);
+      expect(history.canUndo()).toBe(atoms.includes(42));
+      expect(app.activeSelectionIsNonEmpty()).toBe(false);
+    });
+  }
+
+  it("removes incident bonds even after a redraw with the Bonds layer disabled", async () => {
+    kit = fixture([0], []);
+    const layer = enableRebuilds(kit);
+    const { app, press, sceneIndex, history } = kit;
+    await app.setEntryEnabled(layer, false);
+    await app.applyPipeline({ changeKind: "full" });
+    const before = snapshot(sceneIndex);
+    await press("Delete");
+    const after = snapshot(sceneIndex);
+    expect(after.atoms).toEqual(before.atoms.slice(1));
+    expect(after.bonds).toEqual(before.bonds.slice(2));
+    expect(await history.undo()).toBe(true);
+    expect(snapshot(sceneIndex)).toEqual(before);
+    expect(await history.redo()).toBe(true);
+    expect(snapshot(sceneIndex)).toEqual(after);
+  });
+
+  it("undo after another pick restores all original atom and bond IDs", async () => {
+    kit = fixture([0], [0, 5]);
+    enableRebuilds(kit);
+    const { app, press, sceneIndex, history } = kit;
+    const before = snapshot(sceneIndex);
+    await press("Delete");
+    app.world.selectionManager.apply({ type: "replace", atoms: [2] });
+    await app.writeLiveSelectionToActive();
+    expect(await history.undo()).toBe(true);
+    expect(snapshot(sceneIndex)).toEqual(before);
+  });
+
+  it("redo after a redraw removes atoms and bonds from the canvas again", async () => {
+    kit = fixture([0], [0, 5]);
+    enableRebuilds(kit);
+    const { app, press, sceneIndex, history } = kit;
+    await press("Delete");
+    const after = snapshot(sceneIndex);
+    expect(await history.undo()).toBe(true);
+    await app.applyPipeline({ changeKind: "full" });
+    expect(await history.redo()).toBe(true);
+    expect(snapshot(sceneIndex)).toEqual(after);
+    expect(sceneIndex.getSelectionKeyForAtom(0)).toBeNull();
+    for (const id of [0, 1, 5]) {
+      expect(sceneIndex.getSelectionKeysForBond(id)).toEqual([]);
+    }
+  });
 
   it("Delete removes two adjacent aspirin atoms, their incident bonds and an extra double bond in one step", async () => {
     kit = fixture([2, 10, 99], [4, 5, 99]);

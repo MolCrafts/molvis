@@ -82,7 +82,11 @@ export class SketchStageLink {
         const data = await this[source].read();
         const topology = SketchStageLink.topologyOf(data);
         if (!this.active) {
-          if (source === "stage") this.topology = topology;
+          // A Stage read merges drawing metadata. After detach it can only
+          // confirm the last synchronized topology, never establish a new one.
+          if (source === "stage" && topology !== this.topology) {
+            this.stageChanged = true;
+          }
           return;
         }
         if (topology === this.topology) {
@@ -121,12 +125,13 @@ export class SketchStageLink {
         atom.hydrogens ?? 0,
         atom.port ?? "",
       ]),
-      bonds: data.bonds.map((bond) => [
-        bond.i,
-        bond.j,
-        bond.order,
-        bond.stereo ?? "none",
-      ]),
+      bonds: data.bonds
+        .map(({ i, j, order, stereo = "none" }) => {
+          // Only wedges depend on which endpoint comes first.
+          const reverse = stereo === "none" && i > j;
+          return [reverse ? j : i, reverse ? i : j, order, stereo] as const;
+        })
+        .sort(([i, j], [k, l]) => i - k || j - l),
     });
   }
 }

@@ -1,6 +1,8 @@
 import { Matrix, type PointerInfo, Vector3 } from "@babylonjs/core";
 import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import type { MolvisApp as Molvis } from "../app";
+import { readRibbonChainIds } from "../artist/ribbon/backbone_block";
+import { baseChainId } from "../artist/ribbon/secondary_structure";
 import { type Point2D, simplifyPolyline } from "../selection/fence";
 import {
   type FenceWorldPoint,
@@ -105,12 +107,13 @@ function atomIdsForResidue(
   if (!frame?.has("atoms")) return [];
   const atoms = frame.get("atoms");
   if (!atoms.has("chain") || !atoms.has("res_id")) return [];
-  const chains = atoms.copy("chain") as string[];
+  const chains = readRibbonChainIds(atoms);
+  const sourceChain = baseChainId(chainId);
   const seqs = atoms.copy("res_id") as BigUint64Array;
   const n = atoms.nRows;
   const candidates: number[] = [];
   for (let i = 0; i < n; i++) {
-    if ((chains[i] || "").trim() === chainId && Number(seqs[i]) === resSeq) {
+    if (chains[i] === sourceChain && Number(seqs[i]) === resSeq) {
       candidates.push(i);
     }
   }

@@ -1,5 +1,8 @@
 import { type Box, type Frame, NDArray } from "@molcrafts/molvis-core/molrs";
-import { writeResidueRows } from "../artist/ribbon/backbone_block";
+import {
+  readRibbonChainIds,
+  writeResidueRows,
+} from "../artist/ribbon/backbone_block";
 import type { Residue } from "../artist/ribbon/pdb_backbone";
 import {
   DEFAULT_RIBBON_STYLE,
@@ -322,14 +325,14 @@ export class DrawRibbonModifier extends BaseModifier {
     const names = atoms.copy("name") as string[];
     const resNames = atoms.copy("res_name") as string[];
     const resSeqs = Array.from(atoms.copy("res_id") as BigUint64Array, Number);
-    const chainIds = atoms.copy("chain") as string[];
+    const chainIds = readRibbonChainIds(atoms);
 
     const byChainRes = new Map<string, Residue>();
     for (let i = 0; i < n; i++) {
       const atomName = names[i].trim();
       if (!BACKBONE_NAMES.has(atomName)) continue;
 
-      const chainId = (chainIds[i] || " ").trim() || "A";
+      const chainId = chainIds[i];
       const resSeq = resSeqs[i];
       const key = `${chainId}|${resSeq}`;
 

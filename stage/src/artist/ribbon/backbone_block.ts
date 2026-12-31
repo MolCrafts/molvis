@@ -6,7 +6,7 @@
  * format, matching the same pattern used for volumetric grids.
  */
 
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import {
   type ChainTrace,
   parsePdbBackbone,
@@ -15,6 +15,16 @@ import {
 } from "./pdb_backbone";
 
 export const RESIDUES_BLOCK = "residues";
+
+/** Match ribbon picks to atom rows without merging unnamed chains with a real A. */
+export function readRibbonChainIds(atoms: Block): string[] {
+  const chains = atoms.copy("chain") as string[];
+  const unnamed = chains.some((id) => id.trim() === "A") ? "" : "A";
+  for (let i = 0; i < chains.length; i++) {
+    chains[i] = chains[i].trim() || unnamed;
+  }
+  return chains;
+}
 
 /**
  * Write a flat residues block from already-grouped backbone rows.

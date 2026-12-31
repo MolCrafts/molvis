@@ -91,12 +91,17 @@ CONECT    3    4
 END
 `;
 
-for (const chain of ["named", "blank"]) {
+for (const chain of ["named", "blank", "blank alongside A"]) {
   for (const segment of [0, 1]) {
     it(`Shift-click extends a ${chain} chain on ribbon segment ${segment + 1}`, async () => {
       const input =
         chain === "named" ? splitPdb : splitPdb.replaceAll(" A   ", "     ");
-      const [frame] = readFrames(input, "split.pdb");
+      const [frame] = readFrames(
+        chain === "blank alongside A"
+          ? input.replaceAll(" B   ", " A   ")
+          : input,
+        "split.pdb",
+      );
       try {
         new DrawRibbonModifier().apply(frame, {
           app: { artist: { drawRibbon() {} } },

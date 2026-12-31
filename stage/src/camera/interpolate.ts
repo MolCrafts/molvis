@@ -1,4 +1,4 @@
-import { Vector3 } from "@babylonjs/core";
+import { Quaternion, Vector3 } from "@babylonjs/core";
 import type { CameraPose, Vec3 } from "./pose";
 
 /**
@@ -81,10 +81,22 @@ function sameVector(a?: Vec3, b?: Vec3): boolean {
   );
 }
 
+/** Resolve one direction into a bearing and elevation around the other. */
+function orbitFrame(offset: Vector3, axis: Vector3) {
+  const right = Vector3.Cross(axis, offset);
+  const horizontal = right.length();
+  if (horizontal === 0) return undefined;
+  return {
+    bearing: Vector3.Cross(right, axis).normalize(),
+    elevation: Math.atan2(Vector3.Dot(offset, axis), horizontal),
+    axis,
+  };
+}
+
 /**
- * Orbit the interpolated target along a great circle, changing distance
- * linearly. Each segment depends only on its endpoints so neighboring
- * keys cannot pull the camera inside the orbit.
+ * Orbit the interpolated target, changing distance linearly. Each segment
+ * depends only on its endpoints so neighboring keys cannot pull the camera
+ * inside the orbit.
  */
 export function interpolatePose(
   a: CameraPose,
@@ -109,26 +121,59 @@ export function interpolatePose(
   const r0 = start.length();
   const r1 = end.length();
   let up = a.up ?? b.up;
-  let viewAxis = r0 === 0 ? end : start;
+  const up0 = up ? new Vector3(...up).normalize() : new Vector3(0, 0, 1);
+  const up1 = b.up ? new Vector3(...b.up).normalize() : up0;
+  const changingUp = !up0.equals(up1);
+  // Orbit about a fixed up axis. For a roll, use the view as the axis so
+  // turning the camera upside down need not move it around the target.
+  const from = changingUp
+    ? orbitFrame(up0, start.normalizeToNew())
+    : orbitFrame(start, up0);
+  const to = changingUp
+    ? orbitFrame(up1, end.normalizeToNew())
+    : orbitFrame(end, up1);
+  let viewAxis: Vector3;
+  // A great circle between opposing bearings can cross a pole. Rotate the
+  // horizontal frame as a unit instead, keeping the view clear of up. True
+  // antipodes already have a stable half-turn plane in slerpDirection.
+  if (
+    from &&
+    to &&
+    (changingUp ||
+      (Vector3.Dot(from.bearing, to.bearing) < -0.9995 &&
+        Math.abs(from.elevation + to.elevation) > 1e-12))
+  ) {
+    const rotation = Quaternion.Slerp(
+      Quaternion.FromLookDirectionRH(from.bearing, from.axis).normalize(),
+      Quaternion.FromLookDirectionRH(to.bearing, to.axis).normalize(),
+      t,
+    ).normalize();
+    const elevation = from.elevation + (to.elevation - from.elevation) * t;
+    const direction = new Vector3(
+      0,
+      Math.sin(elevation),
+      Math.cos(elevation),
+    ).applyRotationQuaternionInPlace(rotation);
+    if (changingUp) {
+      viewAxis = Vector3.Up().applyRotationQuaternionInPlace(rotation);
+      up = direction.asArray();
+    } else {
+      viewAxis = direction;
+    }
+  } else {
+    viewAxis = slerpDirection(start, end, t, up0);
+    if (changingUp) up = slerpDirection(up0, up1, t, viewAxis).asArray();
+  }
   let position: Vec3;
   if (r0 === 0 || r1 === 0) {
     // There is no view direction at the target.
     position = lerpVec3(a.position, b.position, t);
   } else {
-    viewAxis = slerpDirection(start, end, t, up && new Vector3(...up));
     const radius = r0 + (r1 - r0) * t;
     position = viewAxis
       .scale(radius)
       .addInPlaceFromFloats(...target)
       .asArray();
-  }
-  if (a.up && b.up && !sameVector(a.up, b.up)) {
-    up = slerpDirection(
-      new Vector3(...a.up),
-      new Vector3(...b.up),
-      t,
-      viewAxis,
-    ).asArray();
   }
   let fov: number | undefined;
   if (a.fov !== undefined && b.fov !== undefined) {

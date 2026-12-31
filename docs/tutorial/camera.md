@@ -22,7 +22,9 @@ because screenshots capture the camera view.
 
 ## Keyframe camera paths
 
-Between keyframes, the camera follows a great-circle arc around its target.
+Between keyframes, the camera orbits its target. When a direct arc would
+point the camera along its up axis, the camera turns around that axis and
+changes elevation gradually to keep the image upright.
 For example, two views on opposite sides of a molecule at a distance of 10 Å
 produce a half-turn that stays 10 Å from the target. The up vector selects
 the plane of that half-turn. Add an intermediate view to choose a different

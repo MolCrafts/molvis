@@ -218,6 +218,27 @@ describe("Generate trajectory lines", () => {
     }
   });
 
+  it.each([
+    2, 3,
+  ])("distinguishes selected rows sharing IDs across files with Max atoms %i", async (limit) => {
+    const combined = (i: number) =>
+      extendFrames([
+        frame([10 + i, 20 + i], [7, 42]),
+        frame([30 + i, 40 + i], [7, 42]),
+      ]);
+    const input = combined(0);
+    const { draw, modifier, positions } = setup(
+      new Trajectory([input, combined(1)]),
+    );
+    modifier.setMaxAtoms(limit);
+    const path = (x: number) => [x, 0, 0, x + 1, 0, 0];
+    // Both selections contain IDs 7, 42 and 42, but from different rows.
+    await draw(input, SelectionMask.fromIndices(4, [1, 2, 3]));
+    expect(positions()).toEqual([20, 30, 40].slice(0, limit).flatMap(path));
+    await draw(input, SelectionMask.fromIndices(4, [0, 1, 3]));
+    expect(positions()).toEqual([10, 20, 40].slice(0, limit).flatMap(path));
+  });
+
   it("reports the failing frame, clears stale paths and can retry", async () => {
     const input = frame([1]);
     const { system, draw, overlayManager } = setup(

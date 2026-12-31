@@ -59,6 +59,36 @@ describe("Compute result JSON", () => {
     ]);
   });
 
+  it("rejects an invalid date before its toJSON silently writes null", () => {
+    const result = { frames: [{ timestamp: new Date(NaN) }] };
+    expect(() => resultJsonBlob(result)).toThrow();
+  });
+
+  it("rejects a plugin object whose toJSON rounds its uint64 value", () => {
+    const atom = {
+      id: 9007199254740993n,
+      toJSON() {
+        return Number(this.id);
+      },
+    };
+    expect(() => resultJsonBlob({ atoms: [atom] })).toThrow();
+  });
+
+  it("keeps typed array elements, explicit nulls and fields named toJSON", async () => {
+    class AtomIds extends BigUint64Array {
+      toJSON() {
+        return Array.from(this, Number);
+      }
+    }
+    const ids = new AtomIds([9007199254740993n]);
+    const metadata = { toJSON: "label", at: null };
+    const blob = resultJsonBlob({ ids, metadata });
+    expect(JSON.parse(await blob.text())).toEqual({
+      ids: ["9007199254740993"],
+      metadata,
+    });
+  });
+
   it("fails instead of omitting fields or writing empty objects or nulls", () => {
     for (const bad of [
       undefined,

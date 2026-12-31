@@ -6,6 +6,7 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import { trajectoryLineFrames } from "../algo/trajectory_lines";
 import {
+  type AtomTrackingKey,
   resolveTrackedAtomIndices,
   resolveTrackedAtomSelection,
   type TrackedAtomSelection,
@@ -19,11 +20,17 @@ import {
 } from "../overlays/line_system";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
+import {
+  AtomIdAlignment,
+  type CompositionSource,
+  composeSources,
+} from "../system/source_composition";
 import type { Trajectory } from "../system/trajectory";
 
 interface CachedPaths {
   trajectory: Trajectory;
   key: string;
+  atoms: ReadonlySet<AtomTrackingKey>;
   lines: Promise<LineSystemProps["lines"]>;
   drawnStyle?: string;
 }
@@ -89,40 +96,72 @@ export class TrajectoryLinesModifier extends BaseModifier {
     const { app, currentSelection } = context;
     const trajectory = app?.system?.trajectory;
     const length = trajectory?.length;
-    const count = input.has("atoms") ? input.get("atoms").nRows : 0;
-    if (!trajectory || typeof length !== "number" || length < 2 || !count) {
+    const block = input.has("atoms") ? input.get("atoms") : undefined;
+    if (
+      !trajectory ||
+      typeof length !== "number" ||
+      length < 2 ||
+      !block?.nRows
+    ) {
       this.onRemoved();
       return input;
     }
 
+    const count = block.nRows;
+    const limit = block.has("id") ? count : Math.min(count, this._maxAtoms);
     const selected =
       this._onlySelection &&
       (currentSelection.size < count || !currentSelection.isAll())
-        ? currentSelection
-            .getIndices()
-            .filter((i) => i < count)
-            .slice(0, this._maxAtoms)
+        ? currentSelection.getIndices().filter((i) => i < count)
         : [];
     const indices = selected.length
-      ? selected
-      : Array.from({ length: Math.min(count, this._maxAtoms) }, (_, i) => i);
+      ? selected.slice(0, limit)
+      : Array.from({ length: limit }, (_, i) => i);
     const tracked = resolveTrackedAtomSelection(
       input,
       { kind: "indices", indices },
       context.frameIndex,
     );
-    // Order within the selection can change when a dump reorders its rows.
-    const atoms = tracked.keys ? [...tracked.keys].sort() : tracked.indices;
-    const key = `${trajectory.revision}:${length}:${this._frameStride}:${tracked.mode}:${atoms.join(",")}`;
-    let paths = this._paths;
-    if (paths?.trajectory !== trajectory || paths.key !== key) {
+    const topology =
+      app.modifierPipeline
+        ?.sources()
+        .filter(
+          (s) =>
+            s.enabled &&
+            s.frameCount === 1 &&
+            (!s.contributedBlocks.length ||
+              s.contributedBlocks.includes("atoms")),
+        ) ?? [];
+    const topologyKey = topology
+      .map((s) => `${s.id}:${s.trajectory.revision}`)
+      .join(",");
+    // Compare the whole selection before capping. A reordered dump must not
+    // change which of the originally selected atoms fit under Max atoms.
+    const atoms = tracked.keys ?? tracked.indices;
+    const key = `${trajectory.revision}:${length}:${this._frameStride}:${this._maxAtoms}:${tracked.mode}:${topologyKey}`;
+    const cached = this._paths;
+    let paths: CachedPaths;
+    if (
+      cached?.trajectory === trajectory &&
+      cached.key === key &&
+      cached.atoms.size === atoms.length &&
+      atoms.every((atom) => cached.atoms.has(atom))
+    ) {
+      paths = cached;
+    } else {
       paths = {
         trajectory,
         key,
+        atoms: new Set(atoms),
         lines: this.readLines(
           trajectory,
           length,
-          tracked,
+          {
+            ...tracked,
+            indices: tracked.indices.slice(0, this._maxAtoms),
+            keys: tracked.keys?.slice(0, this._maxAtoms),
+          },
+          topology,
           () => this._paths === paths,
         ),
       };
@@ -171,16 +210,43 @@ export class TrajectoryLinesModifier extends BaseModifier {
     trajectory: Trajectory,
     length: number,
     tracked: TrackedAtomSelection,
+    topology: readonly CompositionSource[],
     isCurrent: () => boolean,
   ): Promise<LineSystemProps["lines"]> {
     const lines: LineSystemProps["lines"] = tracked.indices.map(() => []);
+    let aligned: { count: number; rows: number[] } | undefined;
     for (const index of trajectoryLineFrames(length, this._frameStride)) {
       try {
         const frame = await trajectory.frame(index);
         if (!isCurrent()) return [];
         if (!frame.has("atoms")) throw new Error("missing atoms block");
         let rows = tracked.indices;
-        if (tracked.mode === "id-column") {
+        if (
+          tracked.idColumn &&
+          !frame.get("atoms").has(tracked.idColumn) &&
+          topology.length
+        ) {
+          // A broadcast topology supplies the IDs for coordinate-only files.
+          // Its mapping is constant, so resolve just the chosen rows once.
+          if (!aligned) {
+            const reference = await composeSources(topology, 0);
+            if (!isCurrent()) return [];
+            const resolved = resolveTrackedAtomIndices(reference, tracked);
+            if (!resolved.ok)
+              throw new Error(`missing atom ID ${resolved.missing[0]}`);
+            const alignment = AtomIdAlignment.between(
+              reference.get("atoms"),
+              frame.get("atoms"),
+            );
+            aligned = {
+              count: resolved.atomCount,
+              rows: resolved.indices.map((row) => alignment.sourceRow(row)),
+            };
+          }
+          if (frame.get("atoms").nRows !== aligned.count)
+            throw new Error("atom count differs from topology");
+          rows = aligned.rows;
+        } else if (tracked.mode === "id-column") {
           const resolved = resolveTrackedAtomIndices(frame, tracked);
           if (!resolved.ok)
             throw new Error(`missing atom ID ${resolved.missing[0]}`);

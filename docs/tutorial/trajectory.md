@@ -48,8 +48,10 @@ stays the same: a frame count, a current index, and a way to seek.
 
 Once indexing finishes, add **Generate trajectory lines** under **Visualization**.
 Choose a selection and set **Max atoms** to limit the number of paths. Without
-a selection, the step traces the first atoms up to that limit. It follows atom
-IDs across reordered frames and uses row positions for files without IDs.
+a selection, the step traces the first atoms up to that limit. If the selected
+IDs stay the same, reordering rows keeps the same paths even at the limit.
+For coordinate files without IDs, MolVis uses the paired topology's ID alignment
+when available and otherwise follows row positions.
 
 **Frame stride** controls which frames MolVis reads, including on streamed files.
 For example, stride 2 over six frames samples indices 0, 2, 4 and 5. The final

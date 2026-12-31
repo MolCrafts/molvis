@@ -521,6 +521,29 @@ where `indexMap` maps old rows to new rows and marks removed rows with −1.
 If the scoped producer supplies no mask, the pipeline skips `apply` and calls
 the modifier's optional `cleanup(app)` to clear previous output.
 
+### Slice by Miller indices
+
+```typescript
+const slice = new SliceModifier();
+slice.millerIndices = [1, 1, 0];
+slice.offset = 2;         // Å from the Cartesian origin
+slice.isSlab = true;
+slice.slabThickness = 1;  // Å, full width
+app.modifierPipeline.addModifier(slice);
+await app.applyPipeline();
+```
+
+Each frame supplies the cell for the unit normal parallel to
+`h a* + k b* + l c*`. Validation fails without a cell. Set
+`slice.millerIndices = null` to use the Cartesian `slice.normal` again.
+Both directions require three finite components with at least one nonzero.
+The offset must be finite and the thickness finite and nonnegative. Invalid
+assignments throw and leave the previous setting intact.
+
+The first frame with coordinates supplies defaults only for unset distances.
+The plane passes through the atom bounds' center by default, and the slab
+width defaults to 10% of the bounds' diagonal rounded up to a whole Å.
+
 ### Built-in modifiers
 
 | Class | Category | What it does |

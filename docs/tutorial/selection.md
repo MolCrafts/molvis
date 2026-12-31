@@ -27,6 +27,18 @@ changes the existing bond’s order in one undoable step. Repeating the same
 order or releasing on the starting atom leaves the structure and undo history
 unchanged.
 
+## Measure a moving structure
+
+Press `5` and click two atoms for a distance, a third for an angle, and a
+fourth for a dihedral. You can step through a trajectory between clicks.
+The readings and distance labels follow the atoms as they move, including
+after undo. Each dashed line ends at the nearest periodic image used for the
+reading. Right-click to choose units and precision.
+
+If an atom disappears, only measurements that used it are removed. Press
+Escape once to end the current chain and start another while keeping the
+readings. Leaving Measure mode clears them.
+
 ## Try a restricted viewer
 
 Click the viewer, press `2`, then click an atom. Hold Shift to extend the

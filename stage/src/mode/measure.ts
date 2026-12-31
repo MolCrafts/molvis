@@ -1,9 +1,4 @@
-import type {
-  AbstractMesh,
-  Observer,
-  PointerInfo,
-  Scene,
-} from "@babylonjs/core";
+import type { Observer, PointerInfo, Scene } from "@babylonjs/core";
 import {
   Color3,
   Mesh,
@@ -11,34 +6,37 @@ import {
   StandardMaterial,
   Vector3,
 } from "@babylonjs/core";
-import { NDArray } from "@molcrafts/molvis-core/molrs";
+import { type Box, NDArray } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp as Molvis } from "../app";
+import { hasPendingSceneBox } from "../commands/scene_box";
 import { TextLabelOverlay } from "../overlays/text_label";
+import { DrawBoxModifier } from "../pipeline/draw_box";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
+import { DType } from "../utils/dtype";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
 import type { MenuItem, SceneHit } from "./types";
 
+interface MeasurementAnchor {
+  /** SceneIndex logical ID (frame row or edit ID), independent of render slot. */
+  row: number;
+  /** File identity, when available. Keep all 64 bits across row permutations. */
+  readonly id?: bigint;
+}
+
 interface MeasurementData {
   id: string;
   type: "distance" | "angle" | "dihedral";
-  atoms: number[]; // Store Atom Semantic IDs
-  visuals: AbstractMesh[];
-  label?: {
+  atoms: MeasurementAnchor[];
+  visual?: {
+    line: Mesh;
+    dashes: Mesh[];
+    start: Vector3;
     overlay: TextLabelOverlay;
     segment: { end: Vector3; radius: number };
   };
   value: number;
-}
-
-interface BufferItem {
-  id: number; // Semantic Atom ID
-  key: string; // Selection Key
-  /** Render index into the atom impostor pool (`instanceData`). */
-  thinIndex: number;
-  position: Vector3; // Cached display position (matches impostor center)
-  label: string;
 }
 
 /** World-space dash / gap lengths (Å). Fixed so short bonds stay readable. */
@@ -115,7 +113,11 @@ class MeasureModeContextMenu extends ContextMenuController {
 class MeasureMode extends BaseMode {
   private measurements: Map<string, MeasurementData> = new Map();
   // Selection buffer for sequential measurement (max 4 atoms)
-  private selectionBuffer: BufferItem[] = [];
+  private selectionBuffer: MeasurementAnchor[] = [];
+  private readonly positions = new Map<number, Vector3>();
+  private nextId = 0;
+  private box?: Box;
+  private readonly unsubscribe: Array<() => void> = [];
 
   // Configuration properties
   public distanceUnit = "angstrom";
@@ -124,12 +126,15 @@ class MeasureMode extends BaseMode {
   private projection: Observer<Scene> | null = null;
 
   get readings() {
-    return Array.from(this.measurements.values(), (item) => ({
-      id: item.id,
-      type: item.type,
-      atoms: item.atoms,
-      value: this.displayValue(item),
-    })).sort((a, b) => a.atoms.length - b.atoms.length);
+    return Array.from(this.measurements.values())
+      .filter((item) => !Number.isNaN(item.value))
+      .map((item) => ({
+        id: item.id,
+        type: item.type,
+        atoms: item.atoms.map((atom) => atom.row),
+        value: this.displayValue(item),
+      }))
+      .sort((a, b) => a.atoms.length - b.atoms.length);
   }
 
   private displayValue(item: MeasurementData): string {
@@ -146,20 +151,67 @@ class MeasureMode extends BaseMode {
     return new MeasureModeContextMenu(this.app, this);
   }
 
+  /** A pending source edit changes the measured cell only when the pipeline
+   * has no enabled manual lattice overriding that source. */
+  private usePendingSceneBox(): boolean {
+    if (!hasPendingSceneBox(this.app)) return false;
+    return !this.app.modifierPipeline
+      .modifiers()
+      .some(
+        (m) => m instanceof DrawBoxModifier && m.enabled && m.providesFrameBox,
+      );
+  }
+
   public override start(): void {
     super.start();
+    // An absent box on edited HEAD means removal, even if the registered
+    // atom frame still carries the previous cell.
+    this.box = this.usePendingSceneBox()
+      ? this.app.system.frame.box
+      : (this.world.sceneIndex.metaRegistry.atoms.frame?.box ??
+        this.app.system.frame.box);
+    this.unsubscribe.push(
+      // A seek changes HEAD before Draw has updated the impostors. Wait for
+      // the completed pass to read coordinates and its (possibly derived) cell.
+      this.app.events.on("frame-change", () => {
+        if (this.usePendingSceneBox()) this.box = this.app.system.frame.box;
+      }),
+      this.app.events.on("frame-rendered", ({ frame, box, changeKind }) => {
+        this.box = box ?? frame.box;
+        this.refreshMeasurements(changeKind !== "position");
+      }),
+      // Edit-pool writes and their undo can bypass the pipeline entirely.
+      this.app.events.on("history-change", () =>
+        this.refreshMeasurements(true),
+      ),
+    );
     this.projection = this.app.scene.onBeforeRenderObservable.add(() => {
+      // Optimization writes both frame and edit slots between commands.
+      // Camera-only renders need just projection, without another Box.delta.
+      const state = this.world.sceneIndex.meshRegistry.getAtomState();
+      if (state) {
+        for (const [id, position] of this.positions) {
+          const data = state.read(id, "instanceData");
+          if (!data || !position.equalsToFloats(data[0], data[1], data[2])) {
+            this.refreshMeasurements(false);
+            break;
+          }
+        }
+      }
       for (const reading of this.measurements.values())
-        reading.label?.overlay.updateScreenPositions(reading.label.segment);
+        reading.visual?.overlay.updateScreenPositions(reading.visual.segment);
     });
     this.selectionBuffer = [];
     this.app.world.highlighter.highlightPreview([]);
   }
 
   public override finish(): void {
-    this.clearAllMeasurements();
-    this.app.syncHighlightFromActive();
+    for (const off of this.unsubscribe) off();
+    this.unsubscribe.length = 0;
     this.app.scene.onBeforeRenderObservable.remove(this.projection);
+    this.projection = null;
+    this.box = undefined;
+    this.clearAllMeasurements();
     super.finish();
   }
 
@@ -172,6 +224,7 @@ class MeasureMode extends BaseMode {
     }
 
     const hit = await this.pickHit();
+    if (!this.projection) return;
 
     if (hit && hit.type === "atom") {
       this.handleAtomClick(hit);
@@ -200,64 +253,53 @@ class MeasureMode extends BaseMode {
       return;
     }
 
-    const atomId = meta.atomId;
+    const row = meta.atomId;
+    if (this.selectionBuffer.at(-1)?.row === row) return;
+    if (this.selectionBuffer.length >= 4) this.clearAllMeasurements();
 
-    // Repetitive click check
-    if (this.selectionBuffer.length > 0) {
-      const last = this.selectionBuffer[this.selectionBuffer.length - 1];
-      if (last.id === atomId) return;
-    }
-
-    // Auto-reset if 4 atoms already selected (start fresh with new atom)
-    if (this.selectionBuffer.length >= 4) {
-      this.clearAllMeasurements();
-    }
-
-    // Authoritative display position = impostor instanceData (what the
-    // shader draws). Meta.position is the same at frame load, but the GPU
-    // buffer is the single source of truth after position-only updates.
-    const position = this.resolveAtomPosition(thinIndex, meta.position);
-    if (!position) return;
-
-    const label = meta.element;
-    const selectionKey = makeSelectionKey(
-      meshId,
-      thinIndex >= 0 ? thinIndex : undefined,
-    );
-
-    const item: BufferItem = {
-      id: atomId,
-      key: selectionKey,
-      thinIndex,
-      position,
-      label,
-    };
-
-    this.selectionBuffer.push(item);
+    this.selectionBuffer.push({ row, id: this.atomIds()?.[row] });
     this.syncMeasurePreview();
     this.processBuffer();
   }
 
-  /**
-   * World-space center of the rendered atom impostor.
-   * Prefer the live `instanceData` buffer so the dashed line anchors on
-   * the same coordinates the shader uses (`centerWorld = instanceData.xyz`).
-   */
-  private resolveAtomPosition(
-    thinIndex: number,
-    fallback: { x: number; y: number; z: number },
-  ): Vector3 {
-    if (thinIndex >= 0) {
-      const atomState = this.world.sceneIndex.meshRegistry.getAtomState();
-      const data = atomState?.buffers.get("instanceData");
-      if (data) {
-        const o = thinIndex * data.stride;
-        if (o + 2 < data.data.length) {
-          return new Vector3(data.data[o], data.data[o + 1], data.data[o + 2]);
-        }
-      }
+  private atomIds(): BigUint64Array | undefined {
+    const atoms = this.world.sceneIndex.metaRegistry.atoms.frameBlock;
+    return atoms?.has("id") && atoms.dtype("id") === DType.Uint
+      ? (atoms.view("id") as BigUint64Array)
+      : undefined;
+  }
+
+  /** The active chain and completed readings share anchors. Resolve each
+   * once, even when several angles and distances use the same atom. */
+  private remapAnchors(): boolean {
+    const anchors = new Set(this.selectionBuffer);
+    for (const item of this.measurements.values()) {
+      for (const anchor of item.atoms) anchors.add(anchor);
     }
-    return new Vector3(fallback.x, fallback.y, fallback.z);
+    if (!anchors.size) return false;
+    const ids = this.atomIds();
+    let changed = false;
+    for (const anchor of anchors) {
+      if (anchor.id === undefined || ids?.[anchor.row] === anchor.id) continue;
+      // A missing ID must fail the subsequent SceneIndex lookup, even when
+      // the old row still exists and now holds a different atom.
+      anchor.row = ids?.indexOf(anchor.id) ?? -1;
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** Render slots can change on rebuild or deletion. Resolve by canvas ID
+   * each time, using the same instanceData centers as the atom shader. */
+  private resolveAtomPosition(id: number): Vector3 | null {
+    const known = this.positions.get(id);
+    if (known) return known;
+    const state = this.world.sceneIndex.meshRegistry.getAtomState();
+    const data = state?.read(id, "instanceData");
+    if (!data) return null;
+    const position = Vector3.FromArray(data);
+    this.positions.set(id, position);
+    return position;
   }
 
   /**
@@ -267,7 +309,7 @@ class MeasureMode extends BaseMode {
    * falls back to the raw Euclidean vector between the display positions.
    */
   private measureDisplacement(a: Vector3, b: Vector3): Vector3 {
-    const box = this.app.system.frame.box;
+    const box = this.box;
     if (!box) return b.subtract(a);
 
     const aBuf = new Float64Array([a.x, a.y, a.z]);
@@ -291,38 +333,32 @@ class MeasureMode extends BaseMode {
     }
   }
 
-  private processBuffer() {
+  private processBuffer(): void {
     const n = this.selectionBuffer.length;
     if (n < 2) return;
-
-    // Always measure distance between last two
-    const last = this.selectionBuffer[n - 1];
-    const secondLast = this.selectionBuffer[n - 2];
-    this.createDistanceMeasurement(secondLast, last);
-
-    // Measure Angle if >= 3 (A-B-C)
-    if (n >= 3) {
-      const c = this.selectionBuffer[n - 1];
-      const b = this.selectionBuffer[n - 2];
-      const a = this.selectionBuffer[n - 3];
-      this.createAngleMeasurement(a, b, c);
+    const types = ["distance", "angle", "dihedral"] as const;
+    for (let count = 2; count <= n; count++) {
+      const id = `measure_${++this.nextId}`;
+      this.measurements.set(id, {
+        id,
+        type: types[count - 2],
+        atoms: this.selectionBuffer.slice(-count),
+        value: Number.NaN,
+      });
     }
-
-    // Measure Dihedral if >= 4 (A-B-C-D)
-    if (n >= 4) {
-      const d = this.selectionBuffer[n - 1];
-      const c = this.selectionBuffer[n - 2];
-      const b = this.selectionBuffer[n - 3];
-      const a = this.selectionBuffer[n - 4];
-      this.createDihedralMeasurement(a, b, c, d);
-    }
-
-    this.app.events.emit("measurements-change", undefined);
+    this.refreshMeasurements(false);
   }
 
   private syncMeasurePreview(): void {
+    const keys = this.selectionBuffer.map(({ row }) =>
+      this.world.sceneIndex.getSelectionKeyForAtom(row),
+    );
+    // Never join two legs across a missing anchor. Only the contiguous tail
+    // of the active chain can be extended, and older readings stay independent.
+    const first = keys.lastIndexOf(null) + 1;
+    this.selectionBuffer.splice(0, first);
     this.app.world.highlighter.highlightPreview(
-      this.selectionBuffer.map((item) => item.key),
+      keys.slice(first).filter((key) => key !== null),
     );
   }
 
@@ -349,87 +385,53 @@ class MeasureMode extends BaseMode {
     }
   }
 
-  // --- Measurement Creation ---
-
-  private createDistanceMeasurement(start: BufferItem, end: BufferItem): void {
-    // Measure along the minimum-image displacement when a simbox is present
-    // (matches bond rendering). The line is drawn from the displayed start
-    // atom to `start + delta`, which is the image of `end` used for the value.
-    const delta = this.measureDisplacement(start.position, end.position);
-    const distance = delta.length();
-    const id = `measure_${Date.now()}_dist`;
-
-    const lineEnd = start.position.add(delta);
-    const line = this.createMeasurementLine(start.position, lineEnd);
-
-    const measurement: MeasurementData = {
-      id,
-      type: "distance",
-      atoms: [start.id, end.id],
-      visuals: [line],
-      value: distance,
-    };
-
-    const center = Vector3.Center(start.position, lineEnd);
-    const ink = getComputedStyle(this.app.canvas);
-    const overlay = TextLabelOverlay.create(
-      this.app.scene,
-      {
-        position: [center.x, center.y, center.z],
-        text: this.displayValue(measurement),
-        color: ink.getPropertyValue("--colorNeutralForeground1"),
-        background: ink.getPropertyValue("--colorNeutralBackground1"),
-        fontSize: parseFloat(ink.getPropertyValue("--fontSizeBase200")),
-      },
-      this.app.overlayManager.labelTexture,
-    );
-    measurement.label = {
-      overlay,
-      segment: { end: lineEnd, radius: MEASURE_LINE_RADIUS },
-    };
-    this.measurements.set(id, measurement);
+  private refreshMeasurements(remapPreview: boolean): void {
+    let changed = false;
+    if (remapPreview) {
+      changed = this.remapAnchors() && this.hasMeasurements();
+      if (this.selectionBuffer.length) this.syncMeasurePreview();
+    }
+    this.positions.clear();
+    for (const [id, item] of this.measurements) {
+      const points = item.atoms.map(({ row }) => this.resolveAtomPosition(row));
+      if (!points.every((point) => point !== null)) {
+        this.disposeMeasurement(item);
+        this.measurements.delete(id);
+        changed = true;
+        continue;
+      }
+      const [a, b, c, d] = points;
+      const previous = item.value;
+      if (item.type === "distance") {
+        const delta = this.measureDisplacement(a, b);
+        item.value = delta.length();
+        if (this.updateDistanceVisual(item, a, a.add(delta))) changed = true;
+      } else if (item.type === "angle") {
+        item.value = this.angle(a, b, c);
+      } else {
+        item.value = this.dihedral(a, b, c, d);
+      }
+      if (!Object.is(previous, item.value)) changed = true;
+    }
+    if (changed) this.app.events.emit("measurements-change", undefined);
   }
 
-  private createAngleMeasurement(
-    a: BufferItem,
-    b: BufferItem,
-    c: BufferItem,
-  ): void {
-    // Vectors from the vertex, MI-aware so angles across periodic boundaries
-    // match the same convention as distance. Visuals are owned by the
-    // intervening distance measurements (A–B, B–C).
-    const vBA = this.measureDisplacement(b.position, a.position).normalize();
-    const vBC = this.measureDisplacement(b.position, c.position).normalize();
+  private angle(a: Vector3, b: Vector3, c: Vector3): number {
+    const vBA = this.measureDisplacement(b, a).normalize();
+    const vBC = this.measureDisplacement(b, c).normalize();
 
     const dot = Vector3.Dot(vBA, vBC);
-    const angleRad = Math.acos(Math.max(-1, Math.min(1, dot)));
-
-    const id = `measure_${Date.now()}_ang`;
-
-    const measurement: MeasurementData = {
-      id,
-      type: "angle",
-      atoms: [a.id, b.id, c.id],
-      visuals: [],
-      value: angleRad,
-    };
-
-    this.measurements.set(id, measurement);
+    return Math.acos(Math.max(-1, Math.min(1, dot)));
   }
 
-  private createDihedralMeasurement(
-    a: BufferItem,
-    b: BufferItem,
-    c: BufferItem,
-    d: BufferItem,
-  ): void {
+  private dihedral(a: Vector3, b: Vector3, c: Vector3, d: Vector3): number {
     // Chain of MI displacements so each bond leg is the short image.
-    const b1 = this.measureDisplacement(a.position, b.position);
-    const b2 = this.measureDisplacement(b.position, c.position);
-    const b3 = this.measureDisplacement(c.position, d.position);
+    const b1 = this.measureDisplacement(a, b);
+    const b2 = this.measureDisplacement(b, c);
+    const b3 = this.measureDisplacement(c, d);
 
     const b2Norm = b2.length();
-    if (b2Norm < 1e-6) return;
+    if (b2Norm < 1e-6) return Number.NaN;
 
     const n1 = Vector3.Cross(b1, b2).normalize();
     const n2 = Vector3.Cross(b2, b3).normalize();
@@ -438,68 +440,105 @@ class MeasureMode extends BaseMode {
     const x = Vector3.Dot(n1, n2);
     const y = Vector3.Dot(m1, n2);
 
-    const angleRad = Math.atan2(y, x);
-
-    const id = `measure_${Date.now()}_dihedral`;
-
-    const measurement: MeasurementData = {
-      id,
-      type: "dihedral",
-      atoms: [a.id, b.id, c.id, d.id],
-      visuals: [],
-      value: angleRad,
-    };
-
-    this.measurements.set(id, measurement);
+    return Math.atan2(y, x);
   }
 
-  /**
-   * Build a dashed connector whose endpoints land exactly on `start` / `end`.
-   *
-   * Uses short tubes (not `CreateDashedLines`) so:
-   * - endpoints cover the full interval (no residual gap at the far end)
-   * - the stroke has real world-space thickness (LinesMesh is 1 px and hard to see)
-   */
-  private createMeasurementLine(start: Vector3, end: Vector3): AbstractMesh {
+  /** Draw to the same periodic image used for the value and label midpoint. */
+  private updateDistanceVisual(
+    item: MeasurementData,
+    start: Vector3,
+    end: Vector3,
+  ): boolean {
+    const visual = item.visual;
+    if (visual?.start.equals(start) && visual.segment.end.equals(end))
+      return false;
+
+    const center = Vector3.Center(start, end);
+    const position: [number, number, number] = [center.x, center.y, center.z];
+    const text = this.displayValue(item);
+    const scene = this.world.scene;
+    if (item.visual) {
+      item.visual.start = start;
+      item.visual.segment.end = end;
+      item.visual.overlay.update({ position, text });
+    } else {
+      const line = new Mesh("measurement_line", scene);
+      line.isPickable = false;
+      line.alwaysSelectAsActiveMesh = true;
+      line.renderingGroupId = 1;
+
+      const mat = new StandardMaterial("measurement_line_mat", scene);
+      mat.emissiveColor = new Color3(1, 1, 0);
+      mat.disableLighting = true;
+      mat.alpha = 0.95;
+      line.material = mat;
+
+      const ink = globalThis.getComputedStyle?.(this.app.canvas);
+      const overlay = TextLabelOverlay.create(
+        scene,
+        {
+          position,
+          text,
+          color: ink?.getPropertyValue("--colorNeutralForeground1"),
+          background: ink?.getPropertyValue("--colorNeutralBackground1"),
+          fontSize: ink
+            ? parseFloat(ink.getPropertyValue("--fontSizeBase200"))
+            : undefined,
+        },
+        this.app.overlayManager.labelTexture,
+      );
+      item.visual = {
+        line,
+        dashes: [],
+        start,
+        overlay,
+        segment: { end, radius: MEASURE_LINE_RADIUS },
+      };
+    }
+
+    this.updateDashes(item.visual);
+    return true;
+  }
+
+  private updateDashes({
+    line,
+    dashes,
+    start,
+    segment,
+  }: NonNullable<MeasurementData["visual"]>): void {
+    // Each dash always has two points, so Babylon can update its buffers in
+    // place. Only a change in dash count needs to add or dispose meshes.
     const segments = buildDashedLineSegments(
       start,
-      end,
+      segment.end,
       MEASURE_DASH_LEN,
       MEASURE_GAP_LEN,
     );
-    const scene = this.world.scene;
-    const root = new Mesh("measurement_line", scene);
-    root.isPickable = false;
-    root.alwaysSelectAsActiveMesh = true;
-    root.renderingGroupId = 1;
-
-    const mat = new StandardMaterial("measurement_line_mat", scene);
-    mat.emissiveColor = new Color3(1, 1, 0);
-    mat.disableLighting = true;
-    mat.alpha = 0.95;
-    // Parent owns the material; disposing root cleans children + mat.
-    root.material = mat;
-
-    for (let i = 0; i < segments.length; i++) {
-      const [a, b] = segments[i];
-      if (Vector3.DistanceSquared(a, b) < 1e-12) continue;
+    let count = 0;
+    for (const path of segments) {
+      if (Vector3.DistanceSquared(path[0], path[1]) < 1e-12) continue;
       const tube = MeshBuilder.CreateTube(
-        `measurement_dash_${i}`,
+        `measurement_dash_${count}`,
         {
-          path: [a, b],
+          path,
           radius: MEASURE_LINE_RADIUS,
           tessellation: 6,
           cap: Mesh.CAP_ALL,
+          updatable: true,
+          instance: dashes[count],
         },
-        scene,
+        this.world.scene,
       );
-      tube.material = mat;
-      tube.isPickable = false;
-      tube.parent = root;
-      tube.renderingGroupId = 1;
+      if (!dashes[count]) {
+        tube.material = line.material;
+        tube.isPickable = false;
+        tube.parent = line;
+        tube.renderingGroupId = 1;
+        dashes.push(tube);
+      }
+      count++;
     }
-
-    return root;
+    for (const dash of dashes.splice(count)) dash.dispose();
   }
 
   private formatDistance(distance: number): string {
@@ -533,7 +572,7 @@ class MeasureMode extends BaseMode {
 
   public updateAllLabels(): void {
     for (const item of this.measurements.values())
-      item.label?.overlay.update({ text: this.displayValue(item) });
+      item.visual?.overlay.update({ text: this.displayValue(item) });
     this.app.events.emit("measurements-change", undefined);
   }
 
@@ -541,13 +580,18 @@ class MeasureMode extends BaseMode {
     return this.measurements.size > 0;
   }
 
+  private disposeMeasurement(item: MeasurementData): void {
+    if (!item.visual) return;
+    const { overlay, line } = item.visual;
+    overlay.dispose();
+    line.material?.dispose();
+    line.dispose();
+  }
+
   public clearAllMeasurements(): void {
-    for (const measurement of this.measurements.values()) {
-      measurement.label?.overlay.dispose();
-      for (const v of measurement.visuals) {
-        v.dispose();
-      }
-    }
+    for (const item of this.measurements.values())
+      this.disposeMeasurement(item);
+    this.positions.clear();
     this.measurements.clear();
     this.clearSelectionBuffer();
     this.app.events.emit("measurements-change", undefined);

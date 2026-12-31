@@ -65,6 +65,17 @@ file, such as `water.xyz` or `protein.cif`. The server must allow browser access
 Press **Enter** or the download button. MolVis uses the first model for
 placement. Click the canvas to place copies and press **Esc** to finish.
 
+## Run a command in the web app
+
+Open **Search** or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS).
+Type a command name, then click it or press **Enter**. Selecting an enabled
+command closes the palette immediately. Disabled commands leave it open.
+
+If **Save scene**, **Undo**, **Redo**, or a plugin command fails, the viewer
+shows one dismissible alert with the command name and error details, even
+if the command finishes after the palette closes. Plugin authors should
+return the command’s promise so MolVis can report asynchronous failures.
+
 ## Respond to state
 
 ```typescript

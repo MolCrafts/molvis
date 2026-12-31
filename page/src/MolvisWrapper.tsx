@@ -48,6 +48,7 @@ import {
   takeSharedStructureFile,
 } from "@/lib/open-structure";
 import { reportStatus } from "@/lib/status-report";
+import { pageGrid, restoreViewerSettings } from "@/lib/viewer-settings";
 import { isViewportHidden } from "@/lib/viewport-visibility";
 
 interface MolvisWrapperProps {
@@ -408,34 +409,24 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
       ),
     });
 
-    const baseSettings: Partial<MolvisSetting> = {
-      grid: {
-        enabled: false,
-        size: 100,
-        opacity: 0.5,
-      },
-      graphics: {
-        hardwareScaling: 1.0,
-        fxaa: true,
-      },
-    };
-    const runtimeSettings = asObject(window.__MOLVIS_VSCODE_INIT__?.settings) as
+    const hostSettings = asObject(window.__MOLVIS_VSCODE_INIT__?.settings) as
       | Partial<MolvisSetting>
       | undefined;
-    const settings: Partial<MolvisSetting> = {
-      ...baseSettings,
-      ...runtimeSettings,
-      grid: {
-        ...baseSettings.grid,
-        ...(runtimeSettings?.grid ?? {}),
-      },
-      graphics: {
-        ...baseSettings.graphics,
-        ...(runtimeSettings?.graphics ?? {}),
-      },
-    };
-
-    const app = mountMolvis(containerRef.current, config, settings);
+    const app = mountMolvis(containerRef.current, config, {
+      ...hostSettings,
+      grid: { ...pageGrid, ...hostSettings?.grid },
+    });
+    // A saved post-processing effect may be unavailable on this device.
+    try {
+      restoreViewerSettings(app.settings, hostSettings);
+    } catch (error) {
+      reportStatus(
+        "Could not restore all viewer settings",
+        "warning",
+        undefined,
+        String(error),
+      );
+    }
     molvisRef.current = app;
     let startupComplete = false;
     let viewportVisible = true;

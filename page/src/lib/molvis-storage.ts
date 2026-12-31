@@ -1,5 +1,6 @@
 import { clearOpfsCache, readOpfsCacheUsage } from "@molcrafts/molvis-stage";
 import { pluginCacheStore } from "@/plugins/contributions/ui";
+import { VIEWER_SETTINGS_KEY } from "./viewer-settings";
 
 /**
  * Everything MolVis persists in the browser, grouped for the commands
@@ -32,8 +33,10 @@ export interface StorageGroup {
 
 /** `localStorage` key holding the installed-plugin list. */
 const PLUGIN_STORE_KEY = "molvis.plugins.v1";
-/** Theme preference. */
-const THEME_KEY = "molvis-theme";
+
+function isPreferenceKey(key: string): boolean {
+  return key === "molvis-theme" || key === VIEWER_SETTINGS_KEY;
+}
 
 function localKeys(match: (key: string) => boolean): string[] {
   if (typeof localStorage === "undefined") return [];
@@ -86,10 +89,10 @@ const HOST_GROUPS: readonly StorageGroup[] = [
     label: "Appearance & settings",
     tier: "config",
     async describe() {
-      return localKeys((k) => k === THEME_KEY).length > 0 ? "set" : "default";
+      return localKeys(isPreferenceKey).length > 0 ? "set" : "default";
     },
     async clear() {
-      dropKeys(localKeys((k) => k === THEME_KEY));
+      dropKeys(localKeys(isPreferenceKey));
     },
   },
   {

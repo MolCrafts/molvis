@@ -3,6 +3,8 @@ import { Field, Switch } from "@fluentui/react-components";
 import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+import { changeViewerSettings, renderScaleLimits } from "@/lib/viewer-settings";
 import { NumericSetting } from "./NumericSetting";
 
 interface GraphicsSectionProps {
@@ -19,6 +21,7 @@ export const GraphicsSection: React.FC<GraphicsSectionProps> = ({
   app,
   sectionId,
 }) => {
+  const { running } = usePipelineOperation();
   const [state, setState] = useState<GraphicsState | null>(null);
 
   useEffect(() => {
@@ -39,12 +42,8 @@ export const GraphicsSection: React.FC<GraphicsSectionProps> = ({
   }, [app]);
 
   const patchGraphics = (partial: Partial<GraphicsState>) => {
-    if (!app) return;
-    setState((prev) => (prev ? { ...prev, ...partial } : prev));
-    app.settings.setGraphics({
-      ...app.settings.getGraphics(),
-      ...partial,
-    });
+    if (!app || running) return;
+    changeViewerSettings(app.settings, { graphics: partial });
   };
 
   return (
@@ -59,6 +58,7 @@ export const GraphicsSection: React.FC<GraphicsSectionProps> = ({
           >
             <Switch
               aria-label="Enable FXAA"
+              disabled={running}
               checked={state.fxaa}
               onChange={(_, { checked: c }) => patchGraphics({ fxaa: c })}
             />
@@ -67,8 +67,8 @@ export const GraphicsSection: React.FC<GraphicsSectionProps> = ({
             label="Render scale"
             hint="Adjust render resolution relative to the display."
             value={state.hardwareScaling}
-            min={0.5}
-            max={2}
+            {...renderScaleLimits}
+            disabled={running}
             step={0.1}
             onCommit={(v) => patchGraphics({ hardwareScaling: v })}
           />

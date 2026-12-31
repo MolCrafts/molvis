@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
 import { createInitMessage } from "../configuration";
-import { resolveActiveUri } from "../loading/activeUri";
 import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
 import type { Logger, PanelRegistry } from "../types";
@@ -24,11 +23,9 @@ export async function openSketchQuickViewPanel(
   panelRegistry: PanelRegistry,
   logger: Logger,
   fileLoader: MolecularFileLoader,
-  uri?: vscode.Uri,
+  targetUri?: vscode.Uri,
   outline?: OutlineModel,
 ): Promise<void> {
-  const targetUri = resolveActiveUri(uri);
-
   const title = targetUri
     ? `Quick look (Sketch): ${getDisplayName(targetUri)}`
     : "Quick look (Sketch)";

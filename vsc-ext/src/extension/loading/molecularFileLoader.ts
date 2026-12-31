@@ -71,11 +71,15 @@ export class MolecularFileLoader {
 
     const filename = getDisplayName(uri);
     const format = knownFormat ?? inferFormatFromFilename(filename);
-    const intent = decideMolecularLoadIntent(format ?? undefined, stat.size);
+    const intent = decideMolecularLoadIntent(
+      format ?? undefined,
+      stat.size,
+      uri.scheme === "file",
+    );
     if (intent.action === "refuse") {
       throw new Error(intent.reason);
     }
-    if (intent.action === "open-uri" && uri.scheme === "file") {
+    if (intent.action === "open-uri") {
       return {
         filename,
         payload: new Uint8Array(0),
@@ -89,16 +93,12 @@ export class MolecularFileLoader {
     // (.lammpstrj, .dump) routinely exceed that.
     const bytes = await vscode.workspace.fs.readFile(uri);
 
-    if (intent.action === "open-uri") {
-      // Non-file scheme: still copy once, then stream in the webview.
-      return { filename, payload: bytes, stream: true };
-    }
     if (format) {
       // Known format — binary or text — travels as raw bytes and is decoded
       // on the webview side. Decoding here would put a whole-file JS string
       // into the host↔webview message, which on Remote-SSH is the copy that
       // crosses the network.
-      return { filename, payload: bytes, stream: false };
+      return { filename, payload: bytes, stream: intent.stream ?? false };
     }
 
     // No format to decide by: hand over text and let the webview's extension

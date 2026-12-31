@@ -575,7 +575,13 @@ export class RPCRouter {
     }
 
     try {
-      const result = await handler(asRecord(parsed.params), buffers);
+      // Only an omitted params object means "use defaults". In particular,
+      // scene.new_frame defaults to clearing the current scene.
+      const { params } = parsed;
+      if (Object.prototype.toString.call(params) !== "[object Object]") {
+        throw invalidParams(`${method} params must be an object`);
+      }
+      const result = await handler(params, buffers);
       if (result instanceof BinaryResult) {
         return {
           content: createSuccessResponse(parsed.id, result.result),
@@ -653,12 +659,13 @@ export class RPCRouter {
       jsonrpc: "2.0",
       id: parsed.id,
       method: parsed.method,
-      params: asRecord(parsed.params),
+      params: parsed.params === undefined ? {} : parsed.params,
     };
   }
 
   private handleNewFrame: RPCHandler = async (params) => {
-    if (params.clear === false) {
+    const { clear = true } = params;
+    if (!requireBoolean(clear, "clear")) {
       return { success: true };
     }
     const frame = new Frame();
@@ -720,21 +727,15 @@ export class RPCRouter {
    * until scene.commit / Ctrl+S.
    */
   private handleDrawAtom: RPCHandler = async (params) => {
-    const x = Number(params.x);
-    const y = Number(params.y);
-    const z = Number(params.z);
-    if (![x, y, z].every((v) => Number.isFinite(v))) {
+    const x = ensureFiniteNumber(params.x, "x");
+    const y = ensureFiniteNumber(params.y, "y");
+    const z = ensureFiniteNumber(params.z, "z");
+    const element = params.element ?? params.symbol;
+    if (typeof element !== "string" || element.trim() === "") {
       throw invalidParams(
-        "scene.draw_atom requires finite numeric x, y, z coordinates",
+        "scene.draw_atom requires a nonblank 'element' (or 'symbol') string",
       );
     }
-    const elementRaw = params.element ?? params.symbol;
-    if (typeof elementRaw !== "string" || elementRaw.length === 0) {
-      throw invalidParams(
-        "scene.draw_atom requires a non-empty 'element' (or 'symbol') string",
-      );
-    }
-    const element = elementRaw;
     const result = await this.app.commandManager.execute(
       new DrawAtomCommand(this.app, new Vector3(x, y, z), { element }),
     );
@@ -747,19 +748,21 @@ export class RPCRouter {
    * are **scene atom ids** (as returned by scene.draw_atom / draw_frame).
    */
   private handleDrawBond: RPCHandler = async (params) => {
-    const atomi = params.atomi;
-    const atomj = params.atomj;
+    const { atomi, atomj, order = 1 } = params;
     if (
       typeof atomi !== "number" ||
       typeof atomj !== "number" ||
-      !Number.isInteger(atomi) ||
-      !Number.isInteger(atomj) ||
+      !Number.isSafeInteger(atomi) ||
+      !Number.isSafeInteger(atomj) ||
       atomi < 0 ||
       atomj < 0
     ) {
       throw invalidParams(
-        "scene.draw_bond requires non-negative integer atomi and atomj (scene atom ids)",
+        "scene.draw_bond requires non-negative safe integers for atomi and atomj (scene atom ids)",
       );
+    }
+    if (order !== 1 && order !== 2 && order !== 3) {
+      throw invalidParams("scene.draw_bond order must be 1, 2, or 3");
     }
     const meta1 = this.app.world.sceneIndex.metaRegistry.atoms.getMeta(atomi);
     const meta2 = this.app.world.sceneIndex.metaRegistry.atoms.getMeta(atomj);
@@ -768,10 +771,6 @@ export class RPCRouter {
         `scene.draw_bond: atom ids (${atomi}, ${atomj}) not in the working tree — draw atoms first`,
       );
     }
-    const order =
-      typeof params.order === "number" && Number.isFinite(params.order)
-        ? params.order
-        : 1;
     const start = new Vector3(
       meta1.position.x,
       meta1.position.y,
@@ -890,7 +889,10 @@ export class RPCRouter {
         "scene.append_frame does not take a top-level 'box'; put it on the frame payload",
       );
     }
-    const follow = params.follow === undefined ? true : Boolean(params.follow);
+    const follow =
+      params.follow === undefined
+        ? true
+        : requireBoolean(params.follow, "follow");
     const frame = decodeNormalizedFrame(
       params.frame,
       buffers,

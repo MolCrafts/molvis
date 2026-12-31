@@ -25,6 +25,7 @@
     "src/extension/loading/filesTree.ts",
     "src/extension/loading/molecularMatch.ts",
     "src/extension/loading/formatMenu.ts",
+    "src/extension/loading/structureDialog.ts",
     "src/extension/loading/fileRangeReader.ts",
     "src/webview/hostRangeSource.ts",
     "src/webview/sketchOutline.ts",

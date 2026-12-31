@@ -431,8 +431,12 @@ export function usePipelineTabState(app: Molvis | null): PipelineState {
       }
       // Optimistic UI: checkbox flips immediately. Visual layers only call
       // applyVisibility (instant); data entries still full-rebuild.
-      void run(() => app.setEntryEnabled(modifier, next), UPDATE_COPY);
+      const switched = app.setEntryEnabled(modifier, next);
+      void run(() => switched, UPDATE_COPY);
       setEntries((current) => [...current]);
+      // Enabling a source can disable its alternatives.
+      const redraw = () => setEntries((current) => [...current]);
+      switched.then(redraw, redraw);
     },
     [app, pipelineRunning, run],
   );

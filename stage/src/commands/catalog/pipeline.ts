@@ -1,5 +1,6 @@
 import type { MolvisApp } from "../../app";
 import { RemoteModifier } from "../../modifiers/RemoteModifier";
+import { DataSource } from "../../pipeline/data_source";
 import type { Modifier } from "../../pipeline/modifier";
 import { ModifierRegistry } from "../../pipeline/modifier_registry";
 import { ParamError, type ParamSpec } from "../../pipeline/param_schema";
@@ -223,6 +224,10 @@ export const PIPELINE_COMMANDS: readonly CommandSpec[] = [
       const id = p.id as string;
       const entry = app.modifierPipeline.getEntries().find((e) => e.id === id);
       if (!entry) throw new ParamError([`id: no modifier '${id}'`]);
+      if (entry instanceof DataSource) {
+        await app.setEntryEnabled(entry, p.enabled as boolean);
+        return { success: true };
+      }
       await app.editPipeline(async () => {
         entry.enabled = p.enabled as boolean;
         await app.applyPipeline({ fullRebuild: true });

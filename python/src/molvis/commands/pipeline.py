@@ -39,6 +39,8 @@ class ModifierInfo:
     kind: str | None = None
     #: Stable type id (``slice``); ``None`` for sources and sessions.
     type: str | None = None
+    #: A source's label (``add_data_source(filename=...)``); ``None`` for modifiers.
+    filename: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ def _to_modifier_info(raw: Any) -> ModifierInfo:
         source_owner_id=data.get("source_owner_id"),
         kind=data.get("kind") if isinstance(data.get("kind"), str) else None,
         type=data.get("type") if isinstance(data.get("type"), str) else None,
+        filename=data.get("filename") if isinstance(data.get("filename"), str) else None,
     )
 
 

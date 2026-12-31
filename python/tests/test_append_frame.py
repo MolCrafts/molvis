@@ -181,3 +181,12 @@ class TestReconnectMirror:
         assert payload["frames"] is not None
         assert len(payload["frames"]) == 1
         assert len(buffers) == 3  # x, y, z of the one mirrored frame
+
+
+def test_append_frame_names_the_source_to_grow() -> None:
+    scene = Stage(name="append-source")
+    calls = _wire_send_cmd(scene)
+
+    scene.append_frame(_frame(), source="run-b", follow=False)
+
+    assert calls[0]["params"]["source"] == "run-b"

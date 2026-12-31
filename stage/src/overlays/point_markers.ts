@@ -4,11 +4,11 @@
 
 import {
   Color3,
+  Matrix,
   type Mesh,
   MeshBuilder,
   type Scene,
   StandardMaterial,
-  Vector3,
 } from "@babylonjs/core";
 import type { Overlay, Vec3 } from "./types";
 
@@ -46,14 +46,26 @@ export interface PointMarkersProps {
 export class PointMarkersOverlay implements Overlay {
   readonly id: string;
   readonly type = "point_markers" as const;
-  private _meshes: Mesh[] = [];
+  private readonly _mesh: Mesh;
+  private readonly _material: StandardMaterial;
+  private _matrices = new Float32Array(0);
+  private _colors = new Float32Array(0);
   private _visible = true;
-  private readonly _scene: Scene;
 
   private constructor(scene: Scene, props: PointMarkersProps) {
     this.id = nextId();
-    this._scene = scene;
-    this.rebuild(props);
+    this._mesh = MeshBuilder.CreateSphere(
+      this.id,
+      { diameter: 2, segments: 12 },
+      scene,
+    );
+    this._mesh.isPickable = false;
+    this._material = new StandardMaterial(`${this.id}_mat`, scene);
+    this._material.disableLighting = true;
+    // The standard shader multiplies the emissive term by the instance color.
+    this._material.emissiveColor = Color3.White();
+    this._mesh.material = this._material;
+    this.update(props);
   }
 
   static create(scene: Scene, props: PointMarkersProps): PointMarkersOverlay {
@@ -61,34 +73,49 @@ export class PointMarkersOverlay implements Overlay {
   }
 
   update(props: PointMarkersProps): void {
-    this.rebuild(props);
-  }
-
-  private rebuild(props: PointMarkersProps): void {
-    this._disposeMeshes();
-    const defaultColor = props.color ?? "#ff6644";
-    const defaultR = props.radius ?? 0.35;
-    const opacity = props.opacity ?? 0.95;
-    const name = props.name ?? "PointMarkers";
-
-    for (let i = 0; i < props.points.length; i++) {
-      const p = props.points[i];
-      const r = p.radius ?? defaultR;
-      const mesh = MeshBuilder.CreateSphere(
-        `${this.id}_${name}_${i}`,
-        { diameter: r * 2, segments: 12 },
-        this._scene,
-      );
-      mesh.position = new Vector3(p.position[0], p.position[1], p.position[2]);
-      mesh.isPickable = false;
-      const mat = new StandardMaterial(`${this.id}_mat_${i}`, this._scene);
-      mat.disableLighting = true;
-      mat.emissiveColor = hexToColor3(p.color ?? defaultColor);
-      mat.alpha = opacity;
-      mesh.material = mat;
-      mesh.setEnabled(this._visible);
-      this._meshes.push(mesh);
+    const { points } = props;
+    const radius = props.radius ?? 0.35;
+    const defaultColor = hexToColor3(props.color ?? "#ff6644");
+    this._mesh.name = `${this.id}_${props.name ?? "PointMarkers"}`;
+    this._material.alpha = props.opacity ?? 0.95;
+    if (this._matrices.length !== points.length * 16) {
+      this._matrices = new Float32Array(points.length * 16);
+      this._colors = new Float32Array(points.length * 4);
     }
+
+    const matrix = new Matrix();
+    let count = 0;
+    for (const point of points) {
+      const [x, y, z] = point.position;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+        continue;
+      }
+      const r = point.radius ?? radius;
+      Matrix.ScalingToRef(r, r, r, matrix);
+      matrix
+        .setTranslationFromFloats(x, y, z)
+        .copyToArray(this._matrices, count * 16);
+      const color =
+        point.color == null ? defaultColor : hexToColor3(point.color);
+      color.toArray(this._colors, count * 4);
+      this._colors[count * 4 + 3] = 1;
+      count++;
+    }
+
+    // Rebind only the populated prefix so bounds and cached matrices stay current.
+    this._mesh.thinInstanceSetBuffer(
+      "matrix",
+      count ? this._matrices.subarray(0, count * 16) : null,
+      16,
+      false,
+    );
+    this._mesh.thinInstanceSetBuffer(
+      "color",
+      count ? this._colors.subarray(0, count * 4) : null,
+      4,
+      false,
+    );
+    this._mesh.setEnabled(this._visible && count > 0);
   }
 
   get visible(): boolean {
@@ -97,18 +124,12 @@ export class PointMarkersOverlay implements Overlay {
 
   set visible(v: boolean) {
     this._visible = v;
-    for (const m of this._meshes) m.setEnabled(v);
+    // Babylon draws the base sphere when no thin instances are attached.
+    this._mesh.setEnabled(v && this._mesh.thinInstanceCount > 0);
   }
 
   dispose(): void {
-    this._disposeMeshes();
-  }
-
-  private _disposeMeshes(): void {
-    for (const m of this._meshes) {
-      m.material?.dispose();
-      m.dispose();
-    }
-    this._meshes = [];
+    this._mesh.dispose();
+    this._material.dispose();
   }
 }

@@ -108,6 +108,15 @@ When you already have a molrs `Frame`, call `app.renderFrame(frame)` after
 `start()`. For a navigable single-frame trajectory, use
 `await app.setTrajectory(frameToTrajectory(frame))`.
 
+### Point markers
+
+`PointMarkersOverlay.create(app.scene, { points })` draws one sphere instance
+per finite `position: [x, y, z]`. Each point can override the overlay’s
+`radius` (default 0.35 Å) and `color` (default `"#ff6644"`). The shared
+`opacity` defaults to 0.95. Call `overlay.update({ points })` to replace the
+markers while keeping visibility, or pass an empty array to draw none.
+Call `overlay.dispose()` to release the shared sphere and material.
+
 ### Geometry, material and complete looks
 
 Representation controls geometry. Material controls surface shading. Coloring,

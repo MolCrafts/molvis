@@ -115,7 +115,7 @@ export class ExpressionSelector {
         /Math\.(\w+)\b/.source,
         /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|'[\w +.-]*'|"[\w +.-]*"/.source,
         /\s+|\)/.source,
-        /(\[|\]\s*\.\s*includes\s*\(|\/(?![*/])|[!=]==?|[<>]=?|&&|\|\||[!%*(,?:]|\+(?!\+)|-(?!-))/
+        /(\[|\]\s*\.\s*includes\s*\(|\/(?![*/])|[!=]==?|[<>]=?|&&|\|\||\?\?|[!%*(,?:]|\+(?!\+)|-(?!-))/
           .source,
       ].join("|"),
       "y",
@@ -169,8 +169,12 @@ export class ExpressionSelector {
             group.bareReference && previous === "function";
         }
         if (operator === ",") group.priorBranchesCallable = true;
+        // Every operand of a ?? chain can supply this branch's result.
+        // Check each left operand here and the last one at ':' or ')'.
         group.bareReference =
-          operator === "?" || operator === ":" || operator === ",";
+          operator === "??"
+            ? group.bareReference && previous === "function"
+            : operator === "?" || operator === ":" || operator === ",";
       }
       previous = operator ? "operator" : "value";
     }

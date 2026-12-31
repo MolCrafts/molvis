@@ -57,6 +57,34 @@ describe("VectorFieldOverlay", () => {
     }
   });
 
+  it.each([
+    2, 3,
+  ])("preserves whole-field colors for piconewton forces with limit %i", (maxArrows) => {
+    const data = field(3);
+    data.vectors[4] = 2;
+    const overlay = VectorFieldOverlay.create(scene, { ...data, maxArrows });
+    const reference = colors(scene.meshes[0] as Mesh);
+    // The peak is omitted at limit 2. Express the same forces in newtons.
+    overlay.update({
+      vectors: data.vectors.map((v) => v * 1e-12),
+      scale: 1e12,
+    });
+    for (const mesh of scene.meshes as Mesh[]) {
+      expect(colors(mesh)).toEqual(reference);
+    }
+  });
+
+  it("draws small nonzero vectors at their own origins below the limit", () => {
+    const data = field(3);
+    data.vectors[4] = 1e-12;
+    const overlay = VectorFieldOverlay.create(scene, { ...data, maxArrows: 4 });
+    expect(overlay.drawnCount).toBe(3);
+    for (const mesh of scene.meshes as Mesh[]) {
+      expect(rows(mesh)).toEqual([0, 1, 2]);
+      expect(colors(mesh)[7]).toBe(1);
+    }
+  });
+
   it("keeps every row up to the limit, allows zero, and rebuilds with one arrow", () => {
     const overlay = VectorFieldOverlay.create(scene, {
       ...field(3),

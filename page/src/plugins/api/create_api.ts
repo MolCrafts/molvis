@@ -8,6 +8,7 @@ import {
   type PluginModeFactory,
   registerRpcExtensionHandler,
 } from "@molcrafts/molvis-stage";
+import { extractMessage } from "@molcrafts/molvis-stage/io";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
   PLUGIN_MODIFIER_TYPE_ID,
@@ -51,6 +52,36 @@ function makeLogger(pluginId: string): PluginLogger {
     warn: (...args) => console.warn(tag, ...args),
     error: (...args) => console.error(tag, ...args),
   };
+}
+
+function reportCommandError(
+  app: Molvis,
+  log: PluginLogger,
+  label: string,
+  error: unknown,
+): void {
+  let detail = "Unknown error";
+  try {
+    const message = extractMessage(error);
+    if (message.trim()) detail = message;
+  } catch {
+    // A plugin can reject with an object whose message getter throws.
+  }
+
+  // The palette does not await clicks, so isolate both reporting paths.
+  try {
+    log.error(label, error);
+  } catch {
+    // Still show the status if the console cannot inspect the thrown value.
+  }
+  try {
+    app.events.emit("status-message", {
+      type: "error",
+      text: `${label}: ${detail}`,
+    });
+  } catch {
+    // A listener may have already received the status. Do not emit it twice.
+  }
 }
 
 function tagModifier(modifier: Modifier, kind: string): Modifier {
@@ -167,20 +198,25 @@ export function createPluginAPI(
         if (options?.toolbar) {
           const tb = options.toolbar;
           const toolbarId = tb.id ? ns(pluginId, tb.id) : `${fullName}.toolbar`;
-          const args = tb.args;
+          const { args, label } = tb;
           const opensDialog = tb.opensDialog
             ? ns(pluginId, tb.opensDialog)
             : undefined;
           track(
             registerToolbarAction({
               id: toolbarId,
-              label: tb.label,
+              label,
               icon: tb.icon,
               order: tb.order,
               isVisible: tb.isVisible,
               opensDialog,
-              onClick: (a) => {
-                void fn(a, args as A);
+              onClick: async (a) => {
+                try {
+                  await fn(a, args as A);
+                } catch (error) {
+                  reportCommandError(a, api.log, label, error);
+                  return;
+                }
                 if (opensDialog) {
                   openPluginDialog(opensDialog);
                 }

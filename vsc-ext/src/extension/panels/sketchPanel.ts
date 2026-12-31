@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import type { StructureOutlinePayload } from "../../protocol";
 import { createInitMessage } from "../configuration";
 import { getDisplayName } from "../loading/pathUtils";
 import type { SketchFileLoader } from "../loading/sketchFileLoader";
@@ -13,10 +12,7 @@ import {
   restorePanelFile,
   sendToWebview,
 } from "./messaging";
-
-export type OpenSketchPanelOptions = {
-  onStructureOutline?: (outline: StructureOutlinePayload | null) => void;
-};
+import type { OutlineModel } from "./outlineModel";
 
 export const SKETCH_VIEW_TYPE = "molvis.sketch";
 
@@ -27,9 +23,8 @@ export function openSketchPanel(
   logger: Logger,
   fileLoader: SketchFileLoader,
   uri?: vscode.Uri,
-  options?: OpenSketchPanelOptions,
+  outline?: OutlineModel,
 ): vscode.WebviewPanel {
-  const onStructureOutline = options?.onStructureOutline;
   const baseTitle = uri
     ? `MolVis Sketch: ${getDisplayName(uri)}`
     : "MolVis Sketch";
@@ -48,6 +43,7 @@ export function openSketchPanel(
   const getHtml = () => getSketchHtml(panel.webview, context.extensionUri);
   panel.webview.html = getHtml();
 
+  const onStructureOutline = outline?.attach(panel);
   const messageDisposable = onWebviewMessage(
     panel.webview,
     withErrorHandler(async (message) => {
@@ -91,7 +87,6 @@ export function openSketchPanel(
   panel.onDidDispose(() => {
     panelRegistry.unregister(panel);
     messageDisposable.dispose();
-    onStructureOutline?.(null);
   });
 
   return panel;

@@ -386,6 +386,13 @@ array type is the column's dtype (`block.dtype(name)`):
 | `BigUint64Array` | `u64` | identifiers and endpoints (`id`, `type_id`, `atomi`) |
 | `string[]` | `string` | string columns (`element`, `res_name`) |
 
+Use `toDomainUint(values)` from `@molcrafts/molvis-core` to pack identifiers
+into a new `BigUint64Array`. An array-like input can mix nonnegative safe
+integer numbers and bigints from `0n` through `18446744073709551615n` inclusive.
+Pass IDs above `Number.MAX_SAFE_INTEGER` as bigints to preserve every digit.
+Negative values, fractions, nonfinite or unsafe numbers, and bigints above
+the limit cause a `RangeError`.
+
 Getters come in two flavors:
 
 | Getter | Returns |
@@ -516,6 +523,10 @@ position of their atom. To support undo of removal, custom overlays must
 implement `snapshotForRemoval()`. Return a factory that captures the current
 properties and rebuilds fresh resources under the same ID.
 
+`await app.deleteSelected()` removes the live selection of atoms and bonds,
+including incident bonds, as one undoable scene edit. It clears the active
+selection and skips missing scene IDs. An empty selection leaves history intact.
+
 ```typescript
 app.execute("draw_frame", { frame });
 app.commandManager.undo();
@@ -559,6 +570,26 @@ They use the RGB channels and ignore the alpha byte.
 
 Invalid values throw before the scene changes. Calling `update(patch)` on
 the returned arrow preserves its visibility, including when hidden.
+
+For an undoable attribute edit, pass a `SetAttributeCommand` to the command
+manager. Calling `app.execute("set_attribute", args)` bypasses history.
+
+```typescript
+import { SetAttributeCommand } from "@molcrafts/molvis-stage";
+
+app.commandManager.execute(new SetAttributeCommand(app, {
+  type: "atom", ids: [0, 1, 2], key: "charge",
+  value: new Map([[0, -0.8], [1, 0.4], [2, 0.4]]),
+}));
+app.commandManager.undo();
+app.commandManager.redo();
+```
+
+A scalar applies to every listed atom or bond. A map changes only listed IDs
+with entries. The command snapshots these targets and values, so later changes
+to the array or map leave history intact. Undo restores each previous value,
+including `undefined` for a missing attribute. An unknown target or a non-finite
+atom coordinate (`x`, `y`, `z`) fails the entire edit before any write.
 
 ### Registering a new command
 
@@ -789,6 +820,19 @@ const format = inferFormatFromFilename("a.pdb"); // "pdb"
 // Serialize
 const payload = writeFrame(frame, { filename: "out.pdb" });
 const xyz = writeFrame(frame, { format: "xyz" }).content;
+```
+
+### AMBER topology and restart
+
+`loadTextTrajectory` reads an AMBER topology (`.prmtop`, `.parm7`) or ASCII
+restart (`.inpcrd`, `.rst7`) as one frame. Both formats are read-only. The
+topology supplies atoms and connectivity without coordinates. To display the
+system, add a restart with the same atom count and order. It supplies the
+coordinates and the box when present. Binary NetCDF restarts are unsupported.
+
+```typescript
+await loadFileContent(app, topologyText, "water.prmtop");
+await loadFileContent(app, restartText, "water.rst7", "inpcrd", "augment");
 ```
 
 ### XCrySDen XSF

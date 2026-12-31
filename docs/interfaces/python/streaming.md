@@ -34,6 +34,11 @@ keep arriving:
 scene.append_frame(system.frame, follow=False)
 ```
 
+For direct JSON-RPC calls, `scene.append_frame` takes a `params` object
+with the encoded `frame` and an optional boolean `follow` (default `true`).
+A value such as `"false"` or `null` returns `-32602` (Invalid params)
+without appending the frame or moving the playhead.
+
 ## The producer writes a trajectory file
 
 A run that writes a LAMMPS dump (`.lammpstrj`, `.dump`) is followed from the
@@ -102,6 +107,14 @@ with mv.FrameStream(scene, "ws://localhost:8765") as stream:
 control. It re-dials by default: opening the viewer before the simulation
 starts is the normal case, not an error.
 
+`stop()` discards queued frames and lets an append already in progress finish.
+If `stop()` raises `TimeoutError`, call it again to finish shutdown before
+restarting. This keeps a late append from overwriting newer frames.
+Call `start()` again on the same stream to receive fresh frames. The counters
+are cumulative, so to wait for the next frame after a stop, save
+`target = stream.frames_forwarded + 1` before restarting and then call
+`stream.wait_for_frames(target)`.
+
 ### Keeping up
 
 Two separate controls, for two separate problems:
@@ -146,6 +159,14 @@ stream.wait_for_frames(1, timeout=10)       # raises TimeoutError with the reaso
 print(stream.frames_received, stream.frames_forwarded, stream.frames_dropped)
 print(stream.last_error)
 ```
+
+For a producer that runs once, pass `reconnect=False`. If the connection
+fails or closes, the worker finishes the queued frames. After that,
+`wait_for_frames(count)` returns the total if it reached `count`, and raises
+`mv.StreamError` otherwise. `wait_for_connection()` also raises
+`mv.StreamError` once the stream ends. Both errors include the received,
+forwarded and dropped counts and `last_error`, even with `timeout=None`.
+With the default `reconnect=True`, waits continue across reconnects.
 
 ## What a streamed frame is not
 

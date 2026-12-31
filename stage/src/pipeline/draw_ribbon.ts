@@ -1,5 +1,8 @@
 import { type Box, type Frame, NDArray } from "@molcrafts/molvis-core/molrs";
-import { writeResidueRows } from "../artist/ribbon/backbone_block";
+import {
+  readRibbonChainIds,
+  writeResidueRows,
+} from "../artist/ribbon/backbone_block";
 import type { Residue } from "../artist/ribbon/pdb_backbone";
 import {
   DEFAULT_RIBBON_STYLE,
@@ -73,7 +76,11 @@ const CA_CA_BREAK_DIST_SQ = 4.5 * 4.5;
  * the ribbon does not bridge images; under as-deposited an ASU that
  * crosses the cell likewise splits.
  */
-function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
+function splitChainsAtBreaks(
+  rows: Residue[],
+  box: Box | undefined,
+  sourceChains: readonly string[] = [],
+): void {
   if (rows.length < 2) return;
 
   const pairCount = rows.length - 1;
@@ -114,7 +121,7 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
   }
 
   // A literal mmCIF chain may already be named e.g. "A__brk1".
-  const sourceIds = new Set(rows.map((row) => row.chainId));
+  let sourceIds: Set<string> | undefined;
   let prevOrigChain: string | null = null;
   let pieceId = "";
   let pieceNumber = 0;
@@ -149,6 +156,7 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
       }
 
       if (isBreak) {
+        sourceIds ??= new Set(sourceChains);
         do {
           pieceNumber++;
           pieceId = `${origChain}__brk${pieceNumber}`;
@@ -329,14 +337,14 @@ export class DrawRibbonModifier extends BaseModifier {
     const names = atoms.copy("name") as string[];
     const resNames = atoms.copy("res_name") as string[];
     const resSeqs = Array.from(atoms.copy("res_id") as BigUint64Array, Number);
-    const chainIds = atoms.copy("chain") as string[];
+    const chainIds = readRibbonChainIds(atoms);
 
     const byChainRes = new Map<string, Residue>();
     for (let i = 0; i < n; i++) {
       const atomName = names[i].trim();
       if (!BACKBONE_NAMES.has(atomName)) continue;
 
-      const chainId = (chainIds[i] || " ").trim() || "A";
+      const chainId = chainIds[i];
       const resSeq = resSeqs[i];
       const key = `${chainId}|${resSeq}`;
 
@@ -376,7 +384,7 @@ export class DrawRibbonModifier extends BaseModifier {
       (a, b) => a.chainId.localeCompare(b.chainId) || a.resSeq - b.resSeq,
     );
 
-    splitChainsAtBreaks(rows, input.box);
+    splitChainsAtBreaks(rows, input.box, chainIds);
     assignSecondaryStructureAuto(rows);
     writeResidueRows(input, rows);
 

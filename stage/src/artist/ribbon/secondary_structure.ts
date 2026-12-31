@@ -144,6 +144,10 @@ function assignZhangSkolnickSegment(
   }
 }
 
+export function baseChainId(chainId: string): string {
+  return chainId.replace(/__brk[1-9][0-9]*$/, "");
+}
+
 /**
  * Apply depositor HELIX/SHEET (Mol\* model SS) onto residue rows.
  */

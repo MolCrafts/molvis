@@ -1,4 +1,5 @@
 import {
+  Color4,
   NullEngine,
   Scene,
   type StandardMaterial,
@@ -24,7 +25,16 @@ for (const Arrow of [Arrow2DOverlay, Arrow3DOverlay]) {
   describe(Arrow.name, () => {
     it("renders short and long hex in either case as the same RGB", () => {
       const arrow = Arrow.create(scene, { from, to, color: "#f44" });
-      for (const color of [undefined, "#F44", "#ff4444", "#FF4444", "ff4444"]) {
+      for (const color of [
+        undefined,
+        "#F44",
+        "#ff4444",
+        "#FF4444",
+        "ff4444",
+        "#ff4444ff",
+        "#FF4444FF",
+        "#fF444480",
+      ]) {
         if (color) arrow.update({ color });
         expect(scene.meshes.length).toBeGreaterThan(0);
         for (const mesh of scene.meshes) {
@@ -39,10 +49,19 @@ for (const Arrow of [Arrow2DOverlay, Arrow3DOverlay]) {
       }
     });
 
+    it("accepts an opaque CSS hex color from Babylon Color4 on creation", () => {
+      const color = new Color4(1, 68 / 255, 68 / 255, 1).toHexString();
+      Arrow.create(scene, { from, to, color });
+      expect(scene.meshes.length).toBeGreaterThan(0);
+    });
+
     const invalid: [string, unknown][] = [
       ...["red", "#12", "#gggggg", "", "#12fg45"].map(
         (color): [string, string] => ["color", color],
       ),
+      ["color", "#ff4444f"],
+      ["color", "#ff4444fg"],
+      ["color", "#ff4444fff"],
       ["from", undefined],
       ["from", [1, 2]],
       ["from", [1, NaN, 2]],

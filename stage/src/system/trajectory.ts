@@ -14,6 +14,8 @@ export type SectionUpdates = ReadonlyMap<string, number>;
  */
 export interface FrameProvider {
   readonly length: number;
+  /** Check the provider's lifetime even for slots that bypass get(). */
+  assertReadable?(): void;
   get(index: number): Frame;
   /**
    * Optional index seam: the {@link SectionUpdates} of frame `index`, when
@@ -162,10 +164,10 @@ export class Trajectory {
       );
     }
 
-    const override = this._providerOverrides.get(index);
-    if (override) return override;
-
     if (this._asyncProvider) {
+      const override = this._providerOverrides.get(index);
+      if (override) return override;
+
       const provider = this._asyncProvider;
       const cached = this._asyncCache.get(index);
       if (cached) {
@@ -255,6 +257,8 @@ export class Trajectory {
   }
 
   private _getFrame(index: number): Frame {
+    // Undo and appended slots can hold the same handles the reader released.
+    this._provider?.assertReadable?.();
     const override = this._providerOverrides.get(index);
     if (override) return override;
 

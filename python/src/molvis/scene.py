@@ -127,6 +127,52 @@ class _Replay:
         return _Replay(self.order, self.method, params, self.buffers)
 
 
+class _AtomColors:
+    """Confirmed assignments for one Atom Colors pipeline row."""
+
+    def __init__(self) -> None:
+        self.rows: dict[int, tuple[int, str | None]] = {}
+        self.reset_order = 0
+
+    def discard_through(self, order: int) -> None:
+        self.rows = {i: v for i, v in self.rows.items() if v[0] > order}
+
+    def record(
+        self, order: int, assignments: Iterable[tuple[int, str | None]], *, reset: bool
+    ) -> None:
+        if order <= self.reset_order:
+            return
+        if reset:
+            self.reset_order = order
+            self.discard_through(order)
+        for index, color in assignments:
+            if self.rows.get(index, (0, None))[0] <= order:
+                self.rows[index] = (order, color)
+
+    def commands(self, target: str | None) -> Iterable[_Replay]:
+        if not self.rows:
+            return
+        order = max(v[0] for v in self.rows.values())
+        if target is not None:
+            colors = [[i, c] for i, (_, c) in self.rows.items() if c is not None]
+            params = {"id": target, "params": {"colors": colors}}
+            yield _Replay(order, RPC.PIPELINE_SET_PARAMS.method, params)
+            return
+
+        # view.color_atoms always writes the first table in pipeline order.
+        groups: dict[str, list[int]] = {}
+        for index, (_, color) in self.rows.items():
+            if color is not None:
+                groups.setdefault(color, []).append(index)
+        for i, (color, indices) in enumerate(groups.items()):
+            params = {
+                "indices": indices,
+                "color": color,
+                "reset": i == 0 and self.reset_order > 0,
+            }
+            yield _Replay(order, RPC.COLOR_ATOMS.method, params)
+
+
 class _Unset:
     """Sentinel for parameters the caller did not pass."""
 
@@ -366,10 +412,10 @@ class Molvis(
         self._mirror_trajectory: list[dict[str, Any]] | None = None
         self._mirror_buffers: list[bytes] = []
         self._mirror_settings: dict[tuple[str, str], _Replay] = {}
-        self._mirror_colors: dict[int, tuple[int, str | None]] = {}
+        self._mirror_colors: dict[str | None, _AtomColors] = {}
         self._mirror_labels: dict[str, _Replay] = {}
         self._command_order = count(1)
-        self._scene_reset = self._pipeline_reset = self._color_reset = 0
+        self._scene_reset = self._pipeline_reset = 0
         self._mirror_lock = threading.RLock()
         # Session atom ids returned by scene.draw_atom / draw_frame (edit
         # working tree). draw_bond maps progressive 0-based indices through this.
@@ -906,10 +952,17 @@ class Molvis(
         with self._mirror_lock:
             self._mirror_pipeline = list(entries)
             live = {m.id for m in self._mirror_pipeline}
-            if self._mirror_colors and not any(
-                m.name == "Atom Colors" for m in self._mirror_pipeline
-            ):
-                self._reset_colors(next(self._command_order))
+            # Before the first pipeline.list the view command may have
+            # installed a table that has no row in the mirror yet.
+            implicit = self._mirror_colors.pop(None, None)
+            self._mirror_colors = {
+                m.id: self._mirror_colors[m.id]
+                for m in self._mirror_pipeline
+                if m.name == "Atom Colors" and m.id in self._mirror_colors
+            }
+            first = self._first_color_id()
+            if implicit and first is not None:
+                self._mirror_colors[first] = implicit
             for method, target in list(self._mirror_settings):
                 if method == RPC.PIPELINE_SET_PARAMS.method and target not in live:
                     del self._mirror_settings[method, target]
@@ -929,7 +982,10 @@ class Molvis(
                     for key, cmd in self._mirror_settings.items()
                     if cmd.method != RPC.PIPELINE_SET_PARAMS.method or cmd.order > order
                 }
-                self._reset_colors(order)
+                for target, table in list(self._mirror_colors.items()):
+                    table.discard_through(order)
+                    if not table.rows and table.reset_order <= order:
+                        del self._mirror_colors[target]
             if not pipeline_only and order > self._scene_reset:
                 self._scene_reset = order
                 self._mirror_trajectory = None
@@ -940,23 +996,10 @@ class Molvis(
                     if cmd.order > order
                 }
 
-    def _reset_colors(self, order: int) -> None:
-        self._color_reset = max(order, self._color_reset)
-        self._mirror_colors = {
-            i: value for i, value in self._mirror_colors.items() if value[0] > order
-        }
-
-    def _record_colors(
-        self, order: int, assignments: Iterable[tuple[int, str | None]], *, reset: bool
-    ) -> None:
-        """Both colour RPCs edit the same Atom Colors modifier."""
-        if order <= self._color_reset:
-            return
-        if reset:
-            self._reset_colors(order)
-        for index, color in assignments:
-            if self._mirror_colors.get(index, (0, None))[0] <= order:
-                self._mirror_colors[index] = (order, color)
+    def _first_color_id(self) -> str | None:
+        return next(
+            (m.id for m in self._mirror_pipeline if m.name == "Atom Colors"), None
+        )
 
     def _confirm(self, cmd: _Replay, reply: dict[str, Any]) -> None:
         """Commit successful changes, ignoring replies superseded since send."""
@@ -985,7 +1028,10 @@ class Molvis(
                 if order > self._scene_reset:
                     self._record_labels(cmd)
             elif method == RPC.COLOR_ATOMS.method:
-                self._record_colors(
+                if order <= self._pipeline_reset:
+                    return
+                target = result.get("id") or self._first_color_id()
+                self._mirror_colors.setdefault(target, _AtomColors()).record(
                     order,
                     ((i, params["color"]) for i in params["indices"]),
                     reset=params.get("reset", False),
@@ -1023,7 +1069,8 @@ class Molvis(
                 m.id == params["id"] and m.name == "Atom Colors"
                 for m in self._mirror_pipeline
             ):
-                self._record_colors(order, params["params"]["colors"], reset=True)
+                table = self._mirror_colors.setdefault(params["id"], _AtomColors())
+                table.record(order, params["params"]["colors"], reset=True)
                 return
         elif method == RPC.SET_ELEMENT_COLORS.method:
             if "colors" in result:
@@ -1106,19 +1153,10 @@ class Molvis(
             for cmd in self._mirror_settings.values()
             if cmd.method not in (RPC.SET_STYLE.method, RPC.SET_REPRESENTATION.method)
         )
-        groups: dict[str, list[int]] = {}
-        color_order = 0
-        for i, (order, color) in self._mirror_colors.items():
-            color_order = max(color_order, order)
-            if color is not None:
-                groups.setdefault(color, []).append(i)
-        for i, (color, indices) in enumerate(groups.items()):
-            params = {
-                "indices": indices,
-                "color": color,
-                "reset": i == 0 and self._color_reset > self._pipeline_reset,
-            }
-            commands.append(_Replay(color_order, RPC.COLOR_ATOMS.method, params))
+        first = self._first_color_id()
+        for target, table in self._mirror_colors.items():
+            explicit = first is not None and target != first
+            commands.extend(table.commands(target if explicit else None))
 
         if self._mirror_labels:
             labels = {}
@@ -1151,6 +1189,9 @@ class Molvis(
             payload, buffers = self._build_state_payload()
             commands = self._replay_commands()
             pipeline = self._mirror_pipeline
+            listed_colors = self._first_color_id() is not None
+            owner = next(iter(self._mirror_colors), None)
+            implicit = None if listed_colors else self._mirror_colors.get(owner)
 
         # Never feed replay replies back through send_cmd. A transient
         # failure on this connection must not change the next snapshot.
@@ -1159,14 +1200,16 @@ class Molvis(
         for cmd in [_Replay(0, RPC.APPLY_STATE.method, payload, buffers), *commands]:
             try:
                 params = cmd.params
-                if cmd.method == RPC.PIPELINE_SET_PARAMS.method:
+                if cmd.method == RPC.PIPELINE_SET_PARAMS.method or (
+                    cmd.method == RPC.COLOR_ATOMS.method and listed_colors
+                ):
                     # A refused snapshot leaves the page's unrelated pipeline
                     # in place. Never adopt its IDs or send it our parameters.
                     if not applied:
                         continue
-                    if pipeline:
-                        if ids is None:
-                            ids = self._restored_modifier_ids(pipeline)
+                    if pipeline and ids is None:
+                        ids = self._restored_modifier_ids(pipeline)
+                    if ids is not None and cmd.method == RPC.PIPELINE_SET_PARAMS.method:
                         params = cmd.remap_modifier(ids).params
                 reply = self._transport.send_request(
                     cmd.method, params, buffers=cmd.buffers, wait_for_response=True
@@ -1176,6 +1219,19 @@ class Molvis(
                     if isinstance(result, dict) and result.get("success") is False:
                         raise RuntimeError("Page refused the scene snapshot")
                     applied = True
+                elif (
+                    cmd.method == RPC.COLOR_ATOMS.method
+                    and applied
+                    and implicit
+                    and isinstance(result, dict)
+                    and result.get("id")
+                ):
+                    # A view command can create its own row before the first
+                    # pipeline.list. Its reply identifies the rebuilt owner.
+                    with self._mirror_lock:
+                        if self._mirror_colors.get(owner) is implicit:
+                            del self._mirror_colors[owner]
+                            self._mirror_colors[result["id"]] = implicit
             except Exception:
                 logger.exception("Failed to replay %s on reconnect", cmd.method)
 
@@ -1192,15 +1248,24 @@ class Molvis(
             by_name[row.name].append(row.id)
         ids = {m.id: by_name[m.name].popleft() for m in pipeline if by_name[m.name]}
         with self._mirror_lock:
-            if self._mirror_pipeline is pipeline and len(ids) == len(pipeline):
+            if self._mirror_pipeline is pipeline:
+                if self._first_color_id() is not None:
+                    self._mirror_colors = {
+                        ids[old]: table
+                        for old, table in self._mirror_colors.items()
+                        if old in ids
+                    }
                 self._mirror_pipeline = restored
                 method = RPC.PIPELINE_SET_PARAMS.method
+                # Rebuild the keys together. A skipped modifier's old ID
+                # may already belong to a different row on the new page.
                 updates = {}
-                for old, new in ids.items():
-                    cmd = self._mirror_settings.pop((method, old), None)
-                    if cmd:
-                        updates[method, new] = cmd.remap_modifier(ids)
-                self._mirror_settings.update(updates)
+                for (name, old), cmd in self._mirror_settings.items():
+                    if name != method:
+                        updates[name, old] = cmd
+                    elif old in ids:
+                        updates[method, ids[old]] = cmd.remap_modifier(ids)
+                self._mirror_settings = updates
         return ids
 
     # ------------------------------------------------------------------

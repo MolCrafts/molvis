@@ -151,3 +151,76 @@ $$$$`,
     assert.deepStrictEqual(large?.bonds, [{ i: 99, j: 100, order: 1 }]);
   });
 });
+
+suite("V2000 record boundaries", () => {
+  const withBond = (row: string) => WATER.replace("  1  3  1  0  0  0  0", row);
+
+  test("takes the version from the counts line even with numeric titles or comments", () => {
+    const expected = tryParseMolV2000(WATER);
+    assert.ok(expected);
+    for (const header of ["123 V2000", "123 V3000 export"]) {
+      for (const mol of [
+        WATER.replace("water", header),
+        WATER.replace("MolVis\n\n", `MolVis\n${header}\n`),
+      ]) {
+        assert.deepStrictEqual(tryParseMolV2000(mol), expected, header);
+        assert.strictEqual(
+          tryParseMolV2000(mol.replace("999 V2000", "999 V3000")),
+          null,
+        );
+      }
+    }
+  });
+
+  test("keeps compact bonds across one-, two- and three-digit endpoints", () => {
+    const atoms = "0 0 0 C\n".repeat(101);
+    for (const end of [9, 10, 99, 101]) {
+      for (const [order, stereo] of [
+        [2, 0],
+        [1, 6],
+      ]) {
+        const bond = `100 ${end} ${order} ${stereo} 0 0 0`;
+        const mol = `test\n\n\n101 1 V2000\n${atoms}${bond}\nM  END`;
+        assert.deepStrictEqual(
+          tryParseMolV2000(mol)?.bonds,
+          [{ i: 99, j: end - 1, order, ...(stereo ? { stereo: "down" } : {}) }],
+          bond,
+        );
+      }
+    }
+  });
+
+  function assertInvalidBond(row: string) {
+    const errors: string[] = [];
+    const data = tryParseMolV2000(withBond(row), (error) => errors.push(error));
+    assert.strictEqual(data, null, row);
+    assert.match(errors.join(" "), /bond/i, row);
+  }
+
+  test("never splits unsupported order or stereo digits into the next column", () => {
+    for (const code of [10, 11, 16]) {
+      assertInvalidBond(`  1  3 ${code}  0`);
+      assertInvalidBond(`  1  3  ${code}  0`);
+      assertInvalidBond(`  1  3  1 ${code}  0`);
+      assertInvalidBond(`  1  3  1  ${code}  0`);
+    }
+  });
+
+  test("accepts the signed V2000 non-reacting center flag without changing the bond", () => {
+    for (const flag of ["  0", " -1"]) {
+      const data = tryParseMolV2000(withBond(`  1  3  1  6  0  0${flag}`));
+      assert.deepStrictEqual(data?.bonds[1], {
+        i: 0,
+        j: 2,
+        order: 1,
+        stereo: "down",
+      });
+    }
+  });
+
+  test("rejects out-of-range topology and reacting center codes", () => {
+    assertInvalidBond("  1  3  1  0  0  9  0");
+    assertInvalidBond("  1  3  1  0  0  0 99");
+    assertInvalidBond("  1  3  1  0  0  0 -2");
+  });
+});

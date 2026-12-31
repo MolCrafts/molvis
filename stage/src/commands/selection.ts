@@ -375,9 +375,8 @@ export class SelectAtomByIdCommand extends Command<void> {
     this.atomIds = new Set(Array.isArray(args.ids) ? args.ids : [args.ids]);
   }
 
-  do(): void {
-    const { sceneIndex, selectionManager: sm } = this.app.world;
-    for (const id of this.atomIds) {
+  static validate(sceneIndex: SceneIndex, ids: Iterable<number>): void {
+    for (const id of ids) {
       if (!Number.isInteger(id) || id < 0) {
         throw new RangeError(
           `select_atoms: expected a non-negative integer atom ID, got ${id}`,
@@ -387,7 +386,11 @@ export class SelectAtomByIdCommand extends Command<void> {
         throw new RangeError(`select_atoms: atom ${id} is not on the canvas`);
       }
     }
+  }
 
+  do(): void {
+    const { sceneIndex, selectionManager: sm } = this.app.world;
+    SelectAtomByIdCommand.validate(sceneIndex, this.atomIds);
     this.prevSelection = sm.getState();
     this.wasExpression = sm.hasExpressionSelectionContext();
     sm.setHighlightColor(null);

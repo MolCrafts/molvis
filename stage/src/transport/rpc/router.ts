@@ -1061,7 +1061,11 @@ export class RPCRouter {
     const ids = toNumberArray(params.ids ?? []);
     if (!ids) throw invalidParams("ids must be an array of integer ids");
     try {
-      this.app.execute("select_atoms", { ids });
+      if (this.app.world.sceneIndex.hasUnsavedChanges) {
+        await this.app.commitScene({ selectAtomIds: ids });
+      } else {
+        this.app.execute("select_atoms", { ids });
+      }
     } catch (error) {
       if (error instanceof RangeError) throw invalidParams(error.message);
       throw error;

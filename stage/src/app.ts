@@ -24,6 +24,7 @@ import {
   type CommandRegistry,
   commands,
   registerDefaultCommands,
+  SelectAtomByIdCommand,
 } from "./commands";
 import { CommandManager } from "./commands/manager";
 import { SetMaterialCommand } from "./commands/material";
@@ -571,11 +572,20 @@ export class MolvisApp implements App {
    * so hover / pick keep resolving atom info, auto-attaches Draw modifiers
    * when structure appears for the first time, and rebuilds the GPU scene.
    */
-  public async commitScene(): Promise<void> {
+  public async commitScene(
+    options: { preserveLiveSelection?: boolean; selectAtomIds?: number[] } = {},
+  ): Promise<void> {
+    const { selectAtomIds } = options;
+    if (selectAtomIds) {
+      SelectAtomByIdCommand.validate(this._world.sceneIndex, selectAtomIds);
+    }
     // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
     // frame's box); the committed frame inherits it from `sourceFrame`.
     const sourceFrame = this._system.frame;
-    if (!sourceFrame) return;
+    if (!sourceFrame) {
+      if (selectAtomIds) this.execute("select_atoms", { ids: selectAtomIds });
+      return;
+    }
     const built = materializeFrameFromScene(this._world.sceneIndex, {
       sourceFrame,
     });
@@ -586,7 +596,7 @@ export class MolvisApp implements App {
     const sm = this._world.selectionManager;
     const prevAtoms = [...sm.getSelectedAtomIds()];
     const prevBonds = [...sm.getSelectedBondIds()];
-    if (prevAtoms.length > 0 || prevBonds.length > 0) {
+    if (!selectAtomIds && (prevAtoms.length > 0 || prevBonds.length > 0)) {
       const nextAtoms = prevAtoms
         .map((id) => built.atomIdToFrameIndex.get(id))
         .filter((row): row is number => row !== undefined);
@@ -635,6 +645,13 @@ export class MolvisApp implements App {
     this._world.sceneIndex.metaRegistry.bonds.setFrame(saved);
     this._world.sceneIndex.metaRegistry.bonds.edits.clear();
 
+    // Publish a pending replacement only after sparse edit IDs have become
+    // dense scene IDs, so listeners see the same IDs as get_selected.
+    if (selectAtomIds) {
+      const ids = selectAtomIds.map((id) => built.atomIdToFrameIndex.get(id));
+      this.execute("select_atoms", { ids });
+    }
+
     const atomCount = saved.has("atoms") ? saved.get("atoms").nRows : 0;
     if (atomCount > 0 && primary) {
       const hadDraw = this._modifierPipeline
@@ -648,7 +665,10 @@ export class MolvisApp implements App {
       }
       // Rebuild GPU from HEAD so impostor pick IDs + frameOffset match the
       // committed frame.
-      await this.applyPipeline({ changeKind: "full" });
+      await this.applyPipeline({
+        changeKind: "full",
+        preserveLiveSelection: options.preserveLiveSelection || !!selectAtomIds,
+      });
     }
   }
 
@@ -1105,7 +1125,7 @@ export class MolvisApp implements App {
 
   private async writeLiveSelectionToActiveBody(): Promise<void> {
     if (this._world.sceneIndex.hasUnsavedChanges) {
-      await this.commitScene();
+      await this.commitScene({ preserveLiveSelection: true });
     }
     const id = this.ensureEditableActiveSelection();
     const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
@@ -1140,7 +1160,10 @@ export class MolvisApp implements App {
     // do not invalidateAndRebuild here (discards originals while cyan is still
     // on the GPU and locks the tint in).
     if (this.consumersOfSelection(id).length > 0) {
-      await this.applyPipeline({ changeKind: "full" });
+      await this.applyPipeline({
+        changeKind: "full",
+        preserveLiveSelection: true,
+      });
     }
   }
 
@@ -1613,6 +1636,8 @@ export class MolvisApp implements App {
   }
 
   public async applyPipeline(options?: {
+    /** A live write owns the exact atom/bond sets during its own rebuild. */
+    preserveLiveSelection?: boolean;
     fullRebuild?: boolean;
     changeKind?: FrameChangeKind;
     composed?: Frame;
@@ -1686,7 +1711,7 @@ export class MolvisApp implements App {
     // into SM (expression re-eval may have changed the mask), then rebuild
     // the highlight overlay from those clean buffers.
     if (changeKind === "full") {
-      if (this._activeSelectionId) {
+      if (this._activeSelectionId && !options?.preserveLiveSelection) {
         this.syncHighlightFromActive(computed);
       }
       this._world.highlighter.invalidateAndRebuild();

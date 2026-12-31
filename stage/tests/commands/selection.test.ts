@@ -149,6 +149,31 @@ describe("select_atoms", () => {
     }
   }
 
+  it("publishes only the saved IDs when a consumer redraws sparse edits", async () => {
+    const { app, events, select, pipeline } =
+      waterWithPipeline("color consumer");
+    try {
+      const scene = app.world.sceneIndex;
+      scene.metaRegistry.atoms.setEdit(10, {
+        type: "atom",
+        atomId: 10,
+        element: "He",
+        position: { x: 5, y: 0, z: 0 },
+      });
+      scene.markAllUnsaved();
+      const reply = await select([10, 0, 10]);
+      expect(reply.content.result).toEqual({
+        success: true,
+        atom_ids: [3, 0],
+        bond_ids: [],
+      });
+      expect(events.map((state) => [...state.atoms])).toEqual([[3, 0]]);
+      expect(scene.metaRegistry.atoms.getMeta(3)?.element).toBe("He");
+    } finally {
+      pipeline.clear();
+    }
+  });
+
   it("RPC rejects invalid IDs before persisting an unsaved edit", async () => {
     const { sm, select, pipeline, events } = waterWithPipeline("unsaved edit");
     try {

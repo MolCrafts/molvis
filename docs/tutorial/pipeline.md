@@ -132,6 +132,18 @@ Drag to reorder. In any built-in Stage mode, focus the canvas or hover over it
 and press Ctrl/Cmd+Z to undo the last command. Press Ctrl/Cmd+Shift+Z or
 Ctrl/Cmd+Y to redo it. Text fields keep their own undo and redo shortcuts.
 
+## Edit atom types
+
+Select the atoms, add **Edit types**, and clear **Element** to change only
+the type. For a LAMMPS frame with only `type_id`, enter a non-negative
+64-bit integer such as `3`. A later **Select Type** step can then match
+`3`. Names and out-of-range IDs produce an error that includes the value.
+
+If a string `type` column exists, both steps use it even when `type_id`
+is present. A label such as `003` keeps its leading zeros. If neither
+column exists, **Edit types** creates string labels and leaves unselected
+rows blank.
+
 ## Smooth trajectory
 
 Choose **Pipeline Add → Modification → Smooth trajectory** to average each

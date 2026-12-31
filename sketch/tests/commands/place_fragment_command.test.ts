@@ -161,6 +161,62 @@ describe("custom fragment placement", () => {
     expect(graph.getMoleculeData()).toEqual(placed);
   });
 
+  for (const mode of ["free", "merge", "bond"] as const) {
+    it(`re-executes a ${mode} placement on the current drawing after redo is discarded`, () => {
+      const graph = new MoleculeGraph();
+      const history = new CommandManager({ events: { emit: () => {} } });
+      const template = structuredClone(amidinium);
+      if (mode === "merge") template.attachMode = "merge";
+      const options = {
+        x: 1,
+        y: 2,
+        targetAtom: mode === "free" ? undefined : 0,
+      };
+      const command = new PlaceFragmentCommand(graph, template, options);
+      history.execute(new AddAtomCommand(graph, { element: "C", x: 0, y: 0 }));
+      history.execute(command);
+      history.undo();
+      history.undo();
+
+      const replacement = { element: "O", x: 4, y: 5 };
+      history.execute(new AddAtomCommand(graph, replacement));
+      expect(history.canRedo()).toBe(false);
+      const before = graph.getMoleculeData();
+      history.execute(command);
+      expect(graph.getAtom(0)).toEqual(replacement);
+      const expected = new MoleculeGraph();
+      expected.loadMoleculeData(before);
+      new PlaceFragmentCommand(expected, template, options).do();
+      expect(graph.getMoleculeData()).toEqual(expected.getMoleculeData());
+      history.undo();
+      expect(graph.getMoleculeData()).toEqual(before);
+    });
+  }
+
+  for (const attachMode of ["merge", "bond"] as const) {
+    it(`rejects a missing target when re-executing a ${attachMode} placement`, () => {
+      const graph = new MoleculeGraph();
+      const history = new CommandManager({ events: { emit: () => {} } });
+      const command = new PlaceFragmentCommand(
+        graph,
+        { ...amidinium, attachMode },
+        {
+          x: 0,
+          y: 0,
+          targetAtom: 0,
+        },
+      );
+      history.execute(new AddAtomCommand(graph, { element: "C", x: 0, y: 0 }));
+      history.execute(command);
+      history.undo();
+      history.undo();
+      history.clearHistory();
+      expect(() => history.execute(command)).toThrow();
+      expect(graph.getMoleculeData()).toEqual({ atoms: [], bonds: [] });
+      expect(history.canUndo()).toBe(false);
+    });
+  }
+
   for (const [mode, x, y] of [
     ["free", -1, 2],
     ["merge", 4, -2],

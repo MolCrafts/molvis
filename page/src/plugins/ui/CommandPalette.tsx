@@ -19,7 +19,7 @@ import {
   describeGroups,
   storageFailureReason,
 } from "@/lib/molvis-storage";
-import { formatStatusLine } from "@/lib/status-report";
+import { formatStatusLine, reportStatus } from "@/lib/status-report";
 import { openBottomPanel } from "../contributions/bottom_panel_host";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
@@ -197,7 +197,7 @@ interface PaletteItem {
   detail?: string;
   shortcut?: string;
   category: string;
-  run: () => void;
+  run: () => unknown;
 }
 
 function scoreMatch(query: string, label: string, detail?: string): number {
@@ -251,9 +251,7 @@ function buildPaletteItems(
       label: action.label,
       detail: action.id,
       category: "Command",
-      run: () => {
-        if (app) action.onClick(app);
-      },
+      run: () => app && action.onClick(app),
     });
   }
 
@@ -349,9 +347,7 @@ function buildPaletteItems(
         label: "Clear cache",
         detail: "Cached files plus plugin caches (Python cells, scripts)",
         category: "Session",
-        run: () => {
-          void clearCache(app);
-        },
+        run: () => clearCache(app),
       },
       {
         id: "builtin:reset",
@@ -480,19 +476,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [active]);
 
   const runItem = useCallback(
-    (item: PaletteItem) => {
+    async (item: PaletteItem) => {
       if (item.disabled) return;
       onOpenChange(false);
       setRecent((ids) =>
         [item.id, ...ids.filter((id) => id !== item.id)].slice(0, 5),
       );
       try {
-        item.run();
+        await item.run();
       } catch (err) {
-        console.error("[command-palette]", err);
+        const text = `Could not run “${item.label}”.`;
+        const detail = storageFailureReason(err);
+        if (app)
+          app.events.emit("status-message", { text, detail, type: "error" });
+        else reportStatus(text, "error", undefined, detail);
       }
     },
-    [onOpenChange],
+    [app, onOpenChange],
   );
 
   useEffect(() => {

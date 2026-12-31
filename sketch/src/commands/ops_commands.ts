@@ -8,6 +8,8 @@ import { CompositeCommand } from "./composite_command";
 import { AddBondCommand, adjustBondHydrogens } from "./edit_commands";
 import { PlacementCommand } from "./placement_command";
 
+export class RingValenceError extends Error {}
+
 export class PlaceRingCommand extends PlacementCommand {
   /**
    * @param bondLength - edge length (document units). Same as sketcher bond
@@ -29,6 +31,7 @@ export class PlaceRingCommand extends PlacementCommand {
     super(graph);
   }
 
+  /** Throws before editing if benzene's required bonds would overfill a carbon. */
   protected place(): void {
     const ring = buildRingTemplate(
       this.size,
@@ -40,45 +43,104 @@ export class PlaceRingCommand extends PlacementCommand {
       this.clockwise,
     );
     const mergeRadius = Math.min(SNAP_RADIUS, ring.bondLength * 0.42);
-    const indexMap: number[] = [];
-    for (const v of ring.vertices) {
-      const snap = findAtom(this.graph, v.x, v.y, mergeRadius);
-      if (snap !== null) {
-        indexMap.push(snap);
-      } else {
-        indexMap.push(
-          this.graph.addAtomInternal({
-            element: "C",
-            x: v.x,
-            y: v.y,
-            ...(this.color ? { color: this.color } : {}),
-          }),
-        );
-      }
-    }
-    // Benzene = Kekulé alternating single/double (edge 0,2,4 → double).
-    // Aliphatic rings = all single.
+    const snaps = ring.vertices.map((v) =>
+      findAtom(this.graph, v.x, v.y, mergeRadius),
+    );
+    const existing = ring.edges.map(([a, b]) => {
+      const i = snaps[a];
+      const j = snaps[b];
+      return i === null || j === null ? null : this.graph.findBondIndex(i, j);
+    });
+    const before = this.graph.getMoleculeData();
+    const benzene =
+      this.kind === "benzene"
+        ? this.planBenzene(before, snaps, existing)
+        : null;
+
+    const indexMap = ring.vertices.map(
+      (v, index) =>
+        snaps[index] ??
+        this.graph.addAtomInternal({
+          element: "C",
+          ...v,
+          ...(this.color ? { color: this.color } : {}),
+        }),
+    );
     ring.edges.forEach(([a, b], edgeIdx) => {
-      const i = indexMap[a];
-      const j = indexMap[b];
-      const order = this.kind === "benzene" ? (edgeIdx % 2 === 0 ? 2 : 1) : 1;
-      const existingBond = this.graph.findBondIndex(i, j);
+      const existingBond = existing[edgeIdx];
       if (existingBond !== null) {
         if (this.color) {
           this.graph.setBondInternal(existingBond, {
-            ...this.graph.getBond(existingBond),
+            ...before.bonds[existingBond],
             color: this.color,
           });
         }
         return;
       }
       new AddBondCommand(this.graph, {
-        i,
-        j,
-        order,
+        i: indexMap[a],
+        j: indexMap[b],
+        order: benzene?.doubles.has(edgeIdx) ? 2 : 1,
         ...(this.color ? { color: this.color } : {}),
       }).do();
     });
+    if (benzene) {
+      for (const [k, index] of snaps.entries()) {
+        if (index === null) continue;
+        const atom = this.graph.getAtom(index);
+        if (atom.element !== "C" || !atom.hydrogens) continue;
+        const room = 4 - benzene.valences[k];
+        if (atom.hydrogens > room) {
+          this.graph.setAtomInternal(index, { ...atom, hydrogens: room });
+        }
+      }
+    }
+  }
+
+  private planBenzene(
+    before: MoleculeData,
+    snaps: (number | null)[],
+    existing: (number | null)[],
+  ): { doubles: Set<number>; valences: number[] } {
+    const n = snaps.length;
+    const valences = new Array<number>(n).fill(2);
+    // Edge k joins vertices k and k+1. Reserve each missing single first.
+    const available = snaps.map((atom, k) => {
+      if (atom === null) return true;
+      // Ring bonds can displace a carbon's implicit H, never an actual bond.
+      const carbon = before.atoms[atom].element === "C";
+      let valence = carbon ? 0 : (before.atoms[atom].hydrogens ?? 0);
+      let multiple = false;
+      for (const bond of before.bonds) {
+        if (bond.i !== atom && bond.j !== atom) continue;
+        valence += bond.order;
+        if (bond.order > 1) multiple = true;
+      }
+      if (existing[(k + n - 1) % n] === null) valence++;
+      if (existing[k] === null) valence++;
+      if (carbon && valence > 4) {
+        throw new RingValenceError("Ring would exceed carbon valence four");
+      }
+      valences[k] = valence;
+      return !multiple && valence < 4;
+    });
+
+    // Start after a gap so each uninterrupted run takes its first edge and
+    // every other edge thereafter. With no gaps, start at edge zero.
+    const start =
+      existing.findIndex((bond, k) => bond !== null || !available[k]) + 1;
+    const doubles = new Set<number>();
+    for (let offset = 0; offset < n; offset++) {
+      const k = (start + offset) % n;
+      const next = (k + 1) % n;
+      if (existing[k] !== null || !available[k] || !available[next]) continue;
+      doubles.add(k);
+      valences[k]++;
+      valences[next]++;
+      available[k] = false;
+      available[next] = false;
+    }
+    return { doubles, valences };
   }
 }
 

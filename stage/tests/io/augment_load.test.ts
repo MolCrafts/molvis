@@ -1,4 +1,4 @@
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
@@ -75,6 +75,54 @@ describe("loadFileContent gzip", () => {
         );
         expect(frames()).toEqual(expected);
         expect(pipeline.sources()[0].filename).toBe(`${filename}.gz`);
+      } finally {
+        disposeLoadedFile(app as MolvisApp);
+      }
+    });
+
+    it(`loads all gzip members of a ${ext} trajectory only after validating each one`, async () => {
+      const { app, system, pipeline } = fakeApp();
+      const filename = `parts.${ext}.gz`;
+      const bytes = ext === "xyz" ? Buffer.from(xyz) : buildMultiDcd([3, 7]);
+      // Like gzip -c frame0.xyz frame1.xyz > parts.xyz.gz. Binary chunks
+      // may split anywhere, even inside a frame.
+      const split =
+        ext === "xyz" ? xyz.indexOf("2\nframe 1") : bytes.length - 17;
+      const first = gzipSync(bytes.subarray(0, split));
+      const last = gzipSync(bytes.subarray(split));
+      const join = (tail: Uint8Array) => Buffer.concat([first, tail]);
+      const archive = join(last);
+      expect(gunzipSync(archive)).toEqual(Buffer.from(bytes));
+      const corrupt = Buffer.from(last);
+      corrupt[corrupt.length - 8] ^= 1;
+      const frames = () =>
+        Array.from({ length: system.trajectory.indexedLength }, (_, i) => {
+          const atoms = system.trajectory.get(i)!.get("atoms");
+          return Array.from(atoms.copy("x") as Float64Array);
+        });
+
+      try {
+        await loadFileContent(
+          app as MolvisApp,
+          ext === "xyz" ? xyz : bytes,
+          `plain.${ext}`,
+        );
+        const expected = frames();
+        expect(expected).toHaveLength(2);
+        const trajectory = system.trajectory;
+        const source = pipeline.sources()[0];
+        const badTails = [last.subarray(0, -1), corrupt, Buffer.from("junk")];
+        for (const tail of badTails) {
+          await expect(
+            loadFileContent(app as MolvisApp, join(tail), filename),
+          ).rejects.toThrow(filename);
+          expect(system.trajectory).toBe(trajectory);
+          expect(pipeline.sources()[0]).toBe(source);
+          expect(frames()).toEqual(expected);
+        }
+        await loadFileContent(app as MolvisApp, archive, filename);
+        expect(pipeline.sources()[0].filename).toBe(filename);
+        expect(frames()).toEqual(expected);
       } finally {
         disposeLoadedFile(app as MolvisApp);
       }

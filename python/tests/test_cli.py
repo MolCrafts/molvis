@@ -291,3 +291,33 @@ def test_headless_reports_reason_for_empty_transport_errors(
     assert captured.err.count("molvis: ") == 1
     assert "Traceback" not in captured.err
     assert reason in captured.err.lower()
+
+
+@pytest.mark.parametrize("component", ["missing", "file", "directory"])
+def test_stage_output_checks_parent_traversal_in_png_symlink(
+    stage_output, tmp_path, capsys, component
+):
+    args, transport = stage_output
+    if component == "file":
+        (tmp_path / component).touch()
+    elif component == "directory":
+        (tmp_path / component).mkdir()
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"previous image")
+    link = tmp_path / "latest.png"
+    link.symlink_to(Path(component) / ".." / shot.name)
+
+    status = cli.main([*args, str(link)])
+    captured = capsys.readouterr()
+    transport.stop.assert_called_once()
+    assert link.is_symlink()
+    if component == "directory":
+        assert status == 0
+        assert captured.err == ""
+        assert link.read_bytes() == b"\x89PNG"
+    else:
+        assert (status, shot.read_bytes()) == (1, b"previous image")
+        assert captured.out == ""
+        assert captured.err.startswith("molvis: ")
+        assert captured.err.count("molvis: ") == 1
+        assert "Traceback" not in captured.err

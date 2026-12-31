@@ -213,15 +213,29 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _render_error(exc: Exception) -> str:
+    """Transport futures can raise a timeout or disconnect without a message."""
+    if message := str(exc).strip():
+        return message
+    if isinstance(exc, TimeoutError):
+        return "Timed out waiting for the viewer"
+    if isinstance(exc, ConnectionError):
+        return "Viewer connection failed"
+    return type(exc).__name__
+
+
 def _write_png(path: str, data: bytes) -> None:
     """Write snapshot bytes to a file, or to stdout when *path* is ``-``."""
     if path == "-":
         sys.stdout.buffer.write(data)
         sys.stdout.buffer.flush()
         return
-    target = Path(path).expanduser().resolve()
+    target = Path(path).expanduser()
     # Publish only a complete image, even when replacing an earlier snapshot.
     try:
+        # Let the filesystem check every component before resolve folds "..".
+        target.parent.stat()
+        target = target.resolve()
         mode = None
         if target.exists():
             if not target.is_file():
@@ -246,7 +260,10 @@ def _cmd_follow(args: argparse.Namespace, path: Path) -> int:
     """``molvis stage <dump> --follow``: draw a running simulation's frames as
     they are written, until the page closes or ``Ctrl+C``."""
     if args.output is not None or getattr(args, "preview", False):
-        print("molvis: --follow keeps a live page; it does not go with --output or --preview")
+        print(
+            "molvis: --follow keeps a live page; it does not go with --output or --preview",
+            file=sys.stderr,
+        )
         return 1
     if args.interval <= 0:
         print(f"molvis: --interval must be positive, got {args.interval:g}")
@@ -398,7 +415,7 @@ def _cmd_open(args: argparse.Namespace) -> int:
             scene.fit()
             _write_png(output, scene.snapshot(timeout=_SNAPSHOT_TIMEOUT_S))
         except (OSError, RuntimeError, ValueError) as exc:
-            print(f"molvis: {exc}", file=sys.stderr)
+            print(f"molvis: {_render_error(exc)}", file=sys.stderr)
             return 1
         finally:
             logger.removeHandler(quiet)
@@ -463,7 +480,7 @@ def _serve_preview(
                 send()
             except Exception as exc:  # noqa: BLE001 — the page went away mid-send; the next one is sent again
                 print(
-                    f"molvis: could not send {label} to the page: {exc}",
+                    f"molvis: could not send {label} to the page: {_render_error(exc)}",
                     file=log,
                     flush=True,
                 )
@@ -519,7 +536,9 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
                 _load_single_frame(path, args.atom_style) if path.is_file() else None
             )
         except Exception as exc:  # noqa: BLE001 — molpy readers raise format-specific errors
-            print(f"molvis: cannot sketch {source}: {exc}", file=sys.stderr)
+            print(
+                f"molvis: cannot sketch {source}: {_render_error(exc)}", file=sys.stderr
+            )
             return 1
         transport = mv.WebSocketTransport(
             dist=resolve_sketch_dist(),
@@ -569,7 +588,7 @@ def _cmd_sketch(args: argparse.Namespace) -> int:
             board.close()
             return 0
     except Exception as exc:  # noqa: BLE001 — a reader, parser or page failure, reported plainly
-        print(f"molvis: cannot sketch {source}: {exc}", file=sys.stderr)
+        print(f"molvis: cannot sketch {source}: {_render_error(exc)}", file=sys.stderr)
         board.close()
         return 1
     print(f"molvis: sketched {label} — press Ctrl+C to close", flush=True)

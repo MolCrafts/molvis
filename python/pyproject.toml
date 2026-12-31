@@ -29,7 +29,7 @@ dependencies = [
     # a notebook kernel uses. The shell is the session; there is no second one.
     "ipython>=8",
     "numpy",
-    "websockets>=13.0",
+    "websockets>=15.0",
 ]
 
 [project.optional-dependencies]

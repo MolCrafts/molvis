@@ -202,7 +202,7 @@ def _serve_frontend(t: WebSocketTransport, answer: Any) -> threading.Thread:
 
     def run() -> None:
         url = t.connection_url()
-        with connect(url, max_size=None) as ws:
+        with connect(url, max_size=None, proxy=None) as ws:
             ws.send(json.dumps({"type": "hello", "token": t.token, "session": "s"}))
             assert json.loads(ws.recv())["type"] == "ready"
             answer(ws, json.loads(ws.recv()))
@@ -281,7 +281,7 @@ def test_connect_request_reaches_the_page_before_a_waiting_command() -> None:
     command.start()
     received: list[str] = []
     try:
-        with connect(t.connection_url(), max_size=None) as ws:
+        with connect(t.connection_url(), max_size=None, proxy=None) as ws:
             ws.send(json.dumps({"type": "hello", "token": t.token, "session": "s"}))
             assert json.loads(ws.recv())["type"] == "ready"
             received = [json.loads(ws.recv())["method"] for _ in range(2)]

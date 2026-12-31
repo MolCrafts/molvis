@@ -7,7 +7,7 @@ from typing import ClassVar
 
 import molpy as mp
 import pytest
-from molvis import DisplaySurface, InProcessTransport, Molvis, MolvisRPCError
+from molvis import DisplaySurface, InProcessTransport, Molvis, MolvisRPCError, Stage
 
 
 class CatalogInvoker:
@@ -202,6 +202,65 @@ def test_draw_atom_accepts_molrs_key_mapping_row() -> None:
     params = next(p for m, p in inv.calls if m == "scene.draw_atom")
     assert params["x"] == 1.0 and params["y"] == 2.0 and params["z"] == 3.0
     assert params["element"] == "C"
+
+
+@pytest.fixture
+def bond_scene():
+    inv = CatalogInvoker()
+    inv.handlers["scene.draw_frame"] = lambda params: {"atomIds": [41, 42]}
+    stage = Stage(name="bond-scene", transport=InProcessTransport(inv), gui=False)
+    frame = mp.Frame(
+        {
+            "atoms": {
+                "element": ["O", "H"],
+                "x": [0.0, 0.96],
+                "y": [0.0, 0.0],
+                "z": [0.0, 0.0],
+            }
+        }
+    )
+    yield stage, frame, inv
+    stage.close()
+
+
+def test_draw_bond_uses_frame_then_atom_ids(bond_scene) -> None:
+    stage, frame, inv = bond_scene
+    stage.draw_frame(frame, wait=True)
+    stage.draw_atom(element="H", x=-0.24, y=0.93, z=0)
+    stage.new_frame(clear=False)
+    stage.draw_bond(0, 1)
+    stage.draw_bond(0, 2)
+    for i, j in [(-1, 0), (0, -1), (3, 0), (0, 3)]:
+        with pytest.raises(IndexError):
+            stage.draw_bond(i, j)
+    assert [p for m, p in inv.calls if m == "scene.draw_bond"] == [
+        {"atomi": 41, "atomj": 42},
+        {"atomi": 41, "atomj": 0},
+    ]
+
+
+@pytest.mark.parametrize("reset", ["clear", "new_frame"])
+def test_draw_bond_refuses_unawaited_frame_until_reset(bond_scene, reset) -> None:
+    stage, frame, inv = bond_scene
+    stage.draw_frame(frame)
+    stage.draw_atom(element="H", x=2, y=0, z=0)
+    stage.draw_atom(element="H", x=3, y=0, z=0)
+    with pytest.raises(RuntimeError, match="not awaited.*wait=True"):
+        stage.draw_bond(0, 1)
+
+    stage.new_frame(clear=False)
+    stage.draw_frame(frame, wait=True)
+    with pytest.raises(RuntimeError, match="not awaited.*wait=True"):
+        stage.draw_bond(0, 1)
+    assert not any(m == "scene.draw_bond" for m, _ in inv.calls)
+
+    getattr(stage, reset)()
+    with pytest.raises(IndexError):
+        stage.draw_bond(0, 1)
+    stage.draw_atom(element="H", x=0, y=0, z=0)
+    stage.draw_atom(element="H", x=0.74, y=0, z=0)
+    stage.draw_bond(0, 1)
+    assert inv.calls[-1] == ("scene.draw_bond", {"atomi": 2, "atomj": 3})
 
 
 def test_molvis_rpc_error_from_inprocess() -> None:

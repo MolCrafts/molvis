@@ -71,6 +71,17 @@ Drawing another frame preserves these choices. See
 `frame` is a `molpy.Frame`. Dense numeric arrays are shipped as binary
 buffers, so million-atom frames don't balloon the JSON message.
 
+`scene.draw_bond(i, j)` uses zero-based indices in drawing order. After
+`scene.draw_frame(frame, wait=True)` places the first `n` atoms, the next
+`scene.draw_atom(...)` has index `n`. Negative or out-of-range indices raise
+`IndexError`.
+
+By default, `draw_frame` returns without waiting for atom IDs. If any frame
+was drawn this way, `draw_bond` raises `RuntimeError` before sending a bond.
+Use `scene.clear()` or `scene.new_frame()` to reset the indices, then redraw
+each frame with `wait=True`. `scene.new_frame(clear=False)` keeps the current
+indices and leaves the error in place if a frame was drawn without waiting.
+
 ### Trajectories & streaming
 
 ```python

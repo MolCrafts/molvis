@@ -1,5 +1,6 @@
 import {
-  Frame,
+  type Box,
+  type Frame,
   fillSymbols,
   writeCif,
   writeCube,
@@ -14,14 +15,18 @@ import {
   writeXtc,
   writeXyz,
 } from "@molcrafts/molvis-core/molrs";
+import { frameWithBox } from "../pipeline/draw_box";
 import type { SceneIndex } from "../scene_index";
 import { buildFrameFromScene } from "../scene_sync";
+import type { Trajectory } from "../system/trajectory";
 import { logger } from "../utils/logger";
+import { yieldToUi } from "../utils/yield_ui";
 import {
   FILE_FORMAT_REGISTRY,
   type FileFormat,
   inferFormatFromFilename,
 } from "./formats";
+import { toIoError } from "./load_error";
 
 /**
  * Formats molvis can export — exactly the registry entries whose `writable`
@@ -41,6 +46,18 @@ export interface WriteFrameOptions {
    * whitelist drop this option exists to close. The frame is read-only here.
    */
   sourceFrame?: Frame;
+}
+
+export interface WriteTrajectoryOptions {
+  /** XYZ (default) or LAMMPS dump. Inferred from filename when omitted. */
+  format?: string;
+  filename?: string;
+  /** Zero-based inclusive bounds. Defaults to the whole trajectory. */
+  first?: number;
+  last?: number;
+  /** Visit every nth frame starting at first (default 1). */
+  stride?: number;
+  signal?: AbortSignal;
 }
 
 export interface ExportPayload {
@@ -146,39 +163,7 @@ export function writeFrame(
     );
   }
 
-  const write = MOLRS_WRITERS[format];
-  if (!write) {
-    throw new Error(
-      `Format "${format}" is writable but has no molrs writer wired up.`,
-    );
-  }
-  // Writers that spell species require symbols, even when chemistry produced Z.
-  // Convert an owned copy: fillSymbols invalidates its block borrows.
-  let prepared: Frame | undefined;
-  let content: string | Uint8Array;
-  try {
-    if (
-      frame.has("atoms") &&
-      frame.get("atoms").has("atomic_number") &&
-      ["pdb", "xyz", "cif", "gro", "poscar"].includes(format)
-    ) {
-      prepared = new Frame();
-      for (const key of frame.keys()) prepared.set(key, frame.get(key));
-      for (const key of frame.metaKeys()) {
-        const value = frame.getMeta(key);
-        if (value !== undefined) prepared.setMeta(key, value);
-      }
-      prepared.box = frame.box;
-      fillSymbols(prepared);
-    }
-    content = write(prepared ?? frame);
-  } catch (e) {
-    logger.error(`[writer] Error writing ${format} frame via WASM:`, e);
-    throw e;
-  } finally {
-    prepared?.free();
-  }
-
+  const content = serializeFrame(frame, format);
   const ext = defaultExtensionForFormat(format);
   if (!filename.toLowerCase().endsWith(`.${ext}`)) {
     filename = `${filename}.${ext}`;
@@ -189,4 +174,98 @@ export function writeFrame(
   logger.info(`[writer] Wrote ${format} frame (${size} bytes)`);
 
   return { content, mime: mimeForFormat(format), suggestedName: filename };
+}
+
+function serializeFrame(
+  frame: Frame,
+  format: FileFormat,
+  boxOverride?: Box,
+): string | Uint8Array {
+  const write = MOLRS_WRITERS[format];
+  if (!write) {
+    throw new Error(
+      `Format "${format}" is writable but has no molrs writer wired up.`,
+    );
+  }
+  // Writers that spell species require symbols, even when chemistry produced Z.
+  // Convert an owned copy: fillSymbols invalidates its block borrows.
+  let prepared: Frame | undefined;
+  try {
+    const needsSymbols =
+      ["pdb", "xyz", "cif", "gro", "poscar"].includes(format) &&
+      frame.has("atoms") &&
+      frame.get("atoms").has("atomic_number");
+    if (needsSymbols || boxOverride) {
+      prepared = frameWithBox(frame, boxOverride?.clone() ?? frame.box);
+      if (needsSymbols) fillSymbols(prepared);
+    }
+    return write(prepared ?? frame);
+  } catch (e) {
+    logger.error(`[writer] Error writing ${format} frame via WASM:`, e);
+    throw e;
+  } finally {
+    prepared?.free();
+  }
+}
+
+/**
+ * Serialize a complete trajectory or an inclusive range without moving the
+ * playhead. Fetch one frame at a time and return the text only on success.
+ */
+export async function writeTrajectory(
+  trajectory: Trajectory,
+  options: WriteTrajectoryOptions = {},
+): Promise<ExportPayload & { content: string }> {
+  const { signal, filename = "trajectory" } = options;
+  signal?.throwIfAborted();
+  const length = trajectory.requireCompleteLength("trajectory export");
+  if (length === 0) throw new Error("Cannot export an empty trajectory");
+  const { first = 0, last = length - 1, stride = 1 } = options;
+  if (
+    !Number.isInteger(first) ||
+    !Number.isInteger(last) ||
+    first < 0 ||
+    last < first ||
+    last >= length
+  ) {
+    throw new RangeError(
+      `Invalid frame range [${first}, ${last}]: expected integer indices 0 <= first <= last < ${length}`,
+    );
+  }
+  if (!Number.isInteger(stride) || stride < 1) {
+    throw new RangeError(`Frame stride must be an integer >= 1, got ${stride}`);
+  }
+
+  const inferred = inferFormatFromFilename(filename);
+  const format = options.format ?? inferred ?? "xyz";
+  if (format !== "xyz" && format !== "lammps-dump") {
+    throw new Error(
+      `Cannot export a trajectory as "${format}". Use "xyz" or "lammps-dump".`,
+    );
+  }
+
+  const chunks: string[] = [];
+  for (let i = first; i <= last; i += stride) {
+    // Eager and cached reads resolve in microtasks. Let cancellation events run.
+    if (i !== first) await yieldToUi();
+    signal?.throwIfAborted();
+    try {
+      const frame = await trajectory.frame(i);
+      signal?.throwIfAborted();
+      const text = serializeFrame(frame, format, trajectory.boxOverride(i));
+      if (typeof text !== "string") throw new Error("Expected text output");
+      chunks.push(text);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw toIoError(error, `Cannot export ${format} frame ${i}`);
+    }
+  }
+  return {
+    content: chunks.join(""),
+    mime: mimeForFormat(format),
+    suggestedName:
+      inferred === format
+        ? filename
+        : `${filename}.${defaultExtensionForFormat(format)}`,
+  };
 }

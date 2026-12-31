@@ -201,9 +201,10 @@ export class Trajectory {
       if (replacement) return replacement;
       this._asyncCache.set(index, frame);
       if (this._asyncCache.size > this._asyncCacheLimit) {
-        const oldest = this._asyncCache.keys().next().value as
-          | number
-          | undefined;
+        // A sequential export must leave the playhead readable synchronously.
+        const keys = this._asyncCache.keys();
+        let oldest = keys.next().value;
+        if (oldest === this._currentIndex) oldest = keys.next().value;
         if (oldest !== undefined) {
           // Evict the oldest entry from the LRU but do NOT call
           // `frame.free()`. The wasm-bindgen `FinalizationRegistry`
@@ -297,15 +298,19 @@ export class Trajectory {
     return this._getFrame(this._currentIndex);
   }
 
-  /**
-   * Get the current Box (if any).
-   */
+  /** Borrow the box supplied separately for this index, if it overrides frame.box. */
+  boxOverride(index: number): Box | undefined {
+    return this._boxes[index];
+  }
+
+  /** Get the current Box (if any). */
   get currentBox(): Box | undefined {
     if (this._indexedLength === 0) {
       return undefined;
     }
     return (
-      this._boxes[this._currentIndex] ?? this._getFrame(this._currentIndex)?.box
+      this.boxOverride(this._currentIndex) ??
+      this._getFrame(this._currentIndex)?.box
     );
   }
 

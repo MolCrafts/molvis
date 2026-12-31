@@ -11,14 +11,17 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import { AtomSource, BondSource } from "../../src/entity_source";
+import { lammpsCellFromBox } from "../../src/io/box_lammps";
 import { loadBinaryTrajectory, loadTextTrajectory } from "../../src/io/reader";
 import {
   exportFrame,
   MOLRS_WRITERS,
   writableFormats,
   writeFrame,
+  writeTrajectory,
 } from "../../src/io/writer";
 import type { SceneIndex } from "../../src/scene_index";
+import { Trajectory } from "../../src/system/trajectory";
 import "../setup_wasm";
 
 const WATER_GRO = `Water box
@@ -139,6 +142,247 @@ describe("text writer multi-format emit", () => {
         false,
       );
       expect(nAtoms).toBe(3);
+    }
+  });
+});
+
+const TWO_STEPS = `ITEM: TIMESTEP
+25
+ITEM: NUMBER OF ATOMS
+2
+ITEM: BOX BOUNDS pp pp pp
+-1 9
+0 10
+0 12
+ITEM: ATOMS id type element x y z
+1 1 C 0.25 2 3
+2 2 H 1.25 2 3
+ITEM: TIMESTEP
+50
+ITEM: NUMBER OF ATOMS
+2
+ITEM: BOX BOUNDS xy xz yz pp pp pp
+-2 11 1
+0 11 0
+0 13 0
+ITEM: ATOMS id type element x y z
+1 1 C 2 3 4
+2 2 H 3 3 4
+`;
+
+describe("writeTrajectory", () => {
+  it.each([
+    "steps.xyz",
+    "steps.lammpstrj",
+  ])("round-trips coordinates and changing cells in %s", async (filename) => {
+    const source = loadTextTrajectory(TWO_STEPS, "in.dump");
+    try {
+      source.trajectory.seek(1);
+      const payload = await writeTrajectory(source.trajectory, { filename });
+      expect(source.trajectory.currentIndex).toBe(1);
+      expect(payload.suggestedName).toBe(filename);
+      expect(payload.mime).toBe(
+        filename.endsWith("xyz") ? "chemical/x-xyz" : "text/plain",
+      );
+      const out = loadTextTrajectory(payload.content, payload.suggestedName);
+      try {
+        expect(out.trajectory.length).toBe(2);
+        for (const i of [0, 1]) {
+          const before = await source.trajectory.frame(i);
+          const after = await out.trajectory.frame(i);
+          for (const axis of ["x", "y", "z"]) {
+            expect(after.get("atoms").copy(axis)).toEqual(
+              before.get("atoms").copy(axis),
+            );
+          }
+          expect(lammpsCellFromBox(after.box!)).toEqual(
+            lammpsCellFromBox(before.box!),
+          );
+        }
+      } finally {
+        out.dispose();
+      }
+    } finally {
+      source.dispose();
+    }
+  });
+
+  it("fetches only the inclusive strided range, one async read at a time", async () => {
+    const reads: number[] = [];
+    let pending = false;
+    const traj = Trajectory.fromAsyncProvider({
+      length: 8,
+      async get(index) {
+        expect(pending).toBe(false);
+        pending = true;
+        reads.push(index);
+        await Promise.resolve();
+        pending = false;
+        const frame = chargedSourceFrame();
+        frame.get("atoms").set("x", new Float64Array([index, 0, 0]));
+        return frame;
+      },
+    });
+    try {
+      const payload = await writeTrajectory(traj, {
+        first: 1,
+        last: 5,
+        stride: 2,
+      });
+      expect(reads).toEqual([1, 3, 5]);
+      expect(payload.suggestedName).toBe("trajectory.xyz");
+      const out = loadTextTrajectory(payload.content, payload.suggestedName);
+      try {
+        expect(out.trajectory.length).toBe(3);
+        for (const [i, x] of reads.entries()) {
+          const atoms = out.trajectory.get(i)!.get("atoms");
+          expect(Array.from(atoms.copy("x") as Float64Array)).toEqual([
+            x,
+            0,
+            0,
+          ]);
+        }
+      } finally {
+        out.dispose();
+      }
+    } finally {
+      traj.dispose();
+    }
+  });
+
+  it("honors separately supplied boxes without consuming them or changing the frames", async () => {
+    const source = loadTextTrajectory(TWO_STEPS, "in.dump");
+    const box = source.trajectory.currentBox!;
+    const traj = new Trajectory([chargedSourceFrame()], [box]);
+    try {
+      const payload = await writeTrajectory(traj, { format: "lammps-dump" });
+      expect(payload.suggestedName).toBe("trajectory.dump");
+      const out = loadTextTrajectory(payload.content, payload.suggestedName);
+      try {
+        expect(lammpsCellFromBox(out.trajectory.currentBox!)).toEqual(
+          lammpsCellFromBox(box),
+        );
+        expect(traj.currentFrame.box).toBeUndefined();
+      } finally {
+        out.dispose();
+      }
+    } finally {
+      traj.dispose();
+      box.free();
+      source.dispose();
+    }
+  });
+
+  it("leaves the displayed frame usable after exporting past both provider caches", async () => {
+    const source = loadTextTrajectory(
+      "1\nframe\nO 1 2 3\n".repeat(20),
+      "in.xyz",
+    );
+    const asyncTraj = Trajectory.fromAsyncProvider({
+      length: 20,
+      async get() {
+        return chargedSourceFrame();
+      },
+    });
+    try {
+      for (const traj of [source.trajectory, asyncTraj]) {
+        const displayed = await traj.frame(0);
+        await writeTrajectory(traj);
+        expect(displayed.has("atoms")).toBe(true);
+        expect(traj.currentFrame.has("atoms")).toBe(true);
+      }
+    } finally {
+      asyncTraj.dispose();
+      source.dispose();
+    }
+  });
+
+  it("rejects invalid requests before reading any frames", async () => {
+    const reads: number[] = [];
+    const provider = {
+      async get(i: number): Promise<Frame> {
+        reads.push(i);
+        throw new Error("unexpected read");
+      },
+    };
+    const partial = Trajectory.fromAsyncProvider(provider);
+    partial.recordIndexedLength(2, 3);
+    await expect(writeTrajectory(partial, { last: 1 })).rejects.toThrow(
+      /not complete/,
+    );
+    await expect(writeTrajectory(new Trajectory())).rejects.toThrow(
+      /empty trajectory/,
+    );
+    const traj = Trajectory.fromAsyncProvider({ ...provider, length: 3 });
+    for (const range of [
+      { first: -1 },
+      { last: 3 },
+      { first: 2, last: 1 },
+      { first: 0.5 },
+      { last: NaN },
+    ]) {
+      await expect(writeTrajectory(traj, range)).rejects.toThrow(/frame range/);
+    }
+    for (const stride of [0, -1, 1.5, Infinity]) {
+      await expect(writeTrajectory(traj, { stride })).rejects.toThrow(/stride/);
+    }
+    for (const options of [
+      { format: "pdb" },
+      { filename: "out.dcd" },
+      { format: "lammps" },
+    ]) {
+      await expect(writeTrajectory(traj, options)).rejects.toThrow(
+        /xyz.*lammps-dump/,
+      );
+    }
+    expect(reads).toEqual([]);
+  });
+
+  it("propagates cancellation during a read and skips subsequent reads", async () => {
+    const controller = new AbortController();
+    const reads: number[] = [];
+    const traj = Trajectory.fromAsyncProvider({
+      length: 3,
+      async get(i) {
+        reads.push(i);
+        if (i === 1) controller.abort();
+        return chargedSourceFrame();
+      },
+    });
+    try {
+      const options = { signal: controller.signal };
+      await expect(writeTrajectory(traj, options)).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      await expect(writeTrajectory(traj, options)).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      expect(reads).toEqual([0, 1]);
+    } finally {
+      traj.dispose();
+    }
+  });
+
+  it("rejects the entire export at the original index of a read or write failure", async () => {
+    const reads: number[] = [];
+    const traj = Trajectory.fromAsyncProvider({
+      length: 6,
+      async get(i) {
+        reads.push(i);
+        if (i === 3) throw new Error("bad offset");
+        return chargedSourceFrame();
+      },
+    });
+    try {
+      await expect(
+        writeTrajectory(traj, { first: 1, stride: 2 }),
+      ).rejects.toThrow(/frame 3.*bad offset/);
+      expect(reads).toEqual([1, 3]);
+      await expect(
+        writeTrajectory(traj, { first: 1, format: "lammps-dump" }),
+      ).rejects.toThrow(/frame 1.*simbox/i);
+    } finally {
+      traj.dispose();
     }
   });
 });

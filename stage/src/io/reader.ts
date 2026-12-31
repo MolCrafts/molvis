@@ -225,7 +225,7 @@ function openBinaryReader(
 function evictOldest(cache: Map<number, Frame>): void {
   const oldest = cache.keys().next().value as number | undefined;
   if (oldest === undefined) return;
-  cache.get(oldest)?.free();
+  // A trajectory export can evict a frame still held by the scene.
   cache.delete(oldest);
 }
 

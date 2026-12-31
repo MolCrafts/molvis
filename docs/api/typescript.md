@@ -363,6 +363,10 @@ pipeline head stays a proper data source.
 
 ### `CommandManager`
 
+`await app.deleteSelected()` removes the live selection of atoms and bonds,
+including incident bonds, as one undoable scene edit. It clears the active
+selection and skips missing scene IDs. An empty selection leaves history intact.
+
 ```typescript
 app.execute("draw_frame", { frame });
 app.commandManager.undo();

@@ -86,7 +86,8 @@ abstract class BaseMode {
     this._app = app;
     this.name = name;
     this._pointer_observer = this.register_pointer_events();
-    this.register_keyboard_events();
+    this._kb_handler = this.createKeyboardHandler();
+    document.addEventListener("keydown", this._kb_handler);
     this.initContextMenu();
   }
 
@@ -200,10 +201,10 @@ abstract class BaseMode {
     });
   }
 
-  private register_keyboard_events = () => {
+  private createKeyboardHandler() {
     const canvas = this.scene.getEngine().getRenderingCanvas();
 
-    this._kb_handler = (event: KeyboardEvent) => {
+    return (event: KeyboardEvent) => {
       // The canvas is the target surface whether or not it holds focus:
       // pointer-over is what the user means by "the atom under my cursor".
       // `:hover` is the browser's own hit state, so it is correct even when
@@ -226,10 +227,12 @@ abstract class BaseMode {
                 this._on_press_ctrl_s();
                 break;
               case "z":
+                if (isTypingTarget(kbInfo.event.target)) break;
                 kbInfo.event.preventDefault();
                 this._on_press_ctrl_z();
                 break;
               case "y":
+                if (isTypingTarget(kbInfo.event.target)) break;
                 kbInfo.event.preventDefault();
                 this._on_press_ctrl_y();
                 break;
@@ -275,7 +278,7 @@ abstract class BaseMode {
               case "Backspace":
                 if (!isTypingTarget(kbInfo.event.target)) {
                   kbInfo.event.preventDefault();
-                  this._on_press_delete();
+                  return this._on_press_delete();
                 }
                 break;
             }
@@ -283,8 +286,7 @@ abstract class BaseMode {
           break;
       }
     };
-    document.addEventListener("keydown", this._kb_handler);
-  };
+  }
 
   /**
    * Pick and create a SceneHit from the current pointer position.
@@ -406,7 +408,7 @@ abstract class BaseMode {
   }
 
   /** Delete / Backspace — override in edit (and similar) modes. */
-  protected _on_press_delete(): void {
+  protected _on_press_delete(): void | Promise<void> {
     // Default: no-op
   }
 

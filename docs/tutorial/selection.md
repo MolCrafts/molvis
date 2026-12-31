@@ -45,6 +45,17 @@ selected atoms or assign them a fixed color. Manipulate mode can translate the
 same set as a rigid group. Python event handlers can receive the selected atom
 IDs without polling.
 
+## Delete a selection
+
+In **Select** mode, press **Delete** or **Backspace** with the pointer over
+the canvas or the canvas focused. MolVis removes the selected atoms, all
+bonds attached to them, and any other selected bonds. To cut a bond and
+keep both atoms, select only the bond.
+
+The active selection clears. **Ctrl/Cmd+Z** restores the whole edit and
+**Ctrl/Cmd+Y** repeats it. The shortcut requires a viewer with **Edit**
+enabled.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

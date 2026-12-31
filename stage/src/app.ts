@@ -25,6 +25,7 @@ import {
   commands,
   registerDefaultCommands,
 } from "./commands";
+import { deleteSelectedCommand } from "./commands/delete_selected";
 import { CommandManager } from "./commands/manager";
 import { SetMaterialCommand } from "./commands/material";
 import { SetVisualStyleCommand } from "./commands/representation";
@@ -1142,6 +1143,36 @@ export class MolvisApp implements App {
     if (this.consumersOfSelection(id).length > 0) {
       await this.applyPipeline({ changeKind: "full" });
     }
+  }
+
+  /** Delete the live canvas selection as a single pending scene edit. */
+  async deleteSelected(): Promise<void> {
+    // A preceding pick may still be committing and remapping sparse ids.
+    await this._writeLiveInFlight;
+    const { selectionManager, sceneIndex } = this._world;
+    const selection = selectionManager.getState();
+    if (!selection.atoms.size && !selection.bonds.size) return;
+    const command = deleteSelectedCommand(this, selection);
+
+    // Restore untinted buffers before the delete commands snapshot them.
+    // A pipeline rebuild here would replace the edit pool with HEAD.
+    selectionManager.clearSelection();
+    const id = this._activeSelectionId;
+    if (id) {
+      const mod = this._modifierPipeline.modifiers().find((m) => m.id === id);
+      if (mod instanceof SelectModifier && mod.isManual) {
+        mod.setManualSelection([]);
+        const mask = this._lastSelectionSet.get(id);
+        if (mask) this._lastSelectionSet.set(id, SelectionMask.none(mask.size));
+        this.events.emit("active-selection-change", { id });
+      } else {
+        // Canvas edits preserve expression and derived producers.
+        this.createManualSelection();
+      }
+    }
+    if (!command) return;
+    sceneIndex.promoteFrameToEditPool();
+    await this.commandManager.execute(command);
   }
 
   /** Empty the active region's content; keep the list row + active id. */

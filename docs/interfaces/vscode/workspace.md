@@ -20,6 +20,19 @@ Quick look.
 
 Empty workspace: **Open Structure…** from the welcome.
 
+## Open Structure
+
+Run **MolVis: Open Structure…** from the Command Palette or the **Files** view.
+On Windows and Linux, choose **Open File** for a file (including a packed
+`.mrec.zip` store) or **Open .mrec Folder** for a directory store. On macOS,
+one dialog accepts both. For a directory store, select the `.mrec` folder
+itself. If you choose another folder, MolVis names it in a warning and opens
+nothing.
+
+The **All** filter includes STL meshes and LAMMPS `.dump.local` overlays.
+VS Code matches the final `.local` extension, so you may see other
+`.local` files too.
+
 ## Open Stage
 
 - Click a non-MOL/SDF file in **Files**
@@ -50,7 +63,7 @@ atoms/bonds (Sketch). Click a node to select those atoms on that tab.
 |---------|------|
 | Quick look | 3D peek beside the source file |
 | Quick look (Sketch) | 2D peek beside a MOL/SDF file |
-| Open Structure… | Pick a file; Stage or Sketch by format |
+| Open Structure… | Open a file by format or a `.mrec` folder in Stage |
 | Reload View | Rebuild the active Stage or Sketch tab |
 
 In a split editor, **Save** and **Reload View** affect only the active MolVis

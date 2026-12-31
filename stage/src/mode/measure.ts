@@ -11,14 +11,22 @@ import type { MolvisApp as Molvis } from "../app";
 import { TextLabelOverlay } from "../overlays/text_label";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
+import { DType } from "../utils/dtype";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
 import type { MenuItem, SceneHit } from "./types";
 
+interface MeasurementAnchor {
+  /** SceneIndex logical ID (frame row or edit ID), independent of render slot. */
+  row: number;
+  /** File identity, when available. Keep all 64 bits across row permutations. */
+  readonly id?: bigint;
+}
+
 interface MeasurementData {
   id: string;
   type: "distance" | "angle" | "dihedral";
-  atoms: number[]; // Store Atom Semantic IDs
+  atoms: MeasurementAnchor[];
   visual?: {
     line: Mesh;
     dashes: Mesh[];
@@ -103,7 +111,7 @@ class MeasureModeContextMenu extends ContextMenuController {
 class MeasureMode extends BaseMode {
   private measurements: Map<string, MeasurementData> = new Map();
   // Selection buffer for sequential measurement (max 4 atoms)
-  private selectionBuffer: number[] = [];
+  private selectionBuffer: MeasurementAnchor[] = [];
   private readonly positions = new Map<number, Vector3>();
   private nextId = 0;
   private box?: Box;
@@ -121,7 +129,7 @@ class MeasureMode extends BaseMode {
       .map((item) => ({
         id: item.id,
         type: item.type,
-        atoms: [...item.atoms],
+        atoms: item.atoms.map((atom) => atom.row),
         value: this.displayValue(item),
       }))
       .sort((a, b) => a.atoms.length - b.atoms.length);
@@ -143,7 +151,10 @@ class MeasureMode extends BaseMode {
 
   public override start(): void {
     super.start();
-    this.box = this.app.system.frame.box;
+    // A manual cell can belong only to the frame drawn by the pipeline.
+    this.box =
+      this.world.sceneIndex.metaRegistry.atoms.frame?.box ??
+      this.app.system.frame.box;
     this.unsubscribe.push(
       // A seek changes HEAD before Draw has updated the impostors. Wait for
       // the completed pass to read coordinates and its (possibly derived) cell.
@@ -160,10 +171,10 @@ class MeasureMode extends BaseMode {
       ),
     );
     this.projection = this.app.scene.onBeforeRenderObservable.add(() => {
-      // Live optimization writes directly into the edit pool between commands.
+      // Optimization writes both frame and edit slots between commands.
       // Camera-only renders need just projection, without another Box.delta.
       const state = this.world.sceneIndex.meshRegistry.getAtomState();
-      if (state?.count) {
+      if (state) {
         for (const [id, position] of this.positions) {
           const data = state.read(id, "instanceData");
           if (!data || !position.equalsToFloats(data[0], data[1], data[2])) {
@@ -227,14 +238,40 @@ class MeasureMode extends BaseMode {
       return;
     }
 
-    const atomId = meta.atomId;
-
-    if (this.selectionBuffer.at(-1) === atomId) return;
+    const row = meta.atomId;
+    if (this.selectionBuffer.at(-1)?.row === row) return;
     if (this.selectionBuffer.length >= 4) this.clearAllMeasurements();
 
-    this.selectionBuffer.push(atomId);
+    this.selectionBuffer.push({ row, id: this.atomIds()?.[row] });
     this.syncMeasurePreview();
     this.processBuffer();
+  }
+
+  private atomIds(): BigUint64Array | undefined {
+    const atoms = this.world.sceneIndex.metaRegistry.atoms.frameBlock;
+    return atoms?.has("id") && atoms.dtype("id") === DType.Uint
+      ? (atoms.view("id") as BigUint64Array)
+      : undefined;
+  }
+
+  /** The active chain and completed readings share anchors. Resolve each
+   * once, even when several angles and distances use the same atom. */
+  private remapAnchors(): boolean {
+    const anchors = new Set(this.selectionBuffer);
+    for (const item of this.measurements.values()) {
+      for (const anchor of item.atoms) anchors.add(anchor);
+    }
+    if (!anchors.size) return false;
+    const ids = this.atomIds();
+    let changed = false;
+    for (const anchor of anchors) {
+      if (anchor.id === undefined || ids?.[anchor.row] === anchor.id) continue;
+      // A missing ID must fail the subsequent SceneIndex lookup, even when
+      // the old row still exists and now holds a different atom.
+      anchor.row = ids?.indexOf(anchor.id) ?? -1;
+      changed = true;
+    }
+    return changed;
   }
 
   /** Render slots can change on rebuild or deletion. Resolve by canvas ID
@@ -298,8 +335,8 @@ class MeasureMode extends BaseMode {
   }
 
   private syncMeasurePreview(): void {
-    const keys = this.selectionBuffer.map((id) =>
-      this.world.sceneIndex.getSelectionKeyForAtom(id),
+    const keys = this.selectionBuffer.map(({ row }) =>
+      this.world.sceneIndex.getSelectionKeyForAtom(row),
     );
     // Never join two legs across a missing anchor. Only the contiguous tail
     // of the active chain can be extended, and older readings stay independent.
@@ -334,11 +371,14 @@ class MeasureMode extends BaseMode {
   }
 
   private refreshMeasurements(remapPreview: boolean): void {
-    if (remapPreview && this.selectionBuffer.length) this.syncMeasurePreview();
-    this.positions.clear();
     let changed = false;
+    if (remapPreview) {
+      changed = this.remapAnchors() && this.hasMeasurements();
+      if (this.selectionBuffer.length) this.syncMeasurePreview();
+    }
+    this.positions.clear();
     for (const [id, item] of this.measurements) {
-      const points = item.atoms.map((atom) => this.resolveAtomPosition(atom));
+      const points = item.atoms.map(({ row }) => this.resolveAtomPosition(row));
       if (!points.every((point) => point !== null)) {
         this.disposeMeasurement(item);
         this.measurements.delete(id);

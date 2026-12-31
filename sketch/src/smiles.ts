@@ -1,4 +1,3 @@
-import { toDomainUint } from "@molcrafts/molvis-core";
 import {
   assignKekuleBondOrders,
   type Frame,
@@ -18,6 +17,12 @@ export function parseSmiles(text: string): MoleculeData {
   try {
     ir = SmilesIr.parse(smiles);
     frame = ir.toFrame();
+    // Check the actual order before Sketch clamps it. Bond type 4 is aromatic.
+    if (frame.has("bonds")) {
+      const orders = frame.get("bonds").view("bond_number") as BigUint64Array;
+      if (orders.some((order) => order > 3n))
+        throw new Error("Sketch cannot draw bond orders above three.");
+    }
     assignKekuleBondOrders(frame);
     graph.fromFrame(frame);
     if (!graph.atomCount()) throw new Error("SMILES contains no atoms.");
@@ -33,6 +38,9 @@ export function parseSmiles(text: string): MoleculeData {
 /** MolRS writes one connected molecule per call. Keep each component's local indices. */
 export function writeSmiles({ atoms, bonds }: MoleculeData): string {
   if (!atoms.length) return "";
+  // The MolRS writer can emit multi-digit charges that its reader rejects.
+  if (atoms.some((atom) => Math.abs(atom.charge ?? 0) > 9))
+    throw new Error("SMILES formal charges must be between -9 and +9.");
   const topology = new Topology(atoms.length);
   try {
     topology.addBonds(Uint32Array.from(bonds.flatMap(({ i, j }) => [i, j])));
@@ -72,12 +80,12 @@ function writeComponent(data: MoleculeData): string {
   let ir: SmilesIr | undefined;
   try {
     // Mapped hydrogens stay separate vertices. The default writer omits map IDs.
-    if (data.atoms.some((atom) => atom.element === "H")) {
-      const ids = atoms.map((atom, i) =>
-        i < data.atoms.length && atom.element === "H" ? i + 1 : 0,
-      );
-      frame.get("atoms").set("atom_map", toDomainUint(ids));
-    }
+    const block = frame.get("atoms");
+    const numbers = block.view("atomic_number") as BigUint64Array;
+    const ids = numbers.map((z, i) =>
+      i < data.atoms.length && z === 1n ? BigInt(i + 1) : 0n,
+    );
+    if (ids.some(Boolean)) block.set("atom_map", ids);
     ir = SmilesIr.fromFrame(frame);
     return ir.toString();
   } finally {

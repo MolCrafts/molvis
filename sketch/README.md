@@ -84,6 +84,8 @@ Sketch lays it out beside the drawing and localizes aromatic bond orders.
 Empty or invalid input throws without changing the drawing or its history.
 Call `board.fitToView()` to frame the result. `board.toSmiles()` returns
 dot-separated SMILES for all components, or `""` when there are no atoms.
+Insertion throws for bond orders above three. Export throws for formal
+charges outside the range −9 to +9.
 The text carries connectivity, bond orders and formal charges. Save a Sketch
 document to retain the layout, wedge marks, labels and figures.
 

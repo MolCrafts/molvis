@@ -60,6 +60,7 @@ structure beside the drawing. One **Undo** removes the insertion.
 
 Choose **Copy SMILES** from the same menu to copy all molecules, including
 their bond orders and charges. A dot separates disconnected components.
+Sketch cannot insert quadruple bonds or copy formal charges outside −9 to +9.
 If clipboard access is blocked, copy the selected text from the dialog.
 SMILES here omits stereochemistry and drawing details such as coordinates,
 labels and colors.

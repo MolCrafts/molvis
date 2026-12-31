@@ -60,7 +60,7 @@ export class StageCompanion implements MoleculeEndpoint {
     this.app.setMode(ModeType.Edit);
   }
 
-  async write(data: MoleculeData): Promise<void> {
+  private static checkStereo(data: MoleculeData): void {
     // Sketch's wedge notation has no chiral-reference Frame export yet.
     // Do not show an arbitrary stereoisomer as a synchronized 3D structure.
     if (
@@ -70,6 +70,10 @@ export class StageCompanion implements MoleculeEndpoint {
         "Wedge-bond stereochemistry is not supported in linked 3D yet.",
       );
     }
+  }
+
+  async write(data: MoleculeData): Promise<void> {
+    StageCompanion.checkStereo(data);
     const graph = new MoleculeGraph();
     graph.loadMoleculeData(data);
     const input = graph.toFrame({ Frame, fillAtomicNumbers });
@@ -104,6 +108,8 @@ export class StageCompanion implements MoleculeEndpoint {
       // Read the current drawing, not the last generated source: layout and
       // color edits intentionally do not rebuild the 3D conformation.
       const depiction = this.drawing();
+      // A wedge added during export cannot be attributed to the Stage frame.
+      StageCompanion.checkStereo(depiction);
       const previousRows = atomIds.map((id) => this.depictionIds.indexOf(id));
       data.atoms = data.atoms.map((atom, index) => {
         const original = depiction.atoms[previousRows[index]];

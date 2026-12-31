@@ -38,6 +38,10 @@ and motion provide additional depth cues. This is why a slow rotation is useful
 in a read-only documentation example: it reveals topology that a single static
 angle can hide.
 
+Atom labels and text annotations disappear when their anchors move behind the
+camera or outside its near and far clipping planes. They reappear when you bring
+the anchors back into view in either perspective or orthographic projection.
+
 ## Checkpoint
 
 If an atom appears in a different screen position after orbiting, ask whether

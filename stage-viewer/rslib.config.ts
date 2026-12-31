@@ -40,6 +40,7 @@ export default defineConfig({
         entry: {
           element: "./src/element.ts",
           gallery_camera: "./src/gallery_camera.ts",
+          shared_engine: "./src/shared_engine.ts",
           web_component_runtime: "./src/web_component_runtime.ts",
         },
         tsconfigPath: "./tsconfig.json",

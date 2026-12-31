@@ -43,6 +43,7 @@ import {
   bindLaunchQueue,
   fetchStructureFile,
   parseStructureSourceFromParams,
+  type StructureSource,
   stripStructureParamsFromLocation,
   takeSharedStructureFile,
 } from "@/lib/open-structure";
@@ -306,12 +307,13 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
 
     void (async () => {
       if (typeof window === "undefined") return;
-      const source = parseStructureSourceFromParams(
-        new URLSearchParams(window.location.search),
-      );
-      if (!source) return;
-
+      let source: StructureSource | null = null;
       try {
+        source = parseStructureSourceFromParams(
+          new URLSearchParams(window.location.search),
+        );
+        if (!source) return;
+
         if (source.kind === "shared") {
           const file = await takeSharedStructureFile();
           if (file) {
@@ -334,7 +336,7 @@ const MolvisWrapper: React.FC<MolvisWrapperProps> = ({
           }
         }
       } catch (err) {
-        reportOpenFailure(source.filename, err);
+        reportOpenFailure(source?.filename ?? "the structure link", err);
       } finally {
         stripStructureParamsFromLocation();
       }

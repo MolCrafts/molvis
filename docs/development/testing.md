@@ -92,10 +92,10 @@ uvx pre-commit install
 - A push runs what it affects. `js`: MolRS gateway, synchronized versions, UI
   conformance, `build:packages`, all typechecks and the unit suites. `python`:
   the Python suite.
-- `master` runs everything: also `page` (the full build, package budgets, the
-  page public-path guard, the extension's tests and the browser tests), `docs`,
-  and `python` on macOS and Windows.
-- A pull request from a fork gets the push checks on Linux.
+  `page`: the full build, package budgets, the page public-path guard, the
+  extension's tests and the browser tests. `docs`: the strict build of the manual.
+- GitHub repeats all of them on Linux for a pull request into `master` or from a
+  fork, and `python` also on macOS after the merge into `master`.
 
 `molci check js` runs one check by hand. The scheme is described in
 [molcrafts-ci](https://github.com/MolCrafts/molcrafts-ci/blob/dev/docs/ci.md).

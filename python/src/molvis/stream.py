@@ -410,7 +410,7 @@ class FrameStream:
         except ImportError as exc:  # pragma: no cover — install-time guard
             raise ImportError(
                 "The 'websockets' package is required to relay a stream. "
-                "Install with: pip install 'websockets>=13.0'"
+                "Install with: pip install 'websockets>=15.0'"
             ) from exc
 
         while not self._stop.is_set():

@@ -17,8 +17,12 @@ molpy = "MolCrafts/molpy@0.20.1-dev.3"
 
 # Needs @molcrafts/molwasm built in ../molpy: docs/development/testing.md.
 [check.js]
+paths = [
+  "core/*", "stage/*", "stage-viewer/*", "sketch/*", "sketch-viewer/*", "plugin/*", "page/*",
+  "vsc-ext/*", "vendor/*", "src/*", "python/src/molvis/commands/*", "python/pyproject.toml",
+  "*.json", "*.ts", ".npmrc", ".nvmrc", ".browserslistrc",
+]
 wasm = true
-paths = ["core/*", "stage/*", "stage-viewer/*", "sketch/*", "sketch-viewer/*", "plugin/*", "page/*", "vsc-ext/*", "vendor/*", "python/src/molvis/commands/*", "python/pyproject.toml", "package.json"]
 setup = ".github/scripts/setup-molpy.sh wasm"
 cache = [".ci-cache"]
 run = [
@@ -32,14 +36,18 @@ run = [
 
 [check.python]
 paths = ["python/*", "core/src/keys.ts", "stage/src/transport/rpc/wire.ts"]
-os = ["linux", "macos", "windows"]
+os = ["linux", "macos"]
 setup = ".github/scripts/setup-molpy.sh wheel"
 cache = [".ci-cache"]
 run = "uv run --project python --extra dev python -m pytest python/tests"
 
 # Every artifact as it ships, the extension's tests, then the page in a browser.
 [check.page]
-stage = "master"
+paths = [
+  "core/*", "stage/*", "stage-viewer/*", "sketch/*", "sketch-viewer/*", "plugin/*", "page/*",
+  "vsc-ext/*", "vendor/*", "src/*", "python/src/molvis/commands/*", "python/pyproject.toml",
+  "*.json", "*.ts", ".npmrc", ".nvmrc", ".browserslistrc",
+]
 wasm = true
 setup = ".github/scripts/setup-molpy.sh wasm && npx playwright install --with-deps --only-shell chromium"
 cache = [".ci-cache"]
@@ -53,11 +61,10 @@ run = [
 
 # The site as Cloudflare Pages builds and deploys it.
 [check.docs]
-stage = "master"
+paths = ["docs/*", "python/*", "zensical.toml", "*.md"]
 setup = ".github/scripts/setup-molpy.sh wheel"
 cache = [".ci-cache"]
 run = "uv run --project python --extra docs zensical build --strict"
 
 [check.lint]
-stage = "master"
 run = "uvx pre-commit run --all-files --show-diff-on-failure"

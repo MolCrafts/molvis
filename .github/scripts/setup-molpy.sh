@@ -20,10 +20,10 @@ wasm)
   pkg=../molpy/molwasm/pkg
   if ! $built; then
     npm run build:molwasm
-    cp -r "$pkg" "$out/pkg"
+    cp -R "$pkg" "$out/pkg"
   fi
   rm -rf "$pkg"
-  cp -r "$out/pkg" "$pkg"
+  cp -R "$out/pkg" "$pkg"
   npm install
   ;;
 wheel)

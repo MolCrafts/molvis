@@ -917,7 +917,7 @@ class WebSocketTransport:
         except ImportError as exc:  # pragma: no cover — install-time guard
             raise ImportError(
                 "The 'websockets' package is required. "
-                "Install with: pip install 'websockets>=13.0'"
+                "Install with: pip install 'websockets>=15.0'"
             ) from exc
 
         async def handler(ws: Any) -> None:

@@ -49,7 +49,7 @@ jobs:
     name: release / npm-build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-source
       - run: npm run check:versions
       - run: npm run build:packages
@@ -67,7 +67,7 @@ jobs:
           done
           mkdir -p npm-dist/7
           npm pack --pack-destination npm-dist/7
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-dist
           path: npm-dist/
@@ -77,7 +77,7 @@ jobs:
     name: release / python-build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-source
       - uses: MolCrafts/molcrafts-ci/actions/setup-python@v1
       # The page bundle goes into python/src/molvis/dist/ and the sketch page
@@ -85,7 +85,7 @@ jobs:
       # fresh and does not rebuild them.
       - run: npm run build:page
       - run: uv build --project python --out-dir python/dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: python-dist
           path: python/dist/
@@ -95,13 +95,13 @@ jobs:
     name: release / vsc-ext-build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-source
       # vsce invokes vscode:prepublish, which builds the extension once.
       - run: npm run build:engines
       - working-directory: vsc-ext
         run: npx vsce package --no-dependencies -o molvis.vsix
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: vsix
           path: vsc-ext/molvis.vsix
@@ -123,13 +123,13 @@ jobs:
     env:
       NODE_AUTH_TOKEN: ""
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: MolCrafts/molcrafts-ci/actions/setup-node@v1
         with:
-          node-version: "24"
+          node-version: "26"
           install: "false"
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: npm-dist
           path: npm-dist/
@@ -152,11 +152,11 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: python-dist
           path: python/dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           packages-dir: python/dist/
 
@@ -167,17 +167,17 @@ jobs:
     runs-on: ubuntu-latest
     environment: vscode-marketplace
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: vsix
           path: vsc-ext/
-      - uses: HaaLeo/publish-vscode-extension@v2
+      - uses: HaaLeo/publish-vscode-extension@v2.2.0
         with:
           pat: ${{ secrets.VSCE_PAT }}
           registryUrl: https://marketplace.visualstudio.com
           extensionFile: vsc-ext/molvis.vsix
           skipDuplicate: true
-      - uses: HaaLeo/publish-vscode-extension@v2
+      - uses: HaaLeo/publish-vscode-extension@v2.2.0
         with:
           pat: ${{ secrets.OVSX_PAT }}
           registryUrl: https://open-vsx.org

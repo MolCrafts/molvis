@@ -66,7 +66,7 @@ def frontend_session():
     transport.start()
     scene = Stage(name="python-modifier", transport=transport, serve_page=False)
     try:
-        with connect(transport.connection_url(), max_size=None) as ws:
+        with connect(transport.connection_url(), max_size=None, proxy=None) as ws:
             ws.send(
                 json.dumps({"type": "hello", "token": transport.token, "session": "s"})
             )

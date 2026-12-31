@@ -179,7 +179,7 @@ class Stage(
     """
 
     _scene_registry: ClassVar[dict[str, Stage]] = {}
-    _instances: weakref.WeakSet[Stage] = weakref.WeakSet()
+    _instances: ClassVar[weakref.WeakSet[Stage]] = weakref.WeakSet()
     _DEFAULT_NAME = "default"
 
     def __new__(

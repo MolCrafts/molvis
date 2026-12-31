@@ -39,6 +39,12 @@ Before exporting, record or verify:
 
 ## Export a Sketch figure
 
+Choose **Open Sketch document** to start from a V2000 MOL or SDF file.
+Sketch keeps planar coordinates and lays out 3D structures in 2D. If an
+SDF contains several records, Sketch opens the first and tells you that
+others were skipped. **Undo** restores the previous drawing, including
+its labels and artwork.
+
 Use the molecular tools in the left rail to draw the structure, and the
 figure tools for labels, colored panels and repeat brackets. Drag a shape
 to place it and select it. Use the corner handles to resize and the round

@@ -153,6 +153,12 @@ describe("TestComputeRdfTrajectory", () => {
         (goldenFirst.density[i] + goldenSecond.density[i]) / 2,
         10,
       );
+      expect(run.average.coordinationNumber[i]).toBeCloseTo(
+        (goldenFirst.coordinationNumber[i] +
+          goldenSecond.coordinationNumber[i]) /
+          2,
+        10,
+      );
       expect(run.average.y[i]).toBeCloseTo(
         (goldenFirst.y[i] + goldenSecond.y[i]) / 2,
         10,

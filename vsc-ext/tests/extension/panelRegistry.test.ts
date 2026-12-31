@@ -16,6 +16,83 @@ function makePanelHandle(opts: {
 }
 
 suite("panelRegistry", () => {
+  test("Save and Reload View follow focus across visible editors", async () => {
+    const registry = new InMemoryPanelRegistry();
+    const calls: string[] = [];
+    function editor(name: string) {
+      return {
+        ...makePanelHandle({
+          webview: {
+            async postMessage(message) {
+              calls.push(`${name} ${message.type}`);
+              return true;
+            },
+            set html(value: string) {
+              calls.push(`${name} html ${value}`);
+            },
+          },
+        }),
+        active: false,
+      };
+    }
+    const stage = editor("Stage");
+    const quick = editor("Quick look");
+    registry.register(stage, { getHtml: () => "rebuilt" });
+    registry.register(quick, {
+      getHtml: () => "unused",
+      reload: async () => {
+        calls.push("Quick look reload");
+      },
+    });
+
+    quick.active = true;
+    await registry.saveActive();
+    await registry.reloadActive();
+    assert.deepStrictEqual(calls.splice(0), [
+      "Quick look triggerSave",
+      "Quick look reload",
+    ]);
+
+    quick.active = false;
+    stage.active = true;
+    await registry.saveActive();
+    await registry.reloadActive();
+    assert.deepStrictEqual(calls.splice(0), [
+      "Stage triggerSave",
+      "Stage html rebuilt",
+    ]);
+
+    stage.active = false;
+    await registry.saveActive();
+    await registry.reloadActive();
+    assert.deepStrictEqual(calls, []);
+  });
+
+  test("an async reload cannot follow focus to a second visible editor", async () => {
+    const registry = new InMemoryPanelRegistry();
+    const first = { ...makePanelHandle({}), active: true };
+    const second = { ...makePanelHandle({}), active: false };
+    let reloads = 0;
+    registry.register(first, {
+      getHtml: () => "",
+      reload: async () => {
+        reloads++;
+        await Promise.resolve();
+        first.active = false;
+        second.active = true;
+      },
+    });
+    registry.register(second, {
+      getHtml: () => "",
+      reload: async () => {
+        reloads++;
+      },
+    });
+    await registry.reloadActive();
+    assert.strictEqual(reloads, 1);
+    assert.ok(second.active);
+  });
+
   test("forEachVisible only visits visible panels", async () => {
     const registry = new InMemoryPanelRegistry();
 

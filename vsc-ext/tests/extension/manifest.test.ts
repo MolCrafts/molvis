@@ -31,6 +31,12 @@ const pkg = JSON.parse(readFileSync(extensionManifestPath(), "utf8")) as {
   description?: string;
   contributes?: {
     commands?: Array<{ command: string }>;
+    keybindings?: Array<{
+      command: string;
+      key: string;
+      mac?: string;
+      when?: string;
+    }>;
     views?: Record<string, Array<ViewContribution & { when?: string }>>;
     viewsContainers?: { activitybar?: Array<{ id: string; icon?: string }> };
     viewsWelcome?: Array<{ view: string }>;
@@ -97,6 +103,34 @@ suite("contribution manifest", () => {
     ]) {
       assert.ok(commandIds.has(id), `missing contributed command ${id}`);
     }
+  });
+
+  test("Save and Reload View reach all MolVis editors including Sketch Quick look", () => {
+    const save = contributes.keybindings?.find(
+      (binding) => binding.command === "molvis.save",
+    );
+    assert.strictEqual(save?.key, "ctrl+s");
+    assert.strictEqual(save?.mac, "cmd+s");
+    const reload = contributes.menus?.commandPalette?.find(
+      (entry) => entry.command === "molvis.reload",
+    );
+    const contexts = [
+      "activeCustomEditorId == molvis.editor",
+      "activeCustomEditorId == molvis.binaryEditor",
+      "activeWebviewPanelId == molvis.stage",
+      "activeWebviewPanelId == molvis.sketch",
+      "activeWebviewPanelId == molvis.page",
+      "activeWebviewPanelId == molvis.quickView",
+      "activeWebviewPanelId == molvis.quickViewSketch",
+    ];
+    const missing = (when?: string) => {
+      const alternatives = when?.split(/\s*\|\|\s*/) ?? [];
+      return contexts.filter((context) => !alternatives.includes(context));
+    };
+    assert.deepStrictEqual(
+      { save: missing(save?.when), reload: missing(reload?.when) },
+      { save: [], reload: [] },
+    );
   });
 
   test("Quick look tabs expose the promote-to-Page action", () => {

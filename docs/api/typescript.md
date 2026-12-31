@@ -359,6 +359,26 @@ const lazy = Trajectory.fromProvider(provider);
 Prefer `loadFileContent` / `loadFileStream` for ordinary product loads so the
 pipeline head stays a proper data source.
 
+### Pair distribution and coordination number
+
+The `RDF_ANALYSIS_ID` worker result (`RdfTrajectoryResult`) contains an
+`RdfResult` for each frame in `perFrame` and one in `average`. The Compute
+panel shows the average in **Data** and exports it as CSV.
+
+| `RdfResult` field | Meaning |
+| --- | --- |
+| `r[i]` | Bin center in Å for `gr`, `counts`, `density` and the selected series `y`. |
+| `rUpper[i]` | Upper edge of bin `i` in Å (`r_upper` in CSV). |
+| `coordinationNumber[i]` | Mean number of B neighbors per A atom through bin `i` (**CN** in Data, `coordination_number` in CSV). |
+
+Read CN at the upper edge nearest the first minimum in g(r) to estimate
+first-shell coordination. The running count starts at `rMin`, so a positive
+`rMin` excludes closer neighbors. Self histograms count each pair for both
+atoms. Cross histograms count each pair once and divide by the size of group A.
+CN is independent of the reference volume and is available for `gr`, `pair`
+and `density`. Across frames, CN is the mean of the per-frame values and
+`counts` is the sum. The CSV preserves full numeric precision.
+
 ## Commands
 
 ### `CommandManager`
@@ -368,6 +388,12 @@ app.execute("draw_frame", { frame });
 app.commandManager.undo();
 app.commandManager.redo();
 ```
+
+`app.commandManager.clearHistory()` empties both stacks and emits
+`history-change` with `canUndo` and `canRedo` set to `false`. Pending commands
+still resolve or reject, but their completion cannot change the new history
+or emit another history event. Sketch starts a new history this way when
+`loadSketchDocument()` replaces the drawing.
 
 Built-in commands:
 
@@ -380,6 +406,23 @@ Built-in commands:
 | `select_*` | Selection operations (add, toggle, invert, expression). |
 | `add_modifier`, `remove_modifier`, `reorder_modifier` | Pipeline edits. |
 | `add_overlay`, `remove_overlay` | Overlay lifecycle. |
+
+### Arrow overlays
+
+Pass `type: "arrow2d"` or `type: "arrow3d"` to `add_overlay` with `from` and
+`to` in world coordinates. Each endpoint must contain three finite numbers.
+Coincident endpoints draw nothing. For either arrow, `color` accepts
+case-insensitive `#RGB` or `#RRGGBB`, so `#f44` and `#FF4444` are equivalent.
+Both arrows also accept `#RRGGBBAA` from Babylon’s `Color4.toHexString()`.
+They use the RGB channels and ignore the alpha byte.
+
+- For `arrow2d`, use a positive `strokeWidth` and a non-negative `headSize`
+  multiplier.
+- For `arrow3d`, use positive `shaftRadius` and `headRadius` values.
+  Both `headRatio` and `opacity` range from 0 to 1 inclusive.
+
+Invalid values throw before the scene changes. Calling `update(patch)` on
+the returned arrow preserves its visibility, including when hidden.
 
 ### Registering a new command
 
@@ -427,6 +470,8 @@ app.pipeline.setEnabled(id, false);
 | `ComputePropertyModifier` | Modification | Expression → per-atom float column. |
 | `FreezePropertyModifier` | Modification | Freeze a column across frames. |
 | `EditTypesModifier` | Modification | Set element/type on selection. |
+| `CenterOfMassModifier` | Analysis | Marks each cluster's center of mass. |
+| `RadiusOfGyrationModifier` | Analysis | Draws a sphere with the cluster's radius of gyration around its center. |
 
 | `HideSelectionModifier` | Modification | Drops selected atoms from the render. |
 | `DeleteSelectedModifier` | Modification | Removes selected atoms from the frame. |
@@ -443,9 +488,23 @@ app.pipeline.setEnabled(id, false);
 | `DrawBoxModifier` | Visualization | **Simulation cell** (user-addable). |
 | `HideSelectionModifier` | Selection | Hide atoms in the current selection. |
 
+Both cluster modifiers use `computeClusterMaskProperties(frame, mask, params)`
+from `@molcrafts/molvis-stage`. Pass one cluster ID per atom in an `Int32Array`.
+Negative IDs are ignored. Each cluster uses minimum images relative to its
+first atom along periodic axes. Weights come from `params.masses`, the
+`mass` column, or unit masses, in that order. A cluster with zero total mass
+uses its geometric center.
+
 Auto-attach visual elements (`Particles`, `Cartoon`, `Isosurface`) and
 `TransparentSelectionModifier` remain registered for load / programmatic use
 but are not listed in the Add-modifier menu.
+
+`SmoothTrajectoryModifier.setWindowHalf(n)` includes up to `n` neighbors on
+each side of the current frame (default 1, zero passes through). Use
+`await modifier.apply(input, context)` because uncached frames load
+asynchronously. An incompatible or unreadable frame raises an error with
+its zero-based index. See [Smooth trajectory](../tutorial/pipeline.md#smooth-trajectory)
+for atom matching and endpoint behavior.
 
 ### `ModifierRegistry`
 

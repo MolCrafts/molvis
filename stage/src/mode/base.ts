@@ -34,9 +34,9 @@ import type { SceneHit } from "./types";
  * - createContextMenuController(): Create mode-specific menu controller
  * - onRightClickNotConsumed(): Handle right-click when menu doesn't consume it
  */
-/** True when keyboard focus is in a text field (don't steal Delete). */
+/** Leave native editing shortcuts to the focused control. */
 function isTypingTarget(target: EventTarget | null): boolean {
-  if (!target || !(target instanceof Element)) return false;
+  if (!target) return false;
   const el = target as HTMLElement;
   const tag = el.tagName?.toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") return true;
@@ -58,7 +58,7 @@ abstract class BaseMode {
    * press Delete" did nothing until the user had clicked the canvas at least
    * once. One path, gated on the pointer actually being over the canvas.
    */
-  private _kb_handler: ((event: KeyboardEvent) => void) | null = null;
+  private removeKeyboardListener?: () => void;
   private _infoLastText = "";
   private _hoverPickRaf: number | null = null;
   private _hoverPickScheduled = false;
@@ -151,7 +151,8 @@ abstract class BaseMode {
     this._interactionEpoch += 1;
     this.cancelHoverPick();
     this.unregister_pointer_events();
-    this.unregister_keyboard_events();
+    this.removeKeyboardListener?.();
+    this.removeKeyboardListener = undefined;
     if (this.contextMenuController) {
       this.contextMenuController.dispose();
     }
@@ -159,13 +160,6 @@ abstract class BaseMode {
 
   private unregister_pointer_events = () => {
     this.scene.onPointerObservable.remove(this._pointer_observer);
-  };
-
-  private unregister_keyboard_events = () => {
-    if (this._kb_handler) {
-      document.removeEventListener("keydown", this._kb_handler);
-      this._kb_handler = null;
-    }
   };
 
   private register_pointer_events() {
@@ -202,17 +196,18 @@ abstract class BaseMode {
 
   private register_keyboard_events = () => {
     const canvas = this.scene.getEngine().getRenderingCanvas();
+    if (!canvas) return;
+    const doc = canvas.ownerDocument;
 
-    this._kb_handler = (event: KeyboardEvent) => {
+    const onKeyDown = (event: KeyboardEvent) => {
       // The canvas is the target surface whether or not it holds focus:
       // pointer-over is what the user means by "the atom under my cursor".
       // `:hover` is the browser's own hit state, so it is correct even when
       // the pointer was already inside the canvas before this mode attached
       // (an enter/leave flag of our own would miss that case, and does).
-      if (!canvas) return;
-      if (!canvas.matches(":hover") && document.activeElement !== canvas) {
-        return;
-      }
+      // In a notebook, document.activeElement is the shadow host even
+      // when the canvas itself matches :focus.
+      if (!canvas.matches(":hover, :focus")) return;
       const kbInfo = {
         type: KeyboardEventTypes.KEYDOWN,
         event,
@@ -226,12 +221,22 @@ abstract class BaseMode {
                 this._on_press_ctrl_s();
                 break;
               case "z":
-                kbInfo.event.preventDefault();
-                this._on_press_ctrl_z();
-                break;
+              case "Z":
               case "y":
-                kbInfo.event.preventDefault();
-                this._on_press_ctrl_y();
+              case "Y":
+                // A shadow host can hide the focused text field from event.target.
+                if (
+                  event.defaultPrevented ||
+                  isTypingTarget(event.target) ||
+                  isTypingTarget(event.composedPath()[0])
+                )
+                  return;
+                event.preventDefault();
+                if (event.key.toLowerCase() === "z" && !event.shiftKey) {
+                  this._on_press_ctrl_z();
+                } else {
+                  this._on_press_ctrl_y();
+                }
                 break;
               case "c":
                 this._on_press_ctrl_c();
@@ -283,7 +288,9 @@ abstract class BaseMode {
           break;
       }
     };
-    document.addEventListener("keydown", this._kb_handler);
+    doc.addEventListener("keydown", onKeyDown);
+    this.removeKeyboardListener = () =>
+      doc.removeEventListener("keydown", onKeyDown);
   };
 
   /**
@@ -434,8 +441,25 @@ abstract class BaseMode {
       console.error("[Molvis] commitScene failed:", err);
     });
   }
-  protected _on_press_ctrl_z(): void {}
-  protected _on_press_ctrl_y(): void {}
+  _on_press_ctrl_z(): Promise<void> {
+    return this.applyHistory("undo");
+  }
+  _on_press_ctrl_y(): Promise<void> {
+    return this.applyHistory("redo");
+  }
+
+  private async applyHistory(action: "undo" | "redo"): Promise<void> {
+    try {
+      await this.app.commandManager[action]();
+    } catch (error) {
+      this.app.events.emit("status-message", {
+        type: "error",
+        text: action === "undo" ? "Undo failed" : "Redo failed",
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   protected _on_press_ctrl_c(): void {}
   protected _on_press_ctrl_v(): void {}
   /** Cmd/Ctrl+A — select-all where the mode supports selection. */

@@ -99,6 +99,15 @@ Negative zero and non-finite numbers use the strings `"-0"`, `"NaN"`,
 deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
 post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
 
+In **Volume cloud**, turn on **Periodic images** to repeat the grid once in
+each direction along every periodic lattice vector. Including the original
+cell, a wire shows 3 images, a slab 9 and a fully periodic grid 27. With the
+switch off or no periodic axes, only the original cell appears. Isosurfaces
+wrap only on fully periodic grids.
+
+The cloud threshold is a fraction of the largest finite voxel magnitude.
+MolVis skips non-finite voxels and warns if no finite nonzero value remains.
+
 **Iron law:** only steps that change the canvas belong in the pipeline. Charts
 and pure numerical analyses (RDF, MSD, spectra, Rings, …) live in the **left
 Compute** panel, driven by the molrs compute catalog plus product entries.

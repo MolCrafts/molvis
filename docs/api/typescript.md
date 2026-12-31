@@ -225,6 +225,23 @@ second atom/bond representation.
 | `setConfig(config: Partial<MolvisConfig>): void` | Apply a config delta. |
 | `save(): Promise<void>` | Trigger export. In the browser this downloads; in VSCode it writes through the extension host. |
 
+### Select by expression over JSON-RPC
+
+Send `selection.select_by_expression` with parameters such as
+`{"expression": "element === 'O'", "op": "add"}` to add oxygen atoms to the
+live selection. The operation defaults to `replace` and also accepts `add`,
+`remove`, and `toggle`. After writing the active manual region, Stage replies
+with `success: true` and the full live `atom_ids` and `bond_ids`. Replacing
+with no matches, including on an empty scene, returns two empty lists.
+
+An unknown operation, invalid syntax, or an expression that throws for every
+atom returns JSON-RPC error `-32602` and leaves the selection unchanged.
+If at least one evaluation completes, Stage skips the atoms that threw.
+
+Direct calls to `selectionManager.selectByExpression(expression, op)` keep
+skipping evaluation errors by default. Pass `"throw"` as the third argument
+to receive the first error when every atom fails, as the RPC does.
+
 ### Pipeline
 
 | Accessor | Purpose |
@@ -790,6 +807,19 @@ column mapping before replacing the scene. Returning `null` from
 the current source available. If a stream or mrec open fails or is cancelled,
 `length-changed` reports the current trajectory's indexed frame count, total
 length (possibly `null`), and indexing status again.
+
+For gzip input, keep the `.gz` suffix and pass compressed bytes to
+`loadFileContent` even for text formats. `inferFormatFromFilename` uses the
+inner filename, so `run.lammpstrj.gz` resolves to `lammps-dump`. Pass the
+format explicitly if the filename only ends in `.gz`.
+
+```typescript
+await loadFileContent(app, new Uint8Array(await file.arrayBuffer()), file.name);
+```
+
+Gzip requires the platform's `DecompressionStream`. Use whole-file loading
+for compressed input. The trajectory size limit applies to the expanded bytes.
+An invalid gzip archive raises an error naming the file and leaves the scene intact.
 
 ### Large trajectories
 

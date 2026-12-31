@@ -7,6 +7,8 @@ import type { SceneIndex } from "../scene_index";
 type ExpressionEvaluator = (...args: unknown[]) => boolean;
 type EvaluatorFactory = (this: object) => ExpressionEvaluator;
 
+export class SelectionExpressionError extends SyntaxError {}
+
 // Only standard expression helpers may resolve outside the frame. Host
 // globals such as window.name must never substitute for missing columns.
 // Store names so optional constructors such as Float16Array are only
@@ -108,13 +110,20 @@ export class ExpressionSelector {
 
   /**
    * Select atoms based on a boolean expression from SceneIndex.
-   * returns logical atom ids.
+   * Return logical atom ids. A single successful evaluation, even false,
+   * means the expression was usable on this scene.
    */
-  static select(sceneIndex: SceneIndex, expression: string): number[] {
+  static select(
+    sceneIndex: SceneIndex,
+    expression: string,
+    onAllErrors: "ignore" | "throw" = "ignore",
+  ): number[] {
     const matchingAtomIds: number[] = [];
     const evaluator = ExpressionSelector.compile(expression);
 
     const atomSource = sceneIndex.metaRegistry.atoms;
+    let evaluated = false;
+    let firstFailure: { error: unknown } | undefined;
 
     for (const atomId of atomSource.getAllIds()) {
       const meta = atomSource.getMeta(atomId);
@@ -129,9 +138,16 @@ export class ExpressionSelector {
         if (evaluator(atomProxy, x, y, z, element, atomId, index)) {
           matchingAtomIds.push(atomId);
         }
-      } catch (_e) {
-        // Ignore errors
+        evaluated = true;
+      } catch (error) {
+        firstFailure ??= { error };
       }
+    }
+    if (onAllErrors === "throw" && !evaluated && firstFailure) {
+      const { error } = firstFailure;
+      throw new SelectionExpressionError(
+        error instanceof Error ? error.message : String(error),
+      );
     }
     return matchingAtomIds;
   }
@@ -322,7 +338,7 @@ export class ExpressionSelector {
         `) as EvaluatorFactory;
         cached = { expression, scoped, factory };
       } catch {
-        throw new SyntaxError(`Invalid expression: ${expression}`);
+        throw new SelectionExpressionError(`Invalid expression: ${expression}`);
       }
     }
     return cached.factory.call(fields ?? {});

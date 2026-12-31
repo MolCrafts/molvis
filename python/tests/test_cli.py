@@ -170,6 +170,42 @@ def test_truncated_trr_header(stage, tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
+    ("suffix", "writer"),
+    [
+        ("dcd", mp.io.dcd.DcdWriter),
+        ("trr", mp.io.trr.TrrWriter),
+        ("xtc", mp.io.xtc.XtcWriter),
+    ],
+)
+@pytest.mark.parametrize("extra", [0, 1, 4, 8, 32])
+def test_stage_binary_frame_boundary(stage, tmp_path, capsys, suffix, writer, extra):
+    path = tmp_path / f"boundary.{suffix}"
+    frame = mp.Frame({"atoms": {"x": [1.0], "y": [2.0], "z": [3.0]}})
+    with writer(path) as stream:
+        stream.write(frame)
+    if extra:
+        # Keep the original two-frame header (including DCD's frame count).
+        # Even a whole number of XDR words can be only part of a TRR header.
+        first_end = path.stat().st_size
+        with writer(path) as stream:
+            stream.write(frame)
+            stream.write(frame)
+        path.write_bytes(path.read_bytes()[: first_end + extra])
+
+    status = cli.main(["stage", str(path), "--no-browser"])
+    if not extra:
+        assert status == 0
+        (loaded,) = stage.set_trajectory.call_args.args[0]
+        assert loaded["atoms"].n_rows == 1
+    else:
+        assert status == 1
+        output = capsys.readouterr()
+        (line,) = (output.out + output.err).splitlines()
+        assert path.name in line
+        stage.set_trajectory.assert_not_called()
+
+
+@pytest.mark.parametrize(
     "name", ["unknown.what", "empty.cif", "empty.trr", "empty.dump"]
 )
 def test_bad_input_names_file_once(stage, tmp_path, name, capsys):

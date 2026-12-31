@@ -58,7 +58,14 @@ drawing and its outline.
 
 ## Save semantics
 
-Ctrl/Cmd+S invokes `MolVis: Save` while a MolVis editor is active. The extension
+Ctrl/Cmd+S invokes `MolVis: Save` while a MolVis editor is active.
+
+In **Sketch** and **Quick look (Sketch)**, Save reports that it cannot update
+the source document. The drawing stays open and edits remain unsaved. Use
+**Save Sketch document** to export an editable `.molvis-sketch.json` copy or
+**Export image…** to create an image. Neither action marks the source as saved.
+
+For pipeline-based editors, the extension
 requests the current pipeline/staged frame, serializes it using the document
 extension, and writes through VS Code's file-system provider.
 

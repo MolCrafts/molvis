@@ -62,7 +62,10 @@ import type { FrameChangeKind, PipelineContext } from "./pipeline/types";
 import { SelectionMask } from "./pipeline/types";
 import { defaultSaveFile } from "./save_file";
 import { SceneSession } from "./scene_session";
-import { materializeFrameFromScene } from "./scene_sync";
+import {
+  type MaterializedSceneFrame,
+  materializeFrameFromScene,
+} from "./scene_sync";
 import {
   captureStructuralSelectionSnapshot,
   reconcileSelectionAfterStructuralUpdate,
@@ -576,8 +579,8 @@ export class MolvisApp implements App {
    */
   public async commitScene(
     options:
-      | { preserveLiveSelection?: boolean; selectAtomIds?: number[] }
-      | boolean = {},
+      | boolean
+      | { preserveLiveSelection?: boolean; selectAtomIds?: number[] } = {},
   ): Promise<void> {
     const pendingPick = options === true;
     const { selectAtomIds, preserveLiveSelection } =
@@ -585,32 +588,34 @@ export class MolvisApp implements App {
     if (selectAtomIds) {
       SelectAtomByIdCommand.validate(this._world.sceneIndex, selectAtomIds);
     }
-    const commit = this.prepareSceneCommit(pendingPick, selectAtomIds);
-    if (commit) {
-      await this.installSceneFrame(commit.frame, {
-        pendingPick,
-        preserveLiveSelection,
-        selectAtomIds: commit.selectAtomIds,
-      });
-    }
-  }
-
-  /** Materialize the scene and remap selections before dropping the edit pool. */
-  private prepareSceneCommit(
-    pendingPick: boolean,
-    selectAtomIds?: number[],
-  ): { frame: Frame; selectAtomIds?: readonly number[] } | undefined {
-    // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
-    // frame's box); the committed frame inherits it from `sourceFrame`.
-    const sourceFrame = this._system.frame;
-    if (!sourceFrame) {
+    const built = this.materializeSceneCommit(pendingPick, !!selectAtomIds);
+    if (!built) {
       if (selectAtomIds) this.execute("select_atoms", { ids: selectAtomIds });
       return;
     }
+    await this.installSceneFrame(built.frame, {
+      pendingPick,
+      preserveLiveSelection,
+      selectAtomIds: selectAtomIds?.map((id) => {
+        const row = built.atomIdToFrameIndex.get(id);
+        if (row === undefined) throw new RangeError(`Missing scene atom ${id}`);
+        return row;
+      }),
+    });
+  }
+
+  private materializeSceneCommit(
+    pendingPick: boolean,
+    replacingSelection = false,
+  ): MaterializedSceneFrame | undefined {
+    // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
+    // frame's box); the committed frame inherits it from `sourceFrame`.
+    const sourceFrame = this._system.frame;
+    if (!sourceFrame) return;
     const built = materializeFrameFromScene(this._world.sceneIndex, {
       sourceFrame,
     });
-    const { frame: saved, atomIdToFrameIndex, bondIdToFrameIndex } = built;
+    const { atomIdToFrameIndex, bondIdToFrameIndex } = built;
 
     // Remap live canvas selection through dense re-index before dropping
     // the edit pool. Keep the original array when no ids moved or vanished.
@@ -626,7 +631,7 @@ export class MolvisApp implements App {
     const prevBonds = [...sm.getSelectedBondIds()];
     const atoms = remap(prevAtoms, atomIdToFrameIndex);
     const bonds = remap(prevBonds, bondIdToFrameIndex);
-    if (!selectAtomIds && (atoms !== prevAtoms || bonds !== prevBonds)) {
+    if (!replacingSelection && (atoms !== prevAtoms || bonds !== prevBonds)) {
       sm.apply({ type: "replace", atoms, bonds });
     }
 
@@ -652,10 +657,7 @@ export class MolvisApp implements App {
     }
 
     commitSceneBox(this);
-    return {
-      frame: saved,
-      selectAtomIds: selectAtomIds && remap(selectAtomIds, atomIdToFrameIndex),
-    };
+    return built;
   }
 
   /** Install a scene commit or the frame retained by its undo history. */
@@ -667,9 +669,9 @@ export class MolvisApp implements App {
       selectAtomIds,
       restoreEdits,
     }: {
-      pendingPick: boolean;
+      pendingPick?: boolean;
       preserveLiveSelection?: boolean;
-      selectAtomIds?: readonly number[];
+      selectAtomIds?: number[];
       restoreEdits?: () => void;
     },
   ): Promise<void> {
@@ -686,14 +688,14 @@ export class MolvisApp implements App {
         [...sm.getSelectedBondIds()],
       );
     }
-    const needsRebuild = this.setSceneFrame(saved);
-    // Publish only after the scene registry uses the new dense IDs.
+    const needsRebuild = this.installSceneFrameToHead(saved);
+    // Publish the replacement only after the scene uses dense IDs.
     if (selectAtomIds) this.execute("select_atoms", { ids: selectAtomIds });
     if (needsRebuild) {
       await this.applyPipeline({
         changeKind: "full",
         preserveLiveSelection:
-          pendingPick || manual || !!selectAtomIds || preserveLiveSelection,
+          preserveLiveSelection || !!selectAtomIds || pendingPick || manual,
         restoreEdits,
       });
     } else if (restoreEdits) {
@@ -703,8 +705,8 @@ export class MolvisApp implements App {
     }
   }
 
-  /** Update HEAD synchronously and report whether the scene needs a rebuild. */
-  private setSceneFrame(saved: Frame): boolean {
+  /** Install HEAD synchronously so a pending pick can be stored before redraw. */
+  private installSceneFrameToHead(saved: Frame): boolean {
     this._system.updateCurrentFrame(saved);
     let primary = primaryDataSource(this._modifierPipeline);
     // Sketch/edit on an empty pipeline: install a memory primary so commit
@@ -1226,15 +1228,15 @@ export class MolvisApp implements App {
     const run = this._writeLiveInFlight.then(async () => {
       // A full rebuild projects the active region back onto the canvas.
       // Store the remapped selection (even an empty one) before that happens.
-      const saved = this._world.sceneIndex.hasUnsavedChanges
-        ? this.prepareSceneCommit(true)?.frame
+      const built = this._world.sceneIndex.hasUnsavedChanges
+        ? this.materializeSceneCommit(true)
         : undefined;
-      const needsRebuild = saved && this.setSceneFrame(saved);
+      const needsRebuild = built && this.installSceneFrameToHead(built.frame);
       const id = this.updateActiveManualSelection();
       if (needsRebuild || (id && this.consumersOfSelection(id).length > 0)) {
         await this.applyPipeline({
           changeKind: "full",
-          preserveLiveSelection: preserveLiveSelection || !!saved,
+          preserveLiveSelection: preserveLiveSelection || !!built,
         });
       }
     });

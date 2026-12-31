@@ -20,7 +20,7 @@ import type { Trajectory } from "../../../src/system/trajectory";
 import { RPCRouter } from "../../../src/transport/rpc/router";
 import { decodeFrame } from "../../../src/transport/rpc/serialization";
 
-function request(method: string, params: Record<string, unknown>) {
+function request(method: string, params: unknown) {
   return { jsonrpc: "2.0", id: 1, method, params };
 }
 
@@ -248,6 +248,61 @@ function withBuffers(frame: {
   return { payload: { blocks }, buffers };
 }
 
+describe("scene.new_frame", () => {
+  it("rejects malformed params and clear without replacing a loaded trajectory", async () => {
+    const { state, router } = fakeApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.set_trajectory", { frames: [payload, payload] }),
+      buffers,
+    );
+    const trajectory = state.trajectory;
+    expect(state.nFrames).toBe(2);
+
+    for (const params of [
+      null,
+      [],
+      [false],
+      false,
+      0,
+      "clear",
+      { clear: null },
+      { clear: "false" },
+      { clear: 0 },
+      { clear: [] },
+    ]) {
+      const response = await router.execute(
+        JSON.stringify(request("scene.new_frame", params)),
+      );
+      expect(response.content).toMatchObject({
+        id: 1,
+        error: { code: -32602 },
+      });
+    }
+    expect(state.trajectory).toBe(trajectory);
+    expect(state.nFrames).toBe(2);
+    expect(state.fits).toBe(1);
+    expect(state.rebuilds).toBe(1);
+  });
+
+  it("keeps clear=false a no-op and clears by default", async () => {
+    const { state, router } = fakeApp();
+    const keep = await router.execute(
+      request("scene.new_frame", { clear: false }),
+    );
+    expect(keep.content.result).toEqual({ success: true });
+    expect(state.trajectory).toBeUndefined();
+    const clear = await router.execute({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "scene.new_frame",
+    });
+    expect(clear.content.result).toEqual({ success: true });
+    expect(state.nFrames).toBe(1);
+    expect(state.rebuilds).toBe(1);
+  });
+});
+
 describe("scene.draw_frame (edit working tree)", () => {
   it("places via PlaceMoleculeCommand and does not setTrajectory", async () => {
     const { state, router } = fakeApp();
@@ -319,6 +374,64 @@ describe("scene.draw_frame (edit working tree)", () => {
 });
 
 describe("scene.draw_atom / draw_bond / commit", () => {
+  it("rejects invalid coordinates and blank symbols without adding edits or history", async () => {
+    const { app, router } = sceneApp();
+    const atom = { x: "0", y: "-1.5", z: "2e-1", symbol: "O" };
+    for (const patch of [
+      { x: null },
+      { y: false },
+      { z: true },
+      { x: "  " },
+      { y: "" },
+      { z: [1] },
+      { x: Infinity },
+      { element: "  " },
+      { symbol: "\t" },
+    ]) {
+      const response = await router.execute(
+        request("scene.draw_atom", { ...atom, ...patch }),
+      );
+      expect(response.content.error?.code).toBe(-32602);
+    }
+    expect(app.commandManager.canUndo()).toBe(false);
+    const valid = await router.execute(request("scene.draw_atom", atom));
+    expect(valid.content.result).toMatchObject({ atomId: 0 });
+    expect(app.world.sceneIndex.metaRegistry.atoms.getMeta(0)).toMatchObject({
+      element: "O",
+      position: { x: 0, y: -1.5, z: 0.2 },
+    });
+  });
+
+  it("checks endpoint safety and explicit orders before recording any bond", async () => {
+    const { app, router, bondOrders } = sceneApp();
+    for (const x of [0, 1]) {
+      await router.execute(
+        request("scene.draw_atom", { x, y: 0, z: 0, element: "C" }),
+      );
+    }
+    const ends = { atomi: 0, atomj: 1 };
+    for (const key of ["atomi", "atomj"]) {
+      const response = await router.execute(
+        request("scene.draw_bond", {
+          ...ends,
+          [key]: Number.MAX_SAFE_INTEGER + 1,
+        }),
+      );
+      expect(response.content.error?.code).toBe(-32602);
+      expect(response.content.error?.message).toMatch(/safe integer/);
+    }
+    for (const order of [null, true, "2", 0, -1, 1.5, 4, Infinity, NaN]) {
+      const response = await router.execute(
+        request("scene.draw_bond", { ...ends, order }),
+      );
+      expect(response.content.error?.code).toBe(-32602);
+    }
+    expect(bondOrders).toEqual([]);
+    expect(await app.commandManager.undo()).toBe(true);
+    expect(await app.commandManager.undo()).toBe(true);
+    expect(app.commandManager.canUndo()).toBe(false);
+  });
+
   it("draw_atom uses DrawAtomCommand and returns atomId", async () => {
     const { state, router } = fakeApp();
     const response = await router.execute(
@@ -342,19 +455,24 @@ describe("scene.draw_atom / draw_bond / commit", () => {
     expect(response.content.error?.message).toMatch(/working tree/);
   });
 
-  it("draw_bond uses DrawBondCommand after atoms exist", async () => {
-    const { state, router } = fakeApp();
+  it("draw_bond records one undoable edit for default and explicit Lewis orders", async () => {
+    const { app, router, bondOrders } = sceneApp();
     await router.execute(
       request("scene.draw_atom", { x: 0, y: 0, z: 0, element: "O" }),
     );
     await router.execute(
       request("scene.draw_atom", { x: 1, y: 0, z: 0, element: "H" }),
     );
-    const response = await router.execute(
-      request("scene.draw_bond", { atomi: 0, atomj: 1 }),
-    );
-    expect(response.content.error).toBeUndefined();
-    expect(state.executed.some((c) => c instanceof DrawBondCommand)).toBe(true);
+    app.commandManager.clearHistory();
+    for (const params of [{}, { order: 1 }, { order: 2 }, { order: 3 }]) {
+      const response = await router.execute(
+        request("scene.draw_bond", { atomi: 0, atomj: 1, ...params }),
+      );
+      expect(response.content.error).toBeUndefined();
+      expect(await app.commandManager.undo()).toBe(true);
+      expect(app.commandManager.canUndo()).toBe(false);
+    }
+    expect(bondOrders).toEqual([1, 1, 2, 3]);
   });
 
   it("commit calls commitScene (Ctrl+S path)", async () => {
@@ -612,6 +730,24 @@ describe("scene.export_frame", () => {
 });
 
 describe("scene.append_frame", () => {
+  it("rejects nonboolean follow before appending or seeking", async () => {
+    const { state, router } = fakeApp();
+    const { payload, buffers } = withBuffers(WATER);
+    await router.execute(
+      request("scene.append_frame", { frame: payload }),
+      buffers,
+    );
+    for (const follow of [null, "false", 0, 1, []]) {
+      const response = await router.execute(
+        request("scene.append_frame", { frame: payload, follow }),
+        buffers,
+      );
+      expect(response.content.error?.code).toBe(-32602);
+    }
+    expect(state.appended).toHaveLength(1);
+    expect(state.seeks).toEqual([]);
+  });
+
   it("appends one frame and reports the new length", async () => {
     const { state, router } = fakeApp();
     const { payload, buffers } = withBuffers(WATER);
@@ -735,6 +871,7 @@ function sceneApp() {
     getNextBondId: () => 0,
   } as unknown as SceneIndex;
   const drawnBoxes: Array<number[] | null> = [];
+  const bondOrders: Array<number | undefined> = [];
   const app = {
     events: { emit() {} },
     system,
@@ -757,7 +894,12 @@ function sceneApp() {
         });
         return { atomId: options.atomId, meshId: 0 };
       },
-      async drawBond() {
+      async drawBond(
+        _start: Vector3,
+        _end: Vector3,
+        options: { order?: number },
+      ) {
+        bondOrders.push(options.order);
         return { bondId: 0, meshId: 0 };
       },
       drawBox(box: Box | undefined) {
@@ -779,7 +921,7 @@ function sceneApp() {
   } as unknown as MolvisApp;
   (app as { commandManager: CommandManager }).commandManager =
     new CommandManager(app);
-  return { app, system, drawnBoxes, router: new RPCRouter(app) };
+  return { app, system, drawnBoxes, bondOrders, router: new RPCRouter(app) };
 }
 
 function cubicBox(edge: number) {

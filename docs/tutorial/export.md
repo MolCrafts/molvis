@@ -37,6 +37,14 @@ Before exporting, record or verify:
 - Use [VS Code](../interfaces/vscode/index.md) when editing and saving a workspace
   file is the center of the workflow.
 
+## Browser saves
+
+When you save a structure or Sketch image with the browser’s file picker,
+cancelling the picker stops the export. If writing fails, MolVis tries to
+abort the write without committing partial data and reports the original
+write error even if cleanup fails. Browsers without a picker start a normal
+download using the suggested filename.
+
 ## Export a Sketch figure
 
 To orient a structure before export, use **Select** to drag a box around

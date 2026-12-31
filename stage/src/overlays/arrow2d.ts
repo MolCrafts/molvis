@@ -12,7 +12,6 @@
 
 import type { Scene } from "@babylonjs/core";
 import {
-  Color3,
   Color4,
   Mesh,
   MeshBuilder,
@@ -20,6 +19,7 @@ import {
   TransformNode,
   Vector3,
 } from "@babylonjs/core";
+import { arrowColor, arrowEndpoint, positiveSize } from "./arrow_props";
 import type { Arrow2DProps, Overlay } from "./types";
 
 const DEFAULT_COLOR = "#44aaff";
@@ -29,22 +29,6 @@ const DEFAULT_HEAD_SIZE = 4;
 let _counter = 0;
 function nextId(): string {
   return `arrow2d_${++_counter}`;
-}
-
-function hexToColor4(hex: string, alpha = 1): Color4 {
-  const h = hex.replace(/^#/, "");
-  const r = Number.parseInt(h.substring(0, 2), 16) / 255;
-  const g = Number.parseInt(h.substring(2, 4), 16) / 255;
-  const b = Number.parseInt(h.substring(4, 6), 16) / 255;
-  return new Color4(r, g, b, alpha);
-}
-
-function _hexToColor3(hex: string): Color3 {
-  const h = hex.replace(/^#/, "");
-  const r = Number.parseInt(h.substring(0, 2), 16) / 255;
-  const g = Number.parseInt(h.substring(2, 4), 16) / 255;
-  const b = Number.parseInt(h.substring(4, 6), 16) / 255;
-  return new Color3(r, g, b);
 }
 
 function quaternionFromYToDir(dir: Vector3): Quaternion {
@@ -77,7 +61,8 @@ export class Arrow2DOverlay implements Overlay {
   }
 
   static create(scene: Scene, props: Arrow2DProps): Arrow2DOverlay {
-    return new Arrow2DOverlay(nextId(), resolveDefaults(props), scene);
+    const full = resolveDefaults(props);
+    return new Arrow2DOverlay(nextId(), full, scene);
   }
 
   get props(): Readonly<Required<Arrow2DProps>> {
@@ -93,9 +78,11 @@ export class Arrow2DOverlay implements Overlay {
   }
 
   update(patch: Partial<Arrow2DProps>): this {
+    const visible = this.visible;
     this._props = resolveDefaults({ ...this._props, ...patch });
     this._dispose();
     this._build();
+    this.visible = visible;
     return this;
   }
 
@@ -133,7 +120,7 @@ export class Arrow2DOverlay implements Overlay {
       root.billboardMode = Mesh.BILLBOARDMODE_ALL;
     }
 
-    const col4 = hexToColor4(color);
+    const col4 = Color4.FromHexString(color);
     const headLen = strokeWidth * headSize;
 
     // ── Shaft ────────────────────────────────────────────────────────────────
@@ -198,12 +185,19 @@ export class Arrow2DOverlay implements Overlay {
 }
 
 function resolveDefaults(p: Arrow2DProps): Required<Arrow2DProps> {
+  const headSize = p.headSize ?? DEFAULT_HEAD_SIZE;
+  if (!Number.isFinite(headSize) || headSize < 0) {
+    throw new Error("headSize must be a non-negative finite number");
+  }
   return {
-    from: p.from,
-    to: p.to,
-    color: p.color ?? DEFAULT_COLOR,
-    strokeWidth: p.strokeWidth ?? DEFAULT_STROKE_WIDTH,
-    headSize: p.headSize ?? DEFAULT_HEAD_SIZE,
+    from: arrowEndpoint("from", p.from),
+    to: arrowEndpoint("to", p.to),
+    color: arrowColor(p.color ?? DEFAULT_COLOR),
+    strokeWidth: positiveSize(
+      "strokeWidth",
+      p.strokeWidth ?? DEFAULT_STROKE_WIDTH,
+    ),
+    headSize,
     dashed: p.dashed ?? false,
     billboard: p.billboard ?? false,
     name: p.name ?? "",

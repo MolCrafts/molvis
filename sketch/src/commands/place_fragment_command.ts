@@ -30,13 +30,17 @@ export interface PlaceFragmentOptions {
  */
 export class PlaceFragmentCommand extends SketchCommand {
   private before: MoleculeData | null = null;
+  private readonly template: FragmentTemplate;
+  private readonly options: PlaceFragmentOptions;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    private readonly template: FragmentTemplate,
-    private readonly options: PlaceFragmentOptions,
+    template: FragmentTemplate,
+    options: PlaceFragmentOptions,
   ) {
     super();
+    this.template = structuredClone(template);
+    this.options = structuredClone(options);
   }
 
   do(): void {

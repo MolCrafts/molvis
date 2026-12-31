@@ -27,12 +27,14 @@ export class ReplaceMoleculeCommand extends SketchCommand {
 
 export class AddAtomCommand extends SketchCommand {
   private index = -1;
+  private readonly atom: Atom2D;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    private readonly atom: Atom2D,
+    atom: Atom2D,
   ) {
     super();
+    this.atom = { ...atom };
   }
 
   do(): void {
@@ -97,13 +99,15 @@ export function adjustBondHydrogens(
 
 export class AddBondCommand extends SketchCommand {
   private index = -1;
+  private readonly bond: Bond2D;
   private restoreHydrogens?: () => void;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    private readonly bond: Bond2D,
+    bond: Bond2D,
   ) {
     super();
+    this.bond = { ...bond };
   }
 
   do(): void {

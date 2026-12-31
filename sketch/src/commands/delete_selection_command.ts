@@ -5,20 +5,23 @@ import type { MoleculeData } from "../types";
 /** Snapshot-based multi-delete of atoms and/or bonds. */
 export class DeleteSelectionCommand extends SketchCommand {
   private before: MoleculeData | null = null;
+  private readonly atomSet: Set<number>;
+  private readonly bondSet: Set<number>;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    private readonly atomIndices: number[],
-    private readonly bondIndices: number[],
+    atomIndices: number[],
+    bondIndices: number[],
   ) {
     super();
+    this.atomSet = new Set(atomIndices);
+    this.bondSet = new Set(bondIndices);
   }
 
   do(): void {
     this.before = this.graph.getMoleculeData();
     const data = this.before;
-    const atomSet = new Set(this.atomIndices);
-    const bondSet = new Set(this.bondIndices);
+    const { atomSet, bondSet } = this;
     const atoms = data.atoms.filter((_, i) => !atomSet.has(i));
     const map = new Map<number, number>();
     let ni = 0;

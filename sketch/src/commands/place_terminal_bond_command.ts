@@ -14,6 +14,7 @@ import { AddBondCommand } from "./edit_commands";
  */
 export class PlaceTerminalBondCommand extends SketchCommand {
   private before: MoleculeData | null = null;
+  private readonly target?: BondTarget;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -23,9 +24,10 @@ export class PlaceTerminalBondCommand extends SketchCommand {
     private readonly order: number,
     private readonly bondLength: number = DEFAULT_BOND_LENGTH,
     private readonly color?: string,
-    private readonly target?: BondTarget,
+    target?: BondTarget,
   ) {
     super();
+    if (target) this.target = { ...target };
   }
 
   do(): void {

@@ -187,6 +187,21 @@ expressions support comparisons, arithmetic, logic and Math functions.
 Invalid settings keep their defaults. If a modifier type is unavailable,
 MolVis skips it and lists all skipped types in one `status-message` warning.
 
+## Vector field sampling
+
+**Vector field** draws arrows at atom positions using three vector columns
+(by default `fx`, `fy`, `fz`). It skips rows with a non-finite position or
+vector. Above the default limit of 5,000 arrows, it samples evenly in row
+order from the first valid row to the last. Rebuilding the same field keeps
+the same sample. Magnitude colors use the largest magnitude among all valid
+rows, even if that arrow is outside the sample.
+
+Set `maxArrows` to a non-negative integer in `VectorFieldModifier.updateConfig`
+or `VectorFieldOverlay.create` / `update`. Zero hides all arrows and one picks
+the middle valid row. The overlay reports `drawnCount` and `totalCount`
+(all position/vector pairs before filtering). The modifier logs a warning
+with both counts when they differ.
+
 ## A prediction exercise
 
 Imagine selecting `element O`, assigning those atoms red, then hiding the same

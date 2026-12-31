@@ -30,6 +30,13 @@ Empty workspace: **Open Structure…** from the welcome.
 The Stage tab owns the 3D canvas. Its outline appears in the Activity Bar
 after a frame loads.
 
+From the Command Palette, **MolVis: Open Stage** and **MolVis: Open Page**
+load the active text or custom editor only if MolVis recognizes its file.
+With a file like `README.md` active, either command opens an empty tab or
+reveals the existing one without asking for a format or changing **Recent**.
+A file selected explicitly in Explorer or **Files** takes precedence and can
+still prompt for a format.
+
 ## Open Sketch
 
 - Click a `.mol` / `.sdf` file in **Files**

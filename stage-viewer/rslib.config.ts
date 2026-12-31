@@ -106,6 +106,15 @@ export default defineConfig({
         cleanDistPath: false,
       },
       tools: {
+        // The workers are the self-contained files of `workerLib` below.
+        // Bundled here they would import the page's chunks, custom elements
+        // included, and die on `HTMLElement`: the spawn module keeps its URLs.
+        bundlerChain(chain) {
+          chain.module
+            .rule("worker-spawner")
+            .test(/[\\/]stage[\\/]dist[\\/]worker_spawner\.js$/)
+            .parser({ worker: false, url: false, importMeta: false });
+        },
         rspack(config) {
           config.experiments = {
             ...config.experiments,

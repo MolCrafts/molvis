@@ -6,6 +6,9 @@ import "../setup_wasm";
 import type { MolvisApp } from "../../src/app";
 import { EventEmitter } from "../../src/events";
 import { readFrames } from "../../src/io/reader";
+import { DeleteSelectedModifier } from "../../src/modifiers/DeleteSelectedModifier";
+import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
+import { HideSelectionModifier } from "../../src/modifiers/HideSelectionModifier";
 import { SelectModifier } from "../../src/modifiers/SelectModifier";
 import { VectorFieldModifier } from "../../src/modifiers/VectorFieldModifier";
 import { OverlayManager } from "../../src/overlays/overlay_manager";
@@ -165,6 +168,109 @@ describe("VectorFieldModifier", () => {
     expect(app.overlayManager.size).toBe(0);
     expect(app.scene.meshes).toHaveLength(0);
     frame.free();
+  });
+
+  function renderingPipeline() {
+    const pipeline = new ModifierPipeline();
+    pipeline.on("computed", ({ context }) => {
+      selectionSet = context.selectionSet;
+      for (const step of pipeline.modifiers()) {
+        step.applyVisibility(app, step.enabled);
+      }
+      for (const effect of context.postRenderEffects) effect();
+    });
+    return pipeline;
+  }
+
+  for (const Filter of [HideSelectionModifier, DeleteSelectedModifier]) {
+    it(`keeps arrows on selected atoms after ${Filter.name} compacts rows`, async () => {
+      const frame = new Frame();
+      const atoms = new Block();
+      atoms.set("id", BigUint64Array.of(71n, 12n, 80n, 30n));
+      atoms.set("x", Float64Array.of(1, 2, 3, 4));
+      atoms.set("y", new Float64Array(4));
+      atoms.set("z", new Float64Array(4));
+      frame.set("atoms", atoms);
+      field.updateConfig({ vxCol: "x", vyCol: "y", vzCol: "z" });
+      const pipeline = renderingPipeline();
+      const removed = new SelectModifier("removed", [1]);
+      const sites = new SelectModifier("sites", []);
+      const filter = new Filter();
+      for (const step of [removed, sites, filter, field]) {
+        pipeline.addModifier(step);
+      }
+      pipeline.setSelectionScope(filter.id, removed.id);
+      pipeline.setSelectionScope(field.id, sites.id);
+
+      const results = [];
+      for (const rows of [[0], [1], [2], [3], [0, 1, 3], [], null]) {
+        if (rows) sites.setManualSelection(rows);
+        else pipeline.setSelectionScope(field.id, null);
+        const filtered = await pipeline.compute(0, app, "full", frame);
+        results.push(
+          app.overlayManager.size
+            ? [...overlay().props.positions].filter((_, i) => i % 3 === 0)
+            : [],
+        );
+        if (filtered !== frame) filtered.free();
+      }
+      frame.free();
+      expect(results).toEqual([[1], [], [3], [4], [1, 4], [], [1, 3, 4]]);
+    });
+  }
+
+  for (const action of ["remove", "clear"]) {
+    it(`does not resurrect arrows after ${action} during an earlier step`, async () => {
+      const frame = forces();
+      const pipeline = renderingPipeline();
+      pipeline.addModifier(new SelectModifier("sites", [0]));
+      pipeline.addModifier(field);
+      await pipeline.compute(0, app, "full", frame);
+      expect(app.overlayManager.size).toBe(1);
+
+      // compute has captured the execution order and yielded at Select.apply.
+      const pending = pipeline.compute(0, app, "position", frame);
+      if (action === "remove") pipeline.removeEntry(field.id);
+      else pipeline.clear();
+      expect(app.overlayManager.size).toBe(0);
+      await pending;
+      const afterRemoval = [app.overlayManager.size, app.scene.meshes.length];
+
+      pipeline.addModifier(field);
+      await pipeline.compute(0, app, "full", frame);
+      frame.free();
+      expect(app.overlayManager.size).toBe(1);
+      expect(afterRemoval).toEqual([0, 0]);
+    });
+  }
+
+  it("clears arrows when a skipped scope shares its ID with another selection's name", async () => {
+    const pipeline = renderingPipeline();
+    const sites = new SelectModifier("sites", [0]);
+    pipeline.addModifier(sites);
+    pipeline.addModifier(
+      new ExpressionSelectionModifier("other", "", sites.id),
+    );
+    pipeline.addModifier(field);
+    pipeline.setSelectionScope(field.id, sites.id);
+    const valid = forces();
+    const missing = forces("fx");
+    const counts = [];
+    for (const frame of [valid, missing]) {
+      for (const invalid of [false, true]) {
+        sites.enabled = true;
+        sites.setManualSelection([0]);
+        await pipeline.compute(0, app, "full", valid);
+        counts.push(app.overlayManager.size);
+        if (invalid) sites.setManualSelection([99]);
+        else sites.enabled = false;
+        await pipeline.compute(0, app, "full", frame);
+        counts.push(app.overlayManager.size);
+      }
+    }
+    valid.free();
+    missing.free();
+    expect(counts).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
   });
 
   it("keys the overlay by its scope, coordinate columns and drawing settings", () => {

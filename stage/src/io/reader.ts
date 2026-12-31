@@ -340,8 +340,10 @@ function buildLazyTrajectory(
   let disposed = false;
   const provider: FrameProvider = {
     length: frameCount,
-    get(index: number): Frame {
+    assertReadable() {
       if (disposed) throw new Error(`${label}: trajectory reader is disposed`);
+    },
+    get(index: number): Frame {
       if (index < 0 || index >= frameCount) {
         throw new Error(
           `${label}: frame index ${index} out of range [0, ${frameCount})`,

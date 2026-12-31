@@ -45,6 +45,18 @@ selected atoms or assign them a fixed color. Manipulate mode can translate the
 same set as a rigid group. Python event handlers can receive the selected atom
 IDs without polling.
 
+## Download the selected rows
+
+In the application's **Select** panel, open **Atoms** or **Bonds** in the data
+inspector. A bond appears when both endpoints are selected. Click a column
+heading to sort, then choose **Download table** to save all matching rows in
+that order, including rows outside the scroll area. Numeric sorts put NaNs last
+in both directions.
+
+`atoms.csv` contains the zero-based frame row index and every displayed atom
+column at its original precision. `bonds.csv` contains `index`, `i`, `j`, and
+`order`. If no rows match, the CSV contains just the header.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

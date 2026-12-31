@@ -21,6 +21,12 @@ one mode active:
 The View mode is the safe fallback. Small embeds can enable only View and
 Select, preventing edit or manipulation commands from being entered at all.
 
+In Edit mode, choose a bond order from the right-click menu and drag from one
+atom to another. If the atoms are already bonded, dragging in either direction
+changes the existing bond’s order in one undoable step. Repeating the same
+order or releasing on the starting atom leaves the structure and undo history
+unchanged.
+
 ## Try a restricted viewer
 
 Click the viewer, press `2`, then click an atom. Hold Shift to extend the

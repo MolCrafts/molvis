@@ -20,9 +20,18 @@ export type MolMoleculeData = {
 
 // Counts and bond rows start with two right-aligned I3 fields. Keep blank
 // columns in fixed records so a missing order cannot shift stereo into it.
-function integerFields(line: string): string[] {
-  if (/^(?: {2}\d| \d\d|\d{3}| {3}){2}(?= |$|\d{3})/.test(line)) {
-    return (line.trimEnd().match(/.{1,3}/g) ?? []).map((field) => field.trim());
+function integerFields(
+  line: string,
+  kind: "counts" | "bond" = "bond",
+): string[] {
+  const row = line.trimEnd();
+  // A compact row can also start with two padded-looking endpoints. Every
+  // subsequent bond field must fit its column without splitting a number.
+  if (
+    /^(?: {2}\d| \d\d|\d{3}| {3}){2}(?= |$|\d{3})/.test(row) &&
+    (kind === "counts" || /^(?: {3}| {2}\d| [-\d]\d)+$/.test(row.slice(6)))
+  ) {
+    return (row.match(/.{1,3}/g) ?? []).map((field) => field.trim());
   }
   // Some writers omit padding entirely.
   return line.trim().split(/\s+/);
@@ -64,18 +73,18 @@ export function tryParseMolV2000(
   };
   const [record] = text.split(/^\$\$\$\$\s*$/m, 1);
   const lines = record.split(/\r\n?|\n/);
-  let countsIdx = -1;
-  for (let i = 0; i < Math.min(lines.length, 10); i++) {
-    const line = lines[i];
-    if (!/^\s*\d/.test(line)) continue;
-    if (line.includes("V3000")) return null;
-    if (line.includes("V2000") || (i >= 3 && /^\s*\d+\s+\d+\b/.test(line))) {
-      countsIdx = i;
-      break;
-    }
+  // The three header lines are free text. Only look there for a shortened
+  // header if the normal counts line is absent.
+  const header = lines.slice(0, 10);
+  const versioned = /^\s*(?:\d+\s+\d|\d{4})[\d\s]*V[23]000\s*$/;
+  let countsIdx = header.findIndex((line, i) => i >= 3 && versioned.test(line));
+  if (countsIdx < 0) {
+    countsIdx = header.findIndex((line, i) =>
+      i < 3 ? versioned.test(line) : /^\s*\d+\s+\d+\b/.test(line),
+    );
   }
-  if (countsIdx < 0) return null;
-  const [atomCount, bondCount] = integerFields(lines[countsIdx]);
+  if (countsIdx < 0 || lines[countsIdx].includes("V3000")) return null;
+  const [atomCount, bondCount] = integerFields(lines[countsIdx], "counts");
   const nAtoms = Number(atomCount);
   const nBonds = Number(bondCount);
   if (
@@ -103,11 +112,16 @@ export function tryParseMolV2000(
     if (
       fields.length < 3 ||
       fields.length > 7 ||
-      fields.some((value, i) => (i < 3 || value !== "") && !/^\d+$/.test(value))
+      fields.some((value, i) => {
+        if (i >= 3 && value === "") return false;
+        if (i === 6 && value === "-1") return false;
+        return !/^\d+$/.test(value);
+      })
     ) {
       return invalid(`Malformed bond ${b}`);
     }
-    const [start, end, order, stereo = 0] = fields.map(Number);
+    const [start, end, order, stereo = 0, , topology = 0, center = 0] =
+      fields.map(Number);
     if (
       start < 1 ||
       end < 1 ||
@@ -125,6 +139,13 @@ export function tryParseMolV2000(
       return invalid(`Unsupported order ${order} for bond ${b}`);
     if (stereo !== 0 && (order !== 1 || (stereo !== 1 && stereo !== 6))) {
       return invalid(`Unsupported stereo ${stereo} for bond ${b}`);
+    }
+    if (topology > 2)
+      return invalid(`Invalid topology ${topology} for bond ${b}`);
+    // V2000 allows made/broken (4), order change (8), or both (12),
+    // each optionally marked as a center (+1).
+    if (![-1, 0, 1, 2, 4, 5, 8, 9, 12, 13].includes(center)) {
+      return invalid(`Invalid reacting center ${center} for bond ${b}`);
     }
     // The first endpoint is the narrow end of the wedge.
     const bond: MolBond2D = { i: start - 1, j: end - 1, order };

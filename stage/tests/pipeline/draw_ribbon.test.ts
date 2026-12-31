@@ -284,6 +284,40 @@ describe("DrawRibbonModifier.apply", () => {
     expect([...chains]).toEqual(["A", "A", "A__brk1"]);
   });
 
+  it("keeps generated pieces distinct from literal mmCIF chain IDs", () => {
+    const chains = ["A", "A", "A", "A", "A__brk1", "A__brk1"];
+    const frame = pdbShapedFrame(
+      {
+        x: [0, 4, 34, 38, 0, 4],
+        y: [0, 0, 0, 0, 8, 8],
+        z: [0, 0, 0, 0, 0, 0],
+      },
+      {
+        name: chains.map(() => "CA"),
+        res_name: chains.map(() => "ALA"),
+        res_id: [1, 2, 6, 7, 1, 2],
+        chain: chains,
+      },
+    );
+    try {
+      const out = new DrawRibbonModifier().apply(frame, testContext());
+      const residues = out.get("residues");
+      const sourceIds = residues.copy("source_chain_id") as string[];
+      const pieceIds = residues.copy("chain_id") as string[];
+      expect([...sourceIds]).toEqual(chains);
+      expect([...pieceIds]).toEqual([
+        "A",
+        "A",
+        "A__brk2",
+        "A__brk2",
+        "A__brk1",
+        "A__brk1",
+      ]);
+    } finally {
+      frame.free();
+    }
+  });
+
   it("does not split at normal peptide-bond CA–CA spacing without a simbox", () => {
     // 3.8 Å CA spacing — a real peptide bond — must never break the
     // chain. Guards against an over-aggressive gap threshold that

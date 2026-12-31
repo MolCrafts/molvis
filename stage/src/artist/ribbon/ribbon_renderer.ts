@@ -21,9 +21,9 @@ import {
   VertexData,
 } from "@babylonjs/core";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { baseChainId, readBackboneBlock } from "./backbone_block";
+import { type RibbonPiece, readBackboneBlock } from "./backbone_block";
 import { computeSideVectors } from "./orientation";
-import type { ChainTrace, SecondaryStructureType } from "./pdb_backbone";
+import type { SecondaryStructureType } from "./pdb_backbone";
 import {
   buildRibbonGeometry,
   RIBBON_CROSS_SECTION_SEGMENTS,
@@ -38,7 +38,6 @@ import {
 import { catmullRomSpline } from "./spline";
 
 interface ChainSpan {
-  chainId: string;
   chainIndex: number;
   offset: number;
   length: number;
@@ -90,18 +89,17 @@ export class RibbonRenderer {
 
     // DrawRibbonModifier writes pieces in N→C order. Keep their splines
     // independent while assigning colors over the whole original chain.
-    const byChain = new Map<string, ChainTrace[]>();
+    const byChain = new Map<string, RibbonPiece[]>();
     for (const trace of traces) {
-      const id = baseChainId(trace.chainId);
-      const pieces = byChain.get(id);
+      const pieces = byChain.get(trace.chainId);
       if (pieces) pieces.push(trace);
-      else byChain.set(id, [trace]);
+      else byChain.set(trace.chainId, [trace]);
     }
 
     const material = this.getOrCreateMaterial();
     this.applyOpacity(material, style.opacity);
     let chainIndex = 0;
-    for (const [chainId, pieces] of byChain) {
+    for (const pieces of byChain.values()) {
       // An entirely invisible chain must not consume a palette entry.
       if (pieces.every((piece) => piece.residues.length < 2)) continue;
       const length = pieces.reduce((n, piece) => n + piece.residues.length, 0);
@@ -109,7 +107,7 @@ export class RibbonRenderer {
       for (const piece of pieces) {
         const mesh = this.buildChainMesh(
           piece,
-          { chainId, chainIndex, offset, length },
+          { chainIndex, offset, length },
           style,
           material,
         );
@@ -170,7 +168,7 @@ export class RibbonRenderer {
   }
 
   private buildChainMesh(
-    piece: ChainTrace,
+    piece: RibbonPiece,
     chain: ChainSpan,
     style: RibbonStyle,
     material: StandardMaterial,
@@ -230,7 +228,7 @@ export class RibbonRenderer {
       style.widthScale,
     );
 
-    const mesh = new Mesh(`ribbon_${piece.chainId}`, this.scene);
+    const mesh = new Mesh(`ribbon_${piece.pieceId}`, this.scene);
     const vertexData = new VertexData();
     vertexData.positions = geo.positions;
     vertexData.normals = geo.normals;
@@ -257,7 +255,7 @@ export class RibbonRenderer {
 
     const meta: RibbonMeshMeta = {
       type: "ribbon",
-      chainId: chain.chainId,
+      chainId: piece.chainId,
       chainIndex: chain.chainIndex,
       resNames,
       resSeqs,

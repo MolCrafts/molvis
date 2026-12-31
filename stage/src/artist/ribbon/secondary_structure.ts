@@ -14,7 +14,6 @@
  *
  * Sources (MIT, molstar/molstar) — do not invent alternate rules.
  */
-import { baseChainId } from "./backbone_block";
 import { assignDssp, canRunDssp } from "./dssp";
 import type {
   Residue,
@@ -166,7 +165,8 @@ export function applySsRanges(
 
   let assigned = 0;
   for (const r of rows) {
-    const list = byChain.get(baseChainId(r.chainId));
+    // Splitting renames the residue, while its Cα keeps the deposited ID.
+    const list = byChain.get(r.ca?.chainId ?? r.chainId);
     if (!list) continue;
     let ss: SecondaryStructureType = "coil";
     for (const range of list) {

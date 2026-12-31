@@ -98,3 +98,76 @@ def test_molvis_gallery_fence_rejects_invalid_configuration(source, attrs, messa
             None,
             attrs=attrs,
         )
+
+
+def test_molvis_fence_loads_a_file_without_format_or_template():
+    html = render(
+        """```molvis {src='a.pdb?chain=A&label="helix"' #sample .wide}
+
+```"""
+    )
+    assert '<molvis-viewer src="a.pdb?chain=A&amp;label=&quot;helix&quot;"' in html
+    assert 'class="molvis wide"' in html
+    assert 'id="sample"' in html
+    assert "format=" not in html
+    assert "<template" not in html
+
+
+@pytest.mark.parametrize(
+    "attrs, body, message",
+    [
+        ('src="a.pdb" format="pdb"', "ATOM", "either src or inline"),
+        ('format="pdb"', "", "requires src or inline"),
+        ('src="  "', "  ", "requires src or inline"),
+        ('src="a.pdb" format="bogus"', "", "Unsupported molvis format"),
+        ('src="a.pdb" controls="bogus"', "", "Unknown molvis control"),
+    ],
+)
+def test_molvis_fence_reports_invalid_sources_in_markdown(attrs, body, message):
+    with pytest.raises(ValueError, match=message):
+        render(f"```molvis {{{attrs}}}\n{body}\n```")
+
+
+@pytest.mark.parametrize("fence", ["molvis", "molvis-gallery"])
+@pytest.mark.parametrize("format_name", ["dcd", "trr", "xtc"])
+def test_binary_formats_require_a_file(fence, format_name):
+    with pytest.raises(ValueError, match=rf"{format_name}.*use src"):
+        render(f'```{fence} {{format="{format_name}"}}\ntrajectory\n```')
+    html = render(f'```{fence} {{src="trajectory" format="{format_name}"}}\n```')
+    assert f'src="trajectory" format="{format_name}"' in html
+    assert "<template" not in html
+
+
+@pytest.mark.parametrize(
+    "width, height",
+    [("100%", "420px"), (".5em", "24.5rem"), ("80vw", "50vh"), ("0", "10cm")],
+)
+def test_molvis_fence_preserves_dimensions_and_background(width, height):
+    attrs = f'width="{width}" height="{height}" background="#aBcDEF80"'
+    html = render(f'```molvis {{format="xyz" {attrs}}}\n1\nH\nH 0 0 0\n```')
+    assert attrs in html
+
+
+@pytest.mark.parametrize(
+    "attribute, value",
+    [
+        ("width", "wide"),
+        ("width", "64"),
+        ("height", "-5px"),
+        ("height", "12px; color:red"),
+        ("height", "5pxt"),
+    ],
+)
+def test_molvis_fence_names_invalid_dimensions(attribute, value):
+    with pytest.raises(ValueError) as error:
+        render(f'```molvis {{src="a.pdb" {attribute}="{value}"}}\n```')
+    assert attribute in str(error.value)
+    assert value in str(error.value)
+
+
+@pytest.mark.parametrize("fence", ["molvis", "molvis-gallery"])
+def test_fences_validate_background_like_stage(fence):
+    html = render(f'```{fence} {{src="a.pdb" background="a0B1c2"}}\n```')
+    assert 'background="a0B1c2"' in html
+    with pytest.raises(ValueError, match="background.*#12345g"):
+        render(f'```{fence} {{src="a.pdb" background="#12345g"}}\n```')

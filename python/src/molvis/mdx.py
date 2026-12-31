@@ -2,25 +2,36 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from html import escape
 from typing import Any
 
-FORMATS = {
+from .palettes import normalize_hex_color
+
+try:
+    from pymdownx.superfences import SuperFencesException
+except ImportError:  # The formatters can also be called without Markdown installed.
+    _FenceError = ValueError
+else:
+
+    class _FenceError(ValueError, SuperFencesException):
+        """SuperFences silently renders ordinary formatter errors as code."""
+
+
+BINARY_FORMATS = {"dcd", "trr", "xtc"}
+FORMATS = BINARY_FORMATS | {
     "pdb",
     "xyz",
     "cif",
     "lammps",
     "lammps-dump",
     "sdf",
-    "dcd",
     "cube",
     "chgcar",
     "gro",
     "mol2",
     "poscar",
-    "trr",
-    "xtc",
 }
 CONTROLS = {
     "view",
@@ -44,6 +55,7 @@ REPRESENTATIONS = {
     "graph",
 }
 ATTRIBUTES = {
+    "src",
     "format",
     "controls",
     "modes",
@@ -61,75 +73,92 @@ GALLERY_ATTRIBUTES = {
     "rotation-speed",
 }
 
+# Non-negative CSS dimensions, percentages and unitless zero.
+_CSS_LENGTH = re.compile(
+    r"\+?(?:0+(?:\.0+)?|\.0+|"
+    r"(?:\d*\.)?\d+(?:e[+-]?\d+)?"
+    r"(?:%|px|cm|mm|q|in|pc|pt|r?(?:em|ex|cap|ch|ic|lh)|"
+    r"(?:[sld]?v|cq)(?:w|h|i|b|min|max)))",
+    re.IGNORECASE | re.ASCII,
+)
+
 
 def _tokens(value: str) -> set[str]:
     return {item for item in value.split() if item}
 
 
-def _validate(attrs: Mapping[str, str]) -> None:
-    unknown = set(attrs) - ATTRIBUTES
+def _validate_common(
+    fence: str, source: str, attrs: Mapping[str, str], allowed: set[str]
+) -> None:
+    unknown = set(attrs) - allowed
     if unknown:
-        raise ValueError(
-            f"Unknown molvis fence attribute(s): {', '.join(sorted(unknown))}"
+        raise _FenceError(
+            f"Unknown {fence} fence attribute(s): {', '.join(sorted(unknown))}"
         )
 
+    src = attrs.get("src", "").strip()
+    inline = bool(source.strip())
+    if src and inline:
+        raise _FenceError(
+            f"A {fence} fence accepts either src or inline source, not both"
+        )
+    if not src and not inline:
+        raise _FenceError(f"A {fence} fence requires src or inline molecular source")
+
     format_name = attrs.get("format", "").strip()
-    if not format_name:
-        raise ValueError('A molvis fence requires format="pdb", format="xyz", etc.')
-    if format_name not in FORMATS:
-        raise ValueError(f"Unsupported molvis format: {format_name}")
+    if inline and not format_name:
+        raise _FenceError(f"An inline {fence} fence requires format")
+    if format_name and format_name not in FORMATS:
+        raise _FenceError(f"Unsupported molvis format: {format_name}")
+    if inline and format_name in BINARY_FORMATS:
+        raise _FenceError(f"{format_name} is a binary format, use src for {fence}")
+
+    if "background" in attrs:
+        try:
+            normalize_hex_color(attrs["background"])
+        except ValueError as error:
+            raise _FenceError(f"Invalid {fence} background: {error}") from error
+
+
+def _validate(source: str, attrs: Mapping[str, str]) -> None:
+    _validate_common("molvis", source, attrs, ATTRIBUTES)
+
+    for name in ("width", "height"):
+        if name in attrs and not _CSS_LENGTH.fullmatch(attrs[name].strip()):
+            raise _FenceError(
+                f"Invalid molvis {name} {attrs[name]!r}, expected a CSS length or percentage"
+            )
 
     controls = _tokens(attrs.get("controls", "view trajectory"))
     invalid_controls = controls - CONTROLS
     if invalid_controls:
-        raise ValueError(
+        raise _FenceError(
             f"Unknown molvis control(s): {', '.join(sorted(invalid_controls))}"
         )
 
     modes = _tokens(attrs.get("modes", "view"))
     invalid_modes = modes - MODES
     if invalid_modes:
-        raise ValueError(f"Unknown molvis mode(s): {', '.join(sorted(invalid_modes))}")
+        raise _FenceError(f"Unknown molvis mode(s): {', '.join(sorted(invalid_modes))}")
     if "view" not in modes:
-        raise ValueError('molvis fence modes must include "view"')
+        raise _FenceError('molvis fence modes must include "view"')
 
     mode = attrs.get("mode", "view")
     if mode not in modes:
-        raise ValueError(f'Initial molvis mode "{mode}" is not included in modes')
+        raise _FenceError(f'Initial molvis mode "{mode}" is not included in modes')
 
     representation = attrs.get("representation", "ball-and-stick")
     if representation not in REPRESENTATIONS:
-        raise ValueError(f"Unknown molvis representation: {representation}")
+        raise _FenceError(f"Unknown molvis representation: {representation}")
 
 
 def _validate_gallery(source: str, attrs: Mapping[str, str]) -> None:
-    unknown = set(attrs) - GALLERY_ATTRIBUTES
-    if unknown:
-        raise ValueError(
-            f"Unknown molvis-gallery fence attribute(s): {', '.join(sorted(unknown))}"
-        )
-
-    src = attrs.get("src", "").strip()
-    has_inline_source = bool(source.strip())
-    if src and has_inline_source:
-        raise ValueError(
-            "A molvis-gallery fence accepts either src or inline source, not both"
-        )
-    if not src and not has_inline_source:
-        raise ValueError(
-            "A molvis-gallery fence requires src or inline molecular source"
-        )
-
-    format_name = attrs.get("format", "").strip()
-    if has_inline_source and not format_name:
-        raise ValueError("An inline molvis-gallery fence requires format")
-    if format_name and format_name not in FORMATS:
-        raise ValueError(f"Unsupported molvis format: {format_name}")
+    _validate_common("molvis-gallery", source, attrs, GALLERY_ATTRIBUTES)
 
     representations = _tokens(attrs.get("representations", ""))
     invalid_representations = representations - REPRESENTATIONS
     if invalid_representations:
-        raise ValueError(
+        raise _FenceError(
             "Unknown molvis representation(s): "
             + ", ".join(sorted(invalid_representations))
         )
@@ -138,9 +167,9 @@ def _validate_gallery(source: str, attrs: Mapping[str, str]) -> None:
     try:
         speed = float(rotation_speed)
     except ValueError as error:
-        raise ValueError("molvis-gallery rotation-speed must be a number") from error
+        raise _FenceError("molvis-gallery rotation-speed must be a number") from error
     if speed < 0:
-        raise ValueError("molvis-gallery rotation-speed must be non-negative")
+        raise _FenceError("molvis-gallery rotation-speed must be non-negative")
 
 
 def molvis_fence(
@@ -151,7 +180,7 @@ def molvis_fence(
     md: Any,
     **kwargs: Any,
 ) -> str:
-    """Turn a fenced molecular text file into a ``molvis-viewer`` element.
+    """Turn a file URL or inline molecular text into a ``molvis-viewer`` element.
 
     Rendering remains entirely browser-side. This formatter only validates and
     escapes author input, then emits the same element available to raw HTML.
@@ -159,25 +188,8 @@ def molvis_fence(
 
     del language, options, md
     attrs = {str(key): str(value) for key, value in kwargs.get("attrs", {}).items()}
-    _validate(attrs)
-
-    rendered_attrs = [
-        f'{key}="{escape(value, quote=True)}"' for key, value in attrs.items()
-    ]
-    classes = [css_class, *kwargs.get("classes", [])]
-    classes = [value for value in classes if value]
-    if classes:
-        rendered_attrs.append(f'class="{escape(" ".join(classes), quote=True)}"')
-    if id_value := kwargs.get("id_value"):
-        rendered_attrs.append(f'id="{escape(str(id_value), quote=True)}"')
-
-    attributes = " ".join(rendered_attrs)
-    content = escape(source, quote=False)
-    return (
-        f"<molvis-viewer {attributes}>"
-        f"<template data-molvis-source>{content}</template>"
-        "</molvis-viewer>"
-    )
+    _validate(source, attrs)
+    return _render_fence("molvis-viewer", source, attrs, css_class, kwargs)
 
 
 def molvis_gallery_fence(
@@ -198,7 +210,16 @@ def molvis_gallery_fence(
     del language, options, md
     attrs = {str(key): str(value) for key, value in kwargs.get("attrs", {}).items()}
     _validate_gallery(source, attrs)
+    return _render_fence("molvis-style-gallery", source, attrs, css_class, kwargs)
 
+
+def _render_fence(
+    tag: str,
+    source: str,
+    attrs: Mapping[str, str],
+    css_class: str,
+    kwargs: Mapping[str, Any],
+) -> str:
     rendered_attrs = [
         f'{key}="{escape(value, quote=True)}"' for key, value in attrs.items()
     ]
@@ -216,4 +237,4 @@ def molvis_gallery_fence(
         )
     else:
         content = ""
-    return f"<molvis-style-gallery {attributes}>{content}</molvis-style-gallery>"
+    return f"<{tag} {attributes}>{content}</{tag}>"

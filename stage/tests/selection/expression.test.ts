@@ -265,18 +265,15 @@ describe("atom column names shared with metadata or object properties", () => {
   });
 
   test.each([
-    [
-      "atom.atomId === 72 && id === 1 && index === 1",
-      "columns.atomId === 72 && atom.atomId === 1 && id === 1 && index === 1",
-    ],
-    [
-      "atom.element === 'D' && element === 'H'",
-      "columns.element === 'D' && atom.element === 'H' && element === 'H'",
-    ],
-  ] as const)("separates stored values for %s", (live, pipeline) => {
+    "columns.atomId === 72 && atom.atomId === 1 && id === 1 && index === 1",
+    "columns.element === 'D' && atom.element === 'H' && element === 'H'",
+    "atom.x === 2 && columns.x === 2 && x === 2",
+  ])("means the same on the canvas and in the pipeline: %s", (expression) => {
     const { frame, scene } = twoAtoms(true);
-    expect(ExpressionSelector.select(scene, live)).toEqual([1]);
-    expect(ExpressionSelector.selectFromFrame(frame, pipeline)).toEqual([1]);
+    expect({
+      pipeline: ExpressionSelector.selectFromFrame(frame, expression),
+      live: ExpressionSelector.select(scene, expression),
+    }).toEqual({ pipeline: [1], live: [1] });
   });
 
   const missing = ["type", "element", "constructor", "toString", "charge"];

@@ -166,19 +166,22 @@ export class ExpressionSelector {
       const meta = atomSource.getMeta(atomId);
       if (!meta) continue;
 
-      // Only extra attributes (e.g. an edited charge) override frame data.
-      // Scene identity, position and display species are separate variables.
-      const {
-        type: _type,
-        atomId: _id,
-        position,
-        element,
-        ...attributes
-      } = meta;
+      // The aliases mean the same here as in the pipeline: atomId is the row,
+      // element the displayed symbol, x, y and z the position. An edited
+      // attribute overrides its column, and columns[name] is always as stored.
+      const { type: _type, position, element, ...edited } = meta;
       const { x, y, z } = position;
+      const attributes = {
+        ...edited,
+        x,
+        y,
+        z,
+        element: element || undefined,
+      };
       const atom = new Proxy({ row: atomId, attributes }, columns);
+      const stored = new Proxy({ row: atomId }, columns);
       try {
-        if (evaluator(atom, x, y, z, element, atomId, atomId)) {
+        if (evaluator(atom, x, y, z, element, atomId, atomId, stored)) {
           matchingAtomIds.push(atomId);
         }
         evaluated = true;
@@ -381,7 +384,7 @@ export class ExpressionSelector {
         // source code. Strict parameters keep precedence over same-named fields.
         const params = scoped
           ? "atom, id, index, columns"
-          : "atom, x, y, z, element, id, index";
+          : "atom, x, y, z, element, id, index, columns";
         const factory = new Function(`
           ${scoped ? "with (this)" : ""} {
             return function(${params}) {

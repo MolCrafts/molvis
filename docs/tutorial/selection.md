@@ -83,9 +83,15 @@ In Select mode, enter a JavaScript expression such as
 atoms in water residues. Use the column names from your file. Brackets
 work for names containing punctuation, as in `atom["Displacement.X"] > 1`.
 
-`x`, `y`, `z` and `element` are available directly. Both `id` and `index`
-refer to the logical atom ID on the canvas or the zero-based row in a
-pipeline modifier. Use `atom.id` for the value of the frame's `id` column.
+Names mean the same here and in the pipeline's **Expression select**:
+
+| Name | Meaning |
+|---|---|
+| `id`, `index`, `atom.atomId` | The atom's zero-based row, which is its ID on the canvas |
+| `element`, `atom.element` | The displayed symbol, from the atomic number when available |
+| `x`, `y`, `z`, `atom.x`, … | The current position |
+| `columns["name"]` | The value stored in the file's column, whatever its name |
+| `atom.name` | The column of any other name, such as `atom.charge` or the file's `atom.id` |
 
 A valid expression can select zero atoms. Reading an unknown name such as
 `elment` or a missing column such as `atom.chrage` raises an error naming

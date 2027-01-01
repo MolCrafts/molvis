@@ -19,10 +19,20 @@ for (const loaded of [true, false]) {
       socket.onMessage((raw) => {
         if (typeof raw !== "string") return;
         const message = JSON.parse(raw);
+        // Like the Python server: ready, then the scene to restore (none here).
+        // The page's reply shows that it runs the controller's requests.
         if (message.type === "hello") {
           socket.send(JSON.stringify({ type: "ready" }));
+          socket.send(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "scene.apply_state",
+              params: { pipeline: [], frames: null },
+            }),
+          );
         }
-        if (message.method === "event.request_state_sync") onReady(socket);
+        if (message.id === 1 && message.result?.success) onReady(socket);
       });
     });
     const query = new URLSearchParams({

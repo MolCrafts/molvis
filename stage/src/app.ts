@@ -279,19 +279,20 @@ export class MolvisApp implements App {
     this.objects = new MolecularScene(this);
     this.objects.adopt(this.primary);
 
-    const { atoms: measuredAtoms } = this._world.sceneIndex.metaRegistry;
+    // Opening a file replaces the registry's atoms, so read them on each call.
+    const { metaRegistry } = this._world.sceneIndex;
     this.measurements = new Measurements(
       this.events,
       (atomId) => {
-        const meta = measuredAtoms.getMeta(atomId);
+        const meta = metaRegistry.atoms.getMeta(atomId);
         return meta
           ? new Vector3(meta.position.x, meta.position.y, meta.position.z)
           : null;
       },
-      () =>
-        measuredAtoms.frameBlock
-          ? atomIdentities(measuredAtoms.frameBlock)
-          : [],
+      () => {
+        const { frameBlock } = metaRegistry.atoms;
+        return frameBlock ? atomIdentities(frameBlock) : [];
+      },
     );
 
     // Initialize GUI + interaction modes — skipped entirely when headless.

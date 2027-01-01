@@ -546,7 +546,10 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
    * gate. Callers that need to classify the transition before draws run
    * this once and pass the result into {@link compute} as `precomposed`.
    */
-  async composeHead(frameIndex: number): Promise<Frame> {
+  async composeHead(
+    frameIndex: number,
+    inspectSource?: (source: CompositionSource, frame: Frame) => void,
+  ): Promise<Frame> {
     const sources: CompositionSource[] = [];
     for (const s of this.sources()) {
       if (!s.enabled) continue;
@@ -558,8 +561,31 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
           s.contributedBlocks.length > 0 ? s.contributedBlocks : undefined,
       });
     }
-    const frame = await composeSources(sources, frameIndex);
+    const frame = await composeSources(sources, frameIndex, inspectSource);
     return applyWrapIfEnabled(frame, this._wrapEnabled);
+  }
+
+  /** Replay the data reaching a modifier without rendering or publishing a pass. */
+  inputsBefore(modifier: Modifier, app: MolvisApp) {
+    const order = executionOrder(this.modifiers());
+    const end = order.indexOf(modifier);
+    const upstream =
+      end < 0 ? [] : order.slice(0, end).filter((m) => m.enabled);
+    return {
+      key: JSON.stringify(
+        upstream.map((m) => [m.getCacheKey(), m.selectionScopeId]),
+      ),
+      frame: async (
+        index: number,
+        inspectSource?: (source: CompositionSource, frame: Frame) => void,
+      ) => {
+        const input = await this.composeHead(index, inspectSource);
+        if (!upstream.length) return input;
+        const context = createDefaultContext(input, app, index);
+        context.isReference = true;
+        return this.applyModifiers(input, context, upstream, true);
+      },
+    };
   }
 
   /**
@@ -590,6 +616,7 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
     frame: Frame,
     context: PipelineContext,
     applyOrder: readonly Modifier[],
+    replay = false,
   ): Promise<Frame> {
     // --- Phase B: apply non-DS modifiers ---
     // Pure TransformsData modifiers (Slice, …) always run before
@@ -645,6 +672,13 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       // `await` covers both sync (Frame) and async (Promise<Frame>)
       // returns — see Modifier.apply doc. Draw modifiers rely on this
       // to flush shader-compile awaits before applySceneIndexToMeshes.
+      // A replay draws nothing. Only a manual cell is data as well.
+      if (
+        replay &&
+        modifier.capabilities.has(ModifierCapability.Draws) &&
+        !(modifier instanceof DrawBoxModifier)
+      )
+        continue;
       frame = await modifier.apply(frame, context);
 
       if (isSelectionProducer(modifier)) {

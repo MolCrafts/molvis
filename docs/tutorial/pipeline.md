@@ -121,9 +121,16 @@ In **Color by property**, choose a numeric column and select a **Color map**.
 The legend follows both settings. String and categorical properties use the
 categorical theme instead.
 
-**Coordinates:** Simulation cell → Wrap sets a post-compose policy (as
-deposited / wrap atoms / wrap molecules / unwrap trajectory). Draws consume the
-post-policy frame; CHGCAR/CUBE grids are not rewritten by this policy.
+**Coordinates** — Simulation cell → Wrap folds atoms into the cell after
+source composition. To follow motion across a periodic boundary, add
+**Unwrap trajectories** after any manual cell, coordinate edits or filters
+that should apply to the entire path. MolVis adds the
+shortest periodic displacement between each pair of consecutive frames, even
+when you jump ahead. A backward seek can take longer because it replays from
+frame zero. Use closely spaced snapshots so the nearest image represents the
+actual motion. **Keep bonded atoms together** joins molecules split across
+the boundary by default. Turn it off to track each atom independently.
+Neither operation moves CHGCAR/CUBE grids.
 
 In **Volume cloud**, turn on **Periodic images** to repeat the grid once in
 each direction along every periodic lattice vector. Including the original

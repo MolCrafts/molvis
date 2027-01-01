@@ -71,6 +71,12 @@ export class Trajectory {
   private _indexComplete: boolean;
   private _providerOverrides = new Map<number, Frame>();
   private _revision = 0;
+  private _historyKey = Symbol();
+
+  /** Identity of the existing frame sequence. Appending leaves its prefix valid. */
+  get historyKey(): symbol {
+    return this._historyKey;
+  }
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
     // Copy the caller's containers, sharing the Frame and Box handles.
@@ -432,6 +438,7 @@ export class Trajectory {
   dropOldestFrame(): boolean {
     if (this.isLazy || this._frames.length === 0) return false;
     this._revision++;
+    this._historyKey = Symbol();
     this._frames.splice(0, 1);
     this._boxes.delete(this._boxOffset);
     this._boxOffset++;
@@ -560,6 +567,7 @@ export class Trajectory {
       return false;
     }
     this._revision++;
+    this._historyKey = Symbol();
 
     this._setFrame(index, frame, box);
     return true;

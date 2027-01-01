@@ -16,7 +16,7 @@ export function micDisplacements(
   by: Float64Array,
   bz: Float64Array,
   n: number,
-  aRows: readonly number[] | undefined = undefined,
+  aRows?: ArrayLike<number>,
 ): { dx: Float64Array; dy: Float64Array; dz: Float64Array } {
   const a = new Float64Array(n * 3);
   const b = new Float64Array(n * 3);

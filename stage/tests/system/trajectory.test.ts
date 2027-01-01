@@ -311,6 +311,19 @@ describe("Trajectory", () => {
       expect(() => original.keys()).not.toThrow();
     });
 
+    it("keeps the playhead readable while a modifier walks a long prefix", async () => {
+      const frames = makeFrames(25);
+      const traj = Trajectory.fromAsyncProvider({
+        length: frames.length,
+        get: async (index) => frames[index],
+      });
+      await traj.frame(24);
+      traj.seek(24);
+      for (let i = 0; i < 24; i++) await traj.frame(i);
+      expect(traj.currentFrame).toBe(frames[24]);
+      expect(traj.hasCachedFrame(0)).toBe(false);
+    });
+
     it("retains edits after ordinary frames are evicted and skips their prefetch", async () => {
       const frames = makeFrames(18);
       const reads: number[] = [];

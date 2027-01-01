@@ -843,6 +843,22 @@ such as `Math.sqrt(x*x + y*y + z*z)`, atom fields, and element comparisons.
 The pipeline reports a validation error and skips expressions that require
 other JavaScript.
 
+### `UnwrapTrajectoriesModifier`
+
+Use `await modifier.apply(frame, context)` with the destination frame and its
+index. The modifier follows `atoms.id` across row reordering, or uses stable
+row order if all frames lack IDs. It reads skipped frames sequentially and
+replays from frame zero for backward seeks. A failed read, unusable cell,
+invalid coordinates or change in atom count or identity rejects the call
+with the frame index. Use `setMoleculeAware(false)` to follow individual
+atoms without joining bonded components.
+
+Replay applies upstream data transformations, including manual cells and
+atom filters, without drawing the skipped frames. Extend trajectories use
+the pair `(source_id, id)` to distinguish atoms across files. A broadcast
+topology can provide the cell, but missing samples in a coordinate source
+stop unwrapping even if the topology also contains positions.
+
 ### `ModifierRegistry`
 
 ```typescript

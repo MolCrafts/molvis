@@ -45,8 +45,16 @@ wasm)
       MOLWASM_OUT=$new npm run build:molwasm
       echo "$key" > "../molpy/molwasm/$new/.built-from"
     fi
-    if [ -e "$pkg" ]; then mv "$pkg" "$pkg.old.$$"; fi
-    mv "../molpy/molwasm/$new" "$pkg"
+    # Another worktree may do the same now. Unlike mv, rename() never moves a
+    # directory into one that exists; whoever comes first has built the same.
+    for _ in 1 2 3; do
+      if has "$pkg/.built-from" "$key"; then break; fi
+      mv "$pkg" "$pkg.old.$$" 2>/dev/null || true
+      node -e 'fs.renameSync(...process.argv.slice(1))' "../molpy/molwasm/$new" "$pkg" \
+        2>/dev/null || true
+      rm -rf "$pkg.old.$$"
+    done
+    has "$pkg/.built-from" "$key" || { echo "cannot replace $pkg" >&2; exit 1; }
   fi
   if [ -n "${CI:-}" ] && ! has "$cache/.built-from" "$key"; then
     rm -rf "$cache"

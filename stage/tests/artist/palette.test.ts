@@ -27,8 +27,10 @@ describe("categorical palettes", () => {
     expect(lookup.get("opls_10")).toEqual(hexToLinearRgb("#E15759"));
   });
 
-  it("keeps a single internal continuous ramp for numeric data", () => {
-    expect(listContinuousColorMaps()).toEqual(["viridis"]);
+  it("lists continuous color maps separately from categorical and element palettes", () => {
+    expect(listContinuousColorMaps()).toEqual(
+      listColorMaps().filter((name) => getColorMap(name).kind === "continuous"),
+    );
   });
 
   it("returns palette summaries and definitions for public palettes", () => {

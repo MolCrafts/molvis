@@ -14,8 +14,9 @@ export interface Atom2D {
   /** Optional per-atom label color as a six-digit CSS hex value. */
   color?: string;
   /**
-   * Implicit hydrogens drawn into the label (`OH`, `NH₂`). A non-negative
-   * integer; omitted means none are shown. Not separate atoms.
+   * Implicit hydrogens in the label (`OH`, `NH₂`). Bond edits adjust this
+   * non-negative integer, even at zero. Omit to leave the count untracked.
+   * Changing the element clears the count.
    */
   hydrogens?: number;
   /**

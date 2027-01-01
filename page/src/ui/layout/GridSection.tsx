@@ -3,6 +3,8 @@ import { Field, Switch } from "@fluentui/react-components";
 import type { Molvis } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { usePipelineOperation } from "@/components/viewer/PipelineOperationProvider";
+import { changeViewerSettings, gridLimits } from "@/lib/viewer-settings";
 import { NumericSetting } from "./NumericSetting";
 
 interface GridSectionProps {
@@ -17,6 +19,7 @@ interface GridState {
 }
 
 export const GridSection: React.FC<GridSectionProps> = ({ app, sectionId }) => {
+  const { running } = usePipelineOperation();
   const [state, setState] = useState<GridState | null>(null);
 
   useEffect(() => {
@@ -32,22 +35,10 @@ export const GridSection: React.FC<GridSectionProps> = ({ app, sectionId }) => {
     });
   }, [app]);
 
-  const onEnabled = (c: boolean) => {
-    if (!app) return;
-    setState((prev) => (prev ? { ...prev, enabled: c } : prev));
-    app.settings.setGrid({ ...app.settings.getGrid(), enabled: c });
-  };
-
-  const onOpacity = (v: number) => {
-    if (!app) return;
-    setState((prev) => (prev ? { ...prev, opacity: v } : prev));
-    app.settings.setGrid({ ...app.settings.getGrid(), opacity: v });
-  };
-
-  const onSize = (v: number) => {
-    if (!app) return;
-    setState((prev) => (prev ? { ...prev, size: v } : prev));
-    app.settings.setGrid({ ...app.settings.getGrid(), size: v });
+  const patch = (grid: Partial<GridState>) => {
+    if (!app || running) return;
+    changeViewerSettings(app.settings, { grid });
+    setState((prev) => (prev ? { ...prev, ...grid } : prev));
   };
 
   return (
@@ -59,8 +50,9 @@ export const GridSection: React.FC<GridSectionProps> = ({ app, sectionId }) => {
           <Field label="Show" hint="Show or hide the scene grid.">
             <Switch
               aria-label="Show grid"
+              disabled={running}
               checked={state.enabled}
-              onChange={(_, { checked }) => onEnabled(checked)}
+              onChange={(_, { checked }) => patch({ enabled: checked })}
             />
           </Field>
           {state.enabled ? (
@@ -69,19 +61,19 @@ export const GridSection: React.FC<GridSectionProps> = ({ app, sectionId }) => {
                 label="Grid opacity"
                 hint="Set grid transparency."
                 value={state.opacity}
-                min={0}
-                max={1}
+                {...gridLimits.opacity}
+                disabled={running}
                 step={0.1}
-                onCommit={onOpacity}
+                onCommit={(opacity) => patch({ opacity })}
               />
               <NumericSetting
                 label="Grid size"
                 hint="Set the grid's world-space size."
                 value={state.size}
-                min={10}
-                max={500}
+                {...gridLimits.size}
+                disabled={running}
                 step={10}
-                onCommit={onSize}
+                onCommit={(size) => patch({ size })}
               />
             </>
           ) : null}

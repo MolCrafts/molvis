@@ -4,11 +4,7 @@ import {
   inferFormatFromFilename,
 } from "@molcrafts/molvis-stage/io/formats";
 import * as vscode from "vscode";
-import type {
-  HostToWebviewMessage,
-  LoadMode,
-  WebviewToHostMessage,
-} from "../../protocol";
+import type { LoadMode, WebviewToHostMessage } from "../../protocol";
 import { FileRangeReader } from "../loading/fileRangeReader";
 import { resolveFileFormat } from "../loading/formatResolver";
 import type { MolecularFileLoader } from "../loading/molecularFileLoader";
@@ -20,7 +16,11 @@ import {
   isStlPath,
   localizeRemoteUri,
 } from "../loading/pathUtils";
+import { SketchInputError } from "../loading/sketchFileLoader";
 import type { Logger } from "../types";
+import { currentSourceUri, sendToWebview } from "./webview";
+
+export { sendToWebview } from "./webview";
 
 const rangeReader = new FileRangeReader();
 
@@ -97,14 +97,15 @@ function reportLoadStats(
   );
 }
 
-/**
- * Send a message from extension host to webview.
- */
-export function sendToWebview(
+/** On first ready use the opening URI. On subsequent reloads use the live source. */
+export async function restorePanelFile(
   webview: vscode.Webview,
-  message: HostToWebviewMessage,
-): void {
-  webview.postMessage(message);
+  initialUri: vscode.Uri | undefined,
+  fileLoader: MolecularFileLoader,
+  logger: Logger,
+): Promise<void> {
+  const source = currentSourceUri(webview, initialUri);
+  if (source) await sendLoadedFile(webview, source, fileLoader, logger);
 }
 
 export async function sendLoadedFile(
@@ -162,16 +163,20 @@ export async function sendLoadedFile(
         startedAt: Date.now(),
         logger,
       });
-      sendToWebview(webview, {
-        type: "openUri",
-        uri: uri.toString(),
-        filename: loaded.filename,
-        format,
-        size: loaded.openUri.size,
-        mtime: loaded.openUri.mtime,
-        ...(mode ? { mode } : {}),
-        ...(index ? { index } : {}),
-      });
+      await sendToWebview(
+        webview,
+        {
+          type: "openUri",
+          uri: uri.toString(),
+          filename: loaded.filename,
+          format,
+          size: loaded.openUri.size,
+          mtime: loaded.openUri.mtime,
+          ...(mode ? { mode } : {}),
+          ...(index ? { index } : {}),
+        },
+        uri,
+      );
       return;
     }
     // `content` is text, packed bytes, or an mrec store of packed bytes.
@@ -188,16 +193,26 @@ export async function sendLoadedFile(
             : undefined,
       logger,
     });
-    sendToWebview(webview, {
-      type: "loadFile",
-      content: loaded.payload,
-      filename: loaded.filename,
-      ...(format ? { format } : {}),
-      ...(loaded.stream ? { stream: true } : {}),
-      ...(mode ? { mode } : {}),
-    });
+    await sendToWebview(
+      webview,
+      {
+        type: "loadFile",
+        content: loaded.payload,
+        filename: loaded.filename,
+        ...(format ? { format: loaded.format ?? format } : {}),
+        ...(loaded.stream ? { stream: true } : {}),
+        ...(loaded.sketchPrefix ? { sketchPrefix: true } : {}),
+        ...(mode ? { mode } : {}),
+      },
+      uri,
+    );
   } catch (error) {
-    logger.error(`Could not open ${getDisplayName(uri)}.`, String(error));
+    logger.error(
+      error instanceof SketchInputError
+        ? error.message
+        : `Could not open ${getDisplayName(uri)}.`,
+      String(error),
+    );
     sendToWebview(webview, {
       type: "loadPhase",
       phase: "cancelled",

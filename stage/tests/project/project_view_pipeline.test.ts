@@ -108,7 +108,7 @@ describe("project modifier parameters", () => {
     expect(slice.slabThickness).toBe(5);
     expect(slice.highlightColor).toBe("#ff0000");
     expect(warn.mock.calls.flat().join(" ")).toMatch(
-      /Slice: kept the default for slabThickness: must be > 0/,
+      /Slice: kept the default for slabThickness: must be >= 0/,
     );
   });
 

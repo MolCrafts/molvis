@@ -10,7 +10,6 @@ import {
 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Block, Box, Frame } from "@molcrafts/molvis-core/molrs";
-import { bondImageKeys, NDArray } from "@molcrafts/molvis-core/molrs";
 import type { GridField } from "./algo/surface/grid_field";
 import type { SurfacePart } from "./algo/surface_mesh";
 import {
@@ -18,7 +17,9 @@ import {
   buildAtomColorOnly,
   refreshAtomPositions,
 } from "./artist/atom_buffer";
+import { type AtomLabelResult, AtomLabels } from "./artist/atom_labels";
 import {
+  bondDisplacements,
   refreshBondPositions,
   reservedPlacementCount,
 } from "./artist/bond_buffer";
@@ -44,6 +45,7 @@ import {
   drawAtomsRepresentation,
   drawBondsRepresentation,
   type RepresentationDrawHost,
+  syncRepresentationLabels,
 } from "./artist/representation_draw";
 import { RibbonRenderer } from "./artist/ribbon/ribbon_renderer";
 import { ShaderCompileTracker } from "./artist/shader_compile_tracker";
@@ -60,9 +62,11 @@ import {
 import { findSliceModifier, updateVisualGuide } from "./artist/visual_guide";
 import { createWarmupMesh } from "./artist/warmup";
 import type { AtomMeta, BondMeta } from "./entity_source";
+import { requireAtomCoords, viewAtomCoords } from "./io/atom_coords";
 import type { ModifierPipeline } from "./pipeline/pipeline";
 import type { SceneServices } from "./scene/molecular_object";
 import type { ImpostorState, SceneIndex } from "./scene_index";
+import type { SelectionManager } from "./selection_manager";
 import { registerImpostorShaders } from "./shaders/impostor";
 import { isMetalElement } from "./system/elements";
 import {
@@ -157,10 +161,9 @@ export function computeBondMIDisplacements(
   if (nbonds === 0 || !topology) return undefined;
   const { atomi: iAtoms, atomj: jAtoms } = topology;
 
-  const x = atomsBlock.view("x") as Float64Array;
-  const y = atomsBlock.view("y") as Float64Array;
-  const z = atomsBlock.view("z") as Float64Array;
-  if (!x || !y || !z) return undefined;
+  const coords = viewAtomCoords(atomsBlock);
+  if (!coords) return undefined;
+  const { x, y, z } = coords;
 
   const flatLen = nbonds * 3;
   if (MI_A_SCRATCH.length < flatLen) {
@@ -182,51 +185,13 @@ export function computeBondMIDisplacements(
     bBuf[o + 2] = z[j];
   }
 
-  // Bonds perceived in a cell too thin for the minimum image name the image
-  // each reaches; draw that one, not the nearest.
-  const imageKeys = bondImageKeys();
-  if (imageKeys.every((key) => bondsBlock.has(key))) {
-    const images = imageKeys.map((key) =>
-      Int32Array.from(bondsBlock.copy(key) as ArrayLike<number>),
-    );
-    // Row-major h with the lattice vectors as columns: image k moves
-    // component d by h[3d + k].
-    const cell = box.h();
-    let h: Float64Array;
-    try {
-      h = cell.toCopy();
-    } finally {
-      cell.free();
-    }
-    for (let b = 0; b < nbonds; b++) {
-      for (let d = 0; d < 3; d++) {
-        const o = 3 * b + d;
-        MI_OUT_SCRATCH[o] =
-          bBuf[o] -
-          aBuf[o] +
-          images[0][b] * h[3 * d] +
-          images[1][b] * h[3 * d + 1] +
-          images[2][b] * h[3 * d + 2];
-      }
-    }
-    return MI_OUT_SCRATCH.subarray(0, flatLen);
-  }
-
-  const shape = new Uint32Array([nbonds, 3]);
-  const aArr = NDArray.from(aBuf.subarray(0, flatLen), shape);
-  const bArr = NDArray.from(bBuf.subarray(0, flatLen), shape);
-  try {
-    const delta = box.delta(aArr, bArr, true);
-    try {
-      MI_OUT_SCRATCH.set(delta.toTypedArray());
-      return MI_OUT_SCRATCH.subarray(0, flatLen);
-    } finally {
-      delta.free();
-    }
-  } finally {
-    aArr.free();
-    bArr.free();
-  }
+  return bondDisplacements(
+    box,
+    bondsBlock,
+    aBuf.subarray(0, flatLen),
+    bBuf.subarray(0, flatLen),
+    MI_OUT_SCRATCH.subarray(0, flatLen),
+  );
 }
 
 function copyAndFree(wa: {
@@ -262,6 +227,8 @@ export interface ArtistOwner {
   readonly root: TransformNode;
   readonly pipeline: ModifierPipeline;
   representation(): RepresentationStyle;
+  /** Whose atoms "selected" labels name; an owner without one labels none. */
+  readonly selection?: Pick<SelectionManager, "getSelectedAtomIds">;
 }
 
 export class Artist {
@@ -285,6 +252,36 @@ export class Artist {
   private surfaceLayers = new Map<string, SurfaceMeshRenderer>();
   private cloudLayers = new Map<string, VolumeCloudRenderer>();
   public labelRenderer: LabelRenderer;
+  // Position-only passes leave SceneIndex registration intact. Read label
+  // properties from the latest drawn Frame, never a cached Block or HEAD.
+  private labelFrame: Frame | null = null;
+  private _atomLabels = new AtomLabels({ mode: "none" });
+
+  get atomLabels(): AtomLabels {
+    return this._atomLabels;
+  }
+
+  setAtomLabels(labels: AtomLabels, validate = true): AtomLabelResult {
+    const result = syncRepresentationLabels(
+      this.representationDrawHost(),
+      this.labelFrame,
+      labels,
+      validate,
+    );
+    this._atomLabels = labels;
+    return result;
+  }
+
+  /** The owner's selection changed: redraw labels that follow it. */
+  refreshSelectionLabels(): void {
+    if (this.atomLabels.config.mode === "selected") {
+      syncRepresentationLabels(
+        this.representationDrawHost(),
+        this.labelFrame,
+        this.atomLabels,
+      );
+    }
+  }
 
   get globalOpacity(): number {
     return this._globalOpacity;
@@ -423,7 +420,10 @@ export class Artist {
   private readonly onEffectsChange = (effects: {
     outlineEnabled: boolean;
   }): void => {
-    if (this.object.representation().labels === "skeletal") {
+    if (
+      this.atomLabels.config.mode === "none" &&
+      this.object.representation().labels === "skeletal"
+    ) {
       this.labelRenderer.setOutlineWidth(effects.outlineEnabled ? 4 : 2);
     }
   };
@@ -514,6 +514,7 @@ export class Artist {
     this.ribbonRenderer.dispose();
     this.disposeSurfaceLayers();
     this.labelRenderer.clearLabels();
+    this.labelFrame = null;
 
     this.object.sceneIndex.clear();
     this.frameBondTopology = null;
@@ -533,6 +534,7 @@ export class Artist {
 
   public dispose(): void {
     this.object.services.events.off("effects-change", this.onEffectsChange);
+    this.labelFrame = null;
     this.atomMesh.dispose();
     this.bondMesh.dispose();
     this.clearBox();
@@ -598,6 +600,7 @@ export class Artist {
       atomMesh: this.atomMesh,
       bondMesh: this.bondMesh,
       labelRenderer: this.labelRenderer,
+      selectedAtomIds: () => this.object.selection?.getSelectedAtomIds() ?? [],
       ensureShadersForVisibleGeometry: (targets) =>
         this.ensureShadersForVisibleGeometry(targets),
       collectVisibleTargets: (counts) => this.collectVisibleTargets(counts),
@@ -612,11 +615,10 @@ export class Artist {
     frame: Frame,
     options?: AtomBufferOptions & { impostor?: boolean },
   ): Promise<void> {
-    await drawAtomsRepresentation(
-      this.representationDrawHost(),
-      frame,
-      options,
-    );
+    const host = this.representationDrawHost();
+    await drawAtomsRepresentation(host, frame, options);
+    this.labelFrame = frame;
+    syncRepresentationLabels(host, frame, this.atomLabels);
   }
 
   /**
@@ -808,14 +810,21 @@ export class Artist {
     const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
     if (!atomsBlock || atomsBlock.nRows === 0) return;
 
-    const x = atomsBlock.view("x") as Float64Array;
-    const y = atomsBlock.view("y") as Float64Array;
-    const z = atomsBlock.view("z") as Float64Array;
+    const { x, y, z } = requireAtomCoords(atomsBlock);
     const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
-    if (!x || !y || !z || !atomState) return;
+    if (!atomState) return;
 
     refreshAtomPositions(x, y, z, atomState);
-    this.labelRenderer.updatePositions(x, y, z);
+    this.labelFrame = frame;
+    if (!this.atomLabels.usesColumns) {
+      this.labelRenderer.updatePositions(x, y, z);
+    } else {
+      syncRepresentationLabels(
+        this.representationDrawHost(),
+        frame,
+        this.atomLabels,
+      );
+    }
   }
 
   /**
@@ -828,11 +837,9 @@ export class Artist {
     const bondsBlock = frame.has("bonds") ? frame.get("bonds") : undefined;
     if (!atomsBlock || !bondsBlock) return;
 
-    const x = atomsBlock.view("x") as Float64Array;
-    const y = atomsBlock.view("y") as Float64Array;
-    const z = atomsBlock.view("z") as Float64Array;
+    const coords = requireAtomCoords(atomsBlock);
     const bondState = this.object.sceneIndex.meshRegistry.getBondState();
-    if (!x || !y || !z || !bondState) return;
+    if (!bondState) return;
 
     // Carried from the last full build; the row-count check only guards a
     // gross mismatch, `"position"` already means identical bond columns.
@@ -845,9 +852,9 @@ export class Artist {
 
     refreshBondPositions(
       bondsBlock,
-      x,
-      y,
-      z,
+      coords.x,
+      coords.y,
+      coords.z,
       bondState,
       computeBondMIDisplacements(frame, atomsBlock, bondsBlock, topology),
       this.object.representation().bondOrderMode,
@@ -856,6 +863,8 @@ export class Artist {
   }
 
   // ============ Single Entity Drawing ============
+
+  private readonly uploadEdit = this.applySceneIndexToMeshes.bind(this);
 
   public async drawAtom(
     position: Vector3,
@@ -911,8 +920,8 @@ export class Artist {
         position: { x: position.x, y: position.y, z: position.z },
       },
       values,
+      this.uploadEdit,
     );
-    this.applySceneIndexToMeshes();
 
     const atomState = this.object.sceneIndex.meshRegistry.getAtomState();
     const meshId = atomState ? atomState.mesh.uniqueId : 0;
@@ -1008,8 +1017,8 @@ export class Artist {
       },
       values,
       subCount,
+      this.uploadEdit,
     );
-    this.applySceneIndexToMeshes();
 
     const bondState = this.object.sceneIndex.meshRegistry.getBondState();
     const meshId = bondState ? bondState.mesh.uniqueId : 0;
@@ -1017,13 +1026,11 @@ export class Artist {
   }
 
   public deleteAtom(meshId: number, atomId: number): void {
-    this.object.sceneIndex.unregisterEditAtom(meshId, atomId);
-    this.applySceneIndexToMeshes();
+    this.object.sceneIndex.unregisterEditAtom(meshId, atomId, this.uploadEdit);
   }
 
   public deleteBond(meshId: number, bondId: number): void {
-    this.object.sceneIndex.unregisterEditBond(meshId, bondId);
-    this.applySceneIndexToMeshes();
+    this.object.sceneIndex.unregisterEditBond(meshId, bondId, this.uploadEdit);
   }
 
   public async drawAtomFromBuffers(
@@ -1036,8 +1043,7 @@ export class Artist {
         bondCount: 0,
       }),
     );
-    this.object.sceneIndex.createAtom(meta, buffers);
-    this.applySceneIndexToMeshes();
+    this.object.sceneIndex.createAtom(meta, buffers, this.uploadEdit);
   }
 
   public async drawBondFromBuffers(
@@ -1054,8 +1060,7 @@ export class Artist {
     const data = buffers.get("instanceData0");
     const dataLen = Array.isArray(data) ? data.length : data?.length;
     const subCount = Math.max(1, Math.floor((dataLen ?? 4) / 4));
-    this.object.sceneIndex.createBond(meta, buffers, subCount);
-    this.applySceneIndexToMeshes();
+    this.object.sceneIndex.createBond(meta, buffers, subCount, this.uploadEdit);
   }
 
   public async redrawRepresentation(frame?: Frame, box?: Box): Promise<void> {
@@ -1165,7 +1170,7 @@ export class Artist {
       field.cell,
       field.origin,
       style,
-      field.allPeriodic,
+      field.pbc ?? field.allPeriodic,
     );
     layer.setVisible(true);
   }

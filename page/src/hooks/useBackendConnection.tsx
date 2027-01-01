@@ -85,6 +85,13 @@ export const BackendConnectionProvider: React.FC<ProviderProps> = ({
       onConnected: () => {
         if (!cancelled) setStatus("connected");
       },
+      onDisconnected: (code, reason) => {
+        if (cancelled) return;
+        setStatus("error");
+        setError(
+          `Controller disconnected (code ${code})${reason ? `: ${reason}` : ""}`,
+        );
+      },
       onError: (err) => {
         if (cancelled) return;
         setStatus("error");

@@ -15,6 +15,7 @@
 
 import { MSD_ANALYSIS_ID } from "./analysis_ids";
 import { MsdAnalyzer } from "./msd";
+import { VoronoiLabelError } from "./panel_inputs";
 import type { AnalysisDefinition, AnalysisResultKind } from "./registry";
 import {
   type AnalysisParamValues,
@@ -82,13 +83,11 @@ export interface AnalysisRunResult {
 /** The `trajectory` kind — feed every visited frame, read the result once. */
 async function runAccumulate(
   options: AnalysisDispatchOptions,
-  frameIndices: number[],
 ): Promise<AnalysisRunResult> {
   const { definition } = options;
   const envelope = {
     analysisId: definition.id,
     resultKind: definition.resultKind,
-    frameIndices,
     perFrame: false,
   };
 
@@ -104,6 +103,7 @@ async function runAccumulate(
       );
       return {
         ...envelope,
+        frameIndices: fed.fedFrameIndices,
         payload: fed.value.frames,
         failures: fed.failures,
         trackedSelection: fed.trackedSelection,
@@ -119,11 +119,9 @@ async function runAccumulate(
       frameRunOptions(options),
       accumulator,
     );
-    // A hole in the middle of a time series is not a time series: one frame
-    // that could not be fed fails the run instead of being skipped.
-    if (fed.failures.length > 0) throw fed.failures[0].error;
     return {
       ...envelope,
+      frameIndices: fed.fedFrameIndices,
       payload: fed.value,
       failures: fed.failures,
       trackedSelection: fed.trackedSelection,
@@ -181,7 +179,7 @@ export async function runAnalysis(
   }
 
   if (definition.inputKind === "trajectory") {
-    return runAccumulate(options, frameIndices);
+    return runAccumulate(options);
   }
 
   const frames = await runTrajectoryFrames<unknown>(
@@ -189,6 +187,14 @@ export async function runAnalysis(
     ({ frame, atomIndices }) =>
       runSingleFrame(frame, definition, options.params, atomIndices ?? []),
   );
+  // Compute shows only a skipped-frame count for partial results. If no
+  // frame succeeded, show the user which label choice failed.
+  if (frames.results.length === 0) {
+    const failure = frames.failures.find(
+      ({ error }) => error instanceof VoronoiLabelError,
+    );
+    if (failure) throw failure.error;
+  }
 
   return {
     analysisId: definition.id,

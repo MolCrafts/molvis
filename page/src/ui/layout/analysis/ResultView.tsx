@@ -6,11 +6,14 @@ import {
 } from "@fluentui/react-components";
 
 import type { SeriesPoint } from "@molcrafts/molplot";
+import { downloadBlob } from "@molcrafts/molvis-core/save-file";
 import type { AnalysisResultKind } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { useMemo } from "react";
+import { reportStatus } from "@/lib/status-report";
 import { WorkbenchLineChart } from "@/ui/layout/analysis/chart-typography";
 import { AnalysisChart, type AnalysisChartController } from "./AnalysisChart";
+import { isTypedArray, resultJsonBlob } from "./resultJson";
 
 const useStyles = makeStyles({
   column: {
@@ -139,17 +142,17 @@ const useStyles = makeStyles({
 
 type Payload = Record<string, unknown>;
 
-const isNumericArray = (value: unknown): value is ArrayLike<number> =>
-  ArrayBuffer.isView(value) || Array.isArray(value);
-
-const toArray = (value: unknown): number[] =>
-  isNumericArray(value) ? Array.from(value as ArrayLike<number>, Number) : [];
+const isColumn = (value: unknown): value is ArrayLike<unknown> =>
+  Array.isArray(value) || isTypedArray(value);
 
 /** First present field among `keys`, as a number array. */
 function pick(payload: Payload, keys: string[]): number[] {
   for (const key of keys) {
-    if (key in payload && isNumericArray(payload[key]))
-      return toArray(payload[key]);
+    const value = payload[key];
+    if (Array.isArray(value) && value.every((n) => typeof n === "number"))
+      return value;
+    if (isTypedArray(value) && typeof value[0] === "number")
+      return Array.from(value as ArrayLike<number>);
   }
   return [];
 }
@@ -236,7 +239,7 @@ function BarResult({ payload }: { payload: Payload }) {
   ]);
   if (sizes.length === 0)
     return <EmptyResult reason="no bar data in the payload" />;
-  const max = Math.max(...sizes);
+  const max = sizes.reduce((largest, size) => Math.max(largest, size), 0);
   const shown = sizes.slice(0, 40).map((size, cluster) => ({ size, cluster }));
   return (
     <div className={styles.column}>
@@ -246,7 +249,7 @@ function BarResult({ payload }: { payload: Payload }) {
           <div className={styles.surface}>
             <div
               className={styles.surface2}
-              style={{ width: `${(size / max) * 100}%` }}
+              style={{ width: `${max ? (size / max) * 100 : 0}%` }}
             />
           </div>
           <span className={styles.content}>{size}</span>
@@ -298,11 +301,7 @@ function stats(values: number[]): { min: number; max: number; mean: number } {
 function MatrixResult({ payload }: { payload: Payload }) {
   const styles = useStyles();
 
-  const shape = isNumericArray(payload.shape)
-    ? toArray(payload.shape)
-    : Array.isArray(payload.shape)
-      ? (payload.shape as number[])
-      : [];
+  const shape = pick(payload, ["shape"]);
   const data = pick(payload, [
     "pmf",
     "density",
@@ -330,7 +329,6 @@ function MatrixResult({ payload }: { payload: Payload }) {
         <Stat label="max" value={max.toPrecision(4)} />
         <Stat label="mean" value={mean.toPrecision(4)} />
       </dl>
-      <DownloadJson payload={payload} />
     </div>
   );
 }
@@ -346,11 +344,10 @@ function TableResult({ payload }: { payload: Payload }) {
   const styles = useStyles();
 
   const rows = Object.entries(payload)
-    .filter(([, value]) => !isNumericArray(value))
     .map(([key, value]) => [key, cellText(value)] as const)
     .filter((entry): entry is readonly [string, string] => entry[1] !== null);
-  const columns = Object.entries(payload).filter(([, value]) =>
-    isNumericArray(value),
+  const columns = Object.entries(payload).filter(
+    (entry): entry is [string, ArrayLike<unknown>] => isColumn(entry[1]),
   );
   return (
     <div className={styles.column2}>
@@ -363,15 +360,11 @@ function TableResult({ payload }: { payload: Payload }) {
       )}
       {columns.length > 0 && (
         <dl className={styles.dl}>
-          {columns.map(([key, value]) => {
-            const array = toArray(value);
-            return (
-              <Stat key={key} label={key} value={`${array.length} values`} />
-            );
-          })}
+          {columns.map(([key, value]) => (
+            <Stat key={key} label={key} value={`${value.length} values`} />
+          ))}
         </dl>
       )}
-      <DownloadJson payload={payload} />
     </div>
   );
 }
@@ -387,25 +380,20 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function DownloadJson({ payload }: { payload: Payload }) {
+function DownloadJson({ payload }: { payload: unknown }) {
   const styles = useStyles();
 
   const download = () => {
-    const plain = Object.fromEntries(
-      Object.entries(payload).map(([key, value]) => [
-        key,
-        isNumericArray(value) ? toArray(value) : value,
-      ]),
-    );
-    const blob = new Blob([JSON.stringify(plain)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "compute.json";
-    anchor.click();
-    URL.revokeObjectURL(url);
+    try {
+      downloadBlob(resultJsonBlob(payload), "compute.json");
+    } catch (error) {
+      reportStatus(
+        "Could not download the Compute result.",
+        "error",
+        undefined,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   };
   return (
     <Button
@@ -429,22 +417,32 @@ interface ResultViewProps {
   resultKind: AnalysisResultKind;
   label: string;
   payload: unknown;
+  /** All frame entries when the preview shows just one frame. */
+  downloadPayload?: unknown;
 }
 
 export const ResultView: React.FC<ResultViewProps> = ({
-  resultKind,
-  label,
-  payload,
+  downloadPayload,
+  ...preview
 }) => {
-  if (payload === undefined || payload === null) {
+  if (preview.payload === undefined || preview.payload === null) {
     return <EmptyResult reason="the run produced no payload" />;
   }
-  if (isNumericArray(payload)) {
+  return (
+    <>
+      <ResultPreview {...preview} />
+      <DownloadJson payload={downloadPayload ?? preview.payload} />
+    </>
+  );
+};
+
+function ResultPreview({ payload, resultKind, label }: ResultViewProps) {
+  if (isColumn(payload)) {
     return (
       <ScalarResult
         payload={{
-          values: toArray(payload).length,
-          first: toArray(payload)[0],
+          values: payload.length,
+          first: payload[0],
         }}
       />
     );
@@ -465,6 +463,6 @@ export const ResultView: React.FC<ResultViewProps> = ({
     case "table":
       return <TableResult payload={record} />;
     case "custom":
-      return <DownloadJson payload={record} />;
+      return null;
   }
-};
+}

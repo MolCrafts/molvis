@@ -35,11 +35,7 @@ export function encodedToPortable(encoded: EncodedFrame): PortableFrame {
   const buffers: PortableBuffer[] = encoded.buffers.map((buf) => ({
     base64: bytesToBase64(buf),
   }));
-  return {
-    blocks: encoded.frame.blocks as Record<string, unknown>,
-    box: encoded.frame.box,
-    buffers,
-  };
+  return { ...encoded.frame, buffers };
 }
 
 /** Portable frame → molrs Frame (caller owns free). */
@@ -50,11 +46,7 @@ export function portableToFrame(
   const views = portable.buffers.map(
     (b) => new DataView(base64ToBytes(b.base64)),
   );
-  const payload = {
-    blocks: portable.blocks,
-    ...(portable.box !== undefined ? { box: portable.box } : {}),
-  };
-  return decodeFrame(payload, views, context);
+  return decodeFrame(portable, views, context);
 }
 
 /** molrs Frame → portable (for project export). */

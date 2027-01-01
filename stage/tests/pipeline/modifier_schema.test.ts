@@ -54,7 +54,7 @@ describe("modifier schemas", () => {
     expect(slice.offset).toBe(2);
     expect(slice.slabThickness).toBe(3);
     expect(() => slice.setParams({ offset: 5, slabThickness: -1 })).toThrow(
-      /slabThickness: must be > 0/,
+      /slabThickness: must be >= 0/,
     );
     expect(slice.offset).toBe(2);
   });

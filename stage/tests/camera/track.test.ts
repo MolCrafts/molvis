@@ -1,7 +1,7 @@
 import { NullEngine, Scene, UniversalCamera, Vector3 } from "@babylonjs/core";
 import { describe, expect, it } from "@rstest/core";
 import { applyPose } from "../../src/camera/pose";
-import { TurntableTrack } from "../../src/camera/track";
+import { KeyframeTrack, TurntableTrack } from "../../src/camera/track";
 
 /**
  * Geometry tests for the analytic turntable track. The whole point of an
@@ -12,6 +12,58 @@ import { TurntableTrack } from "../../src/camera/track";
 
 const CENTER: [number, number, number] = [1, 2, 3];
 const RADIUS = 7;
+
+describe("camera track schedules", () => {
+  const orbit = { center: CENTER, radius: RADIUS, duration: 4 };
+  const pose = { position: CENTER, target: [0, 0, 0] } as const;
+
+  it.each([0, -1, NaN, Infinity, -Infinity])(
+    "rejects duration %s on both track types",
+    (duration) => {
+      expect(() => new TurntableTrack({ ...orbit, duration })).toThrow(
+        /duration/,
+      );
+      expect(
+        () =>
+          new KeyframeTrack({
+            duration,
+            keyframes: [
+              { t: 0, pose },
+              { t: 1, pose },
+            ],
+          }),
+      ).toThrow(/duration/);
+    },
+  );
+
+  it("identifies nonfinite orbit parameters", () => {
+    for (const field of ["radius", "revolutions", "polarAngle", "fov"]) {
+      expect(() => new TurntableTrack({ ...orbit, [field]: NaN })).toThrow(
+        new RegExp(field),
+      );
+    }
+    expect(
+      () => new TurntableTrack({ ...orbit, center: [0, Infinity, 1] }),
+    ).toThrow(/center/);
+    expect(
+      () => new TurntableTrack({ ...orbit, up: [-Infinity, 0, 1] }),
+    ).toThrow(/up/);
+  });
+
+  it("requires finite, strictly increasing normalized key times", () => {
+    const build = (times: number[]) =>
+      new KeyframeTrack({
+        duration: 1,
+        keyframes: times.map((t) => ({ t, pose })),
+      });
+    for (const t of [NaN, Infinity, -0.1, 1.1, "0.5" as unknown as number]) {
+      expect(() => build([0, t])).toThrow(/Keyframe/);
+    }
+    expect(() => build([0.25, 0.25])).toThrow(/strictly increasing/);
+    expect(() => build([0.75, 0.25])).toThrow(/strictly increasing/);
+    expect(build([0.25, 0.75]).sample(0)).toBe(pose);
+  });
+});
 
 function dist(a: readonly number[], b: readonly number[]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

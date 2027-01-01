@@ -5,9 +5,8 @@
  * Called after the user confirms "use backend" in the conflict dialog
  * (or automatically when the local pipeline is empty). Rebuilds the
  * pipeline in the order provided, re-using the registry's default
- * factory for each modifier type — v1 does not sync per-modifier
- * parameters, so Expression-type filters come back with their default
- * expression and similar.
+ * factory for each modifier type. The controller follows up with
+ * parameter and appearance commands over the same session.
  *
  * Multi-data-source spec phase 4: backend snapshots can carry multiple
  * DataSource entries. The first DS adopts the snapshot's `frames`

@@ -2,7 +2,6 @@ import { CommandManager } from "@molcrafts/molvis-core/command";
 import type { AppEventMap } from "@molcrafts/molvis-core/events";
 import { EventEmitter } from "@molcrafts/molvis-core/events";
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import {
   ANNOTATION_ROTATION_HANDLE_PX,
   annotationBounds,
@@ -39,10 +38,12 @@ import {
   CycleBondOrderCommand,
   MoveSelectionCommand,
   PlaceRingCommand,
+  RingValenceError,
   SetAtomElementCommand,
   SetBondOrderCommand,
   SetBondStereoCommand,
 } from "../commands/ops_commands";
+import { PasteMoleculeCommand } from "../commands/paste_molecule_command";
 import { PlaceBondFromPointCommand } from "../commands/place_bond_from_point_command";
 import {
   PlaceChainCommand,
@@ -51,6 +52,11 @@ import {
 import { PlaceFragmentCommand } from "../commands/place_fragment_command";
 import { PlaceTerminalBondCommand } from "../commands/place_terminal_bond_command";
 import {
+  type SelectionTransform,
+  TransformSelectionCommand,
+} from "../commands/transform_selection_command";
+import {
+  moleculeBounds,
   type SketchExportOptions,
   SketchImageExporter,
 } from "../export/sketch_image_exporter";
@@ -60,6 +66,7 @@ import {
   type FragmentTemplate,
   getFragmentTemplate,
 } from "../geometry/fragment_templates";
+import { centroid, distance } from "../geometry/plane";
 import { buildRingTemplate, type RingKind } from "../geometry/ring_template";
 import {
   type BondTarget,
@@ -71,6 +78,7 @@ import {
 } from "../geometry/snap";
 import { MoleculeGraph } from "../molecule_graph";
 import type { SketchCommand } from "../sketch_command";
+import { parseSmiles, writeSmiles } from "../smiles";
 import { atomLabelWidth } from "../style/atom_label";
 import {
   DEFAULT_CUSTOM_COLOR,
@@ -93,8 +101,6 @@ import { ViewportController } from "./viewport";
 const FIGURE_MIN_SCALE = 0.1 / DEFAULT_BOND_LENGTH;
 /** Smallest figure width or height (Å). */
 const MIN_FIGURE_SIZE = 0.08 * DEFAULT_BOND_LENGTH;
-/** Offset (Å) of a duplicated figure from its original, along x and −y. */
-const DUPLICATE_OFFSET = 0.55 * DEFAULT_BOND_LENGTH;
 
 /** Active drawing tool. */
 export type SketchTool =
@@ -151,6 +157,9 @@ export interface SketchBoardState {
 }
 
 type Point = { x: number; y: number };
+
+/** Offset (Å) of a pasted or duplicated selection, along x and −y. */
+const PASTE_OFFSET = 0.55 * DEFAULT_BOND_LENGTH;
 
 interface BondGesture {
   startAtom: number | null;
@@ -216,8 +225,10 @@ export class SketchBoard {
   private readonlyMode = false;
   private selectedAtoms = new Set<number>();
   private selectedBonds = new Set<number>();
+  private selectionRevision = 0;
   private annotations: readonly SketchAnnotation[] = [];
   private readonly selectedAnnotations = new Set<number>();
+  private clipboard?: { selection: SketchDocument; pastes: number };
   private annotationTemplate: SketchAnnotation = DEFAULT_TEXT_ANNOTATION;
   private constrainAnnotation = false;
   private annotationDraft: { index?: number; item: SketchAnnotation } | null =
@@ -235,6 +246,18 @@ export class SketchBoard {
   >();
 
   private activePointerId: number | null = null;
+  private readonly touches = new Map<number, Point>();
+  private pinch: {
+    center: Point;
+    span: number;
+    scale: number;
+    pan: Point;
+  } | null = null;
+  private touchTap: Point | null = null;
+  private touchSelection: {
+    before: { atoms: number[]; bonds: number[]; annotations: number[] };
+    provisionalRevision: number;
+  } | null = null;
   private pointerDoc: Point | null = null;
   private hover: BoardHit = { kind: "none" };
   private bondGesture: BondGesture | null = null;
@@ -513,6 +536,7 @@ export class SketchBoard {
 
   removeAnnotation(index: number): void {
     if (this.disabled || this.readonlyMode || !this.annotations[index]) return;
+    this.invalidateTouchSelection();
     this.clearSelection();
     this.executeCommand(
       this.replaceAnnotationsCommand(
@@ -580,27 +604,42 @@ export class SketchBoard {
     return { index, item: structuredClone(this.annotations[index]) };
   }
 
-  duplicateSelectedAnnotations(): void {
-    if (
-      this.disabled ||
-      this.readonlyMode ||
-      this.selectedAnnotations.size === 0
-    )
-      return;
-    const copies = this.annotations
-      .filter((_, index) => this.selectedAnnotations.has(index))
-      .map((item) => ({
-        ...item,
-        x: item.x + DUPLICATE_OFFSET,
-        y: item.y - DUPLICATE_OFFSET,
-      }));
-    this.clearSelection();
-    for (let index = 0; index < copies.length; index++) {
-      this.selectedAnnotations.add(this.annotations.length + index);
-    }
-    this.executeCommand(
-      this.replaceAnnotationsCommand([...this.annotations, ...copies]),
+  /** Save a snapshot on this board's clipboard without changing history. */
+  copySelection(): boolean {
+    const selection = this.selectionSnapshot();
+    if (!selection) return false;
+    this.clipboard = { selection, pastes: 0 };
+    return true;
+  }
+
+  /** Copy, then delete exactly what Delete would remove. */
+  cutSelection(): boolean {
+    if (!this.copySelection()) return false;
+    this.cancelEditForClipboard();
+    this.deleteSelection();
+    return true;
+  }
+
+  /** Paste and select the copy, stepping down and right on each paste. */
+  paste(): boolean {
+    if (this.disabled || this.readonlyMode || !this.clipboard) return false;
+    const { selection } = this.clipboard;
+    this.clipboard.pastes++;
+    return this.insertSelection(
+      selection,
+      PASTE_OFFSET * this.clipboard.pastes,
     );
+  }
+
+  /** Duplicate the current selection without changing the clipboard. */
+  duplicateSelection(): boolean {
+    const selection = this.selectionSnapshot();
+    return selection ? this.insertSelection(selection) : false;
+  }
+
+  duplicateSelectedAnnotations(): void {
+    const figures = this.selectionSnapshot([]);
+    if (figures) this.insertSelection(figures);
   }
 
   sendSelectedAnnotationsToBack(): void {
@@ -618,6 +657,7 @@ export class SketchBoard {
     );
     const next = [...selected, ...rest];
     if (next.every((item, index) => item === this.annotations[index])) return;
+    this.invalidateTouchSelection();
     this.selectedAnnotations.clear();
     for (let index = 0; index < selected.length; index++)
       this.selectedAnnotations.add(index);
@@ -672,6 +712,30 @@ export class SketchBoard {
     );
   }
 
+  /** Rotate selected atoms and bond ends clockwise about their centroid. */
+  rotateSelection(degrees: number): void {
+    if (!Number.isFinite(degrees))
+      throw new Error("Selection rotation angle must be finite");
+    const angle = degrees % 360;
+    if (angle !== 0) this.transformSelection((-angle * Math.PI) / 180);
+  }
+
+  /** Mirror left to right or top to bottom, preserving drawn stereochemistry. */
+  flipSelection(direction: "horizontal" | "vertical"): void {
+    if (direction !== "horizontal" && direction !== "vertical")
+      throw new Error("Flip direction must be horizontal or vertical");
+    this.transformSelection(direction);
+  }
+
+  private transformSelection(transform: SelectionTransform): void {
+    if (this.disabled || this.readonlyMode) return;
+    const atoms = this.atomsIncludingBondEndpoints();
+    if (atoms.length < 2) return;
+    this.executeCommand(
+      new TransformSelectionCommand(this.graph, atoms, transform),
+    );
+  }
+
   /** Delete selected chemistry and annotations as one undo step. */
   deleteSelection(): void {
     if (this.disabled || this.readonlyMode) return;
@@ -694,6 +758,8 @@ export class SketchBoard {
         ),
       );
     }
+    if (commands.length === 0) return;
+    this.invalidateTouchSelection();
     this.clearSelection();
     this.executeCommands(commands);
   }
@@ -777,7 +843,7 @@ export class SketchBoard {
   }
 
   /**
-   * Read-only preview. Pointer drags pan and the wheel zooms. Drawing tools
+   * Read-only preview. Drag to pan, pinch or scroll to zoom. Drawing tools
    * and keyboard edits do nothing. Fit, export, and the other header actions
    * stay on the composer and call the board themselves.
    */
@@ -851,19 +917,7 @@ export class SketchBoard {
    * Size is always derived from DEFAULT_BOND_LENGTH (RDKit-style), not a free radius.
    */
   placeRingAt(cx: number, cy: number): void {
-    this.executeCommand(
-      new PlaceRingCommand(
-        this.graph,
-        this.ringSize,
-        cx,
-        cy,
-        DEFAULT_BOND_LENGTH,
-        this.ringKind,
-        -Math.PI / 2,
-        false,
-        this.activeColor(),
-      ),
-    );
+    this.placeRing(cx, cy, DEFAULT_BOND_LENGTH, -Math.PI / 2, false);
   }
 
   /**
@@ -958,9 +1012,58 @@ export class SketchBoard {
   /** Apply an external edit as one undoable document change. */
   updateMoleculeData(data: MoleculeData): void {
     if (this.readonlyMode || this.disabled) return;
-    this.executeCommand(new ReplaceMoleculeCommand(this.graph, data));
-    this.clearSelection();
-    this.cancelTransientGesture();
+    this.history.execute(new ReplaceMoleculeCommand(this.graph, data));
+    this.resetAfterDocumentChange();
+  }
+
+  /** Lay out all atoms around their current centroid in one undo step. */
+  cleanUpStructure(): void {
+    if (this.disabled || this.readonlyMode || this.graph.atomCount() === 0)
+      return;
+    const { atoms, bonds } = this.getMoleculeData();
+    // Without coordinates completeTopology lays out every atom.
+    const laidOut = MoleculeGraph.completeTopology({
+      atoms: atoms.map(({ x, y, ...atom }) => atom),
+      bonds,
+    }).atoms;
+    const from = centroid(laidOut);
+    const to = centroid(atoms);
+    this.updateMoleculeData({
+      atoms: atoms.map((atom, index) => ({
+        ...atom,
+        x: laidOut[index].x + to.x - from.x,
+        y: laidOut[index].y + to.y - from.y,
+      })),
+      bonds,
+    });
+  }
+
+  /** Append a laid-out molecule beside the drawing as one undoable edit. */
+  insertSmiles(text: string): void {
+    if (this.readonlyMode || this.disabled) return;
+    const fragment = parseSmiles(text);
+    if (!this.hasContent()) {
+      this.updateMoleculeData(fragment);
+      return;
+    }
+    const drawing = this.getMoleculeData();
+    const bounds = moleculeBounds(drawing, this.annotations);
+    // The layout starts at x = 0 and centres each component on y = 0.
+    const dx = bounds.maxX + 2 * DEFAULT_BOND_LENGTH;
+    const dy = (bounds.minY + bounds.maxY) / 2;
+    const offset = drawing.atoms.length;
+    for (const atom of fragment.atoms) {
+      drawing.atoms.push({ ...atom, x: atom.x + dx, y: atom.y + dy });
+    }
+    for (const { i, j, order } of fragment.bonds) {
+      drawing.bonds.push({ i: i + offset, j: j + offset, order });
+    }
+    this.updateMoleculeData(drawing);
+  }
+
+  /** SMILES for all drawn components, or an empty string for no atoms. */
+  toSmiles(): string {
+    return writeSmiles(this.getMoleculeData());
   }
 
   /** Sorted atom indices in the current selection. */
@@ -1278,7 +1381,19 @@ export class SketchBoard {
   }
 
   private handlePointerDown(e: PointerEvent): void {
-    if (!this.canvas || this.disabled) return;
+    if (!this.canvas || this.disabled || e.button === 2) return;
+    if (this.touches.size) {
+      if (
+        e.pointerType === "touch" &&
+        this.touches.size === 1 &&
+        !this.touches.has(e.pointerId)
+      ) {
+        e.preventDefault();
+        this.startPinch(e);
+      }
+      return;
+    }
+    if (this.activePointerId !== null) return;
     if (this.readonlyMode) {
       if (e.button !== 0 && e.button !== 1) return;
       e.preventDefault();
@@ -1288,7 +1403,6 @@ export class SketchBoard {
       this.updateCursor();
       return;
     }
-    if (this.activePointerId !== null || e.button === 2) return;
     this.canvas.focus();
     if (
       e.button === 1 ||
@@ -1319,8 +1433,6 @@ export class SketchBoard {
       this.markDirty();
       return;
     }
-    const hit = this.hitAt(doc);
-
     if (this.tool === "annotation") {
       this.capturePointer(e);
       this.annotationGesture = {
@@ -1332,6 +1444,26 @@ export class SketchBoard {
       return;
     }
 
+    if (
+      this.tool === "select" ||
+      this.tool === "bond" ||
+      this.tool === "chain"
+    ) {
+      this.startDrag(e, doc);
+      return;
+    }
+
+    // A tap may still become a pinch. Commit it at its original location on lift.
+    if (e.pointerType === "touch") {
+      this.capturePointer(e);
+      this.touchTap = doc;
+    } else {
+      this.applyTap(doc);
+    }
+  }
+
+  private applyTap(doc: Point): void {
+    const hit = this.hitAt(doc);
     if (this.tool === "ring") {
       this.placeRingForHit(hit, doc);
       return;
@@ -1367,25 +1499,6 @@ export class SketchBoard {
         }
         this.executeCommands(commands);
       }
-      return;
-    }
-
-    if (
-      (this.tool === "bond" && hit.kind !== "bond") ||
-      this.tool === "chain"
-    ) {
-      this.capturePointer(e);
-      this.bondGesture = {
-        startAtom:
-          hit.kind === "atom"
-            ? hit.index
-            : this.tool === "bond"
-              ? findAtom(this.graph, doc.x, doc.y)
-              : null,
-        start: doc,
-        current: doc,
-      };
-      this.markDirty();
       return;
     }
 
@@ -1434,60 +1547,156 @@ export class SketchBoard {
       } else if (hit.kind === "annotation") {
         this.removeAnnotation(hit.index);
       }
+    }
+  }
+
+  private startDrag(e: PointerEvent, doc: Point): void {
+    const hit = this.hitAt(doc);
+    if (
+      (this.tool === "bond" && hit.kind !== "bond") ||
+      this.tool === "chain"
+    ) {
+      this.capturePointer(e);
+      this.bondGesture = {
+        startAtom:
+          hit.kind === "atom"
+            ? hit.index
+            : this.tool === "bond"
+              ? findAtom(this.graph, doc.x, doc.y)
+              : null,
+        start: doc,
+        current: doc,
+      };
+      this.markDirty();
       return;
     }
 
-    if (
-      this.tool === "select" ||
-      (this.tool === "bond" && hit.kind === "bond")
-    ) {
-      if (hit.kind === "none") {
-        this.capturePointer(e);
-        this.marqueeGesture = { start: doc, current: doc };
-        if (!e.shiftKey) this.clearSelection();
-      } else {
-        const selection =
-          hit.kind === "atom"
-            ? this.selectedAtoms
-            : hit.kind === "bond"
-              ? this.selectedBonds
-              : this.selectedAnnotations;
-        if (e.shiftKey) {
-          if (!selection.delete(hit.index)) selection.add(hit.index);
-        } else {
-          const wasSelected = selection.has(hit.index);
-          if (!wasSelected) {
-            this.clearSelection();
-            selection.add(hit.index);
+    const before =
+      e.pointerType === "touch"
+        ? {
+            atoms: [...this.selectedAtoms],
+            bonds: [...this.selectedBonds],
+            annotations: [...this.selectedAnnotations],
           }
-          this.capturePointer(e);
-          this.moveGesture = {
-            start: doc,
-            current: doc,
-            atoms: this.atomsForSelectionMove(),
-            annotations: new Set(
-              [...this.selectedAnnotations].filter(
-                (index) => !this.annotations[index].locked,
-              ),
-            ),
-            selectedBondIndex:
-              wasSelected && hit.kind === "bond" ? hit.index : undefined,
-            snapSelection:
-              (hit.kind === "atom" || hit.kind === "bond") &&
-              this.selectedAtoms.size + this.selectedBonds.size === 1 &&
-              this.selectedAnnotations.size === 0
-                ? hit
-                : undefined,
-          };
+        : null;
+    if (hit.kind === "none") {
+      this.capturePointer(e);
+      this.marqueeGesture = { start: doc, current: doc };
+      if (!e.shiftKey) this.clearSelection();
+    } else {
+      const selection =
+        hit.kind === "atom"
+          ? this.selectedAtoms
+          : hit.kind === "bond"
+            ? this.selectedBonds
+            : this.selectedAnnotations;
+      if (e.shiftKey) {
+        if (e.pointerType === "touch") this.capturePointer(e);
+        if (!selection.delete(hit.index)) selection.add(hit.index);
+      } else {
+        const wasSelected = selection.has(hit.index);
+        if (!wasSelected) {
+          this.clearSelection();
+          selection.add(hit.index);
         }
+        this.capturePointer(e);
+        this.moveGesture = {
+          start: doc,
+          current: doc,
+          atoms: this.atomsIncludingBondEndpoints(),
+          annotations: new Set(
+            [...this.selectedAnnotations].filter(
+              (index) => !this.annotations[index].locked,
+            ),
+          ),
+          selectedBondIndex:
+            wasSelected && hit.kind === "bond" ? hit.index : undefined,
+          snapSelection:
+            (hit.kind === "atom" || hit.kind === "bond") &&
+            this.selectedAtoms.size + this.selectedBonds.size === 1 &&
+            this.selectedAnnotations.size === 0
+              ? hit
+              : undefined,
+        };
       }
-      this.emitState();
-      this.markDirty();
     }
+    // Record the provisional selection before a host listener can replace it.
+    if (before) {
+      this.touchSelection = {
+        before,
+        provisionalRevision: this.selectionRevision,
+      };
+    }
+    this.emitState();
+    this.markDirty();
+  }
+
+  private startPinch(e: PointerEvent): void {
+    this.capturePointer(e);
+    // Keep both captures, but discard the unfinished single-pointer edit.
+    const touch = this.touchSelection;
+    this.clearPointerGesture();
+    this.updatePinch();
+    this.updateCursor();
+    if (touch && touch.provisionalRevision === this.selectionRevision) {
+      const selection = touch.before;
+      this.clearSelection();
+      for (const i of selection.atoms) this.selectedAtoms.add(i);
+      for (const i of selection.bonds) this.selectedBonds.add(i);
+      for (const i of selection.annotations) this.selectedAnnotations.add(i);
+      this.emitState();
+    }
+  }
+
+  private updatePinch(): void {
+    const points = [...this.touches.values()];
+    const center = centroid(points);
+    const span = distance(points[0], points[1]);
+    if (!this.pinch) {
+      this.pinch = {
+        center,
+        span,
+        scale: this.viewport.getScale(),
+        pan: this.viewport.getPan(),
+      };
+    } else {
+      // Clamp against the starting view, even when fit placed it outside the
+      // zoom range. The order of the two move events must not affect a pan.
+      const start = this.pinch;
+      this.viewport.setScale(start.scale);
+      this.viewport.setPan(start.pan.x, start.pan.y);
+      this.viewportCtrl.panByScreen(
+        center.x - start.center.x,
+        center.y - start.center.y,
+      );
+      // Coincident fingers establish the initial span when they separate.
+      if (start.span === 0) start.span = span;
+      const rect = this.canvas?.getBoundingClientRect();
+      if (rect && start.span > 0) {
+        this.viewportCtrl.zoomAtScreen(
+          center.x - rect.left,
+          center.y - rect.top,
+          span / start.span,
+          this.annotations.length > 0 ? 0.1 : undefined,
+        );
+      }
+    }
+    this.markDirty();
   }
 
   private handlePointerMove(e: PointerEvent): void {
     if (this.disabled) return;
+    if (this.touches.size || e.pointerType === "touch") {
+      if (!this.touches.has(e.pointerId)) return;
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pinch) {
+        e.preventDefault();
+        this.updatePinch();
+        return;
+      }
+      // After a pinch, the remaining finger can join another pinch only.
+      if (this.activePointerId === null) return;
+    }
     if (this.activePointerId !== null && e.pointerId !== this.activePointerId) {
       return;
     }
@@ -1535,12 +1744,23 @@ export class SketchBoard {
 
   private handlePointerUp(e: PointerEvent): void {
     if (!this.canvas || this.disabled) return;
-    if (this.activePointerId !== null && e.pointerId !== this.activePointerId) {
+    if (e.pointerId !== this.activePointerId) {
+      if (this.touches.has(e.pointerId)) {
+        this.releasePointer(e.pointerId);
+        this.pinch = null;
+      }
       return;
     }
     e.preventDefault();
+    this.releasePointer(e.pointerId);
+    this.touchSelection = null;
+    if (this.touchTap) {
+      const tap = this.touchTap;
+      this.touchTap = null;
+      this.applyTap(tap);
+      return;
+    }
     const doc = this.eventDoc(e);
-    this.releasePointer(e);
 
     if (this.panning) {
       this.panning = false;
@@ -1765,10 +1985,12 @@ export class SketchBoard {
   }
 
   private handlePointerCancel(e: PointerEvent): void {
-    if (this.activePointerId !== null && e.pointerId !== this.activePointerId) {
+    if (
+      e.pointerId !== this.activePointerId &&
+      !this.touches.has(e.pointerId)
+    ) {
       return;
     }
-    this.releasePointer(e);
     this.cancelTransientGesture();
     this.updateCursor();
     this.markDirty();
@@ -1776,6 +1998,9 @@ export class SketchBoard {
 
   private capturePointer(e: PointerEvent): void {
     this.activePointerId = e.pointerId;
+    if (e.pointerType === "touch") {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
     if (!this.canvas?.setPointerCapture) return;
     try {
       this.canvas.setPointerCapture(e.pointerId);
@@ -1784,25 +2009,38 @@ export class SketchBoard {
     }
   }
 
-  private releasePointer(e: PointerEvent): void {
-    if (
-      this.canvas?.releasePointerCapture &&
-      this.canvas.hasPointerCapture?.(e.pointerId)
-    ) {
-      this.canvas.releasePointerCapture(e.pointerId);
+  private releasePointer(id: number): void {
+    if (this.canvas?.hasPointerCapture?.(id)) {
+      this.canvas.releasePointerCapture?.(id);
     }
-    this.activePointerId = null;
+    this.touches.delete(id);
+    if (this.activePointerId === id) this.activePointerId = null;
+  }
+
+  private cancelEditForClipboard(): void {
+    // End the edit but keep held fingers available for pinch navigation.
+    if (this.touches.size) this.clearPointerGesture();
+    else this.cancelTransientGesture();
   }
 
   private cancelTransientGesture(): void {
-    if (
-      this.canvas?.releasePointerCapture &&
-      this.activePointerId !== null &&
-      this.canvas.hasPointerCapture?.(this.activePointerId)
-    ) {
-      this.canvas.releasePointerCapture(this.activePointerId);
-    }
+    if (this.activePointerId !== null)
+      this.releasePointer(this.activePointerId);
+    for (const id of this.touches.keys()) this.releasePointer(id);
+    this.pinch = null;
+    this.clearPointerGesture();
+  }
+
+  private invalidateTouchSelection(): void {
+    // Deletion and reordering can remap both drag and saved selection indices.
+    // Keep the touch captured so a second finger can still start a pinch.
+    if (this.touchSelection) this.clearPointerGesture();
+  }
+
+  private clearPointerGesture(): void {
     this.activePointerId = null;
+    this.touchTap = null;
+    this.touchSelection = null;
     this.bondGesture = null;
     this.marqueeGesture = null;
     this.annotationGesture = null;
@@ -1816,7 +2054,7 @@ export class SketchBoard {
     this.pointerDoc = null;
   }
 
-  private atomsForSelectionMove(): number[] {
+  private atomsIncludingBondEndpoints(): number[] {
     const atoms = new Set(this.selectedAtoms);
     for (const bondIndex of this.selectedBonds) {
       const bond = this.graph.getBond(bondIndex);
@@ -1826,7 +2064,60 @@ export class SketchBoard {
     return [...atoms].sort((a, b) => a - b);
   }
 
+  private selectionSnapshot(
+    indices = this.atomsIncludingBondEndpoints(),
+  ): SketchDocument | undefined {
+    if (this.disabled || this.readonlyMode) return;
+    if (!indices.length && !this.selectedAnnotations.size) return;
+    const atoms = indices.map((index) => this.graph.getAtom(index));
+    const bonds: Bond2D[] = [];
+    if (indices.length > 1) {
+      const local = new Map(indices.map((index, i) => [index, i]));
+      for (let index = 0; index < this.graph.bondCount(); index++) {
+        const bond = this.graph.getBond(index);
+        const i = local.get(bond.i);
+        const j = local.get(bond.j);
+        if (i !== undefined && j !== undefined) bonds.push({ ...bond, i, j });
+      }
+    }
+    const annotations = this.annotations.filter((_, index) =>
+      this.selectedAnnotations.has(index),
+    );
+    return { atoms, bonds, annotations: structuredClone(annotations) };
+  }
+
+  private insertSelection(
+    selection: SketchDocument,
+    offset = PASTE_OFFSET,
+  ): boolean {
+    const commands: SketchCommand[] = [];
+    if (selection.atoms.length) {
+      commands.push(new PasteMoleculeCommand(this.graph, selection, offset));
+    }
+    if (selection.annotations.length) {
+      const figures = selection.annotations.map((item) => ({
+        ...item,
+        x: item.x + offset,
+        y: item.y - offset,
+      }));
+      commands.push(
+        this.replaceAnnotationsCommand([...this.annotations, ...figures]),
+      );
+    }
+    this.cancelEditForClipboard();
+    this.clearSelection();
+    for (const index of selection.atoms.keys())
+      this.selectedAtoms.add(this.graph.atomCount() + index);
+    for (const index of selection.bonds.keys())
+      this.selectedBonds.add(this.graph.bondCount() + index);
+    for (const index of selection.annotations.keys())
+      this.selectedAnnotations.add(this.annotations.length + index);
+    return this.executeCommands(commands);
+  }
+
   private clearSelection(): void {
+    // A replacement owns the selection even if it reselects the same indices.
+    this.selectionRevision++;
     this.selectedAtoms.clear();
     this.selectedBonds.clear();
     this.selectedAnnotations.clear();
@@ -2066,6 +2357,33 @@ export class SketchBoard {
     this.placeFragmentAt(doc.x, doc.y);
   }
 
+  private placeRing(
+    cx: number,
+    cy: number,
+    length: number,
+    firstAngle: number,
+    clockwise: boolean,
+  ): void {
+    try {
+      this.executeCommand(
+        new PlaceRingCommand(
+          this.graph,
+          this.ringSize,
+          cx,
+          cy,
+          length,
+          this.ringKind,
+          firstAngle,
+          clockwise,
+          this.activeColor(),
+        ),
+      );
+    } catch (error) {
+      // A rejected click leaves both history stacks and the drawing intact.
+      if (!(error instanceof RingValenceError)) throw error;
+    }
+  }
+
   private placeRingForHit(hit: BoardHit, doc: Point): void {
     if (hit.kind === "atom") {
       const data = this.graph.getMoleculeData();
@@ -2076,19 +2394,7 @@ export class SketchBoard {
       const cx = anchor.x + away.x * radius;
       const cy = anchor.y + away.y * radius;
       const anchorAngle = Math.atan2(anchor.y - cy, anchor.x - cx);
-      this.executeCommand(
-        new PlaceRingCommand(
-          this.graph,
-          this.ringSize,
-          cx,
-          cy,
-          DEFAULT_BOND_LENGTH,
-          this.ringKind,
-          anchorAngle,
-          false,
-          this.activeColor(),
-        ),
-      );
+      this.placeRing(cx, cy, DEFAULT_BOND_LENGTH, anchorAngle, false);
       return;
     }
 
@@ -2148,18 +2454,12 @@ export class SketchBoard {
         candidates[1].clearance > candidates[0].clearance
           ? candidates[1]
           : candidates[0];
-      this.executeCommand(
-        new PlaceRingCommand(
-          this.graph,
-          this.ringSize,
-          placement.cx,
-          placement.cy,
-          length,
-          this.ringKind,
-          placement.firstAngle,
-          placement.clockwise,
-          this.activeColor(),
-        ),
+      this.placeRing(
+        placement.cx,
+        placement.cy,
+        length,
+        placement.firstAngle,
+        placement.clockwise,
       );
       return;
     }
@@ -2170,8 +2470,7 @@ export class SketchBoard {
   private handleKeyDown(e: KeyboardEvent): void {
     if (this.disabled || this.readonlyMode) return;
     const key = e.key.toLowerCase();
-    const hasModifier =
-      isCtrlOrMeta({ ctrlKey: e.ctrlKey, metaKey: e.metaKey }) || e.altKey;
+    const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
     const now = performance.now();
     if (
       !hasModifier &&
@@ -2201,8 +2500,10 @@ export class SketchBoard {
       this.elementPrefix = null;
     }
 
+    // A copy shortcut left to the browser must not switch to carbon.
+    if (key === "c" && (e.ctrlKey || e.metaKey)) return;
     const action = resolveKeymap(e);
-    if (!action) return;
+    if (!action || (action.type === "selectAll" && !this.hasContent())) return;
     e.preventDefault();
     switch (action.type) {
       case "undo":
@@ -2210,6 +2511,17 @@ export class SketchBoard {
         break;
       case "redo":
         this.redo();
+        break;
+      case "selectAll":
+        this.clearSelection();
+        for (let i = 0; i < this.graph.atomCount(); i++)
+          this.selectedAtoms.add(i);
+        for (let i = 0; i < this.graph.bondCount(); i++)
+          this.selectedBonds.add(i);
+        for (const i of this.annotations.keys())
+          this.selectedAnnotations.add(i);
+        this.emitState();
+        this.markDirty();
         break;
       case "delete":
         this.deleteSelection();

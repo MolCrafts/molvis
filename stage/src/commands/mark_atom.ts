@@ -7,15 +7,14 @@
  * domain-level command pair so callers think in terms of "mark this atom",
  * not "add an overlay of type mark_atom".
  *
- * Undo symmetry: mark_atom ↔ unmark_atom. Removal disposes a mark, so an
- * undone unmark builds it again from its props (under a new id).
+ * Undo and redo restore the mark's id and appearance at its live anchor.
  */
 
 import type { MolvisApp } from "../app";
 import type { MarkAtomContext } from "../overlays/mark_atom";
 import { MarkAtomOverlay } from "../overlays/mark_atom";
-import type { MarkAtomProps } from "../overlays/types";
-import { Command } from "./base";
+import type { MarkAtomProps, Overlay } from "../overlays/types";
+import { AddBuiltOverlayCommand, RemoveOverlayCommand } from "./overlays";
 
 /**
  * Resolve the rendered atom radius and current world position from the
@@ -65,37 +64,16 @@ function resolveAnchorContext(
  *
  * Returns the created MarkAtomOverlay (use `.id` for later unmark/update).
  */
-export class MarkAtomCommand extends Command<MarkAtomOverlay> {
-  private readonly _props: MarkAtomProps;
-  private _added: MarkAtomOverlay | null = null;
-
+export class MarkAtomCommand extends AddBuiltOverlayCommand<MarkAtomOverlay> {
   constructor(app: MolvisApp, args: MarkAtomProps) {
-    super(app);
-    this._props = args;
-  }
-
-  do(): MarkAtomOverlay {
-    const context = resolveAnchorContext(this.app, this._props.anchorAtomId);
-    const overlay = MarkAtomOverlay.create(
-      this.app.scene,
-      this._props,
-      () => this.app.overlayManager.labelTexture,
-      context,
+    super(app, () =>
+      MarkAtomOverlay.create(
+        app.scene,
+        structuredClone(args),
+        () => app.overlayManager.labelTexture,
+        resolveAnchorContext(app, args.anchorAtomId),
+      ),
     );
-    this._added = overlay;
-    this.app.overlayManager.add(overlay);
-    // Snap onto the current atom synchronously — `frame-rendered` may not
-    // fire again on a static scene, in which case the mark would otherwise
-    // sit at the seeded position instead of tracking the atom.
-    this.app.syncAnchoredOverlay(overlay);
-    this.app.events.emit("overlay-added", { overlay });
-    return overlay;
-  }
-
-  undo(): void {
-    if (!this._added) return;
-    this.app.overlayManager.remove(this._added.id);
-    this.app.events.emit("overlay-removed", { id: this._added.id });
   }
 }
 
@@ -108,28 +86,8 @@ export class MarkAtomCommand extends Command<MarkAtomOverlay> {
  * No-ops silently if the id does not match a current mark, so callers can
  * use it defensively without a prior existence check.
  */
-export class UnmarkAtomCommand extends Command<void> {
-  private _id: string;
-  private _props: MarkAtomProps | null = null;
-
-  constructor(app: MolvisApp, args: { id: string }) {
-    super(app);
-    this._id = args.id;
-  }
-
-  do(): void {
-    const existing = this.app.overlayManager.get(this._id);
-    // Removal disposes the mark; its props rebuild it on undo.
-    if (existing instanceof MarkAtomOverlay) {
-      this._props = existing.props as MarkAtomProps;
-    }
-    this.app.overlayManager.remove(this._id);
-    this.app.events.emit("overlay-removed", { id: this._id });
-  }
-
-  undo(): void {
-    if (this._props) {
-      this._id = new MarkAtomCommand(this.app, this._props).do().id;
-    }
+export class UnmarkAtomCommand extends RemoveOverlayCommand {
+  protected override matches(overlay: Overlay): boolean {
+    return overlay instanceof MarkAtomOverlay;
   }
 }

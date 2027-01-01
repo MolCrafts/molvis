@@ -76,8 +76,33 @@ roundtrip. Normal event flow keeps the cache current.
 
 ## Handle command errors
 
-Synchronous query commands raise `MolvisRPCError` when the frontend returns a
-JSON-RPC error:
+With the WebSocket transport, commands such as `mark_atom`, `append_frame`
+and `set_frame_labels` return without waiting for a reply by default. If the
+page rejects one, the `molvis` logger emits a warning and the scene dispatches
+one `command_failed` event. Subscribe before sending the command.
+
+```python
+def report_failure(event):
+    print(event["method"], event["code"], event["message"])
+
+handle = scene.on("command_failed", report_failure)
+scene.mark_atom(42)
+```
+
+The event dictionary contains the full RPC `method` (for example,
+`"overlay.mark_atom"` or `"scene.apply_state"`), the integer JSON-RPC error
+`code` and the frontend's `message` string. Successful replies are silent.
+Callbacks run on the transport thread, so schedule any follow-up commands
+on another thread.
+
+The transport tracks up to 4,096 unanswered background commands and timed-out
+requests per connection, dropping the oldest first. It clears these records
+on disconnect. A late reply after a timeout and an unknown request ID produce
+distinct debug logs. Neither triggers `command_failed`.
+
+Queries and commands sent with `wait_for_response=True` raise `MolvisRPCError`
+on a frontend error without dispatching `command_failed`. Use this option when
+the next step depends on success.
 
 ```python
 try:

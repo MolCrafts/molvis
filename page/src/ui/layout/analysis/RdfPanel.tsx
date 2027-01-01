@@ -4,6 +4,7 @@ import {
   MessageBar,
   MessageBarBody,
   makeStyles,
+  mergeClasses,
   Select,
   shorthands,
   tokens,
@@ -47,7 +48,8 @@ import {
 } from "./selectionOptions";
 
 const useStyles = makeStyles({
-  column: { display: "flex", flexDirection: "column" },
+  column: { display: "flex", flexDirection: "column", overflowX: "auto" },
+  tableWidth: { minWidth: "430px" },
   row: {
     display: "flex",
     flexShrink: "0",
@@ -202,13 +204,29 @@ function PairChart({ result }: { result: RdfResult }) {
 const TABLE_ROW_HEIGHT = 22;
 const TABLE_OVERSCAN = 5;
 
-function downloadCsv(result: RdfResult) {
-  const { r, y, gr, counts, density, nBins, yLabel } = result;
-  const lines = [`r,${yLabel},g(r),counts,rho(r)`];
+export function pairCsv(result: RdfResult): string {
+  const {
+    r,
+    y,
+    gr,
+    counts,
+    density,
+    nBins,
+    yLabel,
+    rUpper,
+    coordinationNumber,
+  } = result;
+  const lines = [`r,${yLabel},g(r),counts,rho(r),r_upper,coordination_number`];
   for (let i = 0; i < nBins; i++) {
-    lines.push(`${r[i]},${y[i]},${gr[i]},${counts[i]},${density[i]}`);
+    lines.push(
+      `${r[i]},${y[i]},${gr[i]},${counts[i]},${density[i]},${rUpper[i]},${coordinationNumber[i]}`,
+    );
   }
-  const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+  return lines.join("\n");
+}
+
+function downloadCsv(result: RdfResult) {
+  const blob = new Blob([pairCsv(result)], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -217,13 +235,13 @@ function downloadCsv(result: RdfResult) {
   URL.revokeObjectURL(url);
 }
 
-function PairTable({ result }: { result: RdfResult }) {
+export function PairTable({ result }: { result: RdfResult }) {
   const styles = useStyles();
 
   const [scrollTop, setScrollTop] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const { r, y, counts, nBins, yLabel } = result;
+  const { r, y, counts, nBins, yLabel, rUpper, coordinationNumber } = result;
 
   const totalHeight = nBins * TABLE_ROW_HEIGHT;
   const visibleCount = containerRef.current
@@ -252,15 +270,26 @@ function PairTable({ result }: { result: RdfResult }) {
       className={styles.column}
       style={{ height: Math.min(nBins * TABLE_ROW_HEIGHT + 24, 300) }}
     >
-      <div className={styles.row}>
+      <div className={mergeClasses(styles.row, styles.tableWidth)}>
         <div className={styles.content}>#</div>
-        <div className={styles.truncated}>r</div>
+        <div className={styles.truncated} title="Bin center (Å)">
+          r
+        </div>
         <div className={styles.truncated}>{yLabel}</div>
         <div className={styles.truncated}>counts</div>
+        <div className={styles.truncated} title="Upper bin edge (Å)">
+          r upper
+        </div>
+        <div
+          className={styles.truncated}
+          title="Coordination number from r min to the upper bin edge (B neighbors per A atom)"
+        >
+          CN
+        </div>
       </div>
       <div
         ref={containerRef}
-        className={styles.scrollArea}
+        className={mergeClasses(styles.scrollArea, styles.tableWidth)}
         onScroll={handleScroll}
       >
         <div style={{ height: totalHeight, position: "relative" }}>
@@ -279,6 +308,15 @@ function PairTable({ result }: { result: RdfResult }) {
                   <div className={styles.row4}>{fmt(r[i])}</div>
                   <div className={styles.row4}>{fmt(y[i])}</div>
                   <div className={styles.row4}>{counts[i]}</div>
+                  <div className={styles.row4} title={String(rUpper[i])}>
+                    {fmt(rUpper[i])}
+                  </div>
+                  <div
+                    className={styles.row4}
+                    title={String(coordinationNumber[i])}
+                  >
+                    {fmt(coordinationNumber[i])}
+                  </div>
                 </div>
               );
             })}

@@ -6,7 +6,7 @@
  */
 
 import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
-import { NDArray } from "@molcrafts/molvis-core/molrs";
+import { micDisplacements } from "../coords/mic";
 import { viewAtomCoords } from "../io/atom_coords";
 
 /** Column name prefix: `cluster_1`, `cluster_2`, … */
@@ -62,7 +62,7 @@ export function resolveClusterColumn(
 }
 
 export interface ClusterMaskPropertiesParams {
-  /** Per-particle masses. If omitted, uniform mass 1.0. */
+  /** Per-particle masses, overriding the mass column or default unit weights. */
   masses?: Float64Array | null;
   /** When true (default), try to read atoms.`mass` if present. */
   useMassColumn?: boolean;
@@ -73,7 +73,7 @@ export interface ClusterMaskPropertiesResult {
   clusterIds: Int32Array;
   /** COM per cluster, flat [x0,y0,z0, …]. Length = 3 * numClusters. */
   centersOfMass: Float64Array;
-  /** Total mass per cluster. */
+  /** Total mass per cluster, falling back to the atom count for nonpositive totals. */
   clusterMasses: Float64Array;
   /** Radius of gyration per cluster. */
   radiiOfGyration: Float64Array;
@@ -151,43 +151,38 @@ export function groupByClusterMask(mask: Int32Array): {
   return { clusterIds, groups };
 }
 
-/**
- * MIC displacement of `point` relative to `ref` (b - a with minimum image).
- * Falls back to open-boundary subtraction when no box.
- */
-function micDeltaPoint(
-  box: Box | null | undefined,
-  ref: [number, number, number],
-  point: [number, number, number],
-): [number, number, number] {
-  if (!box) {
-    return [point[0] - ref[0], point[1] - ref[1], point[2] - ref[2]];
+/** Unwrap the packed, cluster-ordered coordinates in place. */
+function unwrapClusters(
+  box: Box,
+  groups: number[][],
+  x: Float64Array,
+  y: Float64Array,
+  z: Float64Array,
+): void {
+  const n = x.length;
+  const rx = new Float64Array(n);
+  const ry = new Float64Array(n);
+  const rz = new Float64Array(n);
+  let start = 0;
+  for (const group of groups) {
+    const end = start + group.length;
+    rx.fill(x[start], start, end);
+    ry.fill(y[start], start, end);
+    rz.fill(z[start], start, end);
+    start = end;
   }
-  const a = NDArray.from(
-    new Float64Array([ref[0], ref[1], ref[2]]),
-    new Uint32Array([1, 3]),
-  );
-  const b = NDArray.from(
-    new Float64Array([point[0], point[1], point[2]]),
-    new Uint32Array([1, 3]),
-  );
-  try {
-    const delta = box.delta(a, b, true);
-    try {
-      const d = delta.toCopy();
-      return [d[0], d[1], d[2]];
-    } finally {
-      delta.free();
-    }
-  } finally {
-    a.free();
-    b.free();
+  const { dx, dy, dz } = micDisplacements(box, rx, ry, rz, x, y, z, n);
+  for (let i = 0; i < n; i++) {
+    x[i] = rx[i] + dx[i];
+    y[i] = ry[i] + dy[i];
+    z[i] = rz[i] + dz[i];
   }
 }
 
 /**
  * Compute COM and Rg for each cluster from a per-atom mask.
  * Positions are unwrapped relative to the first atom in each cluster (MIC).
+ * Clusters with zero total mass use their geometric center.
  */
 export function computeClusterMaskProperties(
   frame: Frame,
@@ -200,11 +195,6 @@ export function computeClusterMaskProperties(
   const n = atoms.nRows;
   if (mask.length < n) return null;
 
-  const coords = viewAtomCoords(atoms);
-  if (!coords?.x || !coords.y || !coords.z) return null;
-
-  const masses = resolveMasses(frame, n, params);
-  const box = frame.box ?? null;
   const { clusterIds, groups } = groupByClusterMask(
     mask.length === n ? mask : mask.subarray(0, n),
   );
@@ -213,43 +203,65 @@ export function computeClusterMaskProperties(
   const clusterMasses = new Float64Array(numClusters);
   const radiiOfGyration = new Float64Array(numClusters);
 
+  // Pack only assigned atoms, in cluster order. WASM allocations in delta
+  // can detach the frame's coordinate and mass views.
+  const coords = viewAtomCoords(atoms);
+  if (!coords) return null;
+  const masses = resolveMasses(frame, n, params);
+  const count = groups.reduce((sum, group) => sum + group.length, 0);
+  const ux = new Float64Array(count);
+  const uy = new Float64Array(count);
+  const uz = new Float64Array(count);
+  const weights = new Float64Array(count);
+  let row = 0;
+  for (const group of groups) {
+    for (const i of group) {
+      ux[row] = coords.x[i];
+      uy[row] = coords.y[i];
+      uz[row] = coords.z[i];
+      weights[row] = masses ? masses[i] : 1;
+      row++;
+    }
+  }
+
+  const box = count ? frame.box : undefined;
+  if (box) {
+    try {
+      unwrapClusters(box, groups, ux, uy, uz);
+    } finally {
+      box.free();
+    }
+  }
+
+  let start = 0;
   for (let ci = 0; ci < numClusters; ci++) {
-    const idxs = groups[ci];
-    if (idxs.length === 0) continue;
-
-    const refI = idxs[0];
-    const ref: [number, number, number] = [
-      coords.x[refI],
-      coords.y[refI],
-      coords.z[refI],
-    ];
-
-    const ux = new Float64Array(idxs.length);
-    const uy = new Float64Array(idxs.length);
-    const uz = new Float64Array(idxs.length);
+    const end = start + groups[ci].length;
     let mSum = 0;
     let cx = 0;
     let cy = 0;
     let cz = 0;
 
-    for (let k = 0; k < idxs.length; k++) {
-      const i = idxs[k];
-      const d = micDeltaPoint(box, ref, [
-        coords.x[i],
-        coords.y[i],
-        coords.z[i],
-      ]);
-      ux[k] = ref[0] + d[0];
-      uy[k] = ref[1] + d[1];
-      uz[k] = ref[2] + d[2];
-      const m = masses ? masses[i] : 1;
+    for (let i = start; i < end; i++) {
+      const m = weights[i];
       mSum += m;
-      cx += m * ux[k];
-      cy += m * uy[k];
-      cz += m * uz[k];
+      cx += m * ux[i];
+      cy += m * uy[i];
+      cz += m * uz[i];
     }
 
-    if (mSum <= 0) mSum = idxs.length;
+    // Only the center falls back to equal weights. Keep the original
+    // weights for Rg and the existing atom-count fallback for mass.
+    if (mSum === 0) {
+      cx = 0;
+      cy = 0;
+      cz = 0;
+      for (let i = start; i < end; i++) {
+        cx += ux[i];
+        cy += uy[i];
+        cz += uz[i];
+      }
+    }
+    if (mSum <= 0) mSum = groups[ci].length;
     cx /= mSum;
     cy /= mSum;
     cz /= mSum;
@@ -260,15 +272,15 @@ export function computeClusterMaskProperties(
     clusterMasses[ci] = mSum;
 
     let rg2 = 0;
-    for (let k = 0; k < idxs.length; k++) {
-      const i = idxs[k];
-      const m = masses ? masses[i] : 1;
-      const dx = ux[k] - cx;
-      const dy = uy[k] - cy;
-      const dz = uz[k] - cz;
+    for (let i = start; i < end; i++) {
+      const m = weights[i];
+      const dx = ux[i] - cx;
+      const dy = uy[i] - cy;
+      const dz = uz[i] - cz;
       rg2 += m * (dx * dx + dy * dy + dz * dz);
     }
     radiiOfGyration[ci] = Math.sqrt(rg2 / mSum);
+    start = end;
   }
 
   return {

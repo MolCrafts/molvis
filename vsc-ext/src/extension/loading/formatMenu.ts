@@ -19,6 +19,7 @@ export const FORMAT_MENU: readonly FormatMenuEntry[] = [
   { format: "pdb", software: "PDB", kind: "structure", suffixes: [".pdb"] },
   { format: "xyz", software: "XYZ", kind: "coords", suffixes: [".xyz"] },
   { format: "cif", software: "CIF", kind: "crystal", suffixes: [".cif"] },
+  { format: "xsf", software: "XCrySDen", kind: "XSF", suffixes: [".xsf"] },
   { format: "lammps", software: "LAMMPS", kind: "data", suffixes: [".data"] },
   {
     format: "lammps-dump",

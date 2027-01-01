@@ -1,8 +1,7 @@
 import * as vscode from "vscode";
-import type { StructureOutlinePayload } from "../../protocol";
 import { createInitMessage } from "../configuration";
-import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
+import type { SketchFileLoader } from "../loading/sketchFileLoader";
 import type { Logger, PanelRegistry } from "../types";
 import { withErrorHandler } from "./errorBoundary";
 import { getSketchHtml } from "./html";
@@ -10,13 +9,10 @@ import {
   handleDropUri,
   handleSaveFile,
   onWebviewMessage,
-  sendLoadedFile,
+  restorePanelFile,
   sendToWebview,
 } from "./messaging";
-
-export type OpenSketchPanelOptions = {
-  onStructureOutline?: (outline: StructureOutlinePayload | null) => void;
-};
+import type { OutlineModel } from "./outlineModel";
 
 export const SKETCH_VIEW_TYPE = "molvis.sketch";
 
@@ -25,11 +21,10 @@ export function openSketchPanel(
   context: vscode.ExtensionContext,
   panelRegistry: PanelRegistry,
   logger: Logger,
-  fileLoader: MolecularFileLoader,
+  fileLoader: SketchFileLoader,
   uri?: vscode.Uri,
-  options?: OpenSketchPanelOptions,
+  outline?: OutlineModel,
 ): vscode.WebviewPanel {
-  const onStructureOutline = options?.onStructureOutline;
   const baseTitle = uri
     ? `MolVis Sketch: ${getDisplayName(uri)}`
     : "MolVis Sketch";
@@ -48,15 +43,14 @@ export function openSketchPanel(
   const getHtml = () => getSketchHtml(panel.webview, context.extensionUri);
   panel.webview.html = getHtml();
 
+  const onStructureOutline = outline?.attach(panel);
   const messageDisposable = onWebviewMessage(
     panel.webview,
     withErrorHandler(async (message) => {
       switch (message.type) {
         case "ready":
           sendToWebview(panel.webview, createInitMessage());
-          if (uri) {
-            await sendLoadedFile(panel.webview, uri, fileLoader, logger);
-          }
+          await restorePanelFile(panel.webview, uri, fileLoader, logger);
           break;
         case "dropUri":
           await handleDropUri(
@@ -93,7 +87,6 @@ export function openSketchPanel(
   panel.onDidDispose(() => {
     panelRegistry.unregister(panel);
     messageDisposable.dispose();
-    onStructureOutline?.(null);
   });
 
   return panel;

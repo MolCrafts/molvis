@@ -39,9 +39,12 @@ export function normalizePdbId(raw: string): string | null {
   return PDB_ID_RE.test(id) ? id : null;
 }
 
-/** Build the RCSB download URL for a PDB id (`.pdb` format). */
-export function rcsbPdbUrl(pdbId: string): string {
-  return `${RCSB_DOWNLOAD_BASE}/${pdbId.toUpperCase()}.pdb`;
+/** Build the RCSB download URL for an entry. */
+export function rcsbPdbUrl(
+  pdbId: string,
+  format: "pdb" | "cif" = "pdb",
+): string {
+  return `${RCSB_DOWNLOAD_BASE}/${pdbId.toUpperCase()}.${format}`;
 }
 
 /**
@@ -65,9 +68,11 @@ export function filenameFromUrl(
  * Read structure open intents from a query-string map.
  *
  * Supported params (first match wins):
- * - `pdb` / `id` — 4-char RCSB accession → download `.pdb`
+ * - `pdb` / `id` — 4-char RCSB accession → try PDB, then mmCIF on 404
  * - `url` / `structure` — absolute http(s) URL to a structure file
  * - `shared=1` — signal that the SW stashed a share-target file
+ *
+ * Throws when a structure parameter is present but no source is usable.
  */
 export function parseStructureSourceFromParams(
   params: URLSearchParams,
@@ -87,7 +92,7 @@ export function parseStructureSourceFromParams(
   const remote = params.get("url") ?? params.get("structure");
   if (remote) {
     const trimmed = remote.trim();
-    if (/^https?:\/\//i.test(trimmed)) {
+    if (/^https?:\/\//i.test(trimmed) && URL.canParse(trimmed)) {
       return {
         kind: "url",
         filename: filenameFromUrl(trimmed),
@@ -98,6 +103,17 @@ export function parseStructureSourceFromParams(
 
   if (params.get("shared") === "1") {
     return { kind: "shared", filename: "shared-structure" };
+  }
+
+  if (pdbRaw !== null) {
+    throw new Error(
+      `Invalid PDB ID ${JSON.stringify(pdbRaw)}. Use a four-character ID such as 1CRN.`,
+    );
+  }
+  if (remote !== null) {
+    throw new Error(
+      `Invalid structure URL ${JSON.stringify(remote)}. Use an HTTP or HTTPS URL.`,
+    );
   }
 
   return null;
@@ -121,34 +137,18 @@ export function resolveOpenInput(raw: string): ResolvedOpenInput | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  if (/^https?:\/\//i.test(trimmed)) {
+  if (/^https?:\/\//i.test(trimmed) && URL.canParse(trimmed)) {
+    const { searchParams } = new URL(trimmed);
     try {
-      const asPage = new URL(trimmed);
-      const fromQuery = parseStructureSourceFromParams(asPage.searchParams);
-      if (fromQuery?.kind === "pdb" && fromQuery.url) {
-        const id = normalizePdbId(
-          asPage.searchParams.get("pdb") ?? asPage.searchParams.get("id") ?? "",
-        );
-        if (id) {
-          return {
-            filename: `${id}.pdb`,
-            url: rcsbPdbUrl(id),
-          };
-        }
+      const source = parseStructureSourceFromParams(searchParams);
+      if (source?.url) {
+        return { filename: source.filename, url: source.url };
       }
-      if (fromQuery?.kind === "url" && fromQuery.url) {
-        return {
-          filename: fromQuery.filename,
-          url: fromQuery.url,
-        };
-      }
-      return {
-        filename: filenameFromUrl(trimmed),
-        url: trimmed,
-      };
-    } catch {
-      return null;
+    } catch (error) {
+      // Direct download URLs can have their own unrelated `id` parameter.
+      if (searchParams.has("pdb") || searchParams.has("url")) throw error;
     }
+    return { filename: filenameFromUrl(trimmed), url: trimmed };
   }
 
   const pdb = normalizePdbId(trimmed);
@@ -227,7 +227,7 @@ export async function fetchStructureFile(
   filename: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<File> {
-  const res = await fetchImpl(url, {
+  const options: RequestInit = {
     method: "GET",
     mode: "cors",
     credentials: "omit",
@@ -235,7 +235,27 @@ export async function fetchStructureFile(
     headers: {
       Accept: "text/plain, chemical/*, application/octet-stream, */*",
     },
-  });
+  };
+  let res = await fetchImpl(url, options);
+  if (res.status === 404 && URL.canParse(url)) {
+    // A direct link may include a query or fragment unrelated to the entry.
+    const { origin, pathname } = new URL(url);
+    const download = origin + pathname;
+    const prefix = `${RCSB_DOWNLOAD_BASE}/`;
+    const id =
+      download.startsWith(prefix) && /\.pdb$/i.test(pathname)
+        ? normalizePdbId(download.slice(prefix.length, -4))
+        : null;
+    if (id) {
+      filename = `${id}.cif`;
+      res = await fetchImpl(rcsbPdbUrl(id, "cif"), options);
+      if (res.status === 404) {
+        throw new Error(
+          `RCSB entry ${id} was not found in PDB or mmCIF format (HTTP 404)`,
+        );
+      }
+    }
+  }
   if (!res.ok) {
     throw new Error(`Could not download ${filename} (HTTP ${res.status})`);
   }

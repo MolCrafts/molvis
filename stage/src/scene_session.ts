@@ -1,6 +1,7 @@
 import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
 import type { Artist } from "./artist";
 import type { CommandManager } from "./commands/manager";
+import { SelectModifier } from "./modifiers/SelectModifier";
 import type { ModifierPipeline } from "./pipeline";
 import { applyAutoAttach, attachSimulationCell } from "./pipeline/auto_attach";
 import {
@@ -15,7 +16,7 @@ import {
   primaryDataSource,
 } from "./pipeline/empty_scene";
 import type { PipelineLayout } from "./pipeline/layout";
-import { ModifierCapability } from "./pipeline/modifier";
+import { type Modifier, ModifierCapability } from "./pipeline/modifier";
 import {
   type PipelineEdit,
   PipelineEditCommand,
@@ -43,12 +44,25 @@ export interface SceneSessionHost {
   applyPipeline(opts: {
     fullRebuild?: boolean;
     changeKind?: FrameChangeKind;
+    preserveLiveSelection?: boolean;
   }): Promise<Frame | null>;
   /** Working tree (edit pool) that {@link SceneSession.commitScene} lands. */
   readonly sceneIndex: SceneIndex;
   readonly selectionManager: SelectionManager;
   /** The scene cell is committed: later discards keep it. */
   commitSceneBox(): void;
+  /** The producer behind the canvas selection, if a region is active. */
+  activeSelection(): Modifier | undefined;
+}
+
+/** `ids` through `rows`, dropping the vanished; `ids` itself if none moved. */
+function remapIds(
+  ids: readonly number[],
+  rows: ReadonlyMap<number, number>,
+): readonly number[] {
+  return ids.every((id) => rows.get(id) === id)
+    ? ids
+    : ids.map((id) => rows.get(id)).filter((row) => row !== undefined);
 }
 
 /**
@@ -81,7 +95,9 @@ export class SceneSession {
    * auto-attaches Draw modifiers when structure appears for the first time,
    * and rebuilds the GPU scene.
    */
-  async commitScene(): Promise<void> {
+  async commitScene(
+    options: { preserveLiveSelection?: boolean } = {},
+  ): Promise<void> {
     // HEAD holds the scene's cell (`SetSceneBoxCommand`: draw_box, a placed
     // frame's box); the committed frame inherits it from `sourceFrame`.
     const sourceFrame = this.host.system.frame;
@@ -92,18 +108,31 @@ export class SceneSession {
     const saved = built.frame;
 
     // Remap live canvas selection through dense re-index before dropping
-    // the edit pool — sparse edit ids become 0..N-1 rows.
+    // the edit pool — sparse edit ids become 0..N-1 rows. The original array
+    // comes back when no id moved or vanished.
+    const { atomIdToFrameIndex, bondIdToFrameIndex } = built;
     const sm = this.host.selectionManager;
     const prevAtoms = [...sm.getSelectedAtomIds()];
     const prevBonds = [...sm.getSelectedBondIds()];
-    if (prevAtoms.length > 0 || prevBonds.length > 0) {
-      const nextAtoms = prevAtoms
-        .map((id) => built.atomIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      const nextBonds = prevBonds
-        .map((id) => built.bondIdToFrameIndex.get(id))
-        .filter((row): row is number => row !== undefined);
-      sm.apply({ type: "replace", atoms: nextAtoms, bonds: nextBonds });
+    const atoms = remapIds(prevAtoms, atomIdToFrameIndex);
+    const bonds = remapIds(prevBonds, bondIdToFrameIndex);
+    if (atoms !== prevAtoms || bonds !== prevBonds) {
+      sm.apply({ type: "replace", atoms, bonds });
+    }
+
+    // The live highlight includes implicit bonds and the result of the
+    // region's operation: the region's own operands are remapped apart.
+    const active = this.host.activeSelection();
+    if (
+      active instanceof SelectModifier &&
+      Array.isArray(active.selectionSource)
+    ) {
+      const { mode, selectionSource, selectedBondIds } = active;
+      const source = remapIds(selectionSource, atomIdToFrameIndex);
+      const explicit = remapIds(selectedBondIds, bondIdToFrameIndex);
+      if (source !== selectionSource || explicit !== selectedBondIds) {
+        active.setManualSelection(source, explicit, mode);
+      }
     }
 
     this.host.system.updateCurrentFrame(saved);
@@ -161,7 +190,7 @@ export class SceneSession {
       }
       // Rebuild GPU from HEAD so impostor pick IDs + frameOffset match the
       // committed frame.
-      await this.host.applyPipeline({ changeKind: "full" });
+      await this.host.applyPipeline({ changeKind: "full", ...options });
     }
   }
 

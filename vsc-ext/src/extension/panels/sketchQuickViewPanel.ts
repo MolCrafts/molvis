@@ -1,9 +1,7 @@
 import * as vscode from "vscode";
-import type { StructureOutlinePayload } from "../../protocol";
 import { createInitMessage } from "../configuration";
-import { resolveActiveUri } from "../loading/activeUri";
-import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
+import type { SketchFileLoader } from "../loading/sketchFileLoader";
 import type { Logger, PanelRegistry } from "../types";
 import { withErrorHandler } from "./errorBoundary";
 import { getSketchHtml } from "./html";
@@ -11,9 +9,10 @@ import {
   handleDropUri,
   handleSaveFile,
   onWebviewMessage,
-  sendLoadedFile,
+  restorePanelFile,
   sendToWebview,
 } from "./messaging";
+import type { OutlineModel } from "./outlineModel";
 
 /**
  * Sketch Quick look — 2D peek panel (peer to stage Quick look).
@@ -23,14 +22,10 @@ export async function openSketchQuickViewPanel(
   context: vscode.ExtensionContext,
   panelRegistry: PanelRegistry,
   logger: Logger,
-  fileLoader: MolecularFileLoader,
-  uri?: vscode.Uri,
-  options?: {
-    onStructureOutline?: (outline: StructureOutlinePayload | null) => void;
-  },
+  fileLoader: SketchFileLoader,
+  targetUri?: vscode.Uri,
+  outline?: OutlineModel,
 ): Promise<void> {
-  const targetUri = resolveActiveUri(uri);
-
   const title = targetUri
     ? `Quick look (Sketch): ${getDisplayName(targetUri)}`
     : "Quick look (Sketch)";
@@ -48,27 +43,23 @@ export async function openSketchQuickViewPanel(
 
   panel.webview.html = getSketchHtml(panel.webview, context.extensionUri);
 
-  const reloadPreview = targetUri
-    ? async () => {
-        await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-      }
-    : undefined;
+  const restore = () =>
+    restorePanelFile(panel.webview, targetUri, fileLoader, logger);
 
   panelRegistry.register(panel, {
     getHtml: () => getSketchHtml(panel.webview, context.extensionUri),
-    reload: reloadPreview,
+    reload: targetUri ? restore : undefined,
   });
 
   const baseTitle = panel.title;
+  const onStructureOutline = outline?.attach(panel);
   const messageDisposable = onWebviewMessage(
     panel.webview,
     withErrorHandler(async (message) => {
       switch (message.type) {
         case "ready":
           sendToWebview(panel.webview, createInitMessage());
-          if (targetUri) {
-            await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-          }
+          await restore();
           break;
         case "saveFile":
           await handleSaveFile(message.data, message.suggestedName, logger);
@@ -83,7 +74,7 @@ export async function openSketchQuickViewPanel(
           );
           break;
         case "structureOutline":
-          options?.onStructureOutline?.(message.outline);
+          onStructureOutline?.(message.outline);
           break;
         case "dirtyStateChanged":
           panel.title = message.isDirty ? `● ${baseTitle}` : baseTitle;

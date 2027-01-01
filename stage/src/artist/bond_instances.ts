@@ -76,32 +76,27 @@ export const PLACE_B = new Vector3();
  * the second image there would overwrite the next bond.
  */
 export function eachBondPlacement(
-  i: number,
-  j: number,
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
+  a: Vector3,
+  b: Vector3,
   mi: Float64Array | undefined,
   bondIndex: number,
   reserveImage: boolean,
-  emit: (swapColors: boolean) => void,
+  emit: (swapColors: boolean, start: Vector3, end: Vector3) => void,
 ): void {
-  const xi = x[i];
-  const yi = y[i];
-  const zi = z[i];
-  const xj = x[j];
-  const yj = y[j];
-  const zj = z[j];
+  // The frame builder reuses the placement vectors for input. Read both
+  // endpoints before emitting either image.
+  const { x: xi, y: yi, z: zi } = a;
+  const { x: xj, y: yj, z: zj } = b;
   if (!mi) {
     PLACE_A.set(xi, yi, zi);
     PLACE_B.set(xj, yj, zj);
-    emit(false);
+    emit(false, PLACE_A, PLACE_B);
     if (!reserveImage) return;
     // The buffer reserved the other image, but this frame has no cell.
     // Keep the slot and hide it. Skipping the emit would slide the next
     // bond into this one.
     PLACE_B.copyFrom(PLACE_A);
-    emit(true);
+    emit(true, PLACE_A, PLACE_B);
     return;
   }
   const o = 3 * bondIndex;
@@ -110,7 +105,7 @@ export function eachBondPlacement(
   const dz = mi[o + 2];
   PLACE_A.set(xi, yi, zi);
   PLACE_B.set(xi + dx, yi + dy, zi + dz);
-  emit(false);
+  emit(false, PLACE_A, PLACE_B);
   if (!reserveImage) return;
   const crosses =
     Math.abs(xj - xi - dx) > PERIODIC_IMAGE_EPS ||
@@ -123,7 +118,7 @@ export function eachBondPlacement(
     PLACE_A.set(xi, yi, zi);
     PLACE_B.copyFrom(PLACE_A);
   }
-  emit(true);
+  emit(true, PLACE_A, PLACE_B);
 }
 
 /**
@@ -323,11 +318,8 @@ export function fillBondInstances(
     const jOff = j * 4;
 
     eachBondPlacement(
-      i,
-      j,
-      xCoords,
-      yCoords,
-      zCoords,
+      PLACE_A.set(xCoords[i], yCoords[i], zCoords[i]),
+      PLACE_B.set(xCoords[j], yCoords[j], zCoords[j]),
       miDisp,
       b,
       placements === 2,

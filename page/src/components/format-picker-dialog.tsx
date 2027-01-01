@@ -28,6 +28,7 @@ import {
   type FileFormat,
   inferFormatFromFilename,
   isBinaryFormat,
+  isGzipPath,
   isStlPath,
   type LoadFileStreamOptions,
   type LoadFileStreamResult,
@@ -376,12 +377,11 @@ export async function loadFileSmart(
       );
       return "started";
     }
-    // Infer format up front so we can route between the streaming worker
-    // (text-only for now) and the eager path (which knows how to read
-    // binary formats as bytes). Unknown-extension files fall through with
-    // `inferred = null` and the prompt happens inside the chosen path.
+    // Resolve unknown gzip inputs before reading bytes so the picker can
+    // choose the inner format even for a file named simply "run.gz".
+    const gzip = isGzipPath(file.name);
     let inferred = inferFormatFromFilename(file.name);
-    if (!inferred && file.size >= TRAJECTORY_WHOLE_FILE_CAP_BYTES) {
+    if (!inferred && (gzip || file.size >= TRAJECTORY_WHOLE_FILE_CAP_BYTES)) {
       const reason = file.name.includes(".")
         ? "unknown-extension"
         : "no-extension";
@@ -394,9 +394,24 @@ export async function loadFileSmart(
         return "cancelled";
       }
     }
-    const decision = inferred ? decideIngest(inferred, file.size) : null;
+    const decision = inferred
+      ? decideIngest(inferred, file.size, { hostCanRange: !gzip })
+      : null;
     if (decision?.path === "refuse") {
       throw new Error(decision.reason);
+    }
+
+    // Compressed offsets cannot be used to index molecular frames.
+    if (gzip) {
+      await loadFileContent(
+        app,
+        new Uint8Array(await file.arrayBuffer()),
+        file.name,
+        inferred ?? undefined,
+        mode,
+        pickBondMapping,
+      );
+      return "started";
     }
 
     if (decision?.path === "stream") {

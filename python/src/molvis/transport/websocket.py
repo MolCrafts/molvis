@@ -35,6 +35,7 @@ import struct
 import threading
 import urllib.parse
 import webbrowser
+from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -58,6 +59,9 @@ RequestHandler = Callable[[dict[str, Any], list[Any]], tuple[Any, list[Any]]]
 
 #: Builds the request sent after every handshake: ``() -> (method, params, buffers)``.
 ConnectRequest = Callable[[], tuple[str, dict[str, Any], list[Any]]]
+
+# Limit unanswered background commands and timeouts even if a page stops replying.
+_MAX_REPLY_HISTORY = 4096
 
 #: Default seconds to wait **per attempt** for a browser to attach (or for
 #: the hello frame after TCP accept). Closing a tab is normal; RPC must not
@@ -307,6 +311,11 @@ class WebSocketTransport:
         self._handlers: dict[str, RequestHandler] = {}
         self._request_pool: ThreadPoolExecutor | None = None
         self._connect_request: ConnectRequest | None = None
+        self._on_connect_reply: Callable[[dict[str, Any]], None] | None = None
+        # Request id -> (method, timed out). Never retain frame payloads here.
+        self._reply_history: OrderedDict[int, tuple[str, bool]] = OrderedDict()
+        # What to do with the reply to a request nobody waits for.
+        self._completions: dict[int, Callable[[dict[str, Any]], None]] = {}
 
         self._ready_event = threading.Event()
         self._connected_event = threading.Event()
@@ -352,19 +361,26 @@ class WebSocketTransport:
         """Align open/page URLs with the Stage name (e.g. molmcp session id)."""
         self._session_label = session or "default"
 
-    def set_connect_request(self, build: ConnectRequest | None) -> None:
+    def set_connect_request(
+        self,
+        build: ConnectRequest | None,
+        on_reply: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
         """Send ``build()`` to every page right after its handshake.
 
         The request leaves before the connection counts as established, so
         it reaches the page ahead of any command that was waiting for a
-        browser. Fire-and-forget: no reply is awaited.
+        browser. Nothing waits for the reply; *on_reply* gets it on the
+        socket thread and must not block.
         """
         self._connect_request = build
+        self._on_connect_reply = on_reply
 
-    def attach_event_bus(self, event_bus: EventBus) -> None:
-        """Wire a late-constructed event bus. No-op if already set."""
+    def attach_event_bus(self, event_bus: EventBus) -> EventBus:
+        """Return the active bus, keeping any listeners registered before attachment."""
         if self._event_bus is None:
             self._event_bus = event_bus
+        return self._event_bus
 
     # ------------------------------------------------------------------
     # URL helpers
@@ -675,43 +691,60 @@ class WebSocketTransport:
         buffers: list[Any] | None = None,
         wait_for_response: bool = False,
         timeout: float = 10.0,
+        _on_response: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any] | None:
         self._wait_until_browser_connected()
 
-        if self._ws is None or self._loop is None:
+        ws, loop = self._ws, self._loop
+        if ws is None or loop is None:
             raise RuntimeError(
                 "WebSocket transport is not connected. "
                 f"{self._browser_wait_hint()}"
             )
 
         request_id, message = self._encode_request(method, params, buffers)
+        # Register before scheduling the send: a fast reply can beat future.result().
         response_queue: Queue[dict[str, Any] | _Closed] | None = None
-        if wait_for_response:
-            response_queue = Queue(maxsize=1)
-            with self._response_lock:
+        with self._response_lock:
+            if self._ws is not ws:
+                raise ConnectionError(
+                    f"Frontend disconnected before sending '{method}'"
+                )
+            if wait_for_response:
+                response_queue = Queue(maxsize=1)
                 self._responses[request_id] = response_queue
-
-        future = asyncio.run_coroutine_threadsafe(self._ws.send(message), self._loop)
+            else:
+                self._remember_request(request_id, method)
+                if _on_response is not None:
+                    self._completions[request_id] = _on_response
 
         try:
+            future = asyncio.run_coroutine_threadsafe(ws.send(message), loop)
             future.result(timeout=timeout)
-        except Exception:
-            with self._response_lock:
-                self._responses.pop(request_id, None)
-            raise
-
-        if not wait_for_response or response_queue is None:
-            return None
-
-        try:
+            if response_queue is None:
+                return None
             response = response_queue.get(timeout=timeout)
         except Empty:
-            raise TimeoutError(
-                f"No response from frontend for '{method}' after {timeout}s"
-            ) from None
-        finally:
             with self._response_lock:
-                self._responses.pop(request_id, None)
+                if self._responses.pop(request_id, None) is not None:
+                    self._remember_request(request_id, method, timed_out=True)
+                    raise TimeoutError(
+                        f"No response from frontend for '{method}' after {timeout}s"
+                    ) from None
+                # A reply or disconnect won the lock as the wait expired.
+                response = response_queue.get_nowait()
+        except BaseException as exc:
+            with self._response_lock:
+                self._completions.pop(request_id, None)
+                pending = (
+                    self._responses.pop(request_id, None)
+                    if wait_for_response
+                    else self._reply_history.pop(request_id, None)
+                )
+                if isinstance(exc, TimeoutError) and pending is not None:
+                    self._remember_request(request_id, method, timed_out=True)
+            raise
+
         if isinstance(response, _Closed):
             raise ConnectionError(
                 f"Frontend connection closed while waiting for '{method}': {response.reason}"
@@ -736,13 +769,23 @@ class WebSocketTransport:
             return request_id, encode_binary_frame(request, payload_buffers)
         return request_id, json.dumps(request)
 
+    def _remember_request(
+        self, request_id: int, method: str, *, timed_out: bool = False
+    ) -> None:
+        """Track a reply without a waiter, under _response_lock."""
+        self._reply_history[request_id] = (method, timed_out)
+        if len(self._reply_history) > _MAX_REPLY_HISTORY:
+            forgotten, _ = self._reply_history.popitem(last=False)
+            self._completions.pop(forgotten, None)
+
     def _fail_pending(self, reason: str) -> None:
         """Wake every request still waiting for a reply: none will come."""
         with self._response_lock:
-            queues = list(self._responses.values())
-        for queue in queues:
-            if queue.empty():
+            self._reply_history.clear()
+            self._completions.clear()
+            for queue in self._responses.values():
                 queue.put_nowait(_Closed(reason))
+            self._responses.clear()
 
     # ------------------------------------------------------------------
     # Inbound — browser → main thread
@@ -886,12 +929,47 @@ class WebSocketTransport:
         if request_id is None:
             logger.debug("Dropping response without request id")
             return
-        with self._response_lock:
-            queue = self._responses.get(int(request_id))
-        if queue is None:
-            logger.debug("No waiter for request id %s", request_id)
+        # Accept numeric strings, but never match true or 1.5 to request 1.
+        if isinstance(request_id, str):
+            try:
+                request_id = int(request_id)
+            except ValueError:
+                pass
+        if type(request_id) not in (int, float):
+            logger.debug("Ignoring response for unknown request id %s", request_id)
             return
-        queue.put_nowait(decoded)
+        with self._response_lock:
+            queue = self._responses.pop(request_id, None)
+            if queue is not None:
+                queue.put_nowait(decoded)
+                return
+            entry = self._reply_history.pop(request_id, None)
+            complete = self._completions.pop(request_id, None)
+
+        if complete is not None:
+            try:
+                complete(decoded)
+            except Exception:
+                logger.exception("Failed to process reply to request %s", request_id)
+        if entry is None:
+            logger.debug("Ignoring response for unknown request id %s", request_id)
+            return
+        method, timed_out = entry
+        if timed_out:
+            logger.debug(
+                "Late response for request id %s ('%s' timed out)", request_id, method
+            )
+            return
+        error = decoded.get("error")
+        if not isinstance(error, dict):
+            return
+        code = error.get("code", -32603)
+        message = error.get("message", "Unknown frontend error")
+        logger.warning("RPC error on '%s': [%s] %s", method, code, message)
+        if self._event_bus is not None:
+            self._event_bus.dispatch(
+                "command_failed", {"method": method, "code": code, "message": message}
+            )
 
     # ------------------------------------------------------------------
     # asyncio event loop in background thread
@@ -934,14 +1012,17 @@ class WebSocketTransport:
                 await self._handshake(ws)
                 if self._connect_request is not None:
                     method, params, buffers = self._connect_request()
-                    await ws.send(self._encode_request(method, params, buffers)[1])
+                    request_id, message = self._encode_request(method, params, buffers)
+                    with self._response_lock:
+                        self._remember_request(request_id, method)
+                        if self._on_connect_reply is not None:
+                            self._completions[request_id] = self._on_connect_reply
+                    await ws.send(message)
                 self._connected_event.set()
                 async for message in ws:
                     self._dispatch_inbound(message)
-                self._fail_pending(_close_reason(ws))
             except websockets.exceptions.ConnectionClosed:
                 logger.warning("Frontend connection closed: %s", _close_reason(ws))
-                self._fail_pending(_close_reason(ws))
             except _HandshakeError as err:
                 logger.warning("Rejecting WS connection: %s", err)
                 try:
@@ -951,6 +1032,7 @@ class WebSocketTransport:
             finally:
                 self._ws = None
                 self._connected_event.clear()
+                self._fail_pending(_close_reason(ws))
                 self._disconnected_event.set()
 
         async def process_request(connection: Any, request: Any) -> Any:

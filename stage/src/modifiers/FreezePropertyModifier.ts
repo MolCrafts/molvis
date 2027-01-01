@@ -1,28 +1,33 @@
-/**
- * OVITO-style **Freeze property**: write a column on every frame as the
- * upstream pipeline has it at the first frame (index-aligned) — whichever
- * frame is shown first.
- */
-
-import { type Block, Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  type Block,
+  type ComplexColumn,
+  Frame,
+  readWireFrame,
+  writeWireFrame,
+} from "@molcrafts/molvis-core/molrs";
+import { AtomColumnCarrier } from "../atom_columns";
+import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
-import { DType } from "../utils/dtype";
-import { logger } from "../utils/logger";
 
-type Frozen =
-  | { kind: "f64"; data: Float64Array }
-  | { kind: "str"; data: string[] }
-  | { kind: "i32"; data: Int32Array }
-  | { kind: "u64"; data: BigUint64Array };
-
+/**
+ * OVITO-style **Freeze property**: write a column on every frame as the
+ * upstream pipeline has it at the reference frame, matched by atom id, or by
+ * row when neither frame can tell its atoms apart.
+ */
 export class FreezePropertyModifier extends BaseModifier {
   /** Stable type id: what a saved project records. */
   static readonly TYPE: string = "freeze-property";
   static readonly NAME = "Freeze property";
 
   private _column = "";
+  private _referenceFrame = 0;
+  /** The snapshot of the last upstream frame read, for the next apply. */
+  private _frozen: {
+    reference: Frame;
+    property: FrozenProperty;
+  } | null = null;
 
   constructor(id = "freeze-property-default") {
     super(
@@ -38,8 +43,16 @@ export class FreezePropertyModifier extends BaseModifier {
         kind: "string",
         label: "Column",
         description:
-          "Atom column snapshotted on the first frame and written back on later ones; blank does nothing",
+          "Atom column read at the reference frame and written back on every frame; blank does nothing",
         default: "",
+      },
+      referenceFrame: {
+        kind: "number",
+        label: "Reference frame",
+        description: "Trajectory frame the column is read from",
+        default: 0,
+        min: 0,
+        integer: true,
       },
     },
     io: {
@@ -51,6 +64,7 @@ export class FreezePropertyModifier extends BaseModifier {
 
   protected override assignParams(values: ParamValues): void {
     this.setColumn(values.column as string);
+    this.setReferenceFrame(values.referenceFrame as number);
   }
 
   get column(): string {
@@ -61,78 +75,196 @@ export class FreezePropertyModifier extends BaseModifier {
     this._column = name.trim();
   }
 
-  /** Writes the column as the upstream pipeline has it at the first frame. */
+  get referenceFrame(): number {
+    return this._referenceFrame;
+  }
+
+  setReferenceFrame(index: number): void {
+    this._referenceFrame = index;
+  }
+
   async apply(input: Frame, context: PipelineContext): Promise<Frame> {
-    if (!this._column) return input;
-    if (!input.has("atoms")) return input;
-    const first =
-      context.frameIndex === 0 ? input : await context.upstreamAt(0);
-    const atoms = input.get("atoms");
-    const n = atoms.nRows;
-    if (n === 0) return input;
-
-    const firstAtoms = first.has("atoms") ? first.get("atoms") : undefined;
-    const frozen = firstAtoms
-      ? snapshotColumn(firstAtoms, this._column, n)
-      : null;
-    if (!frozen || frozen.data.length !== n) {
-      logger.warn(
-        `Freeze property: column "${this._column}" missing on the first frame or its atom count differs, skipping`,
+    const column = this._column;
+    if (!column || !input.has("atoms")) return input;
+    const index = this._referenceFrame;
+    const length = context.object.system.trajectory.indexedLength;
+    if (!Number.isInteger(index) || index < 0 || index >= length) {
+      throw new RangeError(
+        `Freeze property: reference frame ${index} out of range [0, ${length})`,
       );
-      return input;
     }
-
-    const result = new Frame();
-    result.set("atoms", atoms);
-    if (!result.has("atoms")) return input;
-    const outAtoms = result.get("atoms");
-    writeFrozen(outAtoms, this._column, frozen);
-
-    const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-    if (bonds) result.set("bonds", bonds);
-    for (const name of input.keys()) {
-      if (name === "atoms" || name === "bonds") continue;
-      const block = input.has(name) ? input.get(name) : undefined;
-      if (block) result.set(name, block);
+    const reference =
+      index === context.frameIndex ? input : await context.upstreamAt(index);
+    if (
+      this._frozen?.reference !== reference ||
+      this._frozen.property.column !== column
+    ) {
+      this._frozen = {
+        reference,
+        property: new FrozenProperty(reference, column, index),
+      };
     }
-    if (input.box) result.box = input.box;
+    return this._frozen.property.restore(input);
+  }
+}
+
+/** Own just the copied property and its ID index, never a borrowed WASM block. */
+class FrozenProperty {
+  private readonly count: number;
+  private readonly rows?: Map<bigint, number>;
+  private readonly property: AtomColumnCarrier | ComplexColumn;
+  private readonly validity?: Uint8Array;
+  private readonly precision?: number;
+  private readonly target?: string;
+
+  constructor(
+    frame: Frame,
+    readonly column: string,
+    private readonly index: number,
+  ) {
+    const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
+    if (!atoms?.has(column)) {
+      throw new Error(
+        `Freeze property: column "${column}" missing from reference frame ${index}`,
+      );
+    }
+    this.count = atoms.nRows;
+    this.rows = atomRows(atoms, `reference frame ${index}`);
+    this.validity = atoms.validity(column);
+    this.precision = atoms.precision(column);
+    this.target = atoms.target(column);
+    const dtype = atoms.dtype(column);
+    const shape = atoms.shape(column);
+    const data = atoms.copy(column);
+    this.property =
+      "real" in data
+        ? data
+        : new AtomColumnCarrier({
+            nRows: this.count,
+            keys: () => [column],
+            dtype: () => dtype,
+            shape: () => shape,
+            copy: () => data,
+          });
+  }
+
+  restore(input: Frame): Frame {
+    const atoms = input.get("atoms");
+    const count = atoms.nRows;
+    const current = atomRows(atoms, "current frame");
+    let sourceRow = (row: number) => row;
+    if (this.rows && current) {
+      const order = new Int32Array(count);
+      for (const [id, row] of current) {
+        const from = this.rows.get(id);
+        if (from === undefined) {
+          throw new Error(
+            `Freeze property: atom id ${id} missing from reference frame ${this.index}`,
+          );
+        }
+        order[row] = from;
+      }
+      sourceRow = (row) => order[row];
+    } else if (count !== this.count) {
+      throw new Error(
+        `Freeze property: cannot match rows without atom ids, reference frame ${this.index} has ${this.count} atoms and current frame has ${count} atoms`,
+      );
+    }
+    const result = frameWithBox(input, input.box);
+    if (this.property instanceof AtomColumnCarrier) {
+      this.property.copyInto(result.get("atoms"), count, sourceRow);
+      if (
+        this.validity === undefined &&
+        this.precision === undefined &&
+        this.target === undefined
+      ) {
+        return result;
+      }
+    }
+    this.restoreWireData(result, count, sourceRow);
     return result;
   }
+
+  // Block.set cannot write complex values, validity masks or declarations.
+  // Limit the native wire round trip to the atoms block for those columns.
+  private restoreWireData(
+    result: Frame,
+    count: number,
+    sourceRow: (row: number) => number,
+  ): void {
+    const atomsOnly = new Frame();
+    try {
+      atomsOnly.set("atoms", result.get("atoms"));
+      const wire = JSON.parse(
+        new TextDecoder().decode(writeWireFrame(atomsOnly, "json")),
+      );
+      const atoms = wire.blocks.atoms;
+      const key = this.column;
+      if (!(this.property instanceof AtomColumnCarrier)) {
+        atoms.columns[key] = complexColumn(this.property, count, sourceRow);
+      }
+      const validity = this.validity;
+      const declarations = {
+        validity:
+          validity &&
+          Array.from({ length: count }, (_, row) =>
+            Boolean(validity[sourceRow(row)]),
+          ),
+        precision: this.precision,
+        targets: this.target,
+      };
+      for (const [name, value] of Object.entries(declarations)) {
+        if (value === undefined) delete atoms[name]?.[key];
+        else atoms[name] = { ...atoms[name], [key]: value };
+      }
+      const restored = readWireFrame(JSON.stringify(wire), "json");
+      try {
+        result.set("atoms", restored.get("atoms"));
+      } finally {
+        restored.free();
+      }
+    } finally {
+      atomsOnly.free();
+    }
+  }
 }
 
-function snapshotColumn(
+function complexColumn(
+  source: ComplexColumn,
+  count: number,
+  sourceRow: (row: number) => number,
+) {
+  const components = source.shape.slice(1);
+  const width = components.reduce((a, b) => a * b, 1);
+  const ArrayType = source.dtype === "c64" ? Float32Array : Float64Array;
+  const values = new ArrayType(count * width * 2);
+  for (let row = 0; row < count; row++) {
+    const start = sourceRow(row) * width;
+    for (let j = 0; j < width; j++) {
+      const offset = 2 * (row * width + j);
+      values[offset] = source.real[start + j];
+      values[offset + 1] = source.imag[start + j];
+    }
+  }
+  return {
+    dtype: source.dtype,
+    shape: [count, ...components],
+    data: Array.from(new Uint8Array(values.buffer)),
+  };
+}
+
+function atomRows(
   atoms: Block,
-  column: string,
-  n: number,
-): Frozen | null {
-  if (!atoms.has(column)) return null;
-  const dtype = atoms.dtype(column);
-  if (dtype === DType.Float) {
-    const src = atoms.view(column) as Float64Array;
-    if (!src || src.length < n) return null;
-    return { kind: "f64", data: new Float64Array(src.subarray(0, n)) };
+  label: string,
+): Map<bigint, number> | undefined {
+  if (!atoms.has("id")) return undefined;
+  const ids = atoms.copy("id") as BigUint64Array;
+  const rows = new Map<bigint, number>();
+  for (const [row, id] of ids.entries()) {
+    if (rows.has(id)) {
+      throw new Error(`Freeze property: duplicate atom id ${id} in ${label}`);
+    }
+    rows.set(id, row);
   }
-  if (dtype === DType.String) {
-    const src = atoms.copy(column) as string[];
-    if (!src) return null;
-    return { kind: "str", data: [...src] };
-  }
-  if (dtype === DType.Int) {
-    const src = atoms.view(column) as Int32Array;
-    if (!src) return null;
-    return { kind: "i32", data: new Int32Array(src.subarray(0, n)) };
-  }
-  if (dtype === DType.Uint) {
-    const src = atoms.view(column) as BigUint64Array;
-    if (!src) return null;
-    return { kind: "u64", data: new BigUint64Array(src.subarray(0, n)) };
-  }
-  return null;
-}
-
-function writeFrozen(atoms: Block, column: string, frozen: Frozen): void {
-  if (frozen.kind === "f64") atoms.set(column, frozen.data);
-  else if (frozen.kind === "str") atoms.set(column, frozen.data);
-  else if (frozen.kind === "i32") atoms.set(column, frozen.data);
-  else atoms.set(column, frozen.data);
+  return rows;
 }

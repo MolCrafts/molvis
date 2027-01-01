@@ -69,15 +69,22 @@ interface CommittedSceneBox {
 
 const committedSceneBoxes = new WeakMap<MolvisApp, CommittedSceneBox>();
 
+/** A cell edit (including removal) can change HEAD without redrawing atoms. */
+export function hasPendingSceneBox(app: MolvisApp): boolean {
+  const known = committedSceneBoxes.get(app);
+  if (!known) return false;
+  const trajectory = app.system.trajectory;
+  return (
+    known.trajectory === trajectory && known.index === trajectory.currentIndex
+  );
+}
+
 /** Remember HEAD's cell before the first change since the last commit. */
 function notePendingSceneBox(app: MolvisApp): void {
+  if (hasPendingSceneBox(app)) return;
   const trajectory = app.system.trajectory;
   const index = trajectory.currentIndex;
-  const known = committedSceneBoxes.get(app);
-  if (known && known.trajectory === trajectory && known.index === index) {
-    return;
-  }
-  known?.box?.free();
+  committedSceneBoxes.get(app)?.box?.free();
   // The getter hands back an owned copy.
   committedSceneBoxes.set(app, {
     trajectory,
@@ -103,10 +110,8 @@ export function commitSceneBox(app: MolvisApp): void {
 export function restoreCommittedSceneBox(app: MolvisApp): boolean {
   const known = committedSceneBoxes.get(app);
   if (!known) return false;
+  const current = hasPendingSceneBox(app);
   committedSceneBoxes.delete(app);
-  const trajectory = app.system.trajectory;
-  const current =
-    known.trajectory === trajectory && known.index === trajectory.currentIndex;
   if (current) {
     app.system.updateCurrentFrame(frameWithBox(app.system.frame, known.box));
     return true;

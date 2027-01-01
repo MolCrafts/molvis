@@ -1,6 +1,7 @@
 import { Matrix, Vector3 } from "@babylonjs/core";
 import {
   CAMERA_PROJECTIONS,
+  CameraPoseError,
   fitCameraView,
   isCameraProjection,
   lookAtCamera,
@@ -36,6 +37,16 @@ function vec3(value: unknown, name: string): Vec3 | undefined {
     throw new ParamError([`${name}: must hold three numbers`]);
   }
   return [list[0], list[1], list[2]];
+}
+
+/** Report a pose the camera cannot take as the caller's parameters. */
+function posed<T>(move: () => T): T {
+  try {
+    return move();
+  } catch (error) {
+    if (!(error instanceof CameraPoseError)) throw error;
+    throw new ParamError([error.message]);
+  }
 }
 
 const FIT_VIEWS = ["iso", "auto", "current", ...Object.keys(AXIS_VIEWS)];
@@ -94,12 +105,9 @@ export const CAMERA_COMMANDS: readonly CommandSpec[] = [
           "camera.set_pose needs at least one of alpha, beta, radius, target",
         ]);
       }
-      const pose = setCameraPose(app.world.camera, {
-        alpha,
-        beta,
-        radius,
-        target,
-      });
+      const pose = posed(() =>
+        setCameraPose(app.world.camera, { alpha, beta, radius, target }),
+      );
       app.world.renderOnce();
       return { pose };
     },
@@ -119,11 +127,10 @@ export const CAMERA_COMMANDS: readonly CommandSpec[] = [
       if (!position || !target) {
         throw new ParamError(["position and target: must hold three numbers"]);
       }
-      const pose = lookAtCamera(app.world.camera, {
-        position,
-        target,
-        up: vec3(p.up, "up"),
-      });
+      const up = vec3(p.up, "up");
+      const pose = posed(() =>
+        lookAtCamera(app.world.camera, { position, target, up }),
+      );
       app.world.renderOnce();
       return { pose };
     },

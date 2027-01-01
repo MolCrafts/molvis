@@ -1,12 +1,16 @@
+import type { Point } from "../geometry/plane";
 import { buildRingTemplate, type RingKind } from "../geometry/ring_template";
 import { DEFAULT_BOND_LENGTH, findAtom, SNAP_RADIUS } from "../geometry/snap";
 import type { MoleculeGraph } from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
-import type { Bond2D, MoleculeData } from "../types";
+import type { Atom2D, Bond2D, MoleculeData } from "../types";
+import { CompositeCommand } from "./composite_command";
+import { AddBondCommand, adjustBondHydrogens } from "./edit_commands";
+import { PlacementCommand } from "./placement_command";
 
-export class PlaceRingCommand extends SketchCommand {
-  private before: MoleculeData | null = null;
+export class RingValenceError extends Error {}
 
+export class PlaceRingCommand extends PlacementCommand {
   /**
    * @param bondLength - edge length (document units). Same as sketcher bond
    *   length; ring circumradius is derived (RDKit/OpenBabel), not free-form.
@@ -14,7 +18,7 @@ export class PlaceRingCommand extends SketchCommand {
    *   must pass bond length or omit for DEFAULT_BOND_LENGTH.
    */
   constructor(
-    private readonly graph: MoleculeGraph,
+    graph: MoleculeGraph,
     private readonly size: number,
     private readonly cx: number,
     private readonly cy: number,
@@ -24,11 +28,11 @@ export class PlaceRingCommand extends SketchCommand {
     private readonly clockwise = false,
     private readonly color?: string,
   ) {
-    super();
+    super(graph);
   }
 
-  do(): void {
-    this.before = this.graph.getMoleculeData();
+  /** Throws before editing if benzene's required bonds would overfill a carbon. */
+  protected place(): void {
     const ring = buildRingTemplate(
       this.size,
       this.cx,
@@ -39,58 +43,109 @@ export class PlaceRingCommand extends SketchCommand {
       this.clockwise,
     );
     const mergeRadius = Math.min(SNAP_RADIUS, ring.bondLength * 0.42);
-    const indexMap: number[] = [];
-    for (const v of ring.vertices) {
-      const snap = findAtom(this.graph, v.x, v.y, mergeRadius);
-      if (snap !== null) {
-        indexMap.push(snap);
-      } else {
-        indexMap.push(
-          this.graph.addAtomInternal({
-            element: "C",
-            x: v.x,
-            y: v.y,
-            ...(this.color ? { color: this.color } : {}),
-          }),
-        );
-      }
-    }
-    // Benzene = Kekulé alternating single/double (edge 0,2,4 → double).
-    // Aliphatic rings = all single.
+    const snaps = ring.vertices.map((v) =>
+      findAtom(this.graph, v.x, v.y, mergeRadius),
+    );
+    const existing = ring.edges.map(([a, b]) => {
+      const i = snaps[a];
+      const j = snaps[b];
+      return i === null || j === null ? null : this.graph.findBondIndex(i, j);
+    });
+    const before = this.graph.getMoleculeData();
+    const benzene =
+      this.kind === "benzene"
+        ? this.planBenzene(before, snaps, existing)
+        : null;
+
+    const indexMap = ring.vertices.map(
+      (v, index) =>
+        snaps[index] ??
+        this.graph.addAtomInternal({
+          element: "C",
+          ...v,
+          ...(this.color ? { color: this.color } : {}),
+        }),
+    );
     ring.edges.forEach(([a, b], edgeIdx) => {
-      const i = indexMap[a];
-      const j = indexMap[b];
-      const order = this.kind === "benzene" ? (edgeIdx % 2 === 0 ? 2 : 1) : 1;
-      const existingBond = this.graph.findBondIndex(i, j);
+      const existingBond = existing[edgeIdx];
       if (existingBond !== null) {
         if (this.color) {
           this.graph.setBondInternal(existingBond, {
-            ...this.graph.getBond(existingBond),
+            ...before.bonds[existingBond],
             color: this.color,
           });
         }
         return;
       }
-      this.graph.addBondInternal({
-        i,
-        j,
-        order,
+      new AddBondCommand(this.graph, {
+        i: indexMap[a],
+        j: indexMap[b],
+        order: benzene?.doubles.has(edgeIdx) ? 2 : 1,
         ...(this.color ? { color: this.color } : {}),
-      });
+      }).do();
     });
+    if (benzene) {
+      for (const [k, index] of snaps.entries()) {
+        if (index === null) continue;
+        const atom = this.graph.getAtom(index);
+        if (atom.element !== "C" || !atom.hydrogens) continue;
+        const room = 4 - benzene.valences[k];
+        if (atom.hydrogens > room) {
+          this.graph.setAtomInternal(index, { ...atom, hydrogens: room });
+        }
+      }
+    }
   }
 
-  undo(): void {
-    if (this.before) {
-      this.graph.replaceAll(this.before);
-      this.before = null;
+  private planBenzene(
+    before: MoleculeData,
+    snaps: (number | null)[],
+    existing: (number | null)[],
+  ): { doubles: Set<number>; valences: number[] } {
+    const n = snaps.length;
+    const valences = new Array<number>(n).fill(2);
+    // Edge k joins vertices k and k+1. Reserve each missing single first.
+    const available = snaps.map((atom, k) => {
+      if (atom === null) return true;
+      // Ring bonds can displace a carbon's implicit H, never an actual bond.
+      const carbon = before.atoms[atom].element === "C";
+      let valence = carbon ? 0 : (before.atoms[atom].hydrogens ?? 0);
+      let multiple = false;
+      for (const bond of before.bonds) {
+        if (bond.i !== atom && bond.j !== atom) continue;
+        valence += bond.order;
+        if (bond.order > 1) multiple = true;
+      }
+      if (existing[(k + n - 1) % n] === null) valence++;
+      if (existing[k] === null) valence++;
+      if (carbon && valence > 4) {
+        throw new RingValenceError("Ring would exceed carbon valence four");
+      }
+      valences[k] = valence;
+      return !multiple && valence < 4;
+    });
+
+    // Start after a gap so each uninterrupted run takes its first edge and
+    // every other edge thereafter. With no gaps, start at edge zero.
+    const start =
+      existing.findIndex((bond, k) => bond !== null || !available[k]) + 1;
+    const doubles = new Set<number>();
+    for (let offset = 0; offset < n; offset++) {
+      const k = (start + offset) % n;
+      const next = (k + 1) % n;
+      if (existing[k] !== null || !available[k] || !available[next]) continue;
+      doubles.add(k);
+      valences[k]++;
+      valences[next]++;
+      available[k] = false;
+      available[next] = false;
     }
+    return { doubles, valences };
   }
 }
 
 export class CycleBondOrderCommand extends SketchCommand {
-  private prevOrder = 1;
-  private prevStereo: "none" | "up" | "down" | undefined;
+  private change?: SetBondOrderCommand;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -100,30 +155,23 @@ export class CycleBondOrderCommand extends SketchCommand {
   }
 
   do(): void {
-    const b = this.graph.getBond(this.bondIndex);
-    this.prevOrder = b.order;
-    this.prevStereo = b.stereo;
-    const next = b.order >= 3 ? 1 : b.order + 1;
-    this.graph.setBondInternal(this.bondIndex, {
-      ...b,
-      order: next,
-      stereo: next === 1 ? b.stereo : "none",
-    });
+    const { order } = this.graph.getBond(this.bondIndex);
+    this.change = new SetBondOrderCommand(
+      this.graph,
+      this.bondIndex,
+      order === 1 ? 2 : order === 2 ? 3 : 1,
+    );
+    this.change.do();
   }
 
   undo(): void {
-    const b = this.graph.getBond(this.bondIndex);
-    this.graph.setBondInternal(this.bondIndex, {
-      ...b,
-      order: this.prevOrder,
-      stereo: this.prevStereo,
-    });
+    this.change?.undo();
   }
 }
 
 /** Replace one atom's element symbol without changing its topology. */
 export class SetAtomElementCommand extends SketchCommand {
-  private previous = "";
+  private previous?: Atom2D;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -135,26 +183,25 @@ export class SetAtomElementCommand extends SketchCommand {
 
   do(): void {
     const atom = this.graph.getAtom(this.atomIndex);
-    this.previous = atom.element;
+    this.previous = atom;
+    if (this.element === atom.element) return;
     this.graph.setAtomInternal(this.atomIndex, {
       ...atom,
       element: this.element,
+      hydrogens: undefined,
     });
   }
 
   undo(): void {
-    const atom = this.graph.getAtom(this.atomIndex);
-    this.graph.setAtomInternal(this.atomIndex, {
-      ...atom,
-      element: this.previous,
-    });
+    if (this.previous)
+      this.graph.setAtomInternal(this.atomIndex, this.previous);
   }
 }
 
 /** Set an existing bond to the active order, clearing invalid stereo. */
 export class SetBondOrderCommand extends SketchCommand {
-  private previousOrder = 1;
-  private previousStereo: "none" | "up" | "down" | undefined;
+  private previous?: Bond2D;
+  private restoreHydrogens?: () => void;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -166,22 +213,23 @@ export class SetBondOrderCommand extends SketchCommand {
 
   do(): void {
     const bond = this.graph.getBond(this.bondIndex);
-    this.previousOrder = bond.order;
-    this.previousStereo = bond.stereo;
+    this.previous = bond;
     this.graph.setBondInternal(this.bondIndex, {
       ...bond,
       order: this.order,
       stereo: this.order === 1 ? bond.stereo : "none",
     });
+    this.restoreHydrogens = adjustBondHydrogens(
+      this.graph,
+      bond,
+      bond.order - this.order,
+    );
   }
 
   undo(): void {
-    const bond = this.graph.getBond(this.bondIndex);
-    this.graph.setBondInternal(this.bondIndex, {
-      ...bond,
-      order: this.previousOrder,
-      stereo: this.previousStereo,
-    });
+    if (!this.previous) return;
+    this.graph.setBondInternal(this.bondIndex, this.previous);
+    this.restoreHydrogens?.();
   }
 }
 
@@ -216,7 +264,7 @@ export class SetBondStereoCommand extends SketchCommand {
 }
 
 export class AdjustAtomChargeCommand extends SketchCommand {
-  private prev = 0;
+  private readonly charges: (number | undefined)[] = [];
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -228,52 +276,69 @@ export class AdjustAtomChargeCommand extends SketchCommand {
 
   do(): void {
     const a = this.graph.getAtom(this.atomIndex);
-    this.prev = a.charge ?? 0;
     this.graph.setAtomInternal(this.atomIndex, {
       ...a,
-      charge: this.prev + this.delta,
+      charge: (a.charge ?? 0) + this.delta,
     });
+    this.charges.push(a.charge);
   }
 
   undo(): void {
+    if (!this.charges.length) return;
     const a = this.graph.getAtom(this.atomIndex);
-    this.graph.setAtomInternal(this.atomIndex, { ...a, charge: this.prev });
+    this.graph.setAtomInternal(this.atomIndex, {
+      ...a,
+      charge: this.charges.at(-1),
+    });
+    this.charges.pop();
   }
 }
 
-export class MoveSelectionCommand extends SketchCommand {
-  private readonly atomIndices: number[];
+class MoveAtomCommand extends SketchCommand {
+  private readonly positions: Point[] = [];
 
   constructor(
     private readonly graph: MoleculeGraph,
-    atomIndices: number[],
+    private readonly index: number,
     private readonly dx: number,
     private readonly dy: number,
   ) {
     super();
-    this.atomIndices = [...new Set(atomIndices)].sort((a, b) => a - b);
   }
 
   do(): void {
-    for (const i of this.atomIndices) {
-      const a = this.graph.getAtom(i);
-      this.graph.setAtomInternal(i, {
-        ...a,
-        x: a.x + this.dx,
-        y: a.y + this.dy,
-      });
-    }
+    const atom = this.graph.getAtom(this.index);
+    this.graph.setAtomInternal(this.index, {
+      ...atom,
+      x: atom.x + this.dx,
+      y: atom.y + this.dy,
+    });
+    this.positions.push({ x: atom.x, y: atom.y });
   }
 
   undo(): void {
-    for (const i of this.atomIndices) {
-      const a = this.graph.getAtom(i);
-      this.graph.setAtomInternal(i, {
-        ...a,
-        x: a.x - this.dx,
-        y: a.y - this.dy,
-      });
-    }
+    const before = this.positions.at(-1);
+    if (!before) return;
+    this.graph.setAtomInternal(this.index, {
+      ...this.graph.getAtom(this.index),
+      ...before,
+    });
+    this.positions.pop();
+  }
+}
+
+export class MoveSelectionCommand extends CompositeCommand {
+  constructor(
+    graph: MoleculeGraph,
+    atomIndices: number[],
+    dx: number,
+    dy: number,
+  ) {
+    super(
+      [...new Set(atomIndices)]
+        .sort((a, b) => a - b)
+        .map((index) => new MoveAtomCommand(graph, index, dx, dy)),
+    );
   }
 }
 

@@ -1,4 +1,10 @@
-import type { MoleculeGraph } from "../molecule_graph";
+import {
+  cloneAtom,
+  cloneBond,
+  cloneMoleculeData,
+  type MoleculeGraph,
+  withHydrogenDelta,
+} from "../molecule_graph";
 import { SketchCommand } from "../sketch_command";
 import type { Atom2D, Bond2D, MoleculeData } from "../types";
 
@@ -12,7 +18,7 @@ export class ReplaceMoleculeCommand extends SketchCommand {
     data: MoleculeData,
   ) {
     super();
-    this.after = structuredClone(data);
+    this.after = cloneMoleculeData(data);
   }
 
   do(): void {
@@ -27,12 +33,14 @@ export class ReplaceMoleculeCommand extends SketchCommand {
 
 export class AddAtomCommand extends SketchCommand {
   private index = -1;
+  private readonly atom: Atom2D;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    private readonly atom: Atom2D,
+    atom: Atom2D,
   ) {
     super();
+    this.atom = cloneAtom(atom);
   }
 
   do(): void {
@@ -75,23 +83,52 @@ export class RemoveAtomCommand extends SketchCommand {
   }
 }
 
+/** Clamping at zero loses information, so undo restores the original counts. */
+export function adjustBondHydrogens(
+  graph: MoleculeGraph,
+  bond: Bond2D,
+  delta: number,
+): () => void {
+  const previous = new Map<number, number>();
+  for (const index of [bond.i, bond.j]) {
+    const atom = graph.getAtom(index);
+    if (atom.hydrogens === undefined) continue;
+    previous.set(index, atom.hydrogens);
+    graph.setAtomInternal(index, withHydrogenDelta(atom, delta));
+  }
+  return () => {
+    for (const [index, hydrogens] of previous) {
+      graph.setAtomInternal(index, { ...graph.getAtom(index), hydrogens });
+    }
+  };
+}
+
 export class AddBondCommand extends SketchCommand {
   private index = -1;
+  private readonly bond: Bond2D;
+  private restoreHydrogens?: () => void;
 
   constructor(
     private readonly graph: MoleculeGraph,
-    private readonly bond: Bond2D,
+    bond: Bond2D,
   ) {
     super();
+    this.bond = cloneBond(bond);
   }
 
   do(): void {
     this.index = this.graph.addBondInternal(this.bond);
+    this.restoreHydrogens = adjustBondHydrogens(
+      this.graph,
+      this.bond,
+      -this.bond.order,
+    );
   }
 
   undo(): void {
     if (this.index < 0) return;
     this.graph.removeBondInternal(this.index);
+    this.restoreHydrogens?.();
     this.index = -1;
   }
 
@@ -102,6 +139,7 @@ export class AddBondCommand extends SketchCommand {
 
 export class RemoveBondCommand extends SketchCommand {
   private removed: Bond2D | null = null;
+  private restoreHydrogens?: () => void;
 
   constructor(
     private readonly graph: MoleculeGraph,
@@ -112,6 +150,11 @@ export class RemoveBondCommand extends SketchCommand {
 
   do(): void {
     this.removed = this.graph.removeBondInternal(this.index);
+    this.restoreHydrogens = adjustBondHydrogens(
+      this.graph,
+      this.removed,
+      this.removed.order,
+    );
   }
 
   undo(): void {
@@ -121,6 +164,7 @@ export class RemoveBondCommand extends SketchCommand {
     const bonds = data.bonds;
     bonds.splice(this.index, 0, this.removed);
     this.graph.replaceAll({ atoms: data.atoms, bonds });
+    this.restoreHydrogens?.();
     this.removed = null;
   }
 }

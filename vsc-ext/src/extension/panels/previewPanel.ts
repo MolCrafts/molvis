@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
-import type { PageSurface, StructureOutlinePayload } from "../../protocol";
+import type { PageSurface } from "../../protocol";
 import { createInitMessage } from "../configuration";
-import { resolveActiveUri } from "../loading/activeUri";
 import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
 import type { Logger, PanelRegistry } from "../types";
@@ -12,9 +11,10 @@ import {
   handleRangeMessage,
   handleSaveFile,
   onWebviewMessage,
-  sendLoadedFile,
+  restorePanelFile,
   sendToWebview,
 } from "./messaging";
+import type { OutlineModel } from "./outlineModel";
 
 /**
  * A Quick look panel plus the two things a caller needs from it.
@@ -22,8 +22,8 @@ import {
  * `setSurface` rather than a mutable field: the panel composes its own title
  * and injects its own surface, so it has to stay the only writer. It is handed
  * back here instead of hung on `WebviewPanelMeta` — that descriptor is shared
- * by stage, sketch, both custom editors and a `WebviewView`, none of which have
- * a chrome to switch, and the registry offers no lookup by panel anyway.
+ * by stage, sketch, both custom editors and a `WebviewView`. The custom editors
+ * handle their own surface changes inside each tab.
  */
 export interface QuickLookHandle {
   panel: vscode.WebviewPanel;
@@ -36,15 +36,9 @@ export async function openQuickViewPanel(
   panelRegistry: PanelRegistry,
   logger: Logger,
   fileLoader: MolecularFileLoader,
-  uri?: vscode.Uri,
-  options?: {
-    onStructureOutline?: (
-      outline: StructureOutlinePayload | null,
-      webview: vscode.Webview,
-    ) => void;
-  },
+  targetUri?: vscode.Uri,
+  outline?: OutlineModel,
 ): Promise<QuickLookHandle> {
-  const targetUri = resolveActiveUri(uri);
   const displayName = targetUri ? getDisplayName(targetUri) : undefined;
 
   // The panel owns its surface and its title. Both had to move in here: the
@@ -81,27 +75,23 @@ export async function openQuickViewPanel(
     getPageHtml(panel.webview, context.extensionUri, { surface });
   panel.webview.html = getHtml();
 
-  const reloadPreview = targetUri
-    ? async () => {
-        await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-      }
-    : undefined;
+  const restore = () =>
+    restorePanelFile(panel.webview, targetUri, fileLoader, logger);
 
   panelRegistry.register(panel, {
     getHtml,
-    reload: reloadPreview,
+    reload: targetUri ? restore : undefined,
     sourceUri: targetUri,
   });
 
+  const onStructureOutline = outline?.attach(panel);
   const messageDisposable = onWebviewMessage(
     panel.webview,
     withErrorHandler(async (message) => {
       switch (message.type) {
         case "ready":
           sendToWebview(panel.webview, createInitMessage(surface));
-          if (targetUri) {
-            await sendLoadedFile(panel.webview, targetUri, fileLoader, logger);
-          }
+          await restore();
           break;
         case "saveFile":
           await handleSaveFile(message.data, message.suggestedName, logger);
@@ -116,7 +106,7 @@ export async function openQuickViewPanel(
           );
           break;
         case "structureOutline":
-          options?.onStructureOutline?.(message.outline, panel.webview);
+          onStructureOutline?.(message.outline);
           break;
         case "dirtyStateChanged":
           isDirty = message.isDirty;

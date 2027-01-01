@@ -2,7 +2,7 @@
  * Multi-frame analyses: the RDF (radial distribution function) and MSD (mean
  * squared displacement) entry points.
  *
- * Neither owns a frame loop. Both delegate the walk to the shared runners in
+ * Both delegate the analysis walk to the shared runners in
  * `./trajectory_runner`, which is the one place that expands a frame range,
  * follows the selected atoms from frame to frame, records per-frame failures,
  * beats progress and honours cancellation. {@link computeRdfTrajectory} runs a
@@ -25,10 +25,13 @@
  * throughout, volumes in Å³.
  */
 
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { yieldToUi } from "../utils/yield_ui";
 import { MsdAnalyzer, type MsdResult } from "./msd";
 import { computeRdf } from "./rdf";
 import type { RdfParams, RdfResult } from "./rdf_params";
 import {
+  AnalysisAbortError,
   type AnalysisAtomSelection,
   type AnalysisFrameFailure,
   type AnalysisRunOptions,
@@ -40,7 +43,9 @@ import {
   runTrajectoryAccumulate,
   runTrajectoryFrames,
   type TrackedAtomSelection,
+  trackingError,
 } from "./trajectory_runner";
+import { estimateRMax } from "./utils";
 
 export type {
   AnalysisProgress,
@@ -62,7 +67,7 @@ export interface RdfTrajectoryParams extends RdfParams {
 /** Per-frame histograms plus their average, and what was tracked to get them. */
 export interface RdfTrajectoryResult {
   /**
-   * Frame-averaged histogram: `gr`, `density` and `y` are means over the frames
+   * `gr`, `density`, `coordinationNumber` and `y` are means over the frames
    * that produced a histogram, while `counts` is their sum (total pair occupancy
    * across the range). `volume` is the mean over just those frames that had a
    * real reference volume, and `NaN` when none did.
@@ -96,6 +101,83 @@ export interface MsdTrajectoryResult {
   trackedSelection: TrackedAtomSelection;
 }
 
+/** Resolve one grid, retaining only the reference and the frame that sets it. */
+async function resolveRdfRange(
+  trajectory: AnalysisTrajectorySource,
+  params: RdfTrajectoryParams,
+  run: AnalysisRunOptions,
+) {
+  const length = resolveVisitLength(trajectory, run.frameRange);
+  const frameIndices = expandFrameRange(length, run.frameRange);
+  if (frameIndices.length === 0) return null;
+  if (params.rMax != null) {
+    return {
+      source: trajectory,
+      rMax: params.rMax,
+      referenceFrameIndex: run.referenceFrameIndex ?? frameIndices[0],
+    };
+  }
+
+  const rMin = params.rMin ?? 0;
+  const noCutoff = `Cannot estimate a cutoff above ${rMin} Å. Pass rMax explicitly.`;
+  const readErrors = new Map<number, unknown>();
+  const cutoffErrors = new Map<number, unknown>();
+  let minimum: { index: number; frame: Frame; rMax: number } | undefined;
+  let referenceFrameIndex = run.referenceFrameIndex;
+  let referenceFrame: Frame | undefined;
+  for (const index of frameIndices) {
+    await yieldToUi();
+    if (run.abortSignal?.aborted) throw new AnalysisAbortError();
+    let frame: Frame;
+    try {
+      frame = await trajectory.frame(index);
+    } catch (error) {
+      if (error instanceof AnalysisAbortError) throw error;
+      readErrors.set(index, error);
+      continue;
+    }
+    referenceFrameIndex ??= index;
+    if (index === referenceFrameIndex) referenceFrame = frame;
+    try {
+      const estimate = estimateRMax(frame);
+      if (Number.isFinite(estimate) && estimate > 0 && estimate > rMin) {
+        if (!minimum || estimate < minimum.rMax) {
+          minimum = { index, frame, rMax: estimate };
+        }
+      } else if (frame.has("atoms") && frame.get("atoms").nRows >= 2) {
+        cutoffErrors.set(index, new Error(noCutoff));
+      }
+    } catch (error) {
+      if (error instanceof AnalysisAbortError) throw error;
+      cutoffErrors.set(index, error);
+    }
+  }
+  if (run.abortSignal?.aborted) throw new AnalysisAbortError();
+  if (referenceFrameIndex === undefined) throw new Error(noCutoff);
+
+  // Keep the scanned window fixed. A lazy source may evict any frame between
+  // passes, but no failed reread can now remove the frame defining the grid.
+  const source: AnalysisTrajectorySource = {
+    length,
+    async frame(index) {
+      if (readErrors.has(index)) throw readErrors.get(index);
+      if (index === referenceFrameIndex) {
+        referenceFrame ??= await trajectory.frame(index);
+        return referenceFrame;
+      }
+      if (index === minimum?.index) return minimum.frame;
+      return trajectory.frame(index);
+    },
+  };
+  return {
+    source,
+    rMax: minimum?.rMax,
+    referenceFrameIndex,
+    cutoffErrors,
+    noCutoff,
+  };
+}
+
 function averageRdfResults(
   results: Array<{ frameIndex: number; result: RdfResult }>,
 ): RdfResult {
@@ -104,18 +186,21 @@ function averageRdfResults(
   const gr = new Float64Array(first.nBins);
   const counts = new Float64Array(first.nBins);
   const density = new Float64Array(first.nBins);
+  const coordinationNumber = new Float64Array(first.nBins);
   const y = new Float64Array(first.nBins);
   for (const { result } of results) {
     for (let i = 0; i < first.nBins; i++) {
       gr[i] += result.gr[i];
       counts[i] += result.counts[i];
       density[i] += result.density[i];
+      coordinationNumber[i] += result.coordinationNumber[i];
       y[i] += result.y[i];
     }
   }
   for (let i = 0; i < first.nBins; i++) {
     gr[i] /= n;
     density[i] /= n;
+    coordinationNumber[i] /= n;
     y[i] /= n;
     // counts: keep total across frames (trajectory pair occupancy)
   }
@@ -134,6 +219,8 @@ function averageRdfResults(
   return {
     ...first,
     r: new Float64Array(first.r),
+    rUpper: new Float64Array(first.rUpper),
+    coordinationNumber,
     gr,
     counts,
     density,
@@ -154,10 +241,14 @@ function averageRdfResults(
  * RdfParams.representation} for the p(r) / ρ(r) alternatives when the frame has
  * no cell to normalise against.
  *
+ * With no `rMax`, a first pass takes the smallest usable {@link estimateRMax}
+ * across the requested range so every histogram uses the same bin edges.
+ * Passing `rMax` skips this pass.
+ *
  * The frames come from {@link runTrajectoryFrames} (`./trajectory_runner`), one
  * histogram per visit. Both atom groups are resolved once, on the reference
  * frame — {@link AnalysisRunOptions.referenceFrameIndex}, which defaults to the
- * first frame the range visits. Group A is the selection the runner itself
+ * first readable frame in the range. Group A is the selection the runner itself
  * follows; group B is resolved here against that same frame and re-located
  * inside each visit, because the runner tracks one selection and a second
  * `selection` field on it would be the first field of an options bag. A group
@@ -179,6 +270,7 @@ function averageRdfResults(
  * @returns the per-frame histograms and their average, or `null` when the frame
  *   range is empty or no frame had enough atoms to histogram
  * @throws AnalysisAbortError when the run was cancelled
+ * @throws Error when no frame supplies a usable automatic cutoff
  * @throws Error re-raising the first per-frame failure when *every* frame failed
  *   — a real cause (bad cutoff, missing cell, missing tracked atoms) beats a
  *   silent `null`
@@ -191,27 +283,24 @@ export async function computeRdfTrajectory(
   params: RdfTrajectoryParams = {},
   run: AnalysisRunOptions = {},
 ): Promise<RdfTrajectoryResult | null> {
-  const frameIndices = expandFrameRange(
-    resolveVisitLength(trajectory, run.frameRange),
-    run.frameRange,
-  );
-  if (frameIndices.length === 0) return null;
+  const range = await resolveRdfRange(trajectory, params, run);
+  if (!range) return null;
+  const { source, rMax, referenceFrameIndex, cutoffErrors } = range;
 
   // Group A is the selection the runner follows for us. Group B is resolved
   // here, on the same reference frame, and looked up per frame in the visit
   // below — a second `selection` field on the runner would buy nothing but the
   // first field of an options bag.
-  const referenceFrameIndex = run.referenceFrameIndex ?? frameIndices[0];
   const trackedGroupB = params.groupBSelection
     ? resolveTrackedAtomSelection(
-        await trajectory.frame(referenceFrameIndex),
+        await source.frame(referenceFrameIndex),
         params.groupBSelection,
-        referenceFrameIndex,
+        trajectory.sourceIndex?.(referenceFrameIndex) ?? referenceFrameIndex,
       )
     : undefined;
 
   const rdfParams: RdfParams = {
-    rMax: params.rMax,
+    rMax,
     rMin: params.rMin,
     nBins: params.nBins,
     volume: params.volume,
@@ -219,16 +308,22 @@ export async function computeRdfTrajectory(
   };
 
   const frames = await runTrajectoryFrames<RdfResult | null>(
-    { trajectory, selection: params.groupASelection, run },
+    {
+      trajectory: source,
+      selection: params.groupASelection,
+      run: { ...run, referenceFrameIndex },
+    },
     ({ frame, frameIndex, trackedSelection, atomIndices }) => {
       const groupB = trackedGroupB
         ? resolveTrackedAtomIndices(frame, trackedGroupB)
         : undefined;
-      if (groupB && !groupB.ok) {
-        throw new Error(
-          `Group B tracked atoms are missing in frame ${frameIndex}`,
-        );
+      if (trackedGroupB && groupB && !groupB.ok) {
+        throw trackingError(trackedGroupB, groupB, frameIndex, "Group B");
       }
+      // An unusable estimate is a histogram error on a readable frame. Both
+      // groups must be checked first, including group A's strict throw policy.
+      if (cutoffErrors?.has(frameIndex)) throw cutoffErrors.get(frameIndex);
+      if (rMax === undefined) return null;
       // Both groups "all" → full-frame self-RDF (no sub-frame clone).
       const bothAll =
         trackedSelection?.mode === "all" &&
@@ -240,6 +335,8 @@ export async function computeRdfTrajectory(
       });
     },
   );
+
+  if (rMax === undefined) throw new Error(range.noCutoff);
 
   // A frame with too few atoms histograms to `null`: visited, not failed, and
   // not part of the average either.

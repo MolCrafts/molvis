@@ -5,23 +5,25 @@
  * `buildStructureOutline` dynamically so the webview entry stays light.
  */
 
-import type { Molvis } from "@molcrafts/molvis-stage";
-import type { StructureOutlineNode } from "../protocol";
 import type { HostApi } from "./errorBoundary";
 
 export type CapabilityId = "outline" | "settings";
 
 export type CapabilityStatus = "loading" | "ready" | "error" | "disabled";
 
+const loadStage = () => import("@molcrafts/molvis-stage");
+type Stage = Awaited<ReturnType<typeof loadStage>>;
+
 export interface CapabilityContext {
-  app: Molvis;
+  app: InstanceType<Stage["Molvis"]>;
   host: HostApi;
+  loadOutline?: () => Promise<Pick<Stage, "buildStructureOutline">>;
 }
 
 export interface Capability {
   id: CapabilityId;
-  enable(ctx: CapabilityContext): void | Promise<void>;
-  disable(ctx: CapabilityContext): void;
+  enable?(ctx: CapabilityContext): void | Promise<void>;
+  disable?(ctx: CapabilityContext): void;
 }
 
 export interface CapabilityRegistry {
@@ -46,6 +48,7 @@ function postState(
 }
 
 function createOutlineCapability(): Capability {
+  let cancelled = false;
   let onFrame:
     | ((event: { changeKind: "position" | "full" }) => void)
     | undefined;
@@ -53,7 +56,8 @@ function createOutlineCapability(): Capability {
   return {
     id: "outline",
     async enable(ctx) {
-      const { buildStructureOutline } = await import("@molcrafts/molvis-stage");
+      const { buildStructureOutline } = await (ctx.loadOutline ?? loadStage)();
+      if (cancelled) return;
 
       /**
        * Whether an outline has been published for the structure now on screen.
@@ -80,96 +84,111 @@ function createOutlineCapability(): Capability {
           return;
         }
         const outline = buildStructureOutline(frame);
-        ctx.host.postMessage({
-          type: "structureOutline",
-          outline: {
-            roots: outline.roots as StructureOutlineNode[],
-          },
-        });
+        ctx.host.postMessage({ type: "structureOutline", outline });
         hasPublished = true;
       };
 
       onFrame = (event: { changeKind: "position" | "full" }) => {
+        // Stage dispatches a snapshot, so removal can race this callback.
+        if (cancelled) return;
         // A position-only pass moved atoms; the tree is unchanged.
         if (event.changeKind === "position" && hasPublished) return;
         publish();
       };
       ctx.app.events.on("frame-rendered", onFrame);
       publish();
-      postState(ctx.host, "outline", "ready");
     },
     disable(ctx) {
-      if (onFrame) {
-        ctx.app.events.off("frame-rendered", onFrame);
-        onFrame = undefined;
-      }
+      cancelled = true;
+      if (!onFrame) return;
+      ctx.app.events.off("frame-rendered", onFrame);
+      onFrame = undefined;
       ctx.host.postMessage({
         type: "structureOutline",
         outline: { roots: [] },
       });
-      postState(ctx.host, "outline", "disabled");
-    },
-  };
-}
-
-function createSettingsCapability(): Capability {
-  return {
-    id: "settings",
-    enable(ctx) {
-      postState(ctx.host, "settings", "ready");
-    },
-    disable(ctx) {
-      postState(ctx.host, "settings", "disabled");
     },
   };
 }
 
 const CATALOG: Record<CapabilityId, () => Capability> = {
   outline: createOutlineCapability,
-  settings: createSettingsCapability,
+  settings: () => ({ id: "settings" }),
 };
 
 export function createCapabilityRegistry(
   ctx: CapabilityContext,
 ): CapabilityRegistry {
-  const enabled = new Map<string, Capability>();
+  type Activation = {
+    cap: Capability;
+    task: Promise<void>;
+    ready: boolean;
+  };
+  const active = new Map<string, Activation>();
+  let disposed = false;
+
+  async function activate(id: string, entry: Activation): Promise<void> {
+    if (active.get(id) !== entry) return;
+    try {
+      postState(ctx.host, id, "loading");
+      if (active.get(id) !== entry) return;
+      await entry.cap.enable?.(ctx);
+      if (active.get(id) !== entry) return;
+      entry.ready = true;
+      postState(ctx.host, id, "ready");
+    } catch (error) {
+      // An earlier import may settle after disable and a fresh enable.
+      if (active.get(id) !== entry) return;
+      active.delete(id);
+      try {
+        entry.cap.disable?.(ctx);
+      } catch {
+        // Preserve the activation failure if the host has gone away.
+      }
+      const text = error instanceof Error ? error.message : String(error);
+      postState(ctx.host, id, "error", text);
+    }
+  }
+
+  function disable(id: string): void {
+    const entry = active.get(id);
+    if (!entry) return;
+    active.delete(id);
+    entry.cap.disable?.(ctx);
+    postState(ctx.host, id, "disabled");
+  }
 
   return {
     async enable(id: string) {
-      if (enabled.has(id)) return;
-      const factory = CATALOG[id as CapabilityId];
-      if (!factory) {
+      if (disposed) return;
+      const current = active.get(id);
+      if (current) return current.task;
+      if (!Object.hasOwn(CATALOG, id)) {
         postState(ctx.host, id, "error", `Unknown capability: ${id}`);
         return;
       }
-      postState(ctx.host, id, "loading");
-      const cap = factory();
-      try {
-        await cap.enable(ctx);
-        enabled.set(id, cap);
-      } catch (error) {
-        const text = error instanceof Error ? error.message : String(error);
-        postState(ctx.host, id, "error", text);
-      }
+      // Install the shared task before calling the host or starting the import.
+      const entry: Activation = {
+        cap: CATALOG[id as CapabilityId](),
+        task: Promise.resolve().then(() => activate(id, entry)),
+        ready: false,
+      };
+      active.set(id, entry);
+      return entry.task;
     },
-    disable(id: string) {
-      const cap = enabled.get(id);
-      if (!cap) return;
-      cap.disable(ctx);
-      enabled.delete(id);
-    },
+    disable,
     isEnabled(id: string) {
-      return enabled.has(id);
+      return active.get(id)?.ready ?? false;
     },
     dispose() {
-      for (const [, cap] of [...enabled]) {
+      disposed = true;
+      for (const id of active.keys()) {
         try {
-          cap.disable(ctx);
+          disable(id);
         } catch {
-          /* ignore */
+          // Keep detaching listeners even if the host is already closed.
         }
       }
-      enabled.clear();
     },
   };
 }

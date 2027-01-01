@@ -1,6 +1,7 @@
 import { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, test } from "@rstest/core";
 import "../setup_wasm";
+import { ComputePropertyModifier } from "../../src/modifiers/ComputePropertyModifier";
 import { ExpressionSelectionModifier } from "../../src/modifiers/ExpressionSelectionModifier";
 import { createDefaultContext } from "../../src/pipeline/types";
 import type { MolecularObject } from "../../src/scene/molecular_object";
@@ -128,5 +129,25 @@ describe("ExpressionSelectionModifier", () => {
     }
 
     expect(context.currentSelection.getIndices()).toEqual([1]);
+  });
+
+  test("selects from a column an earlier step computed", () => {
+    const frame = new Frame();
+    const atoms = new Block();
+    atoms.set("x", Float64Array.of(1, 3));
+    atoms.set("y", new Float64Array(2));
+    atoms.set("z", new Float64Array(2));
+    frame.set("atoms", atoms);
+    const context = createDefaultContext(frame, mockApp);
+    const compute = new ComputePropertyModifier();
+    compute.setExpression("x * x");
+    compute.setOutputColumn("squared");
+    const output = compute.apply(frame, context);
+    const select = new ExpressionSelectionModifier("sq", "squared > 4");
+
+    expect(select.validate(output, context).valid).toBe(true);
+    select.apply(output, context);
+    expect(context.currentSelection.getIndices()).toEqual([1]);
+    expect(select.validate(frame, context).valid).toBe(false);
   });
 });

@@ -15,6 +15,7 @@ import type { OverlayManager } from "../overlays/overlay_manager";
 import { atomIdentities } from "../pipeline/atom_identity";
 import { applyAutoAttach } from "../pipeline/auto_attach";
 import type { DataSource } from "../pipeline/data_source";
+import { DrawBondModifier } from "../pipeline/draw_bond";
 import { ModifierPipeline, PipelineEvents } from "../pipeline/pipeline";
 import type { FrameChangeKind, PipelineContext } from "../pipeline/types";
 import { SceneIndex } from "../scene_index";
@@ -105,9 +106,10 @@ export class MolecularObject implements ArtistOwner {
     this.artist = new Artist(this);
     this.selection = new SelectionManager(this.sceneIndex);
     this.highlighter = new Highlighter(this);
-    this.selection.on("selection-change", (state) =>
-      this.highlighter.highlightSelection(state),
-    );
+    this.selection.on("selection-change", (state) => {
+      this.highlighter.highlightSelection(state);
+      this.artist.refreshSelectionLabels();
+    });
   }
 
   /** The default drawing's representation: the scene's global one. */
@@ -266,6 +268,16 @@ export class MolecularObject implements ArtistOwner {
       this.pipeline.off(PipelineEvents.COMPUTED, capture);
     }
 
+    // Disabling Bonds hides the mesh but the scene still owns its edges:
+    // keep them in line with the new rows for edits and re-enabling.
+    if (changeKind === "full") {
+      const bonds = this.pipeline
+        .modifiers()
+        .find((m): m is DrawBondModifier => m instanceof DrawBondModifier);
+      if (bonds && !bonds.enabled && bonds.matches(frame)) {
+        await this.artist.drawBonds(frame, { radii: bonds.radius });
+      }
+    }
     this.artist.applySceneIndexToMeshes();
     // After applySceneIndexToMeshes: it enables every layer holding data,
     // which would undo a disabled Draw modifier's hide.
@@ -276,7 +288,11 @@ export class MolecularObject implements ArtistOwner {
     // The pipeline does not absorb the edit pool: dirty stays while an edit
     // overlay exists, or hasUnsavedChanges would report a clean canvas.
     const meta = this.sceneIndex.metaRegistry;
-    if (meta.atoms.edits.size === 0 && meta.bonds.edits.size === 0) {
+    if (
+      [meta.atoms, meta.bonds].every(
+        (source) => source.edits.size === 0 && source.deleted.size === 0,
+      )
+    ) {
       this.sceneIndex.markAllSaved();
     }
     if (changeKind === "full") {

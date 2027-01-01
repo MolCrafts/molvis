@@ -48,6 +48,7 @@ function harness() {
     } as unknown as SceneSessionHost["sceneIndex"],
     selectionManager: {} as SceneSessionHost["selectionManager"],
     commitSceneBox: () => {},
+    activeSelection: () => undefined,
   };
   const session = new SceneSession(host);
   const app = {

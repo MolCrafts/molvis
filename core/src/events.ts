@@ -52,12 +52,21 @@ export class EventEmitter<TMap = Record<string, unknown>> {
     }
   }
 
-  /** Iterates a copy, so a listener may unsubscribe during dispatch. */
+  /** Dispatch a snapshot synchronously, isolating listener throws and rejections. */
   public emit<K extends string & keyof TMap>(event: K, data: TMap[K]): void {
     const listeners = this.listeners.get(event);
     if (listeners) {
+      const report = (error: unknown) => {
+        console.error(`[MolVis] ${event} listener failed`, error);
+      };
       for (const listener of new Set(listeners)) {
-        (listener as Listener<TMap[K]>)(data);
+        try {
+          // A void callback can still return a promise at runtime.
+          const result: unknown = listener(data);
+          if (result !== undefined) Promise.resolve(result).catch(report);
+        } catch (error) {
+          report(error);
+        }
       }
     }
   }

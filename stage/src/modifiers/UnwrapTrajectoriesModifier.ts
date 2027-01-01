@@ -1,14 +1,3 @@
-/**
- * OVITO-style **Unwrap trajectories**: remove PBC jumps by accumulating
- * minimum-image displacements between successive pipeline frames.
- *
- * State is kept on the modifier instance across `apply` calls. Scrubbing
- * backward (frameIndex ≤ last) re-seeds from the current frame.
- *
- * Core step logic lives in {@link stepUnwrap}. Unwrapping is an Add-menu
- * modifier only — not part of the system wrap gate.
- */
-
 import type { Frame } from "@molcrafts/molvis-core/molrs";
 import {
   frameWithCoords,
@@ -16,18 +5,32 @@ import {
   stepUnwrap,
   type UnwrapState,
 } from "../coords";
+import { toIoError } from "../io/load_error";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
-import { logger } from "../utils/logger";
+import { yieldToUi } from "../utils/yield_ui";
 
+/**
+ * OVITO-style **Unwrap trajectories**: remove PBC jumps by replaying the
+ * minimum-image step between successive upstream frames from frame 0. Only
+ * the last presented frame is kept, as the start of the next replay.
+ *
+ * Core step logic lives in {@link stepUnwrap}. Unwrapping is an Add-menu
+ * modifier only — not part of the system wrap gate.
+ */
 export class UnwrapTrajectoriesModifier extends BaseModifier {
   /** Stable type id: what a saved project records. */
   static readonly TYPE: string = "unwrap-trajectories";
   static readonly NAME = "Unwrap trajectories";
 
   private _moleculeAware = true;
-  private _state: UnwrapState | null = null;
+  private _checkpoint: {
+    state: UnwrapState;
+    /** What the steps and sources before this one were. */
+    upstreamKey: string;
+    coordinateCounts: ReadonlyMap<string, number>;
+  } | null = null;
 
   constructor(id = "unwrap-trajectories-default") {
     super(
@@ -45,8 +48,7 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
       moleculeAware: {
         kind: "boolean",
         label: "Molecule aware",
-        description:
-          "Reserved: keep bonded atoms on one image (unwrapping is per atom today)",
+        description: "Place bonded atoms on one image in the first frame",
         default: true,
       },
     },
@@ -68,41 +70,77 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
   setMoleculeAware(v: boolean): void {
     if (v === this._moleculeAware) return;
     this._moleculeAware = v;
-    this._state = null;
+    this.resetState();
   }
 
-  /** Reset unwrap state (e.g. after disable). */
+  /** Forget the last frame, so the next one replays from frame 0. */
   resetState(): void {
-    this._state = null;
+    this._checkpoint = null;
   }
 
-  apply(input: Frame, context: PipelineContext): Frame {
-    const box = input.box;
-    if (!box) {
-      logger.warn("Unwrap trajectories: no box, skipping");
-      return input;
-    }
-    const coords = readAtomCoords(input);
-    if (!coords) {
-      logger.warn("Unwrap trajectories: missing coordinates, skipping");
-      return input;
-    }
+  async apply(input: Frame, context: PipelineContext): Promise<Frame> {
+    const { pipeline, system } = context.object;
+    const target = context.frameIndex ?? system.trajectory.currentIndex;
+    const moleculeAware = this._moleculeAware;
+    const upstreamKey = pipeline.upstreamKey(this, context.object);
+    const checkpoint =
+      this._checkpoint &&
+      this._checkpoint.state.lastFrameIndex < target &&
+      this._checkpoint.upstreamKey === upstreamKey
+        ? this._checkpoint
+        : null;
+    let state = checkpoint?.state ?? null;
 
-    const frameIndex = context.frameIndex ?? 0;
-    // moleculeAware reserved for shared-image correction across bonded
-    // components; current path is per-atom MIC (same as historical).
-    void this._moleculeAware;
-
-    const stepped = stepUnwrap(
-      box,
-      coords.x,
-      coords.y,
-      coords.z,
-      coords.n,
-      frameIndex,
-      this._state,
+    // The topology may supply a cell but must never replace a missing
+    // coordinate sample. Bond-only and property-only overlays stay valid.
+    const sources = pipeline.sources().filter((s) => s.enabled);
+    const dynamic = sources.filter(
+      (s) =>
+        sources.length > 1 &&
+        s.frameCount > 1 &&
+        (!s.contributedBlocks.length || s.contributedBlocks.includes("atoms")),
     );
-    this._state = stepped.state;
-    return frameWithCoords(input, stepped.x, stepped.y, stepped.z);
+    const coordinateCounts = new Map(checkpoint?.coordinateCounts);
+    const checkSources = async (index: number) => {
+      for (const source of dynamic) {
+        const frame = await source.trajectory.frame(index);
+        const count = readAtomCoords(frame)?.n ?? 0;
+        const expected = coordinateCounts.get(source.id);
+        if (expected !== undefined && count !== expected) {
+          throw new Error(
+            `source ${source.id} changed from ${expected} to ${count} atoms with coordinates`,
+          );
+        }
+        coordinateCounts.set(source.id, count);
+      }
+    };
+
+    let index = (state?.lastFrameIndex ?? -1) + 1;
+    try {
+      for (; index < target; index++) {
+        await checkSources(index);
+        const frame = await context.upstreamAt(index);
+        state = stepUnwrap(frame, index, state, moleculeAware);
+        if ((index + 1) % 32 === 0) await yieldToUi();
+      }
+      await checkSources(target);
+      if (pipeline.upstreamKey(this, context.object) !== upstreamKey) {
+        throw new Error("trajectory changed during replay");
+      }
+      const current = stepUnwrap(input, target, state, moleculeAware);
+      const output = frameWithCoords(
+        input,
+        current.unwrappedX,
+        current.unwrappedY,
+        current.unwrappedZ,
+      );
+      if (!context.isReference && moleculeAware === this._moleculeAware) {
+        this._checkpoint = { state: current, upstreamKey, coordinateCounts };
+      }
+      return output;
+    } catch (error) {
+      if (context.signal.aborted) throw error;
+      throw toIoError(error, `Unwrap trajectories at frame ${index}`);
+    }
   }
 }

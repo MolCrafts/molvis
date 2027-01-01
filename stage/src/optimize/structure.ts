@@ -14,7 +14,11 @@ import {
   StageOptimizeResultCommand,
 } from "../commands/optimize_result";
 import { EditPoolPositions, ScenePaintTick } from "../edit_pool_positions";
-import { CELL_TILT_EPS, lammpsCellFromBox } from "../io/box_lammps";
+import {
+  CELL_TILT_EPS,
+  type LammpsCell,
+  lammpsCellFromBox,
+} from "../io/box_lammps";
 import { shouldDrawBox } from "../io/box_presence";
 import { buildFrameFromScene } from "../scene_sync";
 import { BOND_TYPE_SINGLE } from "../utils/bond_order";
@@ -151,15 +155,9 @@ export class UnsavedSceneError extends Error {
  * and the job payload read numbers instead of carrying a WASM handle across the
  * worker round trip.
  */
-interface CellDescription {
-  /** Edge lengths `[lx, ly, lz]` (Å). */
-  readonly lengths: readonly [number, number, number];
-  /** Cell origin `[ox, oy, oz]` (Å). */
-  readonly origin: readonly [number, number, number];
-  /** LAMMPS tilts `[xy, xz, yz]` (Å). Any non-zero entry ⇒ triclinic. */
-  readonly tilts: readonly [number, number, number];
-  /** Real cell ({@link shouldDrawBox}): usable for PBC / minimum image. */
-  readonly periodic: boolean;
+interface CellDescription extends LammpsCell {
+  /** A real cell can still have open axes. */
+  readonly isReal: boolean;
 }
 
 /**
@@ -185,21 +183,9 @@ interface WorkingSnapshot {
   bondTypes: number[];
 }
 
-/**
- * Read a Box into LAMMPS lx/ly/lz + tilts. Does not take ownership of `box`.
- *
- * Per-axis periodicity is deliberately not carried: nothing downstream of the
- * staged result reads it, and `lammpsCellFromBox(box).pbc` re-derives it if a
- * future path needs it.
- */
+/** Snapshot the cell and its boundary conditions without taking ownership. */
 function describeCell(box: Box): CellDescription {
-  const cell = lammpsCellFromBox(box);
-  return {
-    lengths: cell.lengths,
-    origin: cell.origin,
-    tilts: cell.tilts,
-    periodic: shouldDrawBox(box),
-  };
+  return { ...lammpsCellFromBox(box), isReal: shouldDrawBox(box) };
 }
 
 /** True when the cell carries a tilt the ortho-only job payload cannot express. */
@@ -414,9 +400,10 @@ function workingToJob(
   };
   // Only real cells go to the worker as PBC; non-PBC placeholders stay free-boundary.
   const cell = working.cell;
-  if (cell?.periodic) {
+  if (cell?.isReal) {
     job.boxLengths = Float64Array.from(cell.lengths);
     job.boxOrigin = Float64Array.from(cell.origin);
+    job.boxPbc = cell.pbc;
   }
   return job;
 }

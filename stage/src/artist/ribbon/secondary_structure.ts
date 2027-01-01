@@ -93,6 +93,5 @@ function positions(
 
 /** The atoms' chain id behind a ribbon chain id (`A__brk1` → `A`). */
 export function baseChainId(chainId: string): string {
-  const i = chainId.indexOf("__brk");
-  return i >= 0 ? chainId.slice(0, i) : chainId;
+  return chainId.replace(/__brk[1-9][0-9]*$/, "");
 }

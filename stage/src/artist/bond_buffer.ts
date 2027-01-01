@@ -1,6 +1,12 @@
-import type { Block } from "@molcrafts/molvis-core/molrs";
+import {
+  type Block,
+  type Box,
+  bondImageKeys,
+  NDArray,
+} from "@molcrafts/molvis-core/molrs";
 import type { ComputeJob } from "../compute/protocol";
 import { getComputeRuntime } from "../compute/runtime";
+import { requireAtomCoords } from "../io/atom_coords";
 import {
   type BondInstanceInput,
   type BondInstanceOutput,
@@ -59,6 +65,67 @@ export interface BondBufferResult {
   instanceMap: Uint32Array;
 }
 
+/**
+ * Displacements for packed xyz endpoint pairs, either the whole frame or
+ * just the incident bonds of a live edit. Explicit lattice images (molrs
+ * `bondImageKeys()` columns) take precedence over minimum images: bonds
+ * perceived in a cell too thin for the minimum image name the image each
+ * reaches, so draw that one, not the nearest.
+ */
+export function bondDisplacements(
+  box: Box,
+  bonds: Block,
+  a: Float64Array,
+  b: Float64Array,
+  out: Float64Array,
+  bondIds?: readonly number[],
+): Float64Array {
+  const count = a.length / 3;
+  const imageKeys = bondImageKeys();
+  if (imageKeys.every((key) => bonds.has(key))) {
+    const images = imageKeys.map((key) =>
+      Int32Array.from(bonds.copy(key) as ArrayLike<number>),
+    );
+    // Row-major h with the lattice vectors as columns: image k moves
+    // component d by h[3d + k].
+    const cell = box.h();
+    let h: Float64Array;
+    try {
+      h = cell.toCopy();
+    } finally {
+      cell.free();
+    }
+    for (let row = 0; row < count; row++) {
+      const id = bondIds?.[row] ?? row;
+      for (let d = 0; d < 3; d++) {
+        const o = 3 * row + d;
+        out[o] =
+          b[o] -
+          a[o] +
+          images[0][id] * h[3 * d] +
+          images[1][id] * h[3 * d + 1] +
+          images[2][id] * h[3 * d + 2];
+      }
+    }
+    return out;
+  }
+
+  const shape = new Uint32Array([count, 3]);
+  const aArr = NDArray.from(a, shape);
+  const bArr = NDArray.from(b, shape);
+  try {
+    const delta = box.delta(aArr, bArr, true);
+    try {
+      out.set(delta.toTypedArray());
+      return out;
+    } finally {
+      delta.free();
+    }
+  } finally {
+    aArr.free();
+    bArr.free();
+  }
+}
 /**
  * 2 when `frameInstances` is the layout `buildBondBuffers` emits for a
  * cell: two placements per stick. 1 otherwise, including a one-slot buffer
@@ -174,10 +241,7 @@ function bondInstanceInput(
   if (!bondsBlock || bondsBlock.nRows === 0) return undefined;
   const topology = BondTopology.of(bondsBlock);
   if (!topology) return undefined;
-  const x = atomsBlock.view("x") as Float64Array;
-  const y = atomsBlock.view("y") as Float64Array;
-  const z = atomsBlock.view("z") as Float64Array;
-  if (!x || !y || !z) return undefined;
+  const { x, y, z } = requireAtomCoords(atomsBlock);
 
   const { atomi, atomj } = topology;
   const visible = options?.visible;
@@ -277,47 +341,56 @@ export function refreshBondPositions(
       orderMode === "multiple" && orderCol ? stickConfigKey(orderCol[b]) : 1;
     const config = ORDER_CONFIG[sticks];
 
-    eachBondPlacement(i, j, x, y, z, miDisplacements, b, reserveImage, () => {
-      if (renderIdx >= totalInstances) return;
-      TMP_P1.copyFrom(PLACE_A);
-      TMP_P2.copyFrom(PLACE_B);
-      TMP_CENTER.copyFrom(TMP_P1).addInPlace(TMP_P2).scaleInPlace(0.5);
-      TMP_DIR.copyFrom(TMP_P2).subtractInPlace(TMP_P1);
-      const dist = TMP_DIR.length();
-      if (dist > 1e-8) TMP_DIR.scaleInPlace(1 / dist);
-      else TMP_DIR.set(0, 1, 0);
+    PLACE_A.set(x[i], y[i], z[i]);
+    PLACE_B.set(x[j], y[j], z[j]);
+    eachBondPlacement(
+      PLACE_A,
+      PLACE_B,
+      miDisplacements,
+      b,
+      reserveImage,
+      () => {
+        if (renderIdx >= totalInstances) return;
+        TMP_P1.copyFrom(PLACE_A);
+        TMP_P2.copyFrom(PLACE_B);
+        TMP_CENTER.copyFrom(TMP_P1).addInPlace(TMP_P2).scaleInPlace(0.5);
+        TMP_DIR.copyFrom(TMP_P2).subtractInPlace(TMP_P1);
+        const dist = TMP_DIR.length();
+        if (dist > 1e-8) TMP_DIR.scaleInPlace(1 / dist);
+        else TMP_DIR.set(0, 1, 0);
 
-      if (sticks > 1 && planeFrame) {
-        planeFrame.perpendicular(i, j, TMP_DIR, coords, TMP_PLANE);
-        completePerpFrame(TMP_DIR, TMP_PLANE);
-      }
-
-      for (const [ox, oy] of config.offsets) {
-        if (renderIdx >= totalInstances) break;
-
-        let cx = TMP_CENTER.x;
-        let cy = TMP_CENTER.y;
-        let cz = TMP_CENTER.z;
-
-        if (sticks > 1) {
-          const offsetDist = MULTI_BOND_SPACING;
-          cx += (TMP_PERP1.x * ox + TMP_PERP2.x * oy) * offsetDist;
-          cy += (TMP_PERP1.y * ox + TMP_PERP2.y * oy) * offsetDist;
-          cz += (TMP_PERP1.z * ox + TMP_PERP2.z * oy) * offsetDist;
+        if (sticks > 1 && planeFrame) {
+          planeFrame.perpendicular(i, j, TMP_DIR, coords, TMP_PLANE);
+          completePerpFrame(TMP_DIR, TMP_PLANE);
         }
 
-        d0B.data[renderIdx * 4 + 0] = cx;
-        d0B.data[renderIdx * 4 + 1] = cy;
-        d0B.data[renderIdx * 4 + 2] = cz;
+        for (const [ox, oy] of config.offsets) {
+          if (renderIdx >= totalInstances) break;
 
-        d1B.data[renderIdx * 4 + 0] = TMP_DIR.x;
-        d1B.data[renderIdx * 4 + 1] = TMP_DIR.y;
-        d1B.data[renderIdx * 4 + 2] = TMP_DIR.z;
-        d1B.data[renderIdx * 4 + 3] = dist;
+          let cx = TMP_CENTER.x;
+          let cy = TMP_CENTER.y;
+          let cz = TMP_CENTER.z;
 
-        renderIdx++;
-      }
-    });
+          if (sticks > 1) {
+            const offsetDist = MULTI_BOND_SPACING;
+            cx += (TMP_PERP1.x * ox + TMP_PERP2.x * oy) * offsetDist;
+            cy += (TMP_PERP1.y * ox + TMP_PERP2.y * oy) * offsetDist;
+            cz += (TMP_PERP1.z * ox + TMP_PERP2.z * oy) * offsetDist;
+          }
+
+          d0B.data[renderIdx * 4 + 0] = cx;
+          d0B.data[renderIdx * 4 + 1] = cy;
+          d0B.data[renderIdx * 4 + 2] = cz;
+
+          d1B.data[renderIdx * 4 + 0] = TMP_DIR.x;
+          d1B.data[renderIdx * 4 + 1] = TMP_DIR.y;
+          d1B.data[renderIdx * 4 + 2] = TMP_DIR.z;
+          d1B.data[renderIdx * 4 + 3] = dist;
+
+          renderIdx++;
+        }
+      },
+    );
   }
 
   bondState.uploadBuffer("instanceData0");

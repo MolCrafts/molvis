@@ -16,6 +16,7 @@
 import type { Box, Frame } from "@molcrafts/molvis-core/molrs";
 import { normalizeFrameBox } from "../../io/box_presence";
 import {
+  FrameNormalizationError,
   normalizeAtomCoords,
   normalizeAtomElements,
 } from "../../io/normalize_coords";
@@ -38,7 +39,10 @@ export class FramePayloadError extends Error {
   readonly path: string;
 
   constructor(context: string, cause: WireError | Error | string) {
-    const path = cause instanceof WireError ? cause.path : "";
+    const path =
+      cause instanceof WireError || cause instanceof FrameNormalizationError
+        ? cause.path
+        : "";
     const detail = typeof cause === "string" ? cause : cause.message;
     super(context ? `${context}: ${detail}` : detail);
     this.name = "FramePayloadError";
@@ -100,15 +104,46 @@ export function encodeFrame(frame: Frame, context = ""): EncodedFrame {
 }
 
 /**
- * A frame a backend sent, normalized the way a file the page opened is
- * (`io/reader.ts`): canonical coordinate columns, atomic numbers from the
- * symbols the frame carries, and no zero-size box. Nothing is inferred: a
- * frame without symbols stays without them. Without this a structure pushed
- * over the wire differs from the same file dropped on the page.
+ * Decode a frame a backend sent and normalize it the way a file the page
+ * opened is (`io/reader.ts`): canonical coordinate columns, atomic numbers
+ * from the symbols the frame carries, and no zero-size box. Nothing is
+ * inferred: a frame without symbols stays without them. Without this a
+ * structure pushed over the wire differs from the same file dropped on the
+ * page.
  */
-export function normalizedFrame(frame: Frame): Frame {
-  normalizeAtomCoords(frame);
-  normalizeAtomElements(frame);
-  normalizeFrameBox(frame);
-  return frame;
+export function decodeNormalizedFrame(
+  payload: unknown,
+  buffers: readonly DataView[],
+  context: string,
+): Frame {
+  const frame = decodeFrame(payload, buffers, context);
+  try {
+    normalizeAtomCoords(frame);
+    normalizeAtomElements(frame);
+    normalizeFrameBox(frame);
+    return frame;
+  } catch (error) {
+    frame.free();
+    rethrow(context, error);
+  }
+}
+
+/** {@link decodeNormalizedFrame} each payload, or free them all and throw. */
+export function decodeNormalizedFrames(
+  payloads: readonly unknown[],
+  buffers: readonly DataView[],
+  method: string,
+): Frame[] {
+  const frames: Frame[] = [];
+  try {
+    for (const [i, payload] of payloads.entries()) {
+      frames.push(
+        decodeNormalizedFrame(payload, buffers, `${method} frames[${i}]`),
+      );
+    }
+    return frames;
+  } catch (error) {
+    for (const frame of frames) frame.free();
+    throw error;
+  }
 }

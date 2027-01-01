@@ -212,6 +212,12 @@ export interface Modifier {
   applyVisibility(object: MolecularObject, visible: boolean): void;
 
   /**
+   * Discard what the last presented run drew. Called when a missing
+   * selection scope skips apply().
+   */
+  cleanup?(object: MolecularObject): void;
+
+  /**
    * Optional teardown when the modifier is removed from the pipeline.
    * Side-effect modifiers (e.g. Camera track) stop observers here.
    */

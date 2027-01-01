@@ -87,7 +87,8 @@ class TrajectoryFollower:
         self._frame_start = frame_start
         self._consumed = 0  # frames handed out
         self._offset = 0  # byte where the next frame starts
-        self._read_to = 0  # bytes of whole lines last read
+        self._read_to = 0  # file length seen, for detecting truncation
+        self._checked_to = 0  # end of whole lines in the last finished poll
         self._identity: tuple[int, int] | None = None  # (device, inode)
         self._head = b""  # the file's first bytes, as first read
 
@@ -101,7 +102,7 @@ class TrajectoryFollower:
         return self._consumed
 
     def poll(self) -> Iterator[Any]:
-        """Yield every frame completed since the last poll, oldest first."""
+        """Yield whole frames oldest first, resuming where the caller stopped."""
         tail = self._new_whole_lines()
         if tail is None:
             return
@@ -114,13 +115,18 @@ class TrajectoryFollower:
                 frame = reader[index]
             except ValueError:
                 if index == total - 1:
-                    return  # the writer is still on this one
+                    break  # the writer is still on this one
                 raise
             self._consumed += 1
             # The next frame starts where this one's successor opens; past
             # the last whole frame, at the end of what was read.
-            self._offset = base + (starts[index + 1] if index + 1 < len(starts) else len(tail))
+            end = starts[index + 1] if index + 1 < len(starts) else len(tail)
+            self._offset = base + end
             yield frame
+            if self._offset != base + end:
+                return  # another poll advanced while this one was suspended
+        # Only a finished poll can rule out more frames in these lines.
+        self._checked_to = base + len(tail)
 
     def _frame_starts(self, tail: bytes) -> list[int]:
         """Byte offsets in *tail* of the lines that open a frame."""
@@ -139,7 +145,7 @@ class TrajectoryFollower:
             with self._path.open("rb") as fh:
                 stat = os.fstat(fh.fileno())
                 self._check_same_file(fh, (stat.st_dev, stat.st_ino), stat.st_size)
-                if stat.st_size == self._read_to:
+                if stat.st_size == self._checked_to:
                     return None
                 fh.seek(self._offset)
                 raw = fh.read()
@@ -147,10 +153,10 @@ class TrajectoryFollower:
             if self._identity is not None:
                 raise TrajectoryRewritten(f"{self._path} was removed after it was read") from None
             return None
+        self._read_to = self._offset + len(raw)
         tail = raw[: raw.rfind(b"\n") + 1]
-        if self._offset + len(tail) == self._read_to:
+        if not tail or self._offset + len(tail) == self._checked_to:
             return None  # only a partial line was added
-        self._read_to = self._offset + len(tail)
         return tail
 
     def _check_same_file(self, fh: Any, identity: tuple[int, int], size: int) -> None:

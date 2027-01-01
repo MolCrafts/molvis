@@ -81,6 +81,25 @@ export class SelectionMask {
   }
 
   /**
+   * Carry published scopes through the same old-to-new row map as the
+   * atoms. Leave the original masks held by the producers untouched.
+   */
+  static remapAll(
+    masks: Map<string, SelectionMask>,
+    indexMap: Int32Array,
+    newCount: number,
+  ): void {
+    for (const [id, mask] of masks) {
+      const result = SelectionMask.none(newCount);
+      for (let row = 0; row < indexMap.length; row++) {
+        const dest = indexMap[row];
+        if (dest >= 0 && mask.isSelected(row)) result.mask[dest] = 1;
+      }
+      masks.set(id, result);
+    }
+  }
+
+  /**
    * Get the size of the mask.
    */
   get size(): number {
@@ -261,6 +280,12 @@ export interface PipelineContext {
    * Frame index in trajectory (if applicable).
    */
   frameIndex?: number;
+
+  /**
+   * The run is an evaluation (another frame, a time series): a step must not
+   * change the displayed scene, nor state it shows for the presented frame.
+   */
+  isReference?: boolean;
 
   /**
    * The object whose pipeline is running: its layers (`artist`), playhead

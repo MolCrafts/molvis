@@ -109,7 +109,11 @@ export class TransformGizmo {
 
     for (const gizmo of [pos, rot] as const) {
       gizmo.onDragStartObservable.add(() => handlers.onDragStart());
-      gizmo.onDragObservable.add(() => handlers.onDrag());
+      gizmo.onDragObservable.add((event) => {
+        // Even a zero step can round the pivot through a Float32 world matrix.
+        if (event.delta?.lengthSquared() === 0) return;
+        handlers.onDrag();
+      });
       gizmo.onDragEndObservable.add(() => handlers.onDragEnd());
     }
   }

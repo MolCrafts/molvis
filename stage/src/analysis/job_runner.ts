@@ -47,7 +47,6 @@ import {
   type AnalysisJobProgress,
   type AnalysisJobResult,
   type AnalysisShapeResult,
-  CELL_TILT_EPS,
   snapshotCoversAnalysis,
 } from "./worker_protocol";
 
@@ -129,16 +128,47 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
           `ids for ${n} atoms`,
       );
     }
+    if (snapshot.masses && snapshot.masses.length !== n) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ${snapshot.masses.length} ` +
+          `masses for ${n} atoms`,
+      );
+    }
+    const { boxPbc } = snapshot;
+    if (
+      boxPbc !== undefined &&
+      (!Array.isArray(boxPbc) ||
+        boxPbc.length !== 3 ||
+        typeof boxPbc[0] !== "boolean" ||
+        typeof boxPbc[1] !== "boolean" ||
+        typeof boxPbc[2] !== "boolean")
+    ) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} needs three booleans for boxPbc`,
+      );
+    }
     if (snapshot.boxLengths && snapshot.boxLengths.length !== 3) {
       throw new Error(
         `Analysis job: frame ${snapshot.frameIndex} has ` +
           `${snapshot.boxLengths.length} box edge lengths, expected 3`,
       );
     }
+    if (snapshot.boxMatrix && snapshot.boxMatrix.length !== 9) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ` +
+          `${snapshot.boxMatrix.length} cell matrix entries, expected 9`,
+      );
+    }
     if (snapshot.boxTilts && snapshot.boxTilts.length !== 3) {
       throw new Error(
         `Analysis job: frame ${snapshot.frameIndex} has ` +
           `${snapshot.boxTilts.length} box tilt factors, expected 3`,
+      );
+    }
+    if (snapshot.boxLowerTilts && snapshot.boxLowerTilts.length !== 3) {
+      throw new Error(
+        `Analysis job: frame ${snapshot.frameIndex} has ` +
+          `${snapshot.boxLowerTilts.length} lower tilt factors, expected 3`,
       );
     }
 
@@ -150,54 +180,31 @@ class SnapshotTrajectory implements AnalysisTrajectorySource {
     atoms.set("element", [...snapshot.elements]);
     // The canonical id column is what tracks the same atoms across frames.
     if (snapshot.ids) atoms.set("id", snapshot.ids);
+    if (snapshot.masses) atoms.set("mass", snapshot.masses);
     frame.set("atoms", atoms);
 
-    if (snapshot.boxLengths) {
-      // A cell only when the source frame had one; a snapshot without it runs
-      // free boundary (no periodic images).
-      // `Frame.box` MOVES the handle it is given, so this attach builds its own
-      // Box and nothing else may touch it afterwards.
+    const { boxMatrix, boxLengths, boxTilts, boxLowerTilts } = snapshot;
+    let cell: Cell | undefined;
+    if (boxMatrix) {
+      cell = Cell.matrix(boxMatrix);
+    } else if (boxLengths) {
+      // Box.h() and Cell.matrix use row-major order with lattice vectors
+      // as columns. Older snapshots omit the lower triangle.
+      const [xx, yy, zz] = boxLengths;
+      const [xy, xz, yz] = boxTilts ?? [0, 0, 0];
+      const [yx, zx, zy] = boxLowerTilts ?? [0, 0, 0];
+      cell =
+        xy || xz || yz || yx || zx || zy || xx <= 0 || yy <= 0 || zz <= 0
+          ? Cell.matrix(Float64Array.of(xx, xy, xz, yx, yy, yz, zx, zy, zz))
+          : Cell.lengths(boxLengths);
+    }
+    if (cell) {
+      // Frame.box takes ownership of the new Box.
       const origin =
         snapshot.boxOrigin ?? Float64Array.from(DEFAULT_BOX_ORIGIN);
-      // The packer omits tilts within CELL_TILT_EPS, and a hand-built zero
-      // triple means the same thing: rebuild the cell as orthorhombic.
-      const tilts = snapshot.boxTilts?.some(
-        (value) => Math.abs(value) > CELL_TILT_EPS,
-      )
-        ? snapshot.boxTilts
-        : undefined;
-      frame.box = tilts
-        ? new Box(
-            Cell.matrix(SnapshotTrajectory.hMatrix(snapshot.boxLengths, tilts)),
-            origin,
-            [true, true, true],
-          )
-        : new Box(Cell.lengths(snapshot.boxLengths), origin, [
-            true,
-            true,
-            true,
-          ]);
+      frame.box = new Box(cell, origin, boxPbc ?? [true, true, true]);
     }
     return frame;
-  }
-
-  /**
-   * Row-major 3×3 h for `new Box(h, …)` from the wire's LAMMPS pair — lattice
-   * vectors as the columns of h: `a = (lx, 0, 0)`, `b = (xy, ly, 0)`,
-   * `c = (xz, yz, lz)`.
-   *
-   * Same convention as `hMatrixFromLammps` (`pipeline/draw_box.ts`), spelled out
-   * here because that one lives on a Babylon-side pipeline module this
-   * worker-only path must not import, and takes tuples rather than the wire's
-   * `Float64Array`s.
-   */
-  private static hMatrix(
-    lengths: Float64Array,
-    tilts: Float64Array,
-  ): Float64Array {
-    const [lx, ly, lz] = lengths;
-    const [xy, xz, yz] = tilts;
-    return Float64Array.from([lx, xy, xz, 0, ly, yz, 0, 0, lz]);
   }
 }
 
@@ -456,7 +463,7 @@ async function runByShape(
   // fields through `postMessage` but loses its prototype, so shipping one would
   // hand the caller an object that lies to `instanceof`.
   const wireFailure = (failure: AnalysisFrameFailure) => ({
-    frameIndex: trajectory.sourceIndex(failure.frameIndex),
+    frameIndex: failure.frameIndex,
     message: failure.error.message,
   });
 
@@ -468,15 +475,10 @@ async function runByShape(
     );
     return {
       // The frames that produced a payload, not the frames the job listed.
-      frameIndices: frames.results.map((item) =>
-        trajectory.sourceIndex(item.frameIndex),
-      ),
+      frameIndices: frames.results.map((item) => item.frameIndex),
       perFrame: true,
       failures: frames.failures.map(wireFailure),
-      value: frames.results.map((item) => ({
-        frameIndex: trajectory.sourceIndex(item.frameIndex),
-        value: item.value,
-      })),
+      value: frames.results,
     };
   }
 
@@ -487,12 +489,8 @@ async function runByShape(
   const accumulator = new CatalogAccumulator(definition, values);
   try {
     const fed = await runTrajectoryAccumulate(frameRun, accumulator);
-    // A hole in the middle of a time series is not a time series.
-    if (fed.failures.length > 0) throw fed.failures[0].error;
     return {
-      frameIndices: fed.fedFrameIndices.map((frameIndex) =>
-        trajectory.sourceIndex(frameIndex),
-      ),
+      frameIndices: fed.fedFrameIndices,
       perFrame: false,
       failures: fed.failures.map(wireFailure),
       value: fed.value,
@@ -590,13 +588,17 @@ export async function runAnalysisJob(
 
   const controller = new AbortController();
   const frames = new SnapshotTrajectory(payload.frames);
+  let firstFailure: Error | undefined;
   const run: AnalysisRunOptions = {
     abortSignal: controller.signal,
+    onFrameError: ({ error }) => {
+      firstFailure ??= error;
+    },
     onProgress: (progress) => {
       // Cancel is cooperative and lands between frames: raising the flag here
       // makes the analysis throw AnalysisAbortError at its next checkpoint.
       if (shouldCancel?.()) controller.abort();
-      const frameIndex = frames.sourceIndex(progress.frameIndex);
+      const { frameIndex } = progress;
       visited.push(frameIndex);
       onProgress?.({
         kind: "frame",
@@ -615,6 +617,8 @@ export async function runAnalysisJob(
       run,
     );
     if (result === null) {
+      // MSD needs two usable frames. Surface the cause when tracking left fewer.
+      if (firstFailure) throw firstFailure;
       throw new Error(
         `${payload.analysisId}: produced no result — too few frames or atoms ` +
           "in the requested range",

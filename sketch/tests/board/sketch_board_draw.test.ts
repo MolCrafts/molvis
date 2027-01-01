@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@rstest/core";
 import { DEFAULT_BOND_SCREEN_PX } from "../../src/board/coords";
 import { SketchBoard } from "../../src/board/sketch_board";
+import { centroid, distance } from "../../src/geometry/plane";
+import { DEFAULT_BOND_LENGTH } from "../../src/geometry/snap";
 
 describe("SketchBoard draw verbs", () => {
   it("drawAtom returns the new index and undo removes it", () => {
@@ -98,6 +100,157 @@ describe("SketchBoard draw verbs", () => {
     expect(board.selectedAtomIndices()).toEqual([]);
     board.undo();
     expect(board.getMoleculeData().atoms).toHaveLength(2);
+  });
+});
+
+describe("SketchBoard benzene tool", () => {
+  for (const side of [-1, 1]) {
+    it(`fuses on a ${side < 0 ? "double" : "single"} bond as one edit`, () => {
+      const board = new SketchBoard();
+      board.setRingTemplate(6, "benzene");
+      board.placeRingAt(0, 0);
+      const original = board.getMoleculeData();
+      board.placeRingAt(side * Math.sqrt(3) * DEFAULT_BOND_LENGTH, 0);
+      const fused = board.getMoleculeData();
+      expect(fused.atoms.map((a) => a.element)).toEqual(Array(10).fill("C"));
+      expect(fused.bonds).toHaveLength(11);
+      expect(fused.bonds.filter((b) => b.order === 2)).toHaveLength(5);
+      for (const index of fused.atoms.keys()) {
+        const bonds = fused.bonds.filter((b) => b.i === index || b.j === index);
+        expect(bonds.filter((b) => b.order === 2)).toHaveLength(1);
+        expect(bonds.reduce((sum, b) => sum + b.order, 0)).toBeLessThanOrEqual(
+          4,
+        );
+      }
+      board.undo();
+      expect(board.getMoleculeData()).toEqual(original);
+      board.redo();
+      expect(board.getMoleculeData()).toEqual(fused);
+    });
+  }
+
+  it("leaves the drawing and redo history intact when two singles cannot fit", () => {
+    const board = new SketchBoard();
+    board.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: -DEFAULT_BOND_LENGTH },
+        { element: "N", x: 0, y: -2 * DEFAULT_BOND_LENGTH },
+      ],
+      bonds: [{ i: 0, j: 1, order: 3 }],
+    });
+    const before = board.getSketchDocument();
+    board.drawAtom({ element: "O", x: 3, y: 0 });
+    board.undo();
+    board.placeRingAt(0, 0);
+    expect(board.getSketchDocument()).toEqual(before);
+    expect(board.getState()).toMatchObject({ canUndo: false, canRedo: true });
+    board.redo();
+    expect(board.getMoleculeData().atoms[2].element).toBe("O");
+  });
+});
+
+describe("SketchBoard.cleanUpStructure", () => {
+  it("regularizes the whole drawing around its atom centroid in one undo step", () => {
+    const board = new SketchBoard();
+    board.loadSketchDocument({
+      atoms: [
+        { element: "C", x: 5, y: -4, port: "<" },
+        { element: "C", x: 5, y: -4 },
+        { element: "C", x: 7, y: -8 },
+        { element: "C", x: 9, y: -5 },
+        { element: "C", x: 8, y: -6 },
+        { element: "C", x: 5.125, y: -2 },
+        { element: "C", x: 3, y: -3, label: "CH₂" },
+        {
+          element: "N",
+          x: 2,
+          y: -7,
+          charge: 1,
+          hydrogens: 3,
+          color: "#2244aa",
+        },
+        { element: "Cl", x: 12, y: -1, charge: -1 },
+      ],
+      bonds: [
+        { i: 0, j: 1, order: 1 },
+        { i: 1, j: 2, order: 2 },
+        { i: 2, j: 3, order: 1 },
+        { i: 3, j: 4, order: 1 },
+        { i: 4, j: 5, order: 1 },
+        { i: 5, j: 0, order: 1 },
+        { i: 5, j: 6, order: 1, stereo: "up", color: "#aa4433" },
+        { i: 7, j: 6, order: 1, stereo: "down" },
+      ],
+      annotations: [{ kind: "ellipse", x: 20, y: 7, width: 2, height: 1 }],
+    });
+    board.replaceSelectedAtoms([0, 1]);
+    const before = board.getSketchDocument();
+    let state = board.getState();
+    board.subscribe((next) => {
+      state = next;
+    });
+    board.cleanUpStructure();
+    const after = board.getSketchDocument();
+    expect(state).toEqual(board.getState());
+    expect(state.canUndo).toBe(true);
+    expect(after.annotations).toEqual(before.annotations);
+    expect(after.bonds).toEqual(before.bonds);
+    expect(after.atoms).toHaveLength(before.atoms.length);
+    after.atoms.forEach((atom, index) => {
+      const { x, y } = atom;
+      expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+      expect(atom).toEqual({ ...before.atoms[index], x, y });
+    });
+    expect(centroid(after.atoms).x).toBeCloseTo(centroid(before.atoms).x, 10);
+    expect(centroid(after.atoms).y).toBeCloseTo(centroid(before.atoms).y, 10);
+    for (const { i, j } of after.bonds) {
+      expect(distance(after.atoms[i], after.atoms[j])).toBeCloseTo(
+        DEFAULT_BOND_LENGTH,
+        10,
+      );
+    }
+    const ring = after.atoms.slice(0, 6);
+    for (const atom of ring) {
+      expect(distance(atom, centroid(ring))).toBeCloseTo(
+        DEFAULT_BOND_LENGTH,
+        10,
+      );
+    }
+    board.undo();
+    expect(board.getSketchDocument()).toEqual(before);
+    expect(board.getState().canUndo).toBe(false);
+    board.redo();
+    expect(board.getSketchDocument()).toEqual(after);
+  });
+
+  it("leaves history alone without atoms or editing permission", () => {
+    const board = new SketchBoard();
+    board.cleanUpStructure();
+    expect(board.getState().canUndo).toBe(false);
+    board.loadSketchDocument({
+      atoms: [],
+      bonds: [],
+      annotations: [{ kind: "ellipse", x: 1, y: 2, width: 2, height: 1 }],
+    });
+    board.cleanUpStructure();
+    expect(board.getState().canUndo).toBe(false);
+    board.loadMoleculeData({
+      atoms: [
+        { element: "C", x: 0, y: 0 },
+        { element: "O", x: 4, y: 3 },
+      ],
+      bonds: [{ i: 0, j: 1, order: 2 }],
+    });
+    const before = board.getMoleculeData();
+    board.setDisabled(true);
+    board.cleanUpStructure();
+    expect(board.getState().canUndo).toBe(false);
+    expect(board.getMoleculeData()).toEqual(before);
+    board.setDisabled(false);
+    board.setReadonly(true);
+    board.cleanUpStructure();
+    expect(board.getState().canUndo).toBe(false);
+    expect(board.getMoleculeData()).toEqual(before);
   });
 });
 

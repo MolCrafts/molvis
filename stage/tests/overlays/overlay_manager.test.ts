@@ -268,12 +268,14 @@ describe("VectorFieldModifier", () => {
     });
     let removed = false;
     mod.cleanup({
-      overlayManager: {
-        remove() {
-          removed = true;
+      services: {
+        overlayManager: {
+          remove() {
+            removed = true;
+          },
         },
       },
-    });
+    } as unknown as MolecularObject);
     expect(removed).toBe(false);
   });
 

@@ -6,7 +6,7 @@
 
 import { type Box, NDArray } from "@molcrafts/molvis-core/molrs";
 
-/** `b − a` per row, minimum-imaged in `box`. */
+/** Minimum-image `b − a`, optionally pairing each b row with its row in a. */
 export function micDisplacements(
   box: Box,
   ax: Float64Array,
@@ -16,14 +16,16 @@ export function micDisplacements(
   by: Float64Array,
   bz: Float64Array,
   n: number,
+  aRows?: ArrayLike<number>,
 ): { dx: Float64Array; dy: Float64Array; dz: Float64Array } {
   const a = new Float64Array(n * 3);
   const b = new Float64Array(n * 3);
   for (let i = 0; i < n; i++) {
+    const j = aRows?.[i] ?? i;
     const i3 = i * 3;
-    a[i3] = ax[i];
-    a[i3 + 1] = ay[i];
-    a[i3 + 2] = az[i];
+    a[i3] = ax[j];
+    a[i3 + 1] = ay[j];
+    a[i3 + 2] = az[j];
     b[i3] = bx[i];
     b[i3 + 1] = by[i];
     b[i3 + 2] = bz[i];

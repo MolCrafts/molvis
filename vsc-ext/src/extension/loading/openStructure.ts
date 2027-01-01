@@ -1,10 +1,13 @@
 import {
+  DUMP_LOCAL_SUFFIX,
   listFileFormats,
   MREC_DIR_SUFFIX,
   MREC_ZIP_SUFFIX,
+  STL_SUFFIX,
 } from "@molcrafts/molvis-stage/io/formats";
 import * as vscode from "vscode";
 import { FORMAT_MENU, formatMenuLabel } from "./formatMenu";
+import { showStructureDialog } from "./structureDialog";
 
 /**
  * Open-dialog filters: `Software kind - .ext` names.
@@ -26,18 +29,18 @@ export function molecularOpenDialogFilters(): {
     for (const ext of exts) allExts.add(ext);
   }
 
-  // Directory-store suffix comes from the single source in stage/io/formats.
-  const mrecExt = MREC_DIR_SUFFIX.replace(/^\./, "");
-  allExts.add(mrecExt);
-  filters[`mrec directory - ${MREC_DIR_SUFFIX}`] = [mrecExt];
-  // Packed store. Dialog filters take a bare extension, so the archive row
-  // matches every zip; the loader then checks the full `.mrec.zip` name.
-  allExts.add("zip");
-  filters[`mrec archive - ${MREC_ZIP_SUFFIX}`] = ["zip"];
-  filters.All = [...allExts];
-  filters["All files"] = ["*"];
-
-  return filters;
+  // Native filters match only the last extension of compound suffixes.
+  for (const [label, suffix] of [
+    ["mrec directory", MREC_DIR_SUFFIX],
+    ["mrec archive", MREC_ZIP_SUFFIX],
+    ["STL mesh", STL_SUFFIX],
+    ["LAMMPS dump local", DUMP_LOCAL_SUFFIX],
+  ]) {
+    const ext = suffix.slice(suffix.lastIndexOf(".") + 1);
+    allExts.add(ext);
+    filters[`${label} - ${suffix}`] = [ext];
+  }
+  return { All: [...allExts], ...filters, "All files": ["*"] };
 }
 
 /**
@@ -45,13 +48,10 @@ export function molecularOpenDialogFilters(): {
  * Returns `undefined` if the dialog is cancelled.
  */
 export async function pickMolecularUri(): Promise<vscode.Uri | undefined> {
-  const picked = await vscode.window.showOpenDialog({
-    canSelectFiles: true,
-    canSelectFolders: true,
-    canSelectMany: false,
-    openLabel: "Open",
-    title: "Open",
-    filters: molecularOpenDialogFilters(),
-  });
-  return picked?.[0];
+  return showStructureDialog(
+    process.platform,
+    vscode.window,
+    vscode.workspace.fs,
+    molecularOpenDialogFilters(),
+  );
 }

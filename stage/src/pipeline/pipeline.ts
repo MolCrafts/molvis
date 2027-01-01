@@ -688,6 +688,31 @@ export class ModifierPipeline extends EventEmitter<PipelineEventMap> {
       (await this.evaluateBefore(frameIndex, object, signal, before)).frame;
   }
 
+  /**
+   * Changes whenever the steps before `modifier` could produce other frames:
+   * their order and parameters, the wrap gate, the enabled sources and any
+   * replaced frame of theirs. Appending a frame keeps it.
+   */
+  upstreamKey(modifier: Modifier, object: MolecularObject): string {
+    const order = executionOrder(this.modifiers());
+    const end = order.indexOf(modifier);
+    return JSON.stringify([
+      this._wrapEnabled,
+      object.selections.revision,
+      this.sources()
+        .filter((s) => s.enabled)
+        .map((s) => [
+          s.id,
+          s.contributedBlocks,
+          revisionOf(s.trajectory.historyKey),
+        ]),
+      order
+        .slice(0, Math.max(0, end))
+        .filter((m) => m.enabled)
+        .map((m) => [m.id, m.selectionScopeId, m.params()]),
+    ]);
+  }
+
   /** Abort the run in flight; it rejects with {@link PipelineCancelledError}. */
   cancel(): void {
     this.running?.abort();

@@ -32,12 +32,6 @@ class RPCError extends Error {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 export class RPCRouter {
   constructor(private readonly app: MolvisApp) {}
 
@@ -80,6 +74,15 @@ export class RPCRouter {
       return fail(
         JsonRPCErrorCode.MethodNotFound,
         `Method not found: ${method}`,
+      );
+    }
+
+    // Only an omitted params object means "use defaults": scene.new_frame,
+    // say, defaults to clearing the scene.
+    if (Object.prototype.toString.call(parsed.params) !== "[object Object]") {
+      return fail(
+        JsonRPCErrorCode.InvalidParams,
+        `${method} params must be an object`,
       );
     }
 
@@ -160,6 +163,6 @@ function parseRequest(request: unknown): JsonRPCRequest {
     jsonrpc: "2.0",
     id: parsed.id,
     method: parsed.method,
-    params: asRecord(parsed.params),
+    params: parsed.params === undefined ? {} : parsed.params,
   };
 }

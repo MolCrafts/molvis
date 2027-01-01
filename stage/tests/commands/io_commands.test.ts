@@ -44,6 +44,7 @@ function fakeApp(): { app: MolvisApp; system: System } {
     sceneIndex: undefined as never,
     selectionManager: undefined as never,
     commitSceneBox: () => {},
+    activeSelection: () => undefined,
   };
   const session = new SceneSession(host);
   const app = {

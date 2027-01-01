@@ -502,6 +502,7 @@ export const GenericAnalysisPanel: React.FC<GenericAnalysisPanelProps> = ({
             resultKind={definition.resultKind}
             label={definition.label}
             payload={shown}
+            downloadPayload={result.payload}
           />
         </ResultSection>
       )}

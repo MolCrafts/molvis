@@ -1,16 +1,11 @@
 import type { PointerInfo } from "@babylonjs/core";
 import type { MolvisApp as Molvis } from "../app";
-import type { MeasureFormat } from "../measure/measurements";
+import type { AtomAnchor, MeasureFormat } from "../measure/measurements";
 import { makeSelectionKey } from "../selection_manager";
 import { ContextMenuController } from "../ui/menus/controller";
 import { BaseMode, ModeType } from "./base";
 import { CommonMenuItems } from "./menu_items";
 import type { MenuItem, SceneHit } from "./types";
-
-interface BufferItem {
-  id: number; // Semantic Atom ID
-  key: string; // Selection Key
-}
 
 /**
  * Context menu controller for Measure mode.
@@ -86,7 +81,8 @@ class MeasureModeContextMenu extends ContextMenuController {
  */
 class MeasureMode extends BaseMode {
   // Selection buffer for sequential measurement (max 4 atoms)
-  private selectionBuffer: BufferItem[] = [];
+  private selectionBuffer: AtomAnchor[] = [];
+  private unsubscribe: (() => void) | null = null;
 
   constructor(app: Molvis) {
     super(ModeType.Measure, app);
@@ -98,11 +94,26 @@ class MeasureMode extends BaseMode {
 
   public override start(): void {
     super.start();
+    // A rebuild or an edit gives the picked atoms other render slots.
+    const resync = () => {
+      if (this.selectionBuffer.length > 0) this.syncMeasurePreview();
+    };
+    const offs = [
+      this.app.events.on("frame-rendered", ({ changeKind }) => {
+        if (changeKind !== "position") resync();
+      }),
+      this.app.events.on("history-change", resync),
+    ];
+    this.unsubscribe = () => {
+      for (const off of offs) off();
+    };
     this.selectionBuffer = [];
     this.app.primary.highlighter.highlightPreview([]);
   }
 
   public override finish(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
     this.clearSelectionBuffer();
     super.finish();
   }
@@ -149,7 +160,7 @@ class MeasureMode extends BaseMode {
     // Repetitive click check
     if (this.selectionBuffer.length > 0) {
       const last = this.selectionBuffer[this.selectionBuffer.length - 1];
-      if (last.id === atomId) return;
+      if (last.atom === atomId) return;
     }
 
     // Auto-reset if 4 atoms already selected (start fresh with new atom)
@@ -157,34 +168,36 @@ class MeasureMode extends BaseMode {
       this.clearAllMeasurements();
     }
 
-    this.selectionBuffer.push({
-      id: atomId,
-      key: makeSelectionKey(meshId, thinIndex >= 0 ? thinIndex : undefined),
-    });
+    this.selectionBuffer.push(this.app.measurements.anchor(atomId));
     this.syncMeasurePreview();
     this.processBuffer();
   }
 
   private processBuffer() {
-    const atoms = this.selectionBuffer.map((item) => item.id);
+    const atoms = this.selectionBuffer.map((item) => item.atom);
     const n = atoms.length;
     if (n < 2) return;
 
-    // `frame.box` hands out an owned copy; one serves every leg of this click.
-    const box = this.app.system.frame.box;
+    const box = this.app.drawnBox;
     const { measurements } = this.app;
-    try {
-      measurements.add("distance", atoms.slice(n - 2), box);
-      if (n >= 3) measurements.add("angle", atoms.slice(n - 3), box);
-      if (n >= 4) measurements.add("dihedral", atoms.slice(n - 4), box);
-    } finally {
-      box?.free();
-    }
+    measurements.add("distance", atoms.slice(n - 2), box);
+    if (n >= 3) measurements.add("angle", atoms.slice(n - 3), box);
+    if (n >= 4) measurements.add("dihedral", atoms.slice(n - 4), box);
   }
 
   private syncMeasurePreview(): void {
+    const { measurements } = this.app;
+    const atoms = this.selectionBuffer.map((a) => measurements.resolve(a));
+    // Never join two legs across a missing atom: only the contiguous tail of
+    // the chain can be extended.
+    this.selectionBuffer = atoms
+      .slice(atoms.lastIndexOf(null) + 1)
+      .filter((atom) => atom !== null)
+      .map((atom) => measurements.anchor(atom));
     this.app.primary.highlighter.highlightPreview(
-      this.selectionBuffer.map((item) => item.key),
+      this.selectionBuffer
+        .map(({ atom }) => this.world.sceneIndex.getSelectionKeyForAtom(atom))
+        .filter((key) => key !== null),
     );
   }
 

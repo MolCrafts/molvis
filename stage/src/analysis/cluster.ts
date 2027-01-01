@@ -5,6 +5,8 @@ import {
   type ClusterResult as WasmClusterResult,
 } from "@molcrafts/molvis-core/molrs";
 import { SpatialNeighborQuery } from "../algo/neighbor_list";
+import { SelectionMask } from "../pipeline/types";
+import { buildAtomSubFrame } from "./frame_subset";
 import { estimateRMax } from "./utils";
 
 export type ConnectivityMode = "cutoff" | "bonds";
@@ -19,7 +21,7 @@ export interface ClusterParams {
    * atom is a cluster. Ignored in bonds mode (always 1).
    */
   minClusterSize?: number;
-  /** Only cluster these atom indices; others get -1. */
+  /** Only these rows can connect or join clusters. An empty list assigns -1 to every row. */
   selectedIndices?: number[];
   /**
    * Sort cluster IDs by descending size. Default **false** (stable discovery
@@ -45,7 +47,7 @@ export interface ClusterResult {
  *
  * - **cutoff**: LinkedCell neighbor graph → BFS components (freud-style).
  * - **bonds**: molecular topology subgraphs from the bonds block (atomi/atomj);
- *   no distance parameter; every atom belongs to a component (isolates = size 1).
+ *   no distance parameter; selected isolates form size-1 components.
  */
 export function computeClusters(
   frame: Frame,
@@ -59,21 +61,33 @@ export function computeClusters(
   const minClusterSize =
     mode === "bonds" ? 1 : Math.max(1, params.minClusterSize ?? 1);
   const sortBySize = params.sortBySize ?? false;
+  const rMax = mode === "bonds" ? 0 : (params.rMax ?? estimateRMax(frame));
+  const selection = params.selectedIndices
+    ? SelectionMask.fromIndices(nParticles, params.selectedIndices)
+    : undefined;
+
+  if (selection?.isEmpty()) {
+    return {
+      clusterIdx: new Int32Array(nParticles).fill(-1),
+      clusterSizes: new Uint32Array(0),
+      numClusters: 0,
+      nParticles,
+      mode,
+      rMax,
+      minClusterSize,
+    };
+  }
 
   if (mode === "bonds") {
-    return computeClustersByBonds(
-      frame,
-      nParticles,
-      sortBySize,
-      params.selectedIndices,
-    );
+    return computeClustersByBonds(frame, nParticles, sortBySize, selection);
   }
   return computeClustersByCutoff(
     frame,
     nParticles,
     minClusterSize,
     sortBySize,
-    params,
+    rMax,
+    selection && !selection.isAll() ? selection.getIndices() : undefined,
   );
 }
 
@@ -86,11 +100,13 @@ function computeClustersByCutoff(
   nParticles: number,
   minClusterSize: number,
   sortBySize: boolean,
-  params: ClusterParams,
+  rMax: number,
+  rows?: number[],
 ): ClusterResult | null {
-  const rMax = params.rMax ?? estimateRMax(frame);
   if (rMax <= 0) return null;
 
+  const subset = rows ? buildAtomSubFrame(frame, rows) : null;
+  if (rows && !subset) return null;
   let query: SpatialNeighborQuery | null = null;
   let nlist: ReturnType<SpatialNeighborQuery["build"]> | null = null;
   let cluster: Cluster | null = null;
@@ -98,7 +114,7 @@ function computeClustersByCutoff(
 
   try {
     query = new SpatialNeighborQuery(rMax);
-    nlist = query.build(frame);
+    nlist = query.build(subset ?? frame);
     cluster = new Cluster(minClusterSize);
     wasmResult = cluster.compute({ pairs: nlist });
     // `cluster_idx` is -1 for atoms in a cluster below `min_cluster_size`.
@@ -112,21 +128,18 @@ function computeClustersByCutoff(
     let clusterSizes: Uint32Array = Uint32Array.from(data.cluster_sizes);
     let numClusters = data.n_clusters;
 
-    if (params.selectedIndices) {
-      ({ clusterIdx, clusterSizes, numClusters } = filterBySelection(
-        clusterIdx,
-        nParticles,
-        params.selectedIndices,
-        minClusterSize,
-      ));
-    }
-
     if (sortBySize) {
       ({ clusterIdx, clusterSizes, numClusters } = sortClusters(
         clusterIdx,
         clusterSizes,
         numClusters,
       ));
+    }
+
+    if (rows) {
+      const fullIdx = new Int32Array(nParticles).fill(-1);
+      for (let i = 0; i < rows.length; i++) fullIdx[rows[i]] = clusterIdx[i];
+      clusterIdx = fullIdx;
     }
 
     return {
@@ -143,6 +156,7 @@ function computeClustersByCutoff(
     cluster?.free();
     nlist?.free();
     query?.free();
+    subset?.free();
   }
 }
 
@@ -151,14 +165,14 @@ function computeClustersByCutoff(
 // ---------------------------------------------------------------------------
 
 /**
- * Union–find on atomi/atomj edges. Every atom is a cluster member; isolates
+ * Union–find on atomi/atomj edges between selected atoms. Isolates
  * form size-1 clusters. No min-size filter and no distance cutoff.
  */
 function computeClustersByBonds(
   frame: Frame,
   nParticles: number,
   sortBySize: boolean,
-  selectedIndices?: number[],
+  selection?: SelectionMask,
 ): ClusterResult {
   const parent = new Int32Array(nParticles);
   for (let i = 0; i < nParticles; i++) parent[i] = i;
@@ -193,12 +207,12 @@ function computeClustersByBonds(
       for (let b = 0; b < nb; b++) {
         const i = toRowIndex(atomi[b]);
         const j = toRowIndex(atomj[b]);
+        if (selection && (!selection.isSelected(i) || !selection.isSelected(j)))
+          continue;
         if (i < nParticles && j < nParticles) unite(i, j);
       }
     }
   }
-
-  const selectedSet = selectedIndices ? new Set(selectedIndices) : null;
 
   // Contiguous IDs in first-seen order (root appearance order).
   const rootToId = new Map<number, number>();
@@ -206,7 +220,7 @@ function computeClustersByBonds(
   const clusterIdx = new Int32Array(nParticles).fill(-1);
 
   for (let i = 0; i < nParticles; i++) {
-    if (selectedSet && !selectedSet.has(i)) continue;
+    if (selection && !selection.isSelected(i)) continue;
     const root = find(i);
     let id = rootToId.get(root);
     if (id === undefined) {
@@ -270,43 +284,4 @@ function sortClusters(
   }
 
   return { clusterIdx: newIdx, clusterSizes: newSizes, numClusters };
-}
-
-function filterBySelection(
-  clusterIdx: Int32Array,
-  nParticles: number,
-  selectedIndices: number[],
-  minClusterSize: number,
-): { clusterIdx: Int32Array; clusterSizes: Uint32Array; numClusters: number } {
-  const filtered = new Int32Array(nParticles).fill(-1);
-  for (const idx of selectedIndices) {
-    if (idx < clusterIdx.length) filtered[idx] = clusterIdx[idx];
-  }
-
-  const sizeMap = new Map<number, number>();
-  for (let i = 0; i < nParticles; i++) {
-    const c = filtered[i];
-    if (c >= 0) sizeMap.set(c, (sizeMap.get(c) ?? 0) + 1);
-  }
-
-  const remap = new Map<number, number>();
-  const sizes: number[] = [];
-  for (const [oldId, size] of sizeMap) {
-    if (size >= minClusterSize) {
-      remap.set(oldId, sizes.length);
-      sizes.push(size);
-    }
-  }
-
-  const result = new Int32Array(nParticles).fill(-1);
-  for (let i = 0; i < nParticles; i++) {
-    const c = filtered[i];
-    if (c >= 0) result[i] = remap.get(c) ?? -1;
-  }
-
-  return {
-    clusterIdx: result,
-    clusterSizes: new Uint32Array(sizes),
-    numClusters: sizes.length,
-  };
 }

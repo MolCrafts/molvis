@@ -14,6 +14,7 @@ import {
   type Molvis,
   paletteCommands,
 } from "@molcrafts/molvis-stage";
+import { extractMessage } from "@molcrafts/molvis-stage/io";
 import type React from "react";
 import {
   type CSSProperties,
@@ -27,6 +28,7 @@ import {
 import { builtinModes } from "@/components/viewer/mode-items";
 import { PanelEmpty } from "@/components/viewer/PanelEmpty";
 import { cacheGroups, clearGroups } from "@/lib/molvis-storage";
+import { reportStatus } from "@/lib/status-report";
 import { openBottomPanel } from "../contributions/bottom_panel_host";
 import { openPluginDialog } from "../contributions/dialog_host";
 import {
@@ -163,9 +165,19 @@ async function clearCache(app: Molvis | null): Promise<void> {
   } catch (err) {
     app?.events.emit("status-message", {
       text: "Could not clear the cache.",
-      detail: err instanceof Error ? err.message : String(err),
+      detail: commandErrorDetail(err),
       type: "error",
     });
+  }
+}
+
+function commandErrorDetail(reason: unknown): string {
+  const fallback = "Unknown error";
+  try {
+    // Plugins can supply non-string messages or getters that throw.
+    return String(extractMessage(reason)).trim() || fallback;
+  } catch {
+    return fallback;
   }
 }
 
@@ -191,7 +203,7 @@ interface PaletteItem {
   detail?: string;
   shortcut?: string;
   category: string;
-  run: () => void;
+  run: () => unknown;
 }
 
 function scoreMatch(query: string, label: string, detail?: string): number {
@@ -241,9 +253,7 @@ function buildPaletteItems(
       label: action.label,
       detail: action.id,
       category: "Command",
-      run: () => {
-        if (app) action.onClick(app);
-      },
+      run: () => app && action.onClick(app, "propagate"),
     });
   }
 
@@ -302,16 +312,7 @@ function buildPaletteItems(
         detail: command.description,
         category: group[0].toUpperCase() + group.slice(1),
         shortcut: command.shortcut && formatShortcut(command.shortcut),
-        run: () => {
-          void Promise.resolve(app.execute(command.name, {})).catch(
-            (err: unknown) =>
-              app.events.emit("status-message", {
-                text: `${command.title} failed`,
-                detail: err instanceof Error ? err.message : String(err),
-                type: "error",
-              }),
-          );
-        },
+        run: () => app.execute(command.name, {}),
       });
     }
   }
@@ -338,9 +339,7 @@ function buildPaletteItems(
         label: "Clear cache",
         detail: "Cached files plus plugin caches (Python cells, scripts)",
         category: "Session",
-        run: () => {
-          void clearCache(app);
-        },
+        run: () => clearCache(app),
       },
       {
         id: "builtin:reset",
@@ -473,19 +472,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [active]);
 
   const runItem = useCallback(
-    (item: PaletteItem) => {
+    async (item: PaletteItem) => {
       if (item.disabled) return;
       onOpenChange(false);
       setRecent((ids) =>
         [item.id, ...ids.filter((id) => id !== item.id)].slice(0, 5),
       );
       try {
-        item.run();
+        await item.run();
       } catch (err) {
-        console.error("[command-palette]", err);
+        const text = `Could not run “${item.label}”.`;
+        const detail = commandErrorDetail(err);
+        if (app)
+          app.events.emit("status-message", { text, detail, type: "error" });
+        else reportStatus(text, "error", undefined, detail);
       }
     },
-    [onOpenChange],
+    [app, onOpenChange],
   );
 
   useEffect(() => {

@@ -13,6 +13,7 @@ import {
   registerRepresentation,
 } from "@molcrafts/molvis-stage";
 import {
+  extractMessage,
   registerFormatReader,
   registerFormatWriter,
 } from "@molcrafts/molvis-stage/io";
@@ -59,6 +60,38 @@ function makeLogger(pluginId: string): PluginLogger {
   };
 }
 
+function reportCommandError(
+  app: Molvis,
+  log: PluginLogger,
+  label: string,
+  error: unknown,
+  errorMode?: "propagate",
+): void {
+  try {
+    log.error(label, error);
+  } catch {
+    // Still report the failure if the console cannot inspect the thrown value.
+  }
+  if (errorMode === "propagate") throw error;
+
+  let detail = "Unknown error";
+  try {
+    const message = extractMessage(error);
+    if (message.trim()) detail = message;
+  } catch {
+    // A plugin can reject with an object whose message getter throws.
+  }
+
+  try {
+    app.events.emit("status-message", {
+      type: "error",
+      text: `${label}: ${detail}`,
+    });
+  } catch {
+    // A listener may have already received the status. Do not emit it twice.
+  }
+}
+
 /** The plugin's modifier, reporting its namespaced kind as its type. */
 function tagModifier(modifier: Modifier, kind: string): Modifier {
   Object.defineProperty(modifier, "typeId", {
@@ -87,8 +120,12 @@ export function createPluginAPI(
   pluginId: string,
 ): CreatedPluginAPI {
   const disposers: Disposer[] = [];
+  // An async activate() can resume after disable or reload. Never let its
+  // registrations replace a newer activation with the same namespaced ids.
+  let disposed = false;
   const track = (d: Disposer): void => {
-    disposers.push(d);
+    if (disposed) d();
+    else disposers.push(d);
   };
 
   const api: PluginAPI = {
@@ -99,6 +136,7 @@ export function createPluginAPI(
 
     modifiers: {
       register(kind, category, factory, options) {
+        if (disposed) return;
         // ModifierRegistry.register silently replaces a same-named entry, so
         // an un-namespaced `kind` let one plugin clobber another's modifier
         // and property panel with no warning.
@@ -120,6 +158,7 @@ export function createPluginAPI(
 
     modes: {
       register(id: string, factory: PluginModeFactory, options) {
+        if (disposed) return;
         const mm = app.modeManager;
         if (!mm) {
           throw new Error("Cannot register mode on a headless app");
@@ -145,12 +184,14 @@ export function createPluginAPI(
         }
       },
       registerToolsPanel(mode: string, spec: ModePanelSpec) {
+        if (disposed) return;
         track(registerModePanel(mode, { ...spec, id: ns(pluginId, spec.id) }));
       },
     },
 
     analysis: {
       register(spec: PluginAnalysisSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerAnalysis({ ...spec, id }));
       },
@@ -162,6 +203,7 @@ export function createPluginAPI(
         fn: PluginCommandFn<A, R>,
         options?: { toolbar?: CommandToolbarOptions },
       ) {
+        if (disposed) return;
         const fullName = ns(pluginId, name);
         track(
           commands.register({
@@ -177,23 +219,30 @@ export function createPluginAPI(
         if (options?.toolbar) {
           const tb = options.toolbar;
           const toolbarId = tb.id ? ns(pluginId, tb.id) : `${fullName}.toolbar`;
-          const args = tb.args;
+          const { args, label } = tb;
           const opensDialog = tb.opensDialog
             ? ns(pluginId, tb.opensDialog)
             : undefined;
           track(
             registerToolbarAction({
               id: toolbarId,
-              label: tb.label,
+              label,
               icon: tb.icon,
               order: tb.order,
               isVisible: tb.isVisible,
               opensDialog,
-              onClick: (a) => {
-                void fn(a, args as A);
+              onClick: async (a, errorMode) => {
+                let result: unknown;
+                try {
+                  result = await fn(a, args as A);
+                } catch (error) {
+                  reportCommandError(a, api.log, label, error, errorMode);
+                  return;
+                }
                 if (opensDialog) {
                   openPluginDialog(opensDialog);
                 }
+                return result;
               },
             }),
           );
@@ -203,6 +252,7 @@ export function createPluginAPI(
 
     dialogs: {
       register(spec: PluginDialogSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerDialog({ ...spec, id }));
       },
@@ -210,6 +260,7 @@ export function createPluginAPI(
 
     panels: {
       register(spec: PluginPanelSpec) {
+        if (disposed) return;
         if (spec.position !== "bottom") {
           throw new Error(
             `Plugin panel position '${String(spec.position)}' is not supported (v1: bottom only)`,
@@ -222,6 +273,7 @@ export function createPluginAPI(
 
     overlays: {
       add(overlay: Overlay) {
+        if (disposed) return;
         app.overlayManager.add(overlay);
         track(() => {
           try {
@@ -268,6 +320,7 @@ export function createPluginAPI(
 
     settings: {
       registerSection(spec: SettingsSectionSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerSettingsSection({ ...spec, id }));
       },
@@ -288,6 +341,7 @@ export function createPluginAPI(
 
     caches: {
       register(spec: PluginCacheSpec) {
+        if (disposed) return;
         const id = ns(pluginId, spec.id);
         track(registerPluginCache({ ...spec, id }));
       },
@@ -295,6 +349,7 @@ export function createPluginAPI(
 
     rpc: {
       registerMethod(name: string, handler: PluginRpcHandler) {
+        if (disposed) return;
         const fullName = ns(pluginId, name);
         track(
           commands.register({
@@ -315,6 +370,8 @@ export function createPluginAPI(
   return {
     api,
     disposeAll: () => {
+      if (disposed) return;
+      disposed = true;
       for (let i = disposers.length - 1; i >= 0; i--) {
         try {
           disposers[i]();

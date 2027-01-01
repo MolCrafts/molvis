@@ -1185,7 +1185,9 @@
             "description": "Scene atom id, as draw_atom or draw_frame returned it"
           },
           "order": {
-            "type": "number",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
             "title": "Order",
             "default": 1
           }
@@ -1573,6 +1575,36 @@
           }
         },
         "required": ["indices", "color"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "view.set_atom_labels",
+      "title": "Label atoms",
+      "description": "Label all or the selected atoms from a template of atom columns; answers with the shown and omitted counts",
+      "params": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["all", "selected", "none"],
+            "title": "Atoms"
+          },
+          "template": {
+            "type": ["string", "null"],
+            "title": "Template",
+            "description": "Text with {column} placeholders; {index} is the atom's row. Null labels elements",
+            "default": null
+          },
+          "maxVisible": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "title": "Most labels",
+            "description": "Labels drawn at most; null for 200",
+            "default": null
+          }
+        },
+        "required": ["mode"],
         "additionalProperties": false
       }
     },

@@ -14,11 +14,18 @@
  */
 
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { VectorFieldOverlay } from "../overlays/vector_field";
+import type { VectorFieldProps } from "../overlays/types";
+import {
+  resolveMaxArrows,
+  sampleVectorField,
+  VectorFieldOverlay,
+} from "../overlays/vector_field";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
+import type { MolecularObject } from "../scene/molecular_object";
 import { DType } from "../utils/dtype";
+import { logger } from "../utils/logger";
 
 const COLOR_MODES = ["uniform", "magnitude", "direction"] as const;
 
@@ -41,7 +48,7 @@ export interface VectorFieldModifierConfig {
   colorMode?: (typeof COLOR_MODES)[number];
   /** Base color for "uniform" mode. Default: "#4488ff". */
   color?: string;
-  /** Max arrows. Default: 5000. */
+  /** Non-negative integer limit for evenly sampled arrows. Default: 5000. */
   maxArrows?: number;
   /** Shaft radius. Default: 0.03. */
   shaftRadius?: number;
@@ -54,15 +61,18 @@ export class VectorFieldModifier extends BaseModifier {
 
   private _cfg: Required<VectorFieldModifierConfig>;
   private _overlayId: string | null = null;
+  private _object: MolecularObject | null = null;
+  /** What the last run wants drawn, and what the overlay shows. */
+  private _props: VectorFieldProps | null = null;
+  private _drawn: VectorFieldProps | null = null;
 
   constructor(id?: string, config?: Partial<VectorFieldModifierConfig>) {
     super(
       id ?? "vector-field",
       VectorFieldModifier.NAME,
-      new Set([
-        ModifierCapability.ConsumesSelection,
-        ModifierCapability.TransformsData,
-      ]),
+      // Read the finished frame after selection-based edits. Re-enabling
+      // must recompute the arrows even if the frame changed while hidden.
+      new Set([ModifierCapability.ConsumesSelection]),
     );
     this._cfg = {
       xCol: config?.xCol ?? "x",
@@ -74,7 +84,7 @@ export class VectorFieldModifier extends BaseModifier {
       scale: config?.scale ?? 1,
       colorMode: config?.colorMode ?? "magnitude",
       color: config?.color ?? "#4488ff",
-      maxArrows: config?.maxArrows ?? 5000,
+      maxArrows: resolveMaxArrows(config?.maxArrows),
       shaftRadius: config?.shaftRadius ?? 0.03,
     };
   }
@@ -110,8 +120,9 @@ export class VectorFieldModifier extends BaseModifier {
       maxArrows: {
         kind: "number",
         label: "Max arrows",
+        description: "Evenly sampled arrows drawn at most",
         default: 5000,
-        min: 1,
+        min: 0,
         integer: true,
       },
       shaftRadius: {
@@ -143,7 +154,9 @@ export class VectorFieldModifier extends BaseModifier {
 
   /** Patch config fields (used by left config UI). */
   updateConfig(patch: Partial<VectorFieldModifierConfig>): void {
-    this._cfg = { ...this._cfg, ...patch };
+    const next = { ...this._cfg, ...patch };
+    next.maxArrows = resolveMaxArrows(next.maxArrows);
+    this._cfg = next;
   }
 
   /**
@@ -166,113 +179,117 @@ export class VectorFieldModifier extends BaseModifier {
   }
 
   apply(input: Frame, context: PipelineContext): Frame {
-    if (!this.enabled) return input;
+    const { object, currentSelection } = context;
+    // The arrows belong to the displayed frame.
+    if (!this.enabled || context.isReference) return input;
 
-    if (!input.has("atoms")) return input;
-    const atoms = input.get("atoms");
-
-    const {
-      xCol,
-      yCol,
-      zCol,
-      vxCol,
-      vyCol,
-      vzCol,
-      scale,
-      colorMode,
-      color,
-      maxArrows,
-      shaftRadius,
-    } = this._cfg;
-
-    const x =
-      atoms.has(xCol) && atoms.dtype(xCol) === DType.Float
-        ? (atoms.view(xCol) as Float64Array)
-        : undefined;
-    const y =
-      atoms.has(yCol) && atoms.dtype(yCol) === DType.Float
-        ? (atoms.view(yCol) as Float64Array)
-        : undefined;
-    const z =
-      atoms.has(zCol) && atoms.dtype(zCol) === DType.Float
-        ? (atoms.view(zCol) as Float64Array)
-        : undefined;
-    const vx =
-      atoms.has(vxCol) && atoms.dtype(vxCol) === DType.Float
-        ? (atoms.view(vxCol) as Float64Array)
-        : undefined;
-    const vy =
-      atoms.has(vyCol) && atoms.dtype(vyCol) === DType.Float
-        ? (atoms.view(vyCol) as Float64Array)
-        : undefined;
-    const vz =
-      atoms.has(vzCol) && atoms.dtype(vzCol) === DType.Float
-        ? (atoms.view(vzCol) as Float64Array)
-        : undefined;
-
-    if (!x || !y || !z || !vx || !vy || !vz) return input;
-
-    const n = Math.min(x.length, vx.length);
-    const positions = new Float32Array(n * 3);
-    const vectors = new Float32Array(n * 3);
-
-    for (let i = 0; i < n; i++) {
-      positions[i * 3] = x[i];
-      positions[i * 3 + 1] = y[i];
-      positions[i * 3 + 2] = z[i];
-      vectors[i * 3] = vx[i];
-      vectors[i * 3 + 1] = vy[i];
-      vectors[i * 3 + 2] = vz[i];
+    const { xCol, yCol, zCol, vxCol, vyCol, vzCol, ...style } = this._cfg;
+    const columns = [xCol, yCol, zCol, vxCol, vyCol, vzCol];
+    const atoms = input.has("atoms") ? input.get("atoms") : undefined;
+    if (
+      !atoms ||
+      !columns.every(
+        (key) => atoms.has(key) && atoms.dtype(key) === DType.Float,
+      )
+    ) {
+      this.cleanup(object);
+      return input;
     }
 
-    const object = context.object;
-    const overlayId = this._overlayId;
+    const [x, y, z, vx, vy, vz] = columns.map(
+      (key) => atoms.view(key) as Float64Array,
+    );
+    const n = atoms.nRows;
 
-    context.postRenderEffects.push(() => {
-      if (overlayId && object.services.overlayManager.get(overlayId)) {
-        // Update existing overlay in-place
-        const existing = object.services.overlayManager.get(
-          overlayId,
-        ) as VectorFieldOverlay;
-        existing.update({
-          positions,
-          vectors,
-          scale,
-          colorMode,
-          color,
-          maxArrows,
-          shaftRadius,
-        });
-        object.services.events.emit("overlay-changed", { overlay: existing });
-      } else {
-        // Create new overlay
-        const overlay = VectorFieldOverlay.create(object.services.world.scene, {
-          positions,
-          vectors,
-          scale,
-          colorMode,
-          color,
-          maxArrows,
-          shaftRadius,
-          name: `VectorField[${this._cfg.vxCol}]`,
-        });
-        this._overlayId = overlay.id;
-        object.services.overlayManager.add(overlay, { derived: true });
-        object.services.events.emit("overlay-added", { overlay });
+    // A transform such as Replicate can grow the frame after the pipeline
+    // created its unscoped all-atoms mask.
+    const expanded =
+      this.selectionScopeId === null &&
+      currentSelection.size > 0 &&
+      currentSelection.size < n &&
+      currentSelection.isAll();
+    const capacity = expanded ? n : Math.min(n, currentSelection.count());
+    const positions = new Float32Array(capacity * 3);
+    const vectors = new Float32Array(capacity * 3);
+    let used = 0;
+    for (let i = 0; i < n; i++) {
+      if (!expanded && !currentSelection.isSelected(i)) continue;
+      positions[used] = x[i];
+      positions[used + 1] = y[i];
+      positions[used + 2] = z[i];
+      vectors[used] = vx[i];
+      vectors[used + 1] = vy[i];
+      vectors[used + 2] = vz[i];
+      used += 3;
+    }
+
+    const name = `VectorField[${vxCol}]`;
+    const sample = sampleVectorField(
+      positions.subarray(0, used),
+      vectors.subarray(0, used),
+      style.maxArrows,
+    );
+    const drawn = sample.positions.length / 3;
+    const total = sample.sourceCount;
+    function warnIfReduced() {
+      if (drawn !== total) {
+        logger.warn(
+          `${name} drew ${drawn} of ${total} arrows (maxArrows=${style.maxArrows}, finite rows only)`,
+        );
       }
+    }
+    if (!drawn) {
+      this.cleanup(object);
+      warnIfReduced();
+      return input;
+    }
+
+    const props = { ...style, ...sample, name };
+    this._object = object;
+    this._props = props;
+    context.postRenderEffects.push(() => {
+      // Removal or a newer frame can supersede this draw before it runs,
+      // and a reused run hands over the arrows already drawn.
+      if (this._props !== props || !this.enabled) return;
+      const { overlayManager, events, world } = object.services;
+      const existing = this._overlayId && overlayManager.get(this._overlayId);
+      if (existing && this._drawn === props) return;
+      this._drawn = props;
+      if (existing instanceof VectorFieldOverlay) {
+        existing.update(props);
+        events.emit("overlay-changed", { overlay: existing });
+      } else {
+        const overlay = VectorFieldOverlay.create(world.scene, props);
+        this._overlayId = overlay.id;
+        overlayManager.add(overlay, { derived: true });
+        events.emit("overlay-added", { overlay });
+      }
+      warnIfReduced();
     });
 
     return input;
   }
 
-  /**
-   * Clean up the overlay when the modifier is removed from the pipeline.
-   * Call this before removing the modifier.
-   */
-  cleanup(app: { overlayManager: { remove(id: string): void } }): void {
-    if (this._overlayId) {
-      app.overlayManager.remove(this._overlayId);
-      this._overlayId = null;
+  applyVisibility(object: MolecularObject, visible: boolean): void {
+    if (!this._overlayId) return;
+    const overlay = object.services.overlayManager.get(this._overlayId);
+    if (overlay) overlay.visible = visible;
+  }
+
+  onRemoved(): void {
+    this.cleanup(this._object);
+  }
+
+  /** Discard both the current overlay and any queued replacement. */
+  cleanup(object: MolecularObject | null): void {
+    const id = this._overlayId;
+    this._props = null;
+    this._drawn = null;
+    this._overlayId = null;
+    this._object = null;
+    if (id && object) {
+      object.services.overlayManager.remove(id);
+      object.services.events.emit("overlay-removed", { id });
     }
   }
 }

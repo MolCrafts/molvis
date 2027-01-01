@@ -15,6 +15,7 @@ import {
 } from "./formats";
 import { toIoError } from "./load_error";
 import { normalizeAtomCoords, normalizeAtomElements } from "./normalize_coords";
+import { MrecFrameCache } from "./zarr";
 
 export {
   type FormatReader,
@@ -98,13 +99,6 @@ function openReader(
   });
 }
 
-function evictOldest(cache: Map<number, Frame>): void {
-  const oldest = cache.keys().next().value as number | undefined;
-  if (oldest === undefined) return;
-  cache.get(oldest)?.free();
-  cache.delete(oldest);
-}
-
 /**
  * A LAMMPS `dump local` file parses into an `entries` block — molrs names it
  * that deliberately, because `dump local` carries arbitrary per-local-value
@@ -161,7 +155,10 @@ function numericColumnCount(block: Block): number {
   return n;
 }
 
-function resolveFormat(filename: string, format?: FileFormat): FileFormat {
+export function resolveFormat(
+  filename: string,
+  format?: FileFormat,
+): FileFormat {
   const resolved = format ?? inferFormatFromFilename(filename);
   if (!resolved) {
     throw new Error(
@@ -217,9 +214,15 @@ function buildLazyTrajectory(
     );
   }
 
-  const cache = new Map<number, Frame>();
+  // Smoothing and export can evict a displayed frame. Drop only the cache
+  // reference while the pipeline or SceneIndex may still own the Frame.
+  const cache = new MrecFrameCache(FRAME_CACHE_SIZE);
+  let disposed = false;
   const provider: FrameProvider = {
     length: frameCount,
+    assertReadable() {
+      if (disposed) throw new Error(`${label}: trajectory reader is disposed`);
+    },
     get(index: number): Frame {
       if (index < 0 || index >= frameCount) {
         throw new Error(
@@ -277,25 +280,18 @@ function buildLazyTrajectory(
         }
       }
 
-      if (cache.size >= FRAME_CACHE_SIZE) evictOldest(cache);
       cache.set(index, frame);
       return frame;
     },
   };
 
   const trajectory = Trajectory.fromProvider(provider);
-  // Teardown-only free. `evictOldest` above refuses to free a mid-life frame
-  // (it races `_lastRenderedFrame` / SceneIndex); this closure frees the whole
-  // cache and must run only AFTER the scene has been swapped off these frames.
-  // `installPrimaryTrajectory` (io/index.ts) defers the outgoing file's cleanup
-  // until `replaceScene` has moved `_lastRenderedFrame` onto the incoming
-  // trajectory, so no render can deref a freed handle here. See
-  // `.agents/skills/molvis-data-flow/references/molrs-handles.md`.
+  // installPrimaryTrajectory waits for replaceScene to move the canvas off
+  // these frames before releasing the outgoing reader and its remaining cache.
   const dispose = () => {
-    for (const frame of cache.values()) {
-      frame.free();
-    }
-    cache.clear();
+    if (disposed) return;
+    disposed = true;
+    for (const frame of cache.drain()) frame.free();
     reader.free();
   };
 

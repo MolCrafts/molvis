@@ -3,7 +3,9 @@ import {
   Frame,
   frameChange,
   frameChangeByRevision,
+  unplacedAtoms,
 } from "@molcrafts/molvis-core/molrs";
+import { viewAtomCoords } from "../io/atom_coords";
 import { logger } from "../utils/logger";
 
 /**
@@ -22,6 +24,27 @@ const UPDATE_KIND: Record<string, FrameUpdateKind> = {
   bonds: "bond",
   full: "full",
 };
+
+/** Whether an origin placeholder (`unplacedAtoms`) of `previous` has a place in `next`. */
+function placeholdersMoved(previous: Frame, next: Frame): boolean {
+  if (!previous.has("atoms") || !next.has("atoms")) return false;
+  const a = viewAtomCoords(previous.get("atoms"));
+  const b = viewAtomCoords(next.get("atoms"));
+  if (!a || !b) return false;
+  let moved = false;
+  for (let i = a.x.indexOf(0); i !== -1 && !moved; i = a.x.indexOf(0, i + 1)) {
+    moved =
+      a.y[i] === 0 &&
+      a.z[i] === 0 &&
+      (b.x[i] !== 0 || b.y[i] !== 0 || b.z[i] !== 0);
+  }
+  if (!moved) return false;
+  // Ordinary steps end above; only molrs knows which origins are placeholders.
+  const before = unplacedAtoms(a.x, a.y, a.z).slice();
+  const at = viewAtomCoords(next.get("atoms"));
+  const after = at && unplacedAtoms(at.x, at.y, at.z);
+  return !after || before.some((flag, i) => flag !== after[i]);
+}
 
 /**
  * molrs' verdict on the step from `previous` to `next` (`frameChange`, with
@@ -49,7 +72,13 @@ export function frameUpdateKind(
         )
       : frameChange(previous, next, true);
   try {
-    return { kind: UPDATE_KIND[change.kind], reason: change.reason };
+    const kind = UPDATE_KIND[change.kind];
+    // The draw skips placeholders: as many of them on other rows still give
+    // the render slots other atoms.
+    if (kind === "position" && placeholdersMoved(previous, next)) {
+      return { kind: "full", reason: "placeholder rows changed" };
+    }
+    return { kind, reason: change.reason };
   } finally {
     change.free();
   }
@@ -60,6 +89,8 @@ export function frameUpdateKind(
  */
 export interface FrameProvider {
   readonly length: number;
+  /** Check the provider's lifetime even for slots that bypass get(). */
+  assertReadable?(): void;
   get(index: number): Frame;
   /**
    * Optional index seam: the {@link SectionUpdates} of frame `index`, when
@@ -99,7 +130,10 @@ export interface AsyncFrameProvider {
  */
 export class Trajectory {
   private _frames: Frame[];
-  private _boxes: (Box | undefined)[];
+  // Only explicit overrides need storage. Provider indices can exceed 2^32.
+  private readonly _boxes = new Map<number, Box>();
+  // Keep box keys stable when a bounded live stream drops its oldest frame.
+  private _boxOffset = 0;
   private _currentIndex: number;
   private _provider?: FrameProvider;
   private _asyncProvider?: AsyncFrameProvider;
@@ -112,23 +146,26 @@ export class Trajectory {
   private _indexComplete: boolean;
   private _providerOverrides = new Map<number, Frame>();
   private _edited = false;
+  private _revision = 0;
+  private _historyKey: object = {};
+
+  /** Identity of the existing frame sequence. Appending leaves its prefix valid. */
+  get historyKey(): object {
+    return this._historyKey;
+  }
 
   constructor(frames: Frame[] = [], boxes: (Box | undefined)[] = []) {
-    // Copy, never alias: `dropOldestFrame` and `addFrame` mutate these arrays,
-    // and callers hand us arrays they still own (`renderer.ts` takes a user's
-    // `Frame[]`, `state_sync.ts` passes a live state object's arrays). The
-    // Frames themselves are still shared — only the containers are ours.
+    // Copy the caller's containers, sharing the Frame and Box handles.
     this._frames = [...frames];
-    this._boxes = [...boxes];
+    // Enumerate supplied entries only, even for a sparse override array.
+    for (const key of Object.keys(boxes)) {
+      const index = Number(key);
+      const box = boxes[index];
+      if (box) this._boxes.set(index, box);
+    }
     this._indexedLength = frames.length;
     this._knownLength = frames.length;
     this._indexComplete = true;
-    // Ensure boxes array matches frames length if not provided
-    if (this._boxes.length < this._frames.length) {
-      // Fill with undefined
-      const missing = this._frames.length - this._boxes.length;
-      for (let i = 0; i < missing; i++) this._boxes.push(undefined);
-    }
 
     this._currentIndex = 0;
     if (this._indexedLength > 0) {
@@ -149,11 +186,6 @@ export class Trajectory {
     traj._indexedLength = provider.length;
     traj._knownLength = provider.length;
     traj._indexComplete = true;
-    // Ensure boxes array matches provider length
-    if (traj._boxes.length < traj._indexedLength) {
-      const missing = traj._indexedLength - traj._boxes.length;
-      for (let i = 0; i < missing; i++) traj._boxes.push(undefined);
-    }
     if (traj._indexedLength > 0) {
       logger.debug(
         `[Trajectory] lazy provider with ${traj._indexedLength} frame(s)`,
@@ -189,10 +221,6 @@ export class Trajectory {
       traj._knownLength = provider.length;
       traj._indexComplete = true;
     }
-    if (traj._boxes.length < traj._indexedLength) {
-      const missing = traj._indexedLength - traj._boxes.length;
-      for (let i = 0; i < missing; i++) traj._boxes.push(undefined);
-    }
     if (traj._indexedLength > 0) {
       logger.debug(
         `[Trajectory] async provider with ${traj._indexedLength} frame(s)`,
@@ -204,7 +232,8 @@ export class Trajectory {
   /**
    * Resolve the Frame at `index`. Replacements take priority over the LRU
    * cache and provider, including replacements made while a read is pending.
-   * Otherwise cache the provider result and evict the oldest entry when full.
+   * When full, evict the oldest entry other than the current frame so
+   * currentFrame and currentBox stay readable during neighbor loads.
    *
    * For sync providers and eager arrays, returns `Promise.resolve(frame)`
    * so all callers can write `await trajectory.frame(i)` regardless of
@@ -217,10 +246,10 @@ export class Trajectory {
       );
     }
 
-    const override = this._providerOverrides.get(index);
-    if (override) return override;
-
     if (this._asyncProvider) {
+      const override = this._providerOverrides.get(index);
+      if (override) return override;
+
       const provider = this._asyncProvider;
       const cached = this._asyncCache.get(index);
       if (cached) {
@@ -248,11 +277,9 @@ export class Trajectory {
       if (replacement) return replacement;
       this._asyncCache.set(index, frame);
       if (this._asyncCache.size > this._asyncCacheLimit) {
-        const oldest = this._asyncCache.keys().next().value as
-          | number
-          | undefined;
-        if (oldest !== undefined) {
-          // Evict the oldest entry from the LRU but do NOT call
+        for (const oldest of this._asyncCache.keys()) {
+          if (oldest === this._currentIndex) continue;
+          // Evict the entry from the LRU but do NOT call
           // `frame.free()`. The wasm-bindgen `FinalizationRegistry`
           // installed by molrs will release WASM memory when JS GC
           // collects the Frame wrapper. Explicit free here invariably
@@ -261,6 +288,7 @@ export class Trajectory {
           // matching `setFrame(newFrame)` call — even an
           // animation-frame defer wasn't enough during fast scrubbing.
           this._asyncCache.delete(oldest);
+          break;
         }
       }
       return frame;
@@ -311,6 +339,8 @@ export class Trajectory {
   }
 
   private _getFrame(index: number): Frame {
+    // Undo and appended slots can hold the same handles the reader released.
+    this._provider?.assertReadable?.();
     const override = this._providerOverrides.get(index);
     if (override) return override;
 
@@ -322,14 +352,7 @@ export class Trajectory {
       );
     }
 
-    if (this._provider) {
-      const providerLength = this._provider.length;
-      if (index < providerLength) {
-        return this._provider.get(index);
-      }
-
-      return this._frames[index - providerLength];
-    }
+    if (this._provider) return this._provider.get(index);
     return this._frames[index];
   }
 
@@ -344,15 +367,19 @@ export class Trajectory {
     return this._getFrame(this._currentIndex);
   }
 
-  /**
-   * Get the current Box (if any).
-   */
+  /** Borrow the box supplied separately for this index, if it overrides frame.box. */
+  boxOverride(index: number): Box | undefined {
+    return this._boxes.get(this._boxOffset + index);
+  }
+
+  /** Get the current Box (if any). */
   get currentBox(): Box | undefined {
     if (this._indexedLength === 0) {
       return undefined;
     }
     return (
-      this._boxes[this._currentIndex] ?? this._getFrame(this._currentIndex)?.box
+      this.boxOverride(this._currentIndex) ??
+      this._getFrame(this._currentIndex)?.box
     );
   }
 
@@ -361,6 +388,11 @@ export class Trajectory {
    */
   get currentIndex(): number {
     return this._currentIndex;
+  }
+
+  /** Content changes within the retained window, independent of seeks and LRU churn. */
+  get revision(): number {
+    return this._revision;
   }
 
   /**
@@ -452,11 +484,9 @@ export class Trajectory {
    * Add a frame to the trajectory.
    */
   addFrame(frame: Frame, box?: Box): void {
-    this._frames.push(frame);
-    this._boxes.push(box);
-    this._indexedLength = this._provider
-      ? this._indexedLength + 1
-      : this._frames.length;
+    this._revision++;
+    this._setFrame(this._indexedLength, frame, box);
+    this._indexedLength++;
     if (this._indexComplete) this._knownLength = this._indexedLength;
   }
 
@@ -482,9 +512,12 @@ export class Trajectory {
    * provider-backed (a lazily-read file has no head to evict).
    */
   dropOldestFrame(): boolean {
-    if (this._provider || this._frames.length === 0) return false;
+    if (this.isLazy || this._frames.length === 0) return false;
+    this._revision++;
+    this._historyKey = {};
     this._frames.splice(0, 1);
-    this._boxes.splice(0, 1);
+    this._boxes.delete(this._boxOffset);
+    this._boxOffset++;
     this._indexedLength = this._frames.length;
     if (this._indexComplete) this._knownLength = this._indexedLength;
     if (this._currentIndex > 0) this._currentIndex--;
@@ -579,7 +612,7 @@ export class Trajectory {
       // Replacements are also held by edit/scene owners; drop our handles.
       this._providerOverrides.clear();
       this._frames = [];
-      this._boxes = [];
+      this._boxes.clear();
       this._indexedLength = 0;
       this._knownLength = 0;
       this._indexComplete = true;
@@ -593,7 +626,7 @@ export class Trajectory {
       frame.free();
     }
     this._frames = [];
-    this._boxes = [];
+    this._boxes.clear();
     this._indexedLength = 0;
     this._knownLength = 0;
     this._indexComplete = true;
@@ -618,29 +651,25 @@ export class Trajectory {
       return false;
     }
     this._edited = true;
+    this._revision++;
+    this._historyKey = {};
 
-    if (this._asyncProvider) {
-      // Edits survive LRU eviction and invalidate the provider's section ids.
+    this._setFrame(index, frame, box);
+    return true;
+  }
+
+  private _setFrame(index: number, frame: Frame, box?: Box): void {
+    if (this.isLazy) {
+      // Both edits and appends live outside the provider and its LRU.
       this._providerOverrides.set(index, frame);
       this._asyncCache.delete(index);
-      this._boxes[index] = box;
-      return true;
+    } else {
+      this._frames[index] = frame;
     }
 
-    if (this._provider) {
-      const providerLength = this._provider.length;
-      if (index < providerLength) {
-        this._providerOverrides.set(index, frame);
-      } else {
-        this._frames[index - providerLength] = frame;
-      }
-      this._boxes[index] = box;
-      return true;
-    }
-
-    this._frames[index] = frame;
-    this._boxes[index] = box;
-    return true;
+    const key = this._boxOffset + index;
+    if (box) this._boxes.set(key, box);
+    else this._boxes.delete(key);
   }
 }
 

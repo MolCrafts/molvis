@@ -8,7 +8,11 @@ import {
   computeMsdTrajectory,
   computeRdfTrajectory,
 } from "../../src/analysis/trajectory_analyses";
-import type { AnalysisTrajectorySource } from "../../src/analysis/trajectory_runner";
+import {
+  AnalysisAbortError,
+  type AnalysisTrajectorySource,
+} from "../../src/analysis/trajectory_runner";
+import { estimateRMax } from "../../src/analysis/utils";
 
 // ---------------------------------------------------------------------------
 // These are equivalence pins for the entry layer, not a second copy of the
@@ -100,6 +104,209 @@ const RDF_PARAMS = { rMax: 4, nBins: 40 } as const;
 const BOX = 10;
 
 describe("TestComputeRdfTrajectory", () => {
+  const positions: Position[] = [
+    [0, 0, 0],
+    [3.2, 0, 0],
+    [0, 5.1, 0],
+  ];
+
+  it("bins a changing cell on the smallest visited auto cutoff before averaging", async () => {
+    const frames = [20, 18, 22].map((edge) =>
+      makePeriodicFrame(positions, edge),
+    );
+    const source = new FrameListSource(frames);
+    const params = { rMin: 1, nBins: 32 };
+    const run = requireResult(
+      await computeRdfTrajectory(source, params),
+      "RDF",
+    );
+    const rMax = estimateRMax(frames[1]);
+    const expected = frames.map((frame) =>
+      requireRdf(computeRdf(frame, { ...params, rMax }), "explicit RDF"),
+    );
+
+    expect(run.perFrame).toHaveLength(3);
+    for (const { frameIndex, result } of run.perFrame) {
+      expect(result.rMax).toBe(rMax);
+      expect(result.dr).toBe(expected[0].dr);
+      expect(result.r).toEqual(expected[0].r);
+      expect(result.gr).toEqual(expected[frameIndex].gr);
+    }
+    expect(run.average.r).toEqual(expected[0].r);
+    for (let i = 0; i < params.nBins; i++) {
+      const sum = expected.reduce((total, frame) => total + frame.gr[i], 0);
+      expect(run.average.gr[i]).toBeCloseTo(sum / expected.length, 10);
+    }
+    const explicit = requireResult(
+      await computeRdfTrajectory(source, { ...params, rMax: 8.5 }),
+      "explicit RDF",
+    );
+    expect(explicit.perFrame.map(({ result }) => result.rMax)).toEqual([
+      8.5, 8.5, 8.5,
+    ]);
+  });
+
+  it("keeps constant-cell auto results and ignores skipped and reference-only frames", async () => {
+    const frames = [10, 20, 12, 20].map((edge) =>
+      makePeriodicFrame(positions, edge),
+    );
+    const run = requireResult(
+      await computeRdfTrajectory(
+        new FrameListSource(frames),
+        {},
+        {
+          frameRange: { start: 1, stride: 2 },
+          referenceFrameIndex: 0,
+        },
+      ),
+      "RDF",
+    );
+    expect(run.perFrame.map(({ frameIndex }) => frameIndex)).toEqual([1, 3]);
+    for (const { frameIndex, result } of run.perFrame) {
+      expect(result).toEqual(computeRdf(frames[frameIndex]));
+    }
+  });
+
+  it("reports unreadable frames once without using them for auto bounds", async () => {
+    const frames = [10, 20, 12, 22].map((edge) =>
+      makePeriodicFrame(positions, edge),
+    );
+    const unreadable = new Set([0, 2]);
+    const failures: number[] = [];
+    const progress: number[] = [];
+    const run = requireResult(
+      await computeRdfTrajectory(
+        {
+          length: frames.length,
+          async frame(index) {
+            if (unreadable.delete(index)) throw new Error("read failed");
+            return frames[index];
+          },
+        },
+        {},
+        {
+          onFrameError: ({ frameIndex }) => failures.push(frameIndex),
+          onProgress: ({ frameIndex }) => progress.push(frameIndex),
+        },
+      ),
+      "RDF",
+    );
+    expect(run.failures.map(({ frameIndex }) => frameIndex)).toEqual([0, 2]);
+    expect(failures).toEqual([0, 2]);
+    expect(progress).toEqual([0, 1, 2, 3]);
+    expect(run.perFrame.map(({ frameIndex }) => frameIndex)).toEqual([1, 3]);
+    expect(run.average.rMax).toBe(estimateRMax(frames[1]));
+  });
+
+  for (const lost of [0, 1, 2]) {
+    it(`excludes frame ${lost} from the RDF cutoff if its reread fails`, async () => {
+      const frames = [0, 1, 2].map((index) =>
+        makePeriodicFrame(positions, index === lost ? 10 : 20),
+      );
+      // A lazy source can evict the decoded frame before the histogram pass.
+      let reads = 0;
+      const run = requireResult(
+        await computeRdfTrajectory({
+          length: frames.length,
+          async frame(index) {
+            if (index === lost && ++reads > 1) throw new Error("read failed");
+            return frames[index];
+          },
+        }),
+        "RDF",
+      );
+
+      // A source read only once can contribute its original frame.
+      const kept = [0, 1, 2].filter((i) => i !== lost || reads === 1);
+      expect(run.failures.map(({ frameIndex }) => frameIndex)).toEqual(
+        reads > 1 ? [lost] : [],
+      );
+      expect(run.perFrame.map(({ frameIndex }) => frameIndex)).toEqual(kept);
+      const rMax = Math.min(...kept.map((i) => estimateRMax(frames[i])));
+      expect(run.average.rMax).toBe(rMax);
+      for (const { frameIndex, result } of run.perFrame) {
+        expect(result).toEqual(computeRdf(frames[frameIndex], { rMax }));
+      }
+    });
+  }
+
+  for (const rMin of [4, 4.5, 5]) {
+    it(`honours missingTrackedAtoms at rMin ${rMin} with a 4.5 Å estimate`, async () => {
+      const source = new FrameListSource([
+        makePeriodicFrame(positions, 20, [1, 2, 3]),
+        makePeriodicFrame(positions, 10, [1, 2, 4]),
+        makePeriodicFrame(positions, 22, [1, 2, 3]),
+      ]);
+      const params = {
+        groupASelection: { kind: "indices", indices: [0, 2] },
+        rMin,
+      } as const;
+      const skipped = requireResult(
+        await computeRdfTrajectory(source, params),
+        "RDF",
+      );
+      expect(skipped.failures.map(({ frameIndex }) => frameIndex)).toEqual([1]);
+      expect(skipped.perFrame.map(({ frameIndex }) => frameIndex)).toEqual([
+        0, 2,
+      ]);
+
+      const error = await rejection(
+        computeRdfTrajectory(source, params, { missingTrackedAtoms: "throw" }),
+      );
+      expect(error.message).toMatch(/tracked atom.*frame 1/i);
+    });
+  }
+
+  it("asks for rMax when the range offers no usable estimate", async () => {
+    const source = new FrameListSource([
+      makeFrame([
+        [0, 0, 0],
+        [0, 0, 0],
+      ]),
+    ]);
+    const error = await rejection(computeRdfTrajectory(source));
+    expect(error.message).toMatch(/pass rMax/i);
+  });
+
+  it("keeps the tracking reference when its cutoff is below rMin and skips sparse frames", async () => {
+    const source = new FrameListSource([
+      makePeriodicFrame(positions, 10),
+      makeFrame([[0, 0, 0]]),
+      makePeriodicFrame(positions, 20),
+    ]);
+    const run = requireResult(
+      await computeRdfTrajectory(source, { rMin: 5 }),
+      "RDF",
+    );
+    expect(run.trackedGroupA.referenceFrameIndex).toBe(0);
+    expect(run.failures.map(({ frameIndex }) => frameIndex)).toEqual([0]);
+    expect(run.perFrame.map(({ frameIndex }) => frameIndex)).toEqual([2]);
+    expect(run.average.rMax).toBe(9);
+  });
+
+  it("cancels even on the last cutoff read before reporting any histograms", async () => {
+    const controller = new AbortController();
+    const progress: number[] = [];
+    const error = await rejection(
+      computeRdfTrajectory(
+        {
+          length: 2,
+          async frame(index) {
+            if (index === 1) controller.abort();
+            return makePeriodicFrame(positions, BOX);
+          },
+        },
+        {},
+        {
+          abortSignal: controller.signal,
+          onProgress: ({ frameIndex }) => progress.push(frameIndex),
+        },
+      ),
+    );
+    expect(error).toBeInstanceOf(AnalysisAbortError);
+    expect(progress).toEqual([]);
+  });
+
   it("averages g(r) per bin across frames while summing raw counts", async () => {
     const first = makePeriodicFrame(
       [
@@ -151,6 +358,12 @@ describe("TestComputeRdfTrajectory", () => {
       );
       expect(run.average.density[i]).toBeCloseTo(
         (goldenFirst.density[i] + goldenSecond.density[i]) / 2,
+        10,
+      );
+      expect(run.average.coordinationNumber[i]).toBeCloseTo(
+        (goldenFirst.coordinationNumber[i] +
+          goldenSecond.coordinationNumber[i]) /
+          2,
         10,
       );
       expect(run.average.y[i]).toBeCloseTo(

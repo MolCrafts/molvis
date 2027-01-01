@@ -56,6 +56,7 @@ export async function runSteps(
     run.changeKind,
     signal,
   );
+  context.isReference = !run.present;
   const atomsBlock = frame.has("atoms") ? frame.get("atoms") : undefined;
   const atomCount = atomsBlock?.nRows ?? 0;
 
@@ -79,6 +80,8 @@ export async function runSteps(
         // The scope produced no mask this pass (disabled, or refused by
         // its own validate). Running on whatever selection the previous
         // modifier left would act on the wrong atoms — usually all of them.
+        cache.forget(modifier.id);
+        if (run.present) modifier.cleanup?.(object);
         logger.warn(
           `Modifier ${modifier.name} skipped: its selection scope ${modifier.selectionScopeId} produced no selection`,
         );
@@ -99,7 +102,9 @@ export async function runSteps(
           frame,
           scope,
           frameIndex,
-          isSelectionProducer(modifier)
+          // A filter carries every published mask onto the rows it keeps.
+          isSelectionProducer(modifier) ||
+            modifier.schema.io.writes.includes("atoms")
             ? {
                 revision: object.selections.revision,
                 published: context.outputs.selections,

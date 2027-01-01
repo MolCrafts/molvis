@@ -1,4 +1,5 @@
 import type { MenuItem } from "../../mode/types";
+import { StageElement } from "../element_base";
 
 function commandList(items: readonly MenuItem[], label: string): HTMLElement {
   const list = document.createElement("fluent-menu-list");
@@ -41,7 +42,7 @@ function commandList(items: readonly MenuItem[], label: string): HTMLElement {
 }
 
 /** Positions the stage commands at the scene hit; Fluent owns menu navigation. */
-export class MolvisContextMenu extends HTMLElement {
+export class MolvisContextMenu extends StageElement {
   private trigger: HTMLElement | null = null;
 
   private readonly size = new ResizeObserver(() => this.place());

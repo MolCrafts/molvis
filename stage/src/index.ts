@@ -337,6 +337,11 @@ export {
   type PaletteCommand,
   paletteCommands,
 } from "./commands";
+
+export {
+  type SetAttributeArgs,
+  SetAttributeCommand,
+} from "./commands/attributes";
 export { MarkAtomCommand, UnmarkAtomCommand } from "./commands/mark_atom";
 export {
   AddOverlayCommand,

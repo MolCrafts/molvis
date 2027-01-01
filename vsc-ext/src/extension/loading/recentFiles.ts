@@ -1,4 +1,8 @@
 import * as vscode from "vscode";
+import {
+  type RecentFileChange,
+  recentFilesAfterChanges,
+} from "./recentFileChanges";
 
 const STORAGE_KEY = "molvis.recentFiles";
 const DEFAULT_MAX = 12;
@@ -11,11 +15,33 @@ const DEFAULT_MAX = 12;
 export class RecentFilesStore {
   private readonly _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChange = this._onDidChange.event;
+  private readonly listeners: vscode.Disposable[];
 
   constructor(
     private readonly memento: vscode.Memento,
     private readonly maxEntries = DEFAULT_MAX,
-  ) {}
+  ) {
+    this.listeners = [
+      vscode.workspace.onDidRenameFiles(({ files }) =>
+        this.applyChanges(files),
+      ),
+      vscode.workspace.onDidDeleteFiles(({ files }) =>
+        this.applyChanges(files.map((oldUri) => ({ oldUri }))),
+      ),
+    ];
+  }
+
+  private async applyChanges(
+    changes: readonly RecentFileChange[],
+  ): Promise<void> {
+    const next = recentFilesAfterChanges(this.list(), changes);
+    if (next) await this.save(next);
+  }
+
+  private async save(next: string[]): Promise<void> {
+    await this.memento.update(STORAGE_KEY, next);
+    this._onDidChange.fire();
+  }
 
   /** Most-recent-first list of stored URIs. Invalid entries are filtered out. */
   list(): vscode.Uri[] {
@@ -43,8 +69,7 @@ export class RecentFilesStore {
         .filter((s) => s !== key),
     ].slice(0, this.maxEntries);
 
-    await this.memento.update(STORAGE_KEY, next);
-    this._onDidChange.fire();
+    await this.save(next);
   }
 
   async remove(uri: vscode.Uri): Promise<void> {
@@ -52,16 +77,15 @@ export class RecentFilesStore {
     const next = this.list()
       .map((u) => u.toString())
       .filter((s) => s !== key);
-    await this.memento.update(STORAGE_KEY, next);
-    this._onDidChange.fire();
+    await this.save(next);
   }
 
   async clear(): Promise<void> {
-    await this.memento.update(STORAGE_KEY, []);
-    this._onDidChange.fire();
+    await this.save([]);
   }
 
   dispose(): void {
+    for (const listener of this.listeners) listener.dispose();
     this._onDidChange.dispose();
   }
 }

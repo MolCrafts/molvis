@@ -156,18 +156,15 @@ export class ClusterModifier extends BaseModifier {
     if (!this.enabled || !this.isApplicable(input)) return input;
 
     const n = input.has("atoms") ? input.get("atoms").nRows : 0;
-    let selectedIndices: number[] | undefined;
-    if (this.selectionScopeId) {
-      const idxs = context.currentSelection.getIndices().filter((i) => i < n);
-      if (idxs.length > 0) selectedIndices = idxs;
-    }
-
     const result = computeClusters(input, {
       mode: this._mode,
       rMax: this._mode === "cutoff" ? this._rMax : undefined,
       minClusterSize: 1,
       sortBySize: false,
-      selectedIndices,
+      selectedIndices:
+        this.selectionScopeId !== null
+          ? context.currentSelection.getIndices()
+          : undefined,
     });
 
     if (!result) {

@@ -37,15 +37,18 @@ export function OpenStructureDialog({
   const [error, setError] = useState<string | null>(null);
 
   const submitLoad = () => {
-    const resolved = resolveOpenInput(value);
+    let resolved: OpenStructureRequest | null;
+    try {
+      resolved = resolveOpenInput(value);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      return;
+    }
     if (!resolved) {
       setError("Use a 4-character PDB id (1CRN) or a file URL");
       return;
     }
-    onSubmit({
-      filename: resolved.filename,
-      url: resolved.url,
-    });
+    onSubmit(resolved);
     setValue("");
     onOpenChange(false);
   };

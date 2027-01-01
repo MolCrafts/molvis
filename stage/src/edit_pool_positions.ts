@@ -1,5 +1,14 @@
 import { Vector3 } from "@babylonjs/core";
-import { buildSubBondInstanceBuffers } from "./artist/bond_instances";
+import type { Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  bondDisplacements,
+  reservedPlacementCount,
+} from "./artist/bond_buffer";
+import {
+  buildSubBondInstanceBuffers,
+  eachBondPlacement,
+} from "./artist/bond_instances";
+import type { BondOrderMode } from "./artist/representation";
 import type { AtomMeta, BondMeta } from "./entity_source";
 import { displayBondOrder } from "./utils/bond_order";
 
@@ -72,7 +81,7 @@ export interface EditPoolScene {
   };
   readonly metaRegistry: {
     readonly atoms: MetaLookup<AtomMeta>;
-    readonly bonds: MetaLookup<BondMeta>;
+    readonly bonds: MetaLookup<BondMeta> & { readonly frame?: Frame | null };
   };
   readonly topology: BondTopology;
   updateAtom(
@@ -97,12 +106,18 @@ export interface EditPoolScene {
   ): void;
 }
 
-/**
- * Bond stick radius (Å) by stick count. Only the radius is needed, so the
- * whole `StyleManager` stays out of this module's coupling surface.
- */
+/** Displayed stick count and radius for rebuilt bonds. */
 export interface BondRadiusSource {
   getBondStyle(sticks: number): { radius: number };
+  getRepresentation?(): { bondOrderMode: BondOrderMode };
+}
+
+interface LiveBond {
+  id: number;
+  atom1: number;
+  atom2: number;
+  p1: Vector3;
+  p2: Vector3;
 }
 
 /** Fallback bond radius (Å) when a bond has no meta to style from. */
@@ -202,87 +217,126 @@ export class EditPoolPositions {
         bondIds.add(bondId);
       }
     }
-    for (const bondId of bondIds) {
-      this.refreshBond(bondId);
+    this.refreshBonds(bondIds);
+  }
+
+  refreshBond(bondId: number): void {
+    this.refreshBonds([bondId]);
+  }
+
+  private refreshBonds(ids: Iterable<number>): void {
+    const state = this.scene.meshRegistry.getBondState();
+    if (!state) return;
+    const { atoms, bonds } = this.scene.metaRegistry;
+    const rows: LiveBond[] = [];
+    for (const id of ids) {
+      const endpoints = this.scene.topology.endpoints(id);
+      if (!endpoints) continue;
+      const atom1 = endpoints[0];
+      const atom2 = endpoints[1];
+      const a = atoms.getMeta(atom1)?.position;
+      const b = atoms.getMeta(atom2)?.position;
+      if (!a || !b) continue;
+      rows.push({
+        id,
+        atom1,
+        atom2,
+        p1: new Vector3(a.x, a.y, a.z),
+        p2: new Vector3(b.x, b.y, b.z),
+      });
+    }
+    if (!rows.length) return;
+
+    // The frame owns the cell and image columns, but the endpoints of an
+    // in-flight edit live in SceneIndex. Batch them for a single Box.delta.
+    const frame = bonds.frame;
+    const box = frame?.box;
+    let displacements: Float64Array | undefined;
+    if (frame && box) {
+      try {
+        const a = new Float64Array(rows.length * 3);
+        const b = new Float64Array(a.length);
+        for (const [i, { p1, p2 }] of rows.entries()) {
+          a.set(p1.asArray(), 3 * i);
+          b.set(p2.asArray(), 3 * i);
+        }
+        displacements = bondDisplacements(
+          box,
+          frame.get("bonds"),
+          a,
+          b,
+          new Float64Array(a.length),
+          rows.map((row) => row.id),
+        );
+      } finally {
+        box.free();
+      }
+    }
+    for (const [index, row] of rows.entries()) {
+      this.writeBond(state, row, displacements, index);
     }
   }
 
-  /**
-   * Rebuild one bond's instance buffers from its endpoints' current meta.
-   *
-   * @description
-   * The multi-stick offset geometry stays in `bondPlaneAxis` +
-   * `buildSubBondInstanceBuffers`; this method only feeds them the endpoint
-   * positions (Å) and the styled radius (Å), then hands the rebuilt buffers to
-   * `updateBond`. Colors are placeholders — the bond's real colors are already
-   * resident in its buffers and are not re-derived by a move.
-   *
-   * @param bondId Logical bond id to rebuild.
-   * @returns Nothing; a bond with no mesh, no endpoints or missing endpoint
-   * meta is a silent no-op.
-   */
-  refreshBond(bondId: number): void {
-    const bondState = this.scene.meshRegistry.getBondState();
-    if (!bondState) return;
-
-    const endpoints = this.scene.topology.endpoints(bondId);
-    if (!endpoints) return;
-    const atom1 = endpoints[0];
-    const atom2 = endpoints[1];
-    const meta1 = this.scene.metaRegistry.atoms.getMeta(atom1);
-    const meta2 = this.scene.metaRegistry.atoms.getMeta(atom2);
-    if (!meta1 || !meta2) return;
-
-    const p1 = new Vector3(
-      meta1.position.x,
-      meta1.position.y,
-      meta1.position.z,
-    );
-    const p2 = new Vector3(
-      meta2.position.x,
-      meta2.position.y,
-      meta2.position.z,
-    );
-
-    const bondMeta = this.scene.metaRegistry.bonds.getMeta(bondId);
-    const sticks = bondMeta
-      ? displayBondOrder(bondMeta.bondType, bondMeta.bondNumber)
-      : 1;
-    const bondRadius = bondMeta
+  private writeBond(
+    state: ImpostorPositionTarget,
+    row: LiveBond,
+    displacements: Float64Array | undefined,
+    index: number,
+  ): void {
+    const { id, atom1, atom2, p1, p2 } = row;
+    const meta = this.scene.metaRegistry.bonds.getMeta(id);
+    const order =
+      meta && this.bondStyles.getRepresentation?.().bondOrderMode !== "single"
+        ? displayBondOrder(meta.bondType, meta.bondNumber)
+        : 1;
+    // Match the actual slots, including those promoted from the frame.
+    // A single-stick representation must never overwrite the next bond.
+    const slots = state.renderIndicesForLogicalId(id).length;
+    const sticks = Math.min(order, slots || order);
+    const reserveImage = reservedPlacementCount(slots, sticks) === 2;
+    const radius = meta
       ? this.bondStyles.getBondStyle(sticks).radius
       : FALLBACK_BOND_RADIUS;
-
-    const offsetAxis = new Vector3();
-    this.scene.bondPlaneAxis(
-      atom1,
-      p1,
-      atom2,
-      p2,
-      p2.subtract(p1).normalize(),
-      offsetAxis,
-    );
-
-    const placeholderColor = new Float32Array(4);
-    const { buffers: subBuffers } = buildSubBondInstanceBuffers(
-      p1,
-      p2,
-      sticks,
-      bondRadius,
-      placeholderColor,
-      placeholderColor,
-      0,
-      offsetAxis,
-    );
-
     const updates = new Map<string, Float32Array>();
-    const data0 = subBuffers.get("instanceData0");
-    const data1 = subBuffers.get("instanceData1");
-    if (data0) updates.set("instanceData0", data0);
-    if (data1) updates.set("instanceData1", data1);
-
+    const placeholder = new Float32Array(4);
+    const axis = new Vector3();
+    eachBondPlacement(
+      p1,
+      p2,
+      reserveImage ? displacements : undefined,
+      index,
+      reserveImage,
+      (second, start, end) => {
+        const dir = end.subtract(start);
+        if (dir.length() > 1e-8) dir.normalize();
+        else dir.set(0, 1, 0);
+        if (sticks > 1)
+          this.scene.bondPlaneAxis(atom1, p1, atom2, p2, dir, axis);
+        const { buffers } = buildSubBondInstanceBuffers(
+          start,
+          end,
+          sticks,
+          radius,
+          placeholder,
+          placeholder,
+          0,
+          axis,
+        );
+        for (const name of ["instanceData0", "instanceData1"]) {
+          const data = buffers.get(name);
+          if (!data) continue;
+          if (!reserveImage) updates.set(name, data);
+          else if (!second) {
+            const both = new Float32Array(data.length * 2);
+            both.set(data);
+            updates.set(name, both);
+          } else updates.get(name)?.set(data, data.length);
+        }
+      },
+    );
     this.scene.updateBond(
-      bondState.mesh.uniqueId,
-      bondId,
+      state.mesh.uniqueId,
+      id,
       {
         start: { x: p1.x, y: p1.y, z: p1.z },
         end: { x: p2.x, y: p2.y, z: p2.z },

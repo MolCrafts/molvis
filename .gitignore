@@ -210,3 +210,6 @@ umbrella/src/**/*.js
 
 # what .github/scripts/prepare.sh builds
 /.ci-cache/
+
+# Tack: worktrees, ledgers and evidence of its runs.
+.tack/

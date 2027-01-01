@@ -4,6 +4,7 @@ import {
   listElementPalettes,
   parseElementColorsPatch,
 } from "../../artist/element_palette";
+import type { LabelConfig } from "../../artist/label_renderer";
 import { Material, type MaterialTarget } from "../../artist/material";
 import {
   findRepresentation,
@@ -21,6 +22,7 @@ import {
   type ParamSpec,
   type ParamValues,
 } from "../../pipeline/param_schema";
+import { SetAtomLabelsCommand } from "../atom_labels";
 import { SetMaterialCommand } from "../material";
 import type { CommandSpec } from "../registry";
 import {
@@ -406,6 +408,46 @@ export const VIEW_COMMANDS: readonly CommandSpec[] = [
       );
       return { success: true, background: app.getBackgroundColor() };
     },
+  },
+  {
+    name: "view.set_atom_labels",
+    title: "Label atoms",
+    description:
+      "Label all or the selected atoms from a template of atom columns; answers with the shown and omitted counts",
+    params: {
+      mode: {
+        kind: "enum",
+        label: "Atoms",
+        options: ["all", "selected", "none"],
+        default: "all",
+        required: true,
+      },
+      template: {
+        kind: "string",
+        label: "Template",
+        description:
+          "Text with {column} placeholders; {index} is the atom's row. Null labels elements",
+        default: null,
+        nullable: true,
+      },
+      maxVisible: {
+        kind: "number",
+        label: "Most labels",
+        description: "Labels drawn at most; null for 200",
+        default: null,
+        nullable: true,
+        integer: true,
+        min: 0,
+      },
+    },
+    run: (app, p) =>
+      app.commandManager.execute(
+        new SetAtomLabelsCommand(app, {
+          mode: p.mode as LabelConfig["mode"],
+          template: (p.template as string | null) ?? undefined,
+          maxVisible: (p.maxVisible as number | null) ?? undefined,
+        }),
+      ),
   },
   {
     name: "view.set_mode",

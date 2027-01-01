@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@rstest/core";
+import { afterEach, describe, expect, it, rstest } from "@rstest/core";
 import { EventEmitter } from "../src/events";
 
 interface TestEventMap {
@@ -8,6 +8,10 @@ interface TestEventMap {
 }
 
 describe("EventEmitter", () => {
+  afterEach(() => {
+    rstest.restoreAllMocks();
+  });
+
   it("should call listener when event is emitted", () => {
     const emitter = new EventEmitter<TestEventMap>();
     let received = "";
@@ -25,6 +29,47 @@ describe("EventEmitter", () => {
     emitter.on("ping", (d) => calls.push(`b:${d}`));
     emitter.emit("ping", "x");
     expect(calls).toEqual(["a:x", "b:x"]);
+  });
+
+  it("reports a throwing listener and finishes the current snapshot", () => {
+    const emitter = new EventEmitter<TestEventMap>();
+    const report = rstest.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("plugin failed");
+    const calls: string[] = [];
+    emitter.on("ping", (data) => calls.push(`first:${data}`));
+    emitter.on("ping", () => {
+      removeLast();
+      throw failure;
+    });
+    const removeLast = emitter.on("ping", (data) => calls.push(`last:${data}`));
+
+    emitter.emit("ping", "one");
+    expect(calls).toEqual(["first:one", "last:one"]);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report.mock.calls[0][0]).toContain("ping");
+    expect(report.mock.calls[0][1]).toBe(failure);
+
+    emitter.emit("ping", "two");
+    expect(calls).toEqual(["first:one", "last:one", "first:two"]);
+    expect(report).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a rejected promise without delaying other listeners", async () => {
+    const emitter = new EventEmitter<TestEventMap>();
+    const report = rstest.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("refresh failed");
+    emitter.on("count", async () => {
+      throw failure;
+    });
+    const received: number[] = [];
+    emitter.on("count", (value) => received.push(value));
+
+    emitter.emit("count", 3);
+    expect(received).toEqual([3]);
+    await Promise.resolve();
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report.mock.calls[0][0]).toContain("count");
+    expect(report.mock.calls[0][1]).toBe(failure);
   });
 
   it("should not call listener after off()", () => {

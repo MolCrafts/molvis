@@ -38,6 +38,11 @@ The workspace tree applies each directory's `.gitignore` in order. Only a
 leaving `keep1.xyz` visible. A reversed range such as `[z-a]` skips only
 that rule.
 
+**Recent** follows files and folders you rename or move in VS Code. Entries
+keep their order. If two entries end up at the same path, only the more
+recent one remains. Deleting a file or folder in VS Code removes its entries
+from **Recent**.
+
 Empty workspace: **Open Structure…** from the welcome.
 
 ## Open Structure

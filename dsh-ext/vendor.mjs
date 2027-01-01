@@ -12,9 +12,10 @@
  * release declares the engine as a peer, and installing it would pull Babylon
  * into every DSH profile.
  *
- * MolVis names its chunks `1~<name>.js`. DSH Connection accepts only
- * `[A-Za-z0-9_$.-]` in a route segment, so each chunk is stored as
- * `1-<name>.js` and the `./1~` import specifiers are rewritten to match.
+ * MolVis names its chunks `1~<name>.js`, where `<name>` can hold a `~` too.
+ * DSH Connection accepts only `[A-Za-z0-9_$.-]` in a route segment, so each
+ * chunk is stored with `-` for every `~` and the `./1~` import specifiers are
+ * rewritten to match.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -53,15 +54,15 @@ function copyBuild(dist, source) {
           recursive: true,
         });
     } else if (entry.name === "main.js" || entry.name.startsWith("1~")) {
-      const name = entry.name.replace(/^1~/, "1-");
+      const name = entry.name.replaceAll("~", "-");
       if (!name.endsWith(".js"))
         cpSync(join(dist, entry.name), join(target, name));
       else
         writeFileSync(
           join(target, name),
           readFileSync(join(dist, entry.name), "utf8").replace(
-            /(["'`])\.\/1~/g,
-            "$1./1-",
+            /(["'`])\.\/1~[^"'`]*/g,
+            (specifier) => specifier.replaceAll("~", "-"),
           ),
         );
     }

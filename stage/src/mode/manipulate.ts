@@ -112,6 +112,8 @@ class ManipulateModeContextMenu extends ContextMenuController {
  * - Panel Euler XYZ (degrees) sets absolute rotation from the last rest pose
  */
 class ManipulateMode extends BaseMode {
+  private pendingPick: { released: boolean } | null = null;
+
   /** A null anchor denotes a gizmo drag. Both tools preview from one snapshot. */
   private drag: {
     before: ReadonlyMap<number, Vec3>;
@@ -300,13 +302,24 @@ class ManipulateMode extends BaseMode {
     // Euler edits share their absolute baseline. A finished drag bakes a new one.
     const { app, restPositions, restQuaternion } = this;
     app.commandManager.execute(
-      new ManipulateCommand(app, before, after, (undo) => {
-        const mode = app.mode;
-        if (!(mode instanceof ManipulateMode)) return;
-        if (undo) mode.restorePose(restPositions, restQuaternion);
-        else if (euler) mode.restorePose(restPositions, euler);
-        else mode.restorePose(after, IDENTITY_QUATERNION);
-      }),
+      new ManipulateCommand(
+        app,
+        before,
+        after,
+        (undo) => {
+          const mode = app.mode;
+          if (!(mode instanceof ManipulateMode)) return;
+          if (undo) mode.restorePose(restPositions, restQuaternion);
+          else if (euler) mode.restorePose(restPositions, euler);
+          else mode.restorePose(after, IDENTITY_QUATERNION);
+        },
+        () => {
+          // Revert any live preview before history writes its own atoms, even
+          // if the two selections only partly overlap.
+          const mode = app.mode;
+          if (mode instanceof ManipulateMode) mode.endDrag(true);
+        },
+      ),
     );
     return after;
   }
@@ -395,6 +408,7 @@ class ManipulateMode extends BaseMode {
   }
 
   private onGizmoDragStart(): void {
+    this.pendingPick = null;
     this.beginDrag(null);
     if (this.drag) this.gizmo?.setPose(this.drag.pivot, IDENTITY_QUATERNION);
   }
@@ -503,7 +517,11 @@ class ManipulateMode extends BaseMode {
       return;
     }
 
+    const pick = { released: false };
+    this.pendingPick = pick;
     const hit = await this.pickHit();
+    if (this.pendingPick !== pick) return;
+    this.pendingPick = null;
     if (hit && hit.type === "atom" && hit.mesh) {
       const thinIndex = hit.thinInstanceIndex ?? -1;
       const meta = this.world.sceneIndex.getMeta(hit.mesh.uniqueId, thinIndex);
@@ -516,6 +534,9 @@ class ManipulateMode extends BaseMode {
       if (!alreadySelected) {
         this.selectAtom(hit.mesh, thinIndex);
       }
+
+      // A late pick can still select the atom, but cannot start a drag.
+      if (pick.released) return;
 
       // Free drag: whole current selection as a rigid body on the screen plane.
       const anchor = this.readAtomPosition(meta.atomId) ?? meta.position;
@@ -558,6 +579,9 @@ class ManipulateMode extends BaseMode {
   }
 
   override async _on_pointer_up(pointerInfo: PointerInfo): Promise<void> {
+    if (pointerInfo.event.button === 0 && this.pendingPick) {
+      this.pendingPick.released = true;
+    }
     await super._on_pointer_up(pointerInfo);
 
     if (pointerInfo.event.button === 0 && this.drag?.anchor)
@@ -569,7 +593,8 @@ class ManipulateMode extends BaseMode {
   }
 
   protected override _on_press_escape(): void {
-    if (this.drag) {
+    if (this.pendingPick || this.drag) {
+      this.pendingPick = null;
       this.endDrag(true);
       return;
     }
@@ -596,6 +621,7 @@ class ManipulateMode extends BaseMode {
   }
 
   public override finish(): void {
+    this.pendingPick = null;
     this.unsubSelection?.();
     this.unsubSelection = null;
     this.endDrag(true);

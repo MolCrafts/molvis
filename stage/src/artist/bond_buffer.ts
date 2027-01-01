@@ -1,5 +1,6 @@
 import { Vector3 } from "@babylonjs/core";
-import type { Block } from "@molcrafts/molvis-core/molrs";
+import { type Block, type Box, NDArray } from "@molcrafts/molvis-core/molrs";
+import { latticeVectors, readBondImages } from "../algo/periodic_images";
 import { encodePickingColorInto } from "../picker";
 import type { AtomCoords } from "./bond_plane";
 import { BondTopology } from "./bond_topology";
@@ -88,6 +89,55 @@ const MULTI_BOND_SPACING = 0.09;
  */
 const PERIODIC_IMAGE_EPS = 1e-3;
 
+/**
+ * Displacements for packed xyz endpoint pairs, either the whole frame or
+ * just the incident bonds of a live edit. Explicit lattice images take
+ * precedence over minimum images in thin cells.
+ */
+export function bondDisplacements(
+  box: Box,
+  bonds: Block,
+  a: Float64Array,
+  b: Float64Array,
+  out: Float64Array,
+  bondIds?: readonly number[],
+): Float64Array {
+  const count = a.length / 3;
+  const images = readBondImages(bonds);
+  if (images) {
+    const lattice = latticeVectors(box);
+    for (let row = 0; row < count; row++) {
+      const id = bondIds?.[row] ?? row;
+      for (let d = 0; d < 3; d++) {
+        const o = 3 * row + d;
+        out[o] =
+          b[o] -
+          a[o] +
+          images[0][id] * lattice[0][d] +
+          images[1][id] * lattice[1][d] +
+          images[2][id] * lattice[2][d];
+      }
+    }
+    return out;
+  }
+
+  const shape = new Uint32Array([count, 3]);
+  const aArr = NDArray.from(a, shape);
+  const bArr = NDArray.from(b, shape);
+  try {
+    const delta = box.delta(aArr, bArr, true);
+    try {
+      out.set(delta.toTypedArray());
+      return out;
+    } finally {
+      delta.free();
+    }
+  } finally {
+    aArr.free();
+    bArr.free();
+  }
+}
+
 /** Endpoint pair the placement loop reads. Overwritten per placement. */
 const PLACE_A = new Vector3();
 const PLACE_B = new Vector3();
@@ -105,33 +155,28 @@ const PLACE_B = new Vector3();
  * the flag off when the buffer was built with one slot per stick — emitting
  * the second image there would overwrite the next bond.
  */
-function eachBondPlacement(
-  i: number,
-  j: number,
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
+export function eachBondPlacement(
+  a: Vector3,
+  b: Vector3,
   mi: Float64Array | undefined,
   bondIndex: number,
   reserveImage: boolean,
-  emit: (swapColors: boolean) => void,
+  emit: (swapColors: boolean, start: Vector3, end: Vector3) => void,
 ): void {
-  const xi = x[i];
-  const yi = y[i];
-  const zi = z[i];
-  const xj = x[j];
-  const yj = y[j];
-  const zj = z[j];
+  // The frame builder reuses the placement vectors for input. Read both
+  // endpoints before emitting either image.
+  const { x: xi, y: yi, z: zi } = a;
+  const { x: xj, y: yj, z: zj } = b;
   if (!mi) {
     PLACE_A.set(xi, yi, zi);
     PLACE_B.set(xj, yj, zj);
-    emit(false);
+    emit(false, PLACE_A, PLACE_B);
     if (!reserveImage) return;
     // The buffer reserved the other image, but this frame has no cell.
     // Keep the slot and hide it. Skipping the emit would slide the next
     // bond into this one.
     PLACE_B.copyFrom(PLACE_A);
-    emit(true);
+    emit(true, PLACE_A, PLACE_B);
     return;
   }
   const o = 3 * bondIndex;
@@ -140,7 +185,7 @@ function eachBondPlacement(
   const dz = mi[o + 2];
   PLACE_A.set(xi, yi, zi);
   PLACE_B.set(xi + dx, yi + dy, zi + dz);
-  emit(false);
+  emit(false, PLACE_A, PLACE_B);
   if (!reserveImage) return;
   const crosses =
     Math.abs(xj - xi - dx) > PERIODIC_IMAGE_EPS ||
@@ -153,7 +198,7 @@ function eachBondPlacement(
     PLACE_A.set(xi, yi, zi);
     PLACE_B.copyFrom(PLACE_A);
   }
-  emit(true);
+  emit(true, PLACE_A, PLACE_B);
 }
 
 /**
@@ -378,11 +423,8 @@ export function buildBondBuffers(
     const jOff = j * 4;
 
     eachBondPlacement(
-      i,
-      j,
-      xCoords,
-      yCoords,
-      zCoords,
+      PLACE_A.set(xCoords[i], yCoords[i], zCoords[i]),
+      PLACE_B.set(xCoords[j], yCoords[j], zCoords[j]),
       miDisp,
       b,
       placements === 2,
@@ -564,47 +606,56 @@ export function refreshBondPositions(
       orderMode === "multiple" && orderCol ? stickConfigKey(orderCol[b]) : 1;
     const config = ORDER_CONFIG[sticks];
 
-    eachBondPlacement(i, j, x, y, z, miDisplacements, b, reserveImage, () => {
-      if (renderIdx >= totalInstances) return;
-      TMP_P1.copyFrom(PLACE_A);
-      TMP_P2.copyFrom(PLACE_B);
-      TMP_CENTER.copyFrom(TMP_P1).addInPlace(TMP_P2).scaleInPlace(0.5);
-      TMP_DIR.copyFrom(TMP_P2).subtractInPlace(TMP_P1);
-      const dist = TMP_DIR.length();
-      if (dist > 1e-8) TMP_DIR.scaleInPlace(1 / dist);
-      else TMP_DIR.set(0, 1, 0);
+    PLACE_A.set(x[i], y[i], z[i]);
+    PLACE_B.set(x[j], y[j], z[j]);
+    eachBondPlacement(
+      PLACE_A,
+      PLACE_B,
+      miDisplacements,
+      b,
+      reserveImage,
+      () => {
+        if (renderIdx >= totalInstances) return;
+        TMP_P1.copyFrom(PLACE_A);
+        TMP_P2.copyFrom(PLACE_B);
+        TMP_CENTER.copyFrom(TMP_P1).addInPlace(TMP_P2).scaleInPlace(0.5);
+        TMP_DIR.copyFrom(TMP_P2).subtractInPlace(TMP_P1);
+        const dist = TMP_DIR.length();
+        if (dist > 1e-8) TMP_DIR.scaleInPlace(1 / dist);
+        else TMP_DIR.set(0, 1, 0);
 
-      if (sticks > 1 && planeFrame) {
-        planeFrame.perpendicular(i, j, TMP_DIR, coords, TMP_PLANE);
-        completePerpFrame(TMP_DIR, TMP_PLANE);
-      }
-
-      for (const [ox, oy] of config.offsets) {
-        if (renderIdx >= totalInstances) break;
-
-        let cx = TMP_CENTER.x;
-        let cy = TMP_CENTER.y;
-        let cz = TMP_CENTER.z;
-
-        if (sticks > 1) {
-          const offsetDist = MULTI_BOND_SPACING;
-          cx += (TMP_PERP1.x * ox + TMP_PERP2.x * oy) * offsetDist;
-          cy += (TMP_PERP1.y * ox + TMP_PERP2.y * oy) * offsetDist;
-          cz += (TMP_PERP1.z * ox + TMP_PERP2.z * oy) * offsetDist;
+        if (sticks > 1 && planeFrame) {
+          planeFrame.perpendicular(i, j, TMP_DIR, coords, TMP_PLANE);
+          completePerpFrame(TMP_DIR, TMP_PLANE);
         }
 
-        d0B.data[renderIdx * 4 + 0] = cx;
-        d0B.data[renderIdx * 4 + 1] = cy;
-        d0B.data[renderIdx * 4 + 2] = cz;
+        for (const [ox, oy] of config.offsets) {
+          if (renderIdx >= totalInstances) break;
 
-        d1B.data[renderIdx * 4 + 0] = TMP_DIR.x;
-        d1B.data[renderIdx * 4 + 1] = TMP_DIR.y;
-        d1B.data[renderIdx * 4 + 2] = TMP_DIR.z;
-        d1B.data[renderIdx * 4 + 3] = dist;
+          let cx = TMP_CENTER.x;
+          let cy = TMP_CENTER.y;
+          let cz = TMP_CENTER.z;
 
-        renderIdx++;
-      }
-    });
+          if (sticks > 1) {
+            const offsetDist = MULTI_BOND_SPACING;
+            cx += (TMP_PERP1.x * ox + TMP_PERP2.x * oy) * offsetDist;
+            cy += (TMP_PERP1.y * ox + TMP_PERP2.y * oy) * offsetDist;
+            cz += (TMP_PERP1.z * ox + TMP_PERP2.z * oy) * offsetDist;
+          }
+
+          d0B.data[renderIdx * 4 + 0] = cx;
+          d0B.data[renderIdx * 4 + 1] = cy;
+          d0B.data[renderIdx * 4 + 2] = cz;
+
+          d1B.data[renderIdx * 4 + 0] = TMP_DIR.x;
+          d1B.data[renderIdx * 4 + 1] = TMP_DIR.y;
+          d1B.data[renderIdx * 4 + 2] = TMP_DIR.z;
+          d1B.data[renderIdx * 4 + 3] = dist;
+
+          renderIdx++;
+        }
+      },
+    );
   }
 
   bondState.uploadBuffer("instanceData0");

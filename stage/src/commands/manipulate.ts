@@ -13,6 +13,7 @@ export class ManipulateCommand extends Command<void> {
     private readonly before: ReadonlyMap<number, Vec3>,
     private readonly after: ReadonlyMap<number, Vec3>,
     private readonly onReplay: (undo: boolean) => void,
+    private readonly beforeReplay: () => void = () => {},
   ) {
     super(app);
   }
@@ -31,6 +32,7 @@ export class ManipulateCommand extends Command<void> {
   }
 
   private restore(snapshot: ReadonlyMap<number, Vec3>): void {
+    this.beforeReplay();
     const { sceneIndex, highlighter } = this.app.world;
     const positions = new EditPoolPositions(sceneIndex, this.app.styleManager);
     for (const [id, p] of snapshot) {

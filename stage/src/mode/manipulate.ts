@@ -602,14 +602,6 @@ class ManipulateMode extends BaseMode {
     this.app.syncHighlightFromActive();
   }
 
-  protected override _on_press_ctrl_z(): void {
-    void this.app.commandManager.undo();
-  }
-
-  protected override _on_press_ctrl_y(): void {
-    void this.app.commandManager.redo();
-  }
-
   /** Blender grab — enable translate gizmo. */
   protected override _on_press_g(): void {
     this.setTool("move");

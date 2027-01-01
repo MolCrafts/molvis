@@ -93,8 +93,6 @@ class Fixture {
   // Inputs normally dispatched by BaseMode and Babylon's utility layer.
   readonly controls = this.mode as unknown as {
     gizmo: TransformGizmo;
-    _on_press_ctrl_z(): void;
-    _on_press_ctrl_y(): void;
     _on_press_escape(): void;
   };
   readonly frame = readFrames(aspirin, "aspirin.sdf")[0];
@@ -373,12 +371,12 @@ describe("Manipulate history on aspirin.sdf", () => {
     await mode._on_pointer_up(left);
     const moved = app.snapshot();
     expect(moved.positions[0]).not.toEqual(rotated.positions[0]);
-    app.controls._on_press_ctrl_z();
+    await app.commandManager.undo();
     expect(app.snapshot()).toEqual(rotated);
     expect(mode.getEulerDegrees().z).toBeCloseTo(15);
     await mode._on_pointer_down(left);
     await mode._on_pointer_up(left);
-    app.controls._on_press_ctrl_y();
+    await app.commandManager.redo();
     expect(app.snapshot()).toEqual(moved);
     expect(mode.getEulerDegrees().z).toBeCloseTo(0);
   });

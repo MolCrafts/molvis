@@ -308,7 +308,9 @@ it("reopens COD 9011998 silicon with its cell and symmetry for Boundary", async 
   const file = new URL("../fixtures/si_cod_9011998.cif", import.meta.url);
   const [cell] = readFrames(readFileSync(file, "utf8"), "silicon.cif");
   const saved = fakeApp();
-  saved.entries.push(new MemoryDataSource(cell, { filename: "silicon.cif" }));
+  saved.modifierPipeline.addSource(
+    new MemoryDataSource(cell, { filename: "silicon.cif" }),
+  );
   const project = JSON.parse(JSON.stringify(await serializeProject(saved.app)));
   const loaded = fakeApp();
   await hydrateProject(loaded.app, project);

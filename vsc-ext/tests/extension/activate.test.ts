@@ -73,6 +73,8 @@ export const workspace = {
   onDidOpenTextDocument: events.on.bind(events, "open"),
   onDidChangeWorkspaceFolders: noop,
   onDidChangeConfiguration: noop,
+  onDidRenameFiles: noop,
+  onDidDeleteFiles: noop,
   createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop }),
   getConfiguration: () => ({ get: noop }),
   fs: {

@@ -107,10 +107,28 @@ export async function fetchPluginManifest(
   return m;
 }
 
-// Match from clauses, literal import() calls (including webpackIgnore comments)
-// and side-effect imports at a statement boundary, including minified bundles.
-const IMPORT_RE =
-  /((?:\bfrom|\bimport\s*\(|(?:^|(?<=[;}]|\*\/))[ \t]*import)\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*)(['"])([^'"\r\n]+)\2/gm;
+// Consume comments and quoted tokens before looking for import syntax. Keep
+// offsets inside the quotes so rewriting preserves the original delimiters,
+// whitespace and bundler comments.
+function moduleSpecifiers(source: string) {
+  const tokens =
+    /\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[\w$]+|\S/g;
+  const specs: { start: number; spec: string }[] = [];
+  let previous = "";
+  let expectSpecifier = false;
+  for (const match of source.matchAll(tokens)) {
+    const token = match[0];
+    if (token.startsWith("//") || token.startsWith("/*")) continue;
+    if (expectSpecifier && (token[0] === '"' || token[0] === "'")) {
+      specs.push({ start: match.index + 1, spec: token.slice(1, -1) });
+    }
+    expectSpecifier =
+      (previous !== "." && (token === "import" || token === "from")) ||
+      (expectSpecifier && previous === "import" && token === "(");
+    previous = token;
+  }
+  return specs;
+}
 
 // A sibling may already be waiting on this chunk. Follow pending imports
 // before awaiting them, even if the two loads began on separate branches.
@@ -160,8 +178,8 @@ export async function rewriteModuleGraph(
   const promise = (async () => {
     const source = await fetchText(absolute);
     await ensurePluginHostModules();
-    for (const match of source.matchAll(IMPORT_RE)) {
-      const spec = match[3];
+    const specs = moduleSpecifiers(source);
+    for (const { spec } of specs) {
       if (spec.startsWith(".")) {
         imports.set(spec, new URL(spec, absolute).href);
       }
@@ -176,24 +194,23 @@ export async function rewriteModuleGraph(
       }),
     );
 
-    let rewritten = source.replace(
-      IMPORT_RE,
-      (full, prefix: string, quote: string, spec: string) => {
-        const blob = relToBlob.get(spec) ?? moduleBlobUrls.get(spec);
-        if (!blob) return full;
-        return `${prefix}${quote}${blob}${quote}`;
-      },
-    );
-
     // Pin the network entry URL for co-located assets (workers, .whl, all.json).
     // rspack often freezes `import.meta.url` to a build-time file: path inside
     // the plugin bundle, and blob modules would make it a blob: URL — both
     // break Release/local flat assets next to plugin.js.
-    rewritten =
-      `globalThis.__MOLVIS_PLUGIN_ENTRY__=${JSON.stringify(absolute)};\n` +
-      rewritten;
+    const parts = [
+      `globalThis.__MOLVIS_PLUGIN_ENTRY__=${JSON.stringify(absolute)};\n`,
+    ];
+    let cursor = 0;
+    for (const { start, spec } of specs) {
+      const url = relToBlob.get(spec) ?? moduleBlobUrls.get(spec);
+      if (!url) continue;
+      parts.push(source.slice(cursor, start), url);
+      cursor = start + spec.length;
+    }
+    parts.push(source.slice(cursor));
 
-    const blob = new Blob([rewritten], { type: "text/javascript" });
+    const blob = new Blob(parts, { type: "text/javascript" });
     const blobUrl = URL.createObjectURL(blob);
     rewrittenModuleBlobs.set(absolute, blobUrl);
     return blobUrl;

@@ -130,6 +130,8 @@ export interface WireFrame {
   blocks: Record<string, WireBlock>;
   box?: WireBox | null;
   meta?: Record<string, WireMetaValue>;
+  /** Original key order when JS object enumeration moves integer keys first. */
+  metaOrder?: string[];
 }
 
 /** A frame plus the binary buffers its {@link BufferRef}s point into. */
@@ -384,7 +386,20 @@ export function decodeFrame(
 
     if (wire.meta !== undefined) {
       const meta = asRecord(wire.meta, "", "frame 'meta'");
-      for (const [name, value] of Object.entries(meta)) {
+      const keys = Object.keys(meta);
+      const order = wire.metaOrder;
+      // Only use a complete permutation so a stale hint cannot hide metadata.
+      const names =
+        Array.isArray(order) &&
+        order.length === keys.length &&
+        new Set(order).size === keys.length &&
+        order.every(
+          (key) => typeof key === "string" && Object.hasOwn(meta, key),
+        )
+          ? order
+          : keys;
+      for (const name of names) {
+        const value = meta[name];
         if (typeof value === "object" && value !== null) {
           const tagged = asRecord(value, `meta.${name}`, "tagged metadata");
           if (tagged.dtype === "string") {
@@ -405,7 +420,22 @@ export function decodeFrame(
                 "json metadata must be an array or an object (not three booleans)",
               );
             }
-            frame.setMeta(name, tagged.data as MetaValue);
+            // This payload has already been parsed. Check on stringify too,
+            // before it silently replaces overflowed numbers with null.
+            const finite = (_key: string, item: unknown) => {
+              if (typeof item === "number" && !Number.isFinite(item)) {
+                throw new WireError(
+                  `meta.${name}`,
+                  "expected finite JSON numbers",
+                );
+              }
+              return item;
+            };
+            const document = JSON.parse(
+              JSON.stringify(tagged.data, finite),
+              finite,
+            );
+            frame.setMeta(name, document as MetaValue);
             continue;
           }
           const integer = tagged;
@@ -646,7 +676,8 @@ export function encodeFrame(frame: Frame): EncodedFrame {
 
   const metaNames = frame.metaKeys();
   if (metaNames.length > 0) {
-    const meta: NonNullable<WireFrame["meta"]> = {};
+    // Frame keys such as "__proto__" must become ordinary JSON properties.
+    const meta: NonNullable<WireFrame["meta"]> = Object.create(null);
     for (const name of metaNames) {
       // JSON numbers cannot carry native i64/u64 exactly.
       const value = frame.getMeta(name);
@@ -663,7 +694,12 @@ export function encodeFrame(frame: Frame): EncodedFrame {
         meta[name] = { dtype: "json", data: value };
       }
     }
-    if (Object.keys(meta).length > 0) wire.meta = meta;
+    const keys = Object.keys(meta);
+    if (keys.length > 0) {
+      wire.meta = meta;
+      const order = metaNames.filter((name) => Object.hasOwn(meta, name));
+      if (keys.some((key, i) => key !== order[i])) wire.metaOrder = order;
+    }
   }
 
   return { frame: wire, buffers };

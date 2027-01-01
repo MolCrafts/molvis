@@ -15,6 +15,7 @@ import { viewAtomCoords } from "../../src/io/atom_coords";
 import { loadTextTrajectory, readFrames } from "../../src/io/reader";
 import { AffineTransformationModifier } from "../../src/modifiers/AffineTransformationModifier";
 import { AssignColorModifier } from "../../src/modifiers/AssignColorModifier";
+import { BoundaryModifier } from "../../src/modifiers/BoundaryModifier";
 import { CenterOfMassModifier } from "../../src/modifiers/CenterOfMassModifier";
 import { ClusterModifier } from "../../src/modifiers/ClusterModifier";
 import { ColorByPropertyModifier } from "../../src/modifiers/ColorByPropertyModifier";
@@ -301,6 +302,24 @@ Ar 24 0 0
     expect(app.system.trajectory.currentIndex).toBe(1);
     expect(warn.mock.calls.flat().join(" ")).toMatch(/wrapEnabled.*yes/);
   });
+});
+
+it("reopens COD 9011998 silicon with its cell and symmetry for Boundary", async () => {
+  const file = new URL("../fixtures/si_cod_9011998.cif", import.meta.url);
+  const [cell] = readFrames(readFileSync(file, "utf8"), "silicon.cif");
+  const saved = fakeApp();
+  saved.entries.push(new MemoryDataSource(cell, { filename: "silicon.cif" }));
+  const project = JSON.parse(JSON.stringify(await serializeProject(saved.app)));
+  const loaded = fakeApp();
+  await hydrateProject(loaded.app, project);
+
+  const restored = await loaded.app.system.trajectory.frame(0);
+  expect(restored.getMeta("symops")).toEqual(cell.getMeta("symops"));
+  expect(restored.box?.h().toCopy()).toEqual(cell.box?.h().toCopy());
+  expect(restored.box?.origin().toCopy()).toEqual(cell.box?.origin().toCopy());
+  expect(restored.box?.pbc()).toEqual(cell.box?.pbc());
+  expect(restored.get("atoms").nRows).toBe(8);
+  expect(new BoundaryModifier().matches(restored)).toBe(true);
 });
 
 describe("project camera projection", () => {

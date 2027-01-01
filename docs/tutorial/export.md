@@ -40,6 +40,14 @@ For example, a 2 × 2 × 2 supercell reopens with eight copies and the slice pla
 stays where you placed it. The project keeps the column chosen for Freeze
 property and takes a fresh snapshot when the step runs again.
 
+## Save a Stage project
+
+A `.molvis.json` project keeps each source frame's blocks, simulation box,
+and metadata. Strings, finite numbers, exact 64-bit integers, and JSON
+documents survive reopening. This preserves titles, energies, time steps,
+and the CIF symmetry operations that **Boundary** uses to recognize a crystal
+cell. Older projects without frame metadata still open.
+
 ## A reproducible export checklist
 
 Before exporting, record or verify:

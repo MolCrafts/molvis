@@ -19,6 +19,7 @@ import type {
 } from "../artist/style_manager";
 import type { CameraPosePayload, CameraProjection } from "../camera/control";
 import type { EffectsSettings, LightingSettings } from "../settings";
+import type { WireFrame } from "../transport/rpc/wire";
 export const MOLVIS_PROJECT_FORMAT = "molvis.project/v2" as const;
 
 /** One portable binary buffer (base64) referenced by wire columns. */
@@ -29,12 +30,14 @@ export interface PortableBuffer {
 
 /**
  * Wire frame with buffers inlined for JSON file storage.
- * Same block/column layout as RPC {@link EncodedFrame}, but buffers are
+ * Same blocks, box and metadata as RPC {@link WireFrame}, but buffers are
  * embedded instead of side-channel BinaryResult parts.
  */
 export interface PortableFrame {
   blocks: Record<string, unknown>;
   box?: unknown;
+  meta?: WireFrame["meta"];
+  metaOrder?: WireFrame["metaOrder"];
   buffers: PortableBuffer[];
 }
 

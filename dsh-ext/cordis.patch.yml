@@ -1,0 +1,5 @@
+# One row: the Host half serves the viewer's files, the browser half adds the
+# MolVis renderer to DSH's document preview. Nothing else is patched.
+- insert:
+    - id: molvis
+      name: "@molcrafts/dsh-molvis"

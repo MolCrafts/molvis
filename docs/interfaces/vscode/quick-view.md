@@ -2,7 +2,7 @@
 
 Quick look treats a molecular file as the VS Code document. It is the right
 surface for inspecting or editing one workspace resource while preserving
-normal editor tabs, dirty state, and Save behavior.
+normal editor tabs. Save does not write to that file; use **Export** instead.
 
 ## Open as a custom editor
 
@@ -65,16 +65,18 @@ the source document. The drawing stays open and edits remain unsaved. Use
 **Save Sketch document** to export an editable `.molvis-sketch.json` copy or
 **Export image…** to create an image. Neither action marks the source as saved.
 
-For pipeline-based editors, the extension
-requests the current pipeline/staged frame, serializes it using the document
-extension, and writes through VS Code's file-system provider.
+In the 3D editors, Save commits your edits to the scene in memory and ends the
+undo history. It does not write a file, so the source on disk stays as it was.
 
-Important boundaries:
+To write a structure file, right-click the canvas, choose **Export** and a
+format, then pick a name in the VS Code save dialog. The export holds the
+molecular data of the current frame, including edits you have not committed. It
+leaves out the camera and the representation.
 
-- Save writes molecular data, not camera or representation state.
-- Read-only or directory formats such as Zarr cannot be overwritten as a normal
-  text document.
-- The tab dirty indicator represents unsaved staged/pipeline changes.
+The `●` in the tab title marks edits that are not committed to the scene yet.
+It disappears after Save even though nothing was written to disk. Export before
+closing the tab or running **MolVis: Reload View**, because both discard edits
+that exist only in memory.
 
 Use **MolVis: Reload View** after an external program changes the source file.
 

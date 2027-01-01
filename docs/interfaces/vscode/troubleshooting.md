@@ -18,20 +18,21 @@ Use **Open With… → Quick look**. Text formats intentionally have `option`
 priority so installing MolVis does not unexpectedly replace the user's
 editor choice; binary DCD/TRR/XTC open in Quick look by default.
 
-## Save is disabled or fails
+## Save does not change the file
 
 In **Sketch** or **Quick look (Sketch)**, document Save is unavailable even
 for writable MOL and SDF files. Before closing or reloading, use **Save Sketch
 document** to keep an editable JSON copy under a new name. **Export image…**
 produces an image only. See [Save semantics](quick-view.md#save-semantics).
 
-For other editors, confirm that:
+In the 3D editors, Save only commits edits to the scene in memory. To write a
+file, right-click the canvas and choose **Export**. If the export fails, confirm
+that:
 
-- the active tab is a MolVis custom editor or Quick look;
-- the source format has a writer;
-- the workspace provider is writable;
-- the resource is a file rather than a Zarr directory;
-- the Output channel does not report a serialization error.
+- the format you need is in the **Export** menu, which lists the formats MolVis
+  can write;
+- the destination folder is writable;
+- the Output channel does not report an export or save error.
 
 ## A large file never appears
 

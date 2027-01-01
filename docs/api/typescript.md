@@ -14,6 +14,9 @@ npm install @molcrafts/molvis-stage
 import { mountMolvis, Molvis } from "@molcrafts/molvis-stage";
 ```
 
+Hosts can import `Settings`, `DEFAULT_SETTING` and `defaultMolvisSettings`
+from `@molcrafts/molvis-stage/settings` without loading browser UI elements.
+
 MolVis targets modern browsers (ES2022, WebGL2). The Babylon.js engine
 is imported as a peer dependency in source; the published bundle
 vendors its own copy of `@babylonjs/*` and reaches `@molcrafts/molwasm`

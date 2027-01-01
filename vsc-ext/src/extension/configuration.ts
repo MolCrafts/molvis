@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
 import type { HostToWebviewMessage, PageSurface } from "../protocol";
+import { parsePluginSources } from "./pluginSources";
+import type { Logger } from "./types";
 
 /**
  * Stage config + runtime settings from VS Code settings.
@@ -26,13 +28,11 @@ export function getMolvisWebviewOptions(): MolvisWebviewOptions {
 }
 
 /** `molvis.plugins`: plugin sources every page panel loads. */
-export function getPluginSources(): string[] {
-  const value = vscode.workspace.getConfiguration("molvis").get("plugins");
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((v): v is string => typeof v === "string")
-    .map((v) => v.trim())
-    .filter(Boolean);
+export function getPluginSources(logger: Pick<Logger, "info">): string[] {
+  return parsePluginSources(
+    vscode.workspace.getConfiguration("molvis").get("plugins"),
+    logger,
+  );
 }
 
 /** Which surface a molecular file opens in (`molvis.defaultViewer`). */

@@ -8,6 +8,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./settings": {
+      "types": "./dist/settings.d.ts",
+      "import": "./dist/settings.js",
+      "default": "./dist/settings.js"
+    },
     "./export-gltf": {
       "types": "./dist/export/gltf.d.ts",
       "import": "./dist/export/gltf.js",

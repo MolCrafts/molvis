@@ -54,6 +54,10 @@ const pkg = JSON.parse(readFileSync(extensionManifestPath(), "utf8")) as {
           type?: string;
           enum?: string[];
           default?: unknown;
+          properties?: Record<
+            string,
+            { properties?: Record<string, { doNotSuggest?: boolean }> }
+          >;
           markdownDescription?: string;
         }
       >;
@@ -70,6 +74,17 @@ const views = contributes.views ?? {};
 const commandIds = new Set((contributes.commands ?? []).map((c) => c.command));
 
 suite("contribution manifest", () => {
+  test("offers only Stage graphics controls and puts scene effects under effects", () => {
+    const fields =
+      contributes.configuration?.properties?.["molvis.settings"]?.properties;
+    const suggestions = Object.entries(fields?.graphics.properties ?? {})
+      .filter(([, field]) => !field.doNotSuggest)
+      .map(([name]) => name);
+    assert.deepStrictEqual(suggestions.sort(), ["fxaa", "hardwareScaling"]);
+    assert.ok(fields?.effects.properties?.ssao);
+    assert.ok(fields.effects.properties.dof);
+  });
+
   test("marketplace description uses the project tagline", () => {
     const description = pkg.description ?? "";
     assert.match(

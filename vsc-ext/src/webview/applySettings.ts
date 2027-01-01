@@ -1,81 +1,147 @@
-/**
- * Apply host-injected config + settings onto a running stage app.
- * Typed against a narrow surface so unit tests need no stage import.
- */
+type MolvisSetting = import("@molcrafts/molvis-stage/settings", { with: {
+  "resolution-mode": "import",
+}}).MolvisSetting;
+type Settings = import("@molcrafts/molvis-stage/settings", { with: {
+  "resolution-mode": "import",
+}}).Settings;
 
-/** Subset of stage `Molvis` used by config/settings application. */
-export interface ConfigSettingsTarget {
+/** Subset of Stage used by the webview settings bridge. */
+interface ConfigSettingsTarget {
   setConfig(config: Record<string, unknown>): void;
-  settings: {
-    setShowFps(value: boolean): void;
-    setCameraPanSpeed(value: number): void;
-    setCameraRotateSpeed(value: number): void;
-    setCameraZoomSpeed(value: number): void;
-    setCameraInertia(value: number): void;
-    setCameraPanInertia(value: number): void;
-    setCameraMinRadius(value: number): void;
-    setCameraMaxRadius(value: number | null): void;
-    setGrid(value: unknown): void;
-    setGraphics(value: unknown): void;
-    setLighting(value: unknown): void;
-    setEffects(value: unknown): void;
-  };
+  settings: Pick<Settings, `set${Capitalize<keyof MolvisSetting>}`>;
 }
 
-export function applyConfigAndSettings(
-  app: ConfigSettingsTarget,
-  config: unknown,
-  settings: unknown,
-): void {
-  if (config && typeof config === "object") {
-    app.setConfig(config as Record<string, unknown>);
-  }
-  if (settings && typeof settings === "object") {
-    applyMolvisSettings(app, settings as Record<string, unknown>);
-  }
+type Group = "grid" | "graphics" | "lighting" | "effects";
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-export function applyMolvisSettings(
-  app: ConfigSettingsTarget,
-  settings: Record<string, unknown>,
-): void {
-  if (typeof settings.showFps === "boolean") {
-    app.settings.setShowFps(settings.showFps);
+function matchesType(value: unknown, fallback: unknown): boolean {
+  if (fallback === null) return value === null || Number.isFinite(value);
+  if (typeof fallback === "number") return Number.isFinite(value);
+  if (Array.isArray(fallback)) return Array.isArray(value);
+  return typeof value === typeof fallback;
+}
+
+/** One host sends successive snapshots of overrides to one running Stage. */
+export class WebviewSettings {
+  private readonly owned = new Set<string>();
+
+  constructor(
+    private readonly app: ConfigSettingsTarget,
+    private readonly defaults: MolvisSetting,
+  ) {}
+
+  applyConfigAndSettings(config: unknown, settings: unknown): string[] {
+    const issues: string[] = [];
+    if (isObject(config)) {
+      try {
+        this.app.setConfig(config);
+      } catch (error) {
+        issues.push(`molvis.config: ${String(error)}`);
+      }
+    }
+    if (isObject(settings)) {
+      issues.push(...this.applyMolvisSettings(settings));
+    } else if (settings !== undefined) {
+      issues.push("molvis.settings must be an object");
+    }
+    return issues;
   }
-  if (typeof settings.cameraPanSpeed === "number") {
-    app.settings.setCameraPanSpeed(settings.cameraPanSpeed);
+
+  applyMolvisSettings(settings: Record<string, unknown>): string[] {
+    const issues: string[] = [];
+    const target = this.app.settings;
+    for (const key of Object.keys(settings)) {
+      if (!Object.hasOwn(this.defaults, key))
+        issues.push(`Unknown setting ${key}`);
+    }
+
+    const apply = (path: string, present: boolean, write: () => void) => {
+      try {
+        write();
+        this.track(path, present);
+      } catch (error) {
+        issues.push(`${path}: ${String(error)}`);
+      }
+    };
+
+    const scalar = <K extends Exclude<keyof MolvisSetting, Group>>(
+      key: K,
+      write: (value: MolvisSetting[K]) => void,
+    ) => {
+      const present = Object.hasOwn(settings, key);
+      if (!present && !this.owned.has(key)) return;
+      const fallback = this.defaults[key];
+      const value = present ? settings[key] : fallback;
+      if (!matchesType(value, fallback)) {
+        issues.push(`Invalid value for ${key}`);
+        return;
+      }
+      apply(key, present, () => write(value as MolvisSetting[K]));
+    };
+    scalar("showFps", (v) => target.setShowFps(v));
+    scalar("cameraPanSpeed", (v) => target.setCameraPanSpeed(v));
+    scalar("cameraRotateSpeed", (v) => target.setCameraRotateSpeed(v));
+    scalar("cameraZoomSpeed", (v) => target.setCameraZoomSpeed(v));
+    scalar("cameraInertia", (v) => target.setCameraInertia(v));
+    scalar("cameraPanInertia", (v) => target.setCameraPanInertia(v));
+    scalar("cameraMinRadius", (v) => target.setCameraMinRadius(v));
+    scalar("cameraMaxRadius", (v) => target.setCameraMaxRadius(v));
+
+    const group = (
+      key: Group,
+      write: (patch: Record<string, unknown>) => void,
+    ) => {
+      const input = Object.hasOwn(settings, key) ? settings[key] : {};
+      if (!isObject(input)) {
+        issues.push(`${key} must be an object`);
+        return;
+      }
+      const defaults = this.defaults[key];
+      const patch: Record<string, unknown> = {};
+      for (const field of Object.keys(input)) {
+        if (!Object.hasOwn(defaults, field))
+          issues.push(`Unknown setting ${key}.${field}`);
+      }
+      for (const [field, fallback] of Object.entries(defaults)) {
+        const path = `${key}.${field}`;
+        if (!Object.hasOwn(input, field)) {
+          if (this.owned.has(path)) patch[field] = fallback;
+        } else if (matchesType(input[field], fallback)) {
+          patch[field] = input[field];
+        } else {
+          issues.push(`Invalid value for ${path}`);
+        }
+      }
+      const fields = Object.keys(patch);
+      if (fields.length > 1) {
+        try {
+          write(patch);
+          for (const field of fields)
+            this.track(`${key}.${field}`, Object.hasOwn(input, field));
+          return;
+        } catch {
+          // Retry individually after Stage rejects a group (e.g. an
+          // unavailable effect) so valid siblings and resets still apply.
+        }
+      }
+      for (const field of fields) {
+        apply(`${key}.${field}`, Object.hasOwn(input, field), () =>
+          write({ [field]: patch[field] }),
+        );
+      }
+    };
+    group("grid", (v) => target.setGrid(v));
+    group("graphics", (v) => target.setGraphics(v));
+    group("effects", (v) => target.setEffects(v));
+    group("lighting", (v) => target.setLighting(v));
+    return issues;
   }
-  if (typeof settings.cameraRotateSpeed === "number") {
-    app.settings.setCameraRotateSpeed(settings.cameraRotateSpeed);
-  }
-  if (typeof settings.cameraZoomSpeed === "number") {
-    app.settings.setCameraZoomSpeed(settings.cameraZoomSpeed);
-  }
-  if (typeof settings.cameraInertia === "number") {
-    app.settings.setCameraInertia(settings.cameraInertia);
-  }
-  if (typeof settings.cameraPanInertia === "number") {
-    app.settings.setCameraPanInertia(settings.cameraPanInertia);
-  }
-  if (typeof settings.cameraMinRadius === "number") {
-    app.settings.setCameraMinRadius(settings.cameraMinRadius);
-  }
-  if (
-    settings.cameraMaxRadius === null ||
-    typeof settings.cameraMaxRadius === "number"
-  ) {
-    app.settings.setCameraMaxRadius(settings.cameraMaxRadius as number | null);
-  }
-  if (settings.grid && typeof settings.grid === "object") {
-    app.settings.setGrid(settings.grid);
-  }
-  if (settings.graphics && typeof settings.graphics === "object") {
-    app.settings.setGraphics(settings.graphics);
-  }
-  if (settings.effects && typeof settings.effects === "object") {
-    app.settings.setEffects(settings.effects);
-  }
-  if (settings.lighting && typeof settings.lighting === "object") {
-    app.settings.setLighting(settings.lighting);
+
+  private track(path: string, present: boolean) {
+    if (present) this.owned.add(path);
+    else this.owned.delete(path);
   }
 }

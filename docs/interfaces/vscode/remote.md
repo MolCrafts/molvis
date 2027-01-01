@@ -21,6 +21,11 @@ Code window renders the WebGL canvas.
    trajectories travel in one `loadFile` message. The same cap applies to
    eager-only trajectories on any provider.
 
+When you add a second trajectory to the same view, both files stay available
+for seeking. Replacing the scene or closing the view stops pending reads, and
+late replies are ignored. If the replacement fails to load, the scene on screen
+stays seekable.
+
 Explorer drag-and-drop of a workspace uri still goes through the extension
 host. A file dropped _onto the webview_ from the local machine uses the
 browser `File` handle and can stream without a full host copy.

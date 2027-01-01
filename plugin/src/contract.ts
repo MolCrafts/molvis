@@ -262,6 +262,7 @@ export interface PluginAnalysisSpec {
 export type PluginRpcHandler = (
   params: Record<string, unknown>,
   ctx: {
+    /** The viewer that received the call. */
     app: Molvis;
     /**
      * Binary buffers carried alongside the JSON, for methods that take a

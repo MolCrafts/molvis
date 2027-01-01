@@ -28,7 +28,8 @@ Stage construction options (`mountMolvis(container, config, settings)`):
 
 ## `molvis.settings`
 
-Runtime camera, grid, and graphics:
+Use `molvis.settings` to override the camera, grid, graphics, scene effects
+and lighting in open 3D views.
 
 ```jsonc
 {
@@ -44,12 +45,27 @@ Runtime camera, grid, and graphics:
     "graphics": {
       "fxaa": true,
       "hardwareScaling": 1.0
+    },
+    "effects": {
+      "ssao": true,
+      "dof": false
+    },
+    "lighting": {
+      "ambient": 0.6,
+      "lightDir": [0.5, 0.5, -1]
     }
   }
 }
 ```
 
-Unknown forward-compatible fields are allowed.
+Only `fxaa` and positive `hardwareScaling` belong under `graphics`. Put
+`ssao`, `shadows` and `dof` under `effects`. If a field is unknown or invalid, select
+**Details** on the notification to see its name in the MolVis output channel.
+Other valid fields still apply.
+
+Removing an override restores that field's Stage default, including individual
+fields such as `grid.opacity`. Set `molvis.settings` to `{}` to clear all
+overrides. Preferences you only changed in the viewer stay as you set them.
 
 ## `molvis.plugins`
 
@@ -65,7 +81,12 @@ Each entry is `owner/repo` (the latest GitHub Release), `owner/repo@tag`, or
 an `https://` URL for a locally served build — the same sources the web page
 takes as `?plugins=` and Python as `Stage(plugins=[…])`. A plugin whose
 manifest `molvis` range excludes this MolVis version is refused, with the
-reason in its Settings row. The list is read when a panel opens or reloads.
+reason in its Settings row. The list is read when a panel opens or
+on **MolVis: Reload View**. Entries are trimmed and deduplicated; blank or
+non-string ones are named in **Output → MolVis**.
+
+The page enables and remembers these sources. To stop loading one, remove it
+from the setting and disable or uninstall it in **Settings → Plugins**.
 
 ## Apply changes
 

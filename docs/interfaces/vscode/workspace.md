@@ -104,6 +104,11 @@ Closing a tab or clearing its molecule removes only its outline. If that
 outline was showing, the most recent remaining one takes its place. The
 outline disappears when no matching tab has a molecule.
 
+In **Stage**, clicking an atom, residue, or chain replaces the current atom and
+bond selection with the atoms in that node that are on the canvas, and clears
+it if none are. In a flat outline, click **Atoms** to select the whole frame,
+including atoms beyond the list limit.
+
 ## Related commands
 
 | Command             | Role                                               |

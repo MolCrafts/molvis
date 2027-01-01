@@ -109,6 +109,17 @@ Changing `mode` or calling `element.app.setMode()` after load cannot switch to
 Select, Edit, Manipulate, or Measure. For those modes, use the default
 `engine="own"` and include them alongside `view` in `modes`.
 
+Each shared canvas keeps its last image while idle. Changing the background,
+representation or displayed trajectory frame wakes only that viewer. After
+`molvis:ready`, you can update the `background` and `representation` attributes
+or call methods such as `element.app.setBackgroundColor("#124D54")`,
+`element.app.applyVisualPreset("spacefill")` and `element.app.seekFrame(1)`.
+
+The canvas draws two frames to settle after the last change. Offscreen
+changes wait until the viewer is visible again. Removing the element
+unsubscribes its view and cancels pending draws. Removing the last shared
+viewer also disposes the engine.
+
 ### Change a mounted viewer
 
 After `molvis:ready`, use `setAttribute` to update the current app. This

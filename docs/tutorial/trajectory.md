@@ -51,6 +51,19 @@ with more than 2³² frames. MolVis stores only explicit box overrides. Otherwis
 to make it active. Replacing a frame without a box override makes
 `currentBox` read the replacement's cell.
 
+### Opening an mrec record
+
+Open the whole `.mrec` directory or a `.mrec.zip` archive with stored entries.
+A record with only a `frame` snapshot opens at one frame. When it also has a
+`trajectory`, the viewer shows the snapshot alongside every step and uses the
+sequence length for playback. If there are no steps and no snapshot, check
+that the export included a `frame` or a nonempty `trajectory` section. Metadata
+or a `system` section alone cannot supply a frame.
+
+When using the Stage readers directly, call the returned `dispose()` once the
+scene has stopped using the frames. Repeated calls are safe. Open the record
+again to resume reading after disposal.
+
 You can open gzip files such as `protein.pdb.gz`, `water.xyz.gz`,
 `run.dump.gz`, and `run.dcd.gz` directly in the browser app. Keep the
 original extension before `.gz` so MolVis can choose the reader. MolVis

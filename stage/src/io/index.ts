@@ -42,9 +42,11 @@ import {
 } from "./formats";
 import { toIoError } from "./load_error";
 import {
+  EmptyMrecTrajectoryError,
   mrecStoreGroups,
   openMrecTrajectory,
   readMrecFrameSection,
+  readMrecSnapshot,
 } from "./mrec_stream";
 import {
   canStream,
@@ -870,7 +872,9 @@ export async function loadFileContent(
 async function takeMrecFrameSection(
   input: MrecStoreInput,
   wanted: boolean,
+  packed: ReturnType<typeof readMrecSnapshot> | undefined = undefined,
 ): Promise<Frame | undefined> {
+  if (packed) return packed.frame;
   return wanted ? await readMrecFrameSection(input) : undefined;
 }
 
@@ -944,6 +948,13 @@ async function loadMrecSections(
   // opened, and composition puts them back together (the frame broadcasts, the
   // sequence owns the timeline) exactly as LAMMPS data + DCD do.
   const groups = mrecStoreGroups(input);
+  // Packed keys are hidden from the host. Ask MolRS while reading the
+  // snapshot, before opening a sequence or transferring any buffers.
+  const packed =
+    input.kind === "zip"
+      ? readMrecSnapshot(new Uint8Array(await input.blob.arrayBuffer()))
+      : undefined;
+  if (packed) for (const section of packed.sections) groups.add(section);
   const known = groups.size > 0;
   const hasTrajectory = !known || groups.has("trajectory");
   // Read the frame before the sequence: opening the sequence detaches the
@@ -951,6 +962,7 @@ async function loadMrecSections(
   const frameSection = await takeMrecFrameSection(
     input,
     known ? groups.has("frame") : true,
+    packed,
   );
 
   if (!hasTrajectory) {
@@ -978,6 +990,9 @@ async function loadMrecSections(
 
   if (typeof Worker === "undefined") {
     const bundle = await loadMrecInput(input);
+    // An empty sequence may have resolved to the snapshot itself.
+    const snapshotOnly = !bundle.trajectory.isLazy;
+    if (snapshotOnly) frameSection?.free();
     await commitLoadedTrajectory(
       app,
       bundle.trajectory,
@@ -985,9 +1000,11 @@ async function loadMrecSections(
       filename,
       mode,
       pickBondMapping,
-      trajectoryRef,
+      snapshotOnly ? frameRef : trajectoryRef,
     );
-    await addMrecFrameOverlay(app, frameSection, filename, frameRef);
+    if (!snapshotOnly) {
+      await addMrecFrameOverlay(app, frameSection, filename, frameRef);
+    }
     return;
   }
 
@@ -1011,12 +1028,19 @@ async function loadMrecSections(
     bundle = await openMrecTrajectory(runtime, input);
   } catch (err) {
     // A superseded open must not clear a newer reader or install its snapshot.
-    if (streamInFlightCleanups.get(app) !== close) throw err;
+    if (streamInFlightCleanups.get(app) !== close) {
+      frameSection?.free();
+      throw err;
+    }
     // openMrecTrajectory already closed the failed runtime.
     streamInFlightCleanups.delete(app);
+    if (!(err instanceof EmptyMrecTrajectoryError)) {
+      frameSection?.free();
+      throw err;
+    }
     if (frameSection) {
-      // A packed store hides its keys, so its shape is only known now. It is
-      // a snapshot after all.
+      // The sequence has no steps, which is only known now: a snapshot after
+      // all.
       const snapshot = new Trajectory([frameSection]);
       await commitLoadedTrajectory(
         app,
@@ -1031,8 +1055,10 @@ async function loadMrecSections(
     }
     throw err;
   }
-  if (streamInFlightCleanups.get(app) !== close)
+  if (streamInFlightCleanups.get(app) !== close) {
+    frameSection?.free();
     throw new CancellationError(-1);
+  }
   const { trajectory, dispose } = bundle;
   streamInFlightCleanups.set(app, dispose);
   emitLength(app, trajectory);

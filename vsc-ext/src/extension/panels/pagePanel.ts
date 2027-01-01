@@ -4,7 +4,7 @@ import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
 import type { Logger, PanelRegistry } from "../types";
 import { withErrorHandler } from "./errorBoundary";
-import { getPageHtml } from "./html";
+import { mountPage } from "./html";
 import {
   handleDropUri,
   handleRangeMessage,
@@ -50,8 +50,6 @@ export function openPagePanel(
     },
   );
 
-  const getHtml = () => getPageHtml(panel.webview, context.extensionUri);
-  panel.webview.html = getHtml();
   const restore = () =>
     restorePanelFile(panel.webview, uri, fileLoader, logger);
 
@@ -91,10 +89,11 @@ export function openPagePanel(
   );
 
   panelRegistry.register(panel, {
-    getHtml,
+    ...mountPage(panel.webview, context.extensionUri, logger, {
+      reloadFile: uri ? restore : undefined,
+    }),
     viewType: PAGE_VIEW_TYPE,
     sourceUri: uri,
-    reload: uri ? restore : undefined,
   });
 
   panel.onDidDispose(() => {

@@ -359,7 +359,9 @@ export function createPluginAPI(
             params: {},
             // The plugin checks its own params; the host has no schema.
             unchecked: true,
-            run: (_app, params, buffers) =>
+            // The registry is shared, so the call may come from another viewer
+            // than the one the plugin was activated on.
+            run: (app, params, buffers) =>
               handler(params, { app, buffers: [...buffers] }),
           }),
         );

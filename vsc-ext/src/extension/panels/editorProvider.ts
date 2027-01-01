@@ -5,7 +5,7 @@ import type { RecentFilesStore } from "../loading/recentFiles";
 import type { Logger, PanelRegistry } from "../types";
 import { EditorSurface } from "./editorSurface";
 import { withErrorHandler } from "./errorBoundary";
-import { getPageHtml } from "./html";
+import { mountPage } from "./html";
 import {
   handleDropUri,
   handleRangeMessage,
@@ -71,11 +71,14 @@ export class MolvisEditorProvider implements vscode.CustomTextEditorProvider {
     const surface = new EditorSurface(getDefaultViewer(), (message) =>
       sendToWebview(webviewPanel.webview, message),
     );
-    const getHtml = () =>
-      getPageHtml(webviewPanel.webview, this.context.extensionUri, {
-        surface: surface.current,
-      });
-    webviewPanel.webview.html = getHtml();
+    const restore = () =>
+      loadTextDocumentToWebview(webviewPanel.webview, document);
+    const page = mountPage(
+      webviewPanel.webview,
+      this.context.extensionUri,
+      this.logger,
+      { getSurface: () => surface.current, reloadFile: restore },
+    );
 
     const baseTitle = webviewPanel.title;
     const messageDisposable = onWebviewMessage(
@@ -90,7 +93,7 @@ export class MolvisEditorProvider implements vscode.CustomTextEditorProvider {
               webviewPanel.webview,
               createInitMessage(surface.current),
             );
-            await loadTextDocumentToWebview(webviewPanel.webview, document);
+            await restore();
             break;
           case "saveFile":
             await handleSaveFile(
@@ -135,12 +138,7 @@ export class MolvisEditorProvider implements vscode.CustomTextEditorProvider {
       },
     );
 
-    this.panelRegistry.register(webviewPanel, {
-      getHtml,
-      reload: async () => {
-        await loadTextDocumentToWebview(webviewPanel.webview, document);
-      },
-    });
+    this.panelRegistry.register(webviewPanel, page);
 
     webviewPanel.onDidDispose(() => {
       if (changeTimer) clearTimeout(changeTimer);

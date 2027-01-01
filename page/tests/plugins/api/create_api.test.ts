@@ -118,3 +118,24 @@ it("opens the dialog only after export succeeds and reports nothing", async () =
   expect(messages).toHaveLength(0);
   expect(log).not.toHaveBeenCalled();
 });
+
+it("hands an RPC handler the viewer that received the call", async () => {
+  const activated = {} as Molvis;
+  const receiving = {} as Molvis;
+  const { api, disposeAll } = createPluginAPI(activated, "example.rpc");
+  onTestFinished(disposeAll);
+  const seen: unknown[] = [];
+  api.rpc.registerMethod("ping", (params, { app, buffers }) => {
+    seen.push(params, app === receiving, buffers.length);
+    return "pong";
+  });
+
+  const reply = await commands.execute(
+    "plugin.example.rpc.ping",
+    receiving,
+    { value: 1 },
+    [new DataView(new ArrayBuffer(4))],
+  );
+  expect(reply).toBe("pong");
+  expect(seen).toEqual([{ value: 1 }, true, 1]);
+});

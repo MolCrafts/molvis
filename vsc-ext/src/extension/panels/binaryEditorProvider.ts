@@ -5,7 +5,7 @@ import type { RecentFilesStore } from "../loading/recentFiles";
 import type { Logger, PanelRegistry } from "../types";
 import { EditorSurface } from "./editorSurface";
 import { withErrorHandler } from "./errorBoundary";
-import { getPageHtml } from "./html";
+import { mountPage } from "./html";
 import {
   handleDropUri,
   handleRangeMessage,
@@ -89,11 +89,19 @@ export class MolvisBinaryEditorProvider
     const surface = new EditorSurface(getDefaultViewer(), (message) =>
       sendToWebview(webviewPanel.webview, message),
     );
-    const getHtml = () =>
-      getPageHtml(webviewPanel.webview, this.context.extensionUri, {
-        surface: surface.current,
-      });
-    webviewPanel.webview.html = getHtml();
+    const restore = () =>
+      sendLoadedFile(
+        webviewPanel.webview,
+        document.uri,
+        this.fileLoader,
+        this.logger,
+      );
+    const page = mountPage(
+      webviewPanel.webview,
+      this.context.extensionUri,
+      this.logger,
+      { getSurface: () => surface.current, reloadFile: restore },
+    );
 
     const baseTitle = webviewPanel.title;
     const messageDisposable = onWebviewMessage(
@@ -108,12 +116,7 @@ export class MolvisBinaryEditorProvider
               webviewPanel.webview,
               createInitMessage(surface.current),
             );
-            await sendLoadedFile(
-              webviewPanel.webview,
-              document.uri,
-              this.fileLoader,
-              this.logger,
-            );
+            await restore();
             break;
           case "saveFile":
             await handleSaveFile(
@@ -146,17 +149,7 @@ export class MolvisBinaryEditorProvider
       }, this.logger),
     );
 
-    this.panelRegistry.register(webviewPanel, {
-      getHtml,
-      reload: async () => {
-        await sendLoadedFile(
-          webviewPanel.webview,
-          document.uri,
-          this.fileLoader,
-          this.logger,
-        );
-      },
-    });
+    this.panelRegistry.register(webviewPanel, page);
 
     webviewPanel.onDidDispose(() => {
       this.panelRegistry.unregister(webviewPanel);

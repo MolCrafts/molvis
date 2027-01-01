@@ -97,7 +97,7 @@ export function decodeBox(
  */
 export function encodeFrame(frame: Frame, context = ""): EncodedFrame {
   try {
-    return encodeWireFrame(frame);
+    return encodeWireFrame(frame, context);
   } catch (error) {
     rethrow(context, error);
   }

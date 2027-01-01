@@ -5,6 +5,9 @@ binary buffers instead of expanding into large JSON lists. The RPC wire preserve
 native integer widths, float64, booleans, strings, and each column's dimensions.
 Column dimensions are independent of a block's structural grid shape. A column's
 declared dtype is kept as-is; identity columns must already be `u64`.
+Block, column and metadata names pass through the JSON envelope unchanged,
+including `__proto__` and `constructor`. The wire carries 64-bit integer
+metadata as tagged decimal strings to preserve every digit.
 
 Complex values, null rows, empty boolean columns, and declared column precision or reference targets
 raise `WireError` because the browser's column setter cannot reconstruct them.
@@ -148,8 +151,11 @@ scene.get_modifier("Coordination polyhedra").set_params(
 current = scene.export_frame()
 ```
 
-The returned frame reflects the current staged/pipeline scene content, not
-necessarily the untouched source. Use `snapshot()` when the desired output is
-PNG image bytes instead.
+The returned frame reflects the current staged/pipeline scene content.
+On export, Stage omits nonfinite numbers (NaN and either infinity), booleans
+and fixed-length vectors from frame metadata. The viewer console warns for
+each omission and names the operation and key, such as
+`scene.export_frame` and `meta.energy`. Boolean columns still travel with
+the frame. Use `snapshot()` for PNG image bytes.
 
 Continue with [Events and state](events.md).

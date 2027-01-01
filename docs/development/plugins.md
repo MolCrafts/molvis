@@ -118,7 +118,9 @@ CI builds on every PR; tagging `v*` runs the release workflow and uploads assets
 
 Trust model: remote code runs in the page; no allowlist. Only install trusted sources.
 
-`localStorage` (`molvis.plugins.v1`) persists Settings installs; host inject merges and enables listed sources.
+`localStorage` (`molvis.plugins.v1`) remembers Settings installs and sources
+enabled by the host. To stop loading a source, remove it from the host list
+and disable or uninstall it in **Settings → Plugins**.
 
 If `activate(api)` throws or rejects, **Settings → Plugins** shows the error.
 Use **Reload** to retry. Disabling, removing, or reloading a plugin cancels

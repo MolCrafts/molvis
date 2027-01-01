@@ -5,7 +5,7 @@ import type { MolecularFileLoader } from "../loading/molecularFileLoader";
 import { getDisplayName } from "../loading/pathUtils";
 import type { Logger, PanelRegistry } from "../types";
 import { withErrorHandler } from "./errorBoundary";
-import { getPageHtml } from "./html";
+import { mountPage } from "./html";
 import {
   handleDropUri,
   handleRangeMessage,
@@ -71,16 +71,14 @@ export async function openQuickViewPanel(
   // bundle. `surface` rides the document so the first paint is already
   // correct — and it reads the live value, so a promoted panel whose html is
   // re-set does not flash back to canvas and then correct itself.
-  const getHtml = () =>
-    getPageHtml(panel.webview, context.extensionUri, { surface });
-  panel.webview.html = getHtml();
-
   const restore = () =>
     restorePanelFile(panel.webview, targetUri, fileLoader, logger);
 
   panelRegistry.register(panel, {
-    getHtml,
-    reload: targetUri ? restore : undefined,
+    ...mountPage(panel.webview, context.extensionUri, logger, {
+      getSurface: () => surface,
+      reloadFile: targetUri ? restore : undefined,
+    }),
     sourceUri: targetUri,
   });
 

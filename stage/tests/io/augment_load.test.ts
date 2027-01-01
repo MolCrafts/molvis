@@ -20,6 +20,8 @@ import { ModifierPipeline } from "../../src/pipeline/pipeline";
 import { SceneSession, type SceneSessionHost } from "../../src/scene_session";
 import { System } from "../../src/system";
 import { buildMultiDcd } from "../fixtures/dcd";
+import { FRAME_RECORD } from "./fixtures/mrec_records";
+import { buildStoredZip } from "./fixtures/stored_zip";
 import { TINY_ZARR_FILES } from "./fixtures/tiny_zarr_files";
 
 const spawn = rstest.hoisted(() => rstest.fn());
@@ -68,6 +70,30 @@ function fakeApp(): {
   };
   return { app: app as unknown as MolvisApp, system, pipeline };
 }
+
+describe("loadMrecSource packed records", () => {
+  it("installs the snapshot once and overlays it only when there are steps", async () => {
+    const { app, system, pipeline } = fakeApp();
+    const host = app as MolvisApp;
+    try {
+      for (const mixed of [false, true]) {
+        const files = new Map(
+          Object.entries(
+            mixed ? { ...FRAME_RECORD, ...TINY_ZARR_FILES } : FRAME_RECORD,
+          ),
+        );
+        const blob = new Blob([buildStoredZip(files) as BlobPart]);
+        await loadMrecSource(host, { kind: "zip", blob }, "run.mrec.zip");
+        expect(system.trajectory.length).toBe(mixed ? 2 : 1);
+        const sources = pipeline.sources();
+        expect(sources.map((s) => s.frameCount)).toEqual(mixed ? [2, 1] : [1]);
+        expect(sources.at(-1)?.cachedFrame?.get("atoms").nRows).toBe(3);
+      }
+    } finally {
+      disposeLoadedFile(host);
+    }
+  });
+});
 
 describe("loadFileContent gzip", () => {
   const xyz =

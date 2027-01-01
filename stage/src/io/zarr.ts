@@ -1,7 +1,17 @@
-import { type Frame, MrecReader } from "@molcrafts/molvis-core/molrs";
-import { type FrameProvider, Trajectory } from "../system/trajectory";
+import {
+  type Frame,
+  MrecReader,
+  type MrecSource,
+} from "@molcrafts/molvis-core/molrs";
+import {
+  type FrameProvider,
+  frameToTrajectory,
+  Trajectory,
+} from "../system/trajectory";
 import { logger } from "../utils/logger";
+import { toIoError } from "./load_error";
 import { MapMrecStoreHost, sectionUpdatesAt } from "./mrec_store";
+import { EmptyMrecTrajectoryError, readMrecSnapshot } from "./mrec_stream";
 
 /** Frames kept decoded around the playhead by the sync mrec provider. */
 export const MREC_FRAME_CACHE_SIZE = 16;
@@ -124,11 +134,38 @@ function storeRelativeKey(path: string, root: string): string {
   return path.startsWith(prefix) ? path.slice(prefix.length) : path;
 }
 
+function openMrec(
+  source: MrecSource,
+  options?: MrecLoadOptions,
+): MrecLoadResult {
+  let reader: MrecReader | undefined;
+  try {
+    reader = new MrecReader(source);
+    const count = reader.nFrames();
+    if (count === 0) throw new EmptyMrecTrajectoryError();
+    return trajectoryFromReader(reader, count, options);
+  } catch (error) {
+    reader?.free();
+    // Depending on the record, a missing sequence can fail construction
+    // or yield zero steps. Never hide a broken sequence or setup failure.
+    const empty = error instanceof EmptyMrecTrajectoryError;
+    if (reader && !empty) throw toIoError(error, "Cannot open mrec trajectory");
+    const { sections, frame } = readMrecSnapshot(source);
+    if (!empty && sections.includes("trajectory")) {
+      frame?.free();
+      throw toIoError(error, "Cannot open mrec trajectory");
+    }
+    if (!frame) throw new EmptyMrecTrajectoryError();
+    const trajectory = frameToTrajectory(frame);
+    return { trajectory, dispose: () => trajectory.dispose() };
+  }
+}
+
 function trajectoryFromReader(
   reader: MrecReader,
+  frameCount: number,
   options: MrecLoadOptions = {},
 ): MrecLoadResult {
-  const frameCount = reader.nFrames();
   const cache = new MrecFrameCache(options.cacheSize);
   const scheduleIdle = options.scheduleIdle ?? defaultIdleScheduler;
   let disposed = false;
@@ -169,6 +206,7 @@ function trajectoryFromReader(
   const provider: FrameProvider = {
     length: frameCount,
     get(index: number): Frame {
+      if (disposed) throw new Error("mrec reader has been disposed");
       const frame = cache.get(index) ?? decode(index);
       scheduleReadahead(index + 1);
       return frame;
@@ -191,8 +229,11 @@ function trajectoryFromReader(
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    for (const frame of cache.drain()) frame.free();
-    reader.free();
+    try {
+      for (const frame of cache.drain()) frame.free();
+    } finally {
+      reader.free();
+    }
   };
 
   logger.info(`[mrec] Loaded ${frameCount} frame(s)`);
@@ -212,10 +253,7 @@ export function loadMrecStore(
   if (files.size === 0) {
     throw new Error("mrec store is empty");
   }
-  return trajectoryFromReader(
-    new MrecReader(new MapMrecStoreHost(files)),
-    options,
-  );
+  return openMrec(new MapMrecStoreHost(files), options);
 }
 
 /**
@@ -230,7 +268,7 @@ export function loadMrecZip(
   if (bytes.byteLength === 0) {
     throw new Error("mrec archive is empty");
   }
-  return trajectoryFromReader(new MrecReader(bytes), options);
+  return openMrec(bytes, options);
 }
 
 /**

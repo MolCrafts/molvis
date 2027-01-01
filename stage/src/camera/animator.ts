@@ -79,8 +79,8 @@ export class CameraAnimator {
 
   private track: CameraTrack | null = null;
   private observer: Observer<Scene> | null = null;
-  private elapsed = 0;
-  private previewDuration = 0;
+  private elapsedMs = 0;
+  private previewDurationMs = 0;
   /** Cancels stale render-loop callbacks across re-issued play() calls. */
   private epoch = 0;
 
@@ -131,8 +131,8 @@ export class CameraAnimator {
     const duration = track.duration;
     validateCameraTiming("duration", duration);
     this.track = track;
-    this.previewDuration = duration;
-    this.elapsed = 0;
+    this.previewDurationMs = duration * 1000;
+    this.elapsedMs = 0;
     this.seek(0);
     this.activate();
 
@@ -141,10 +141,14 @@ export class CameraAnimator {
     const epoch = ++this.epoch;
     this.observer = this.scene.onBeforeRenderObservable.add(() => {
       if (epoch !== this.epoch || !this.track) return;
-      this.elapsed += this.scene.getEngine().getDeltaTime() / 1000;
-      // Wrap before dividing so even a very short finite cycle cannot overflow.
-      if (this.track.loop) this.elapsed %= this.previewDuration;
-      this.seek(Math.min(this.elapsed / this.previewDuration, 1));
+      this.elapsedMs += this.scene.getEngine().getDeltaTime();
+      const cycles = this.elapsedMs / this.previewDurationMs;
+      if (!this.track.loop) {
+        this.seek(Math.min(cycles, 1));
+      } else {
+        // Extremely short durations can overflow the cycle count.
+        this.seek(Number.isFinite(cycles) ? cycles - Math.floor(cycles) : 0);
+      }
     });
   }
 

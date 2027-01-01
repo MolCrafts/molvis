@@ -122,6 +122,8 @@ describe("play/stop observer lifecycle (ac-007, ac-008)", () => {
     { duration: 1.1, ticks: 44, loop: true, expected: 0 },
     { duration: 1.1, ticks: 45, loop: true, expected: 5 / 44 },
     { duration: 1.1, ticks: 44, loop: false, expected: 1 },
+    // Just before the fifth lap ends, the phase must still approach one.
+    { duration: 0.10000000001, ticks: 4, loop: true, expected: 0.9999999995 },
     { duration: 0.1, ticks: 4, loop: true, expected: 0 },
     { duration: 1, ticks: 8, loop: true, expected: 0 },
   ])("samples the correct preview phase after $ticks ticks of 125 ms (duration=$duration, loop=$loop)", ({

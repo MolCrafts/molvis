@@ -5,7 +5,10 @@ import {
   NDArray,
 } from "@molcrafts/molvis-core/molrs";
 import type { Residue } from "../artist/ribbon/backbone";
-import { writeResidueRows } from "../artist/ribbon/backbone_block";
+import {
+  readRibbonChainIds,
+  writeResidueRows,
+} from "../artist/ribbon/backbone_block";
 import {
   type Nucleotide,
   nucleicStrands,
@@ -94,7 +97,11 @@ const CA_CA_BREAK_DIST_SQ = 4.5 * 4.5;
  * the ribbon does not bridge images; under as-deposited an ASU that
  * crosses the cell likewise splits.
  */
-function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
+function splitChainsAtBreaks(
+  rows: Residue[],
+  box: Box | undefined,
+  sourceChains: readonly string[] = [],
+): void {
   if (rows.length < 2) return;
 
   const pairCount = rows.length - 1;
@@ -134,13 +141,17 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
     }
   }
 
+  // A literal mmCIF chain may already be named e.g. "A__brk1".
+  let sourceIds: Set<string> | undefined;
   let prevOrigChain: string | null = null;
-  let breaksInChain = 0;
+  let pieceId = "";
+  let pieceNumber = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const origChain = r.chainId;
     if (i === 0 || origChain !== prevOrigChain) {
-      breaksInChain = 0;
+      pieceNumber = 0;
+      pieceId = origChain;
     } else {
       const k = (i - 1) * 3;
       const rawDx = bBuf[k] - aBuf[k];
@@ -165,11 +176,15 @@ function splitChainsAtBreaks(rows: Residue[], box: Box | undefined): void {
         }
       }
 
-      if (isBreak) breaksInChain++;
+      if (isBreak) {
+        sourceIds ??= new Set(sourceChains);
+        do {
+          pieceNumber++;
+          pieceId = `${origChain}__brk${pieceNumber}`;
+        } while (sourceIds.has(pieceId));
+      }
     }
-    if (breaksInChain > 0) {
-      r.chainId = `${origChain}__brk${breaksInChain}`;
-    }
+    r.chainId = pieceId;
     prevOrigChain = origChain;
   }
 }
@@ -419,6 +434,7 @@ export class DrawRibbonModifier extends BaseModifier {
     const y = atoms.copy("y") as Float64Array;
     const z = atoms.copy("z") as Float64Array;
     const names = atoms.copy("name") as string[];
+    const chainIds = readRibbonChainIds(atoms);
     // Null for the atoms of a structure whose file states none, when another
     // structure in the frame does.
     const stated = atoms.has("secondary_structure")
@@ -433,8 +449,8 @@ export class DrawRibbonModifier extends BaseModifier {
     const hierarchy = new Hierarchy(input);
     try {
       for (let r = 0; r < hierarchy.nResidues; r++) {
-        const chainId =
-          hierarchy.chainId(hierarchy.residueChain(r)).trim() || "A";
+        const members = hierarchy.residueAtoms(r);
+        const chainId = chainIds[members[0]];
         const residue: Residue = {
           chainId,
           resSeq: hierarchy.residueId(r),
@@ -445,7 +461,6 @@ export class DrawRibbonModifier extends BaseModifier {
           o: undefined,
           ss: "coil",
         };
-        const members = hierarchy.residueAtoms(r);
         const nucleotide = nucleotideOf(
           residue,
           Array.from(members, (i) => names[i]),
@@ -488,7 +503,7 @@ export class DrawRibbonModifier extends BaseModifier {
       (a, b) => a.chainId.localeCompare(b.chainId) || a.resSeq - b.resSeq,
     );
 
-    splitChainsAtBreaks(rows, input.box);
+    splitChainsAtBreaks(rows, input.box, chainIds);
     assignSecondaryStructureAuto(rows);
     writeResidueRows(input, rows);
 

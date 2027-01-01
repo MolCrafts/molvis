@@ -18,14 +18,7 @@ import { FRAME_RECORD } from "./fixtures/mrec_records";
 function storeFiles(
   filter: (key: string) => boolean = () => true,
 ): Map<string, Uint8Array> {
-  return new Map(
-    Object.entries(FRAME_RECORD)
-      .filter(([key]) => filter(key))
-      .map(([key, base64]) => [
-        key,
-        Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)),
-      ]),
-  );
+  return new Map(Object.entries(FRAME_RECORD).filter(([key]) => filter(key)));
 }
 
 describe("mrec frame records", () => {

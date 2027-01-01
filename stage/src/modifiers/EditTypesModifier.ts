@@ -1,16 +1,14 @@
 import { AtomSpecies } from "@molcrafts/molvis-core";
-import { fillAtomicNumbers } from "@molcrafts/molvis-core/molrs";
-/**
- * OVITO-style **Edit types**: set element and/or type for the current
- * selection.
- */
-
-import { Frame } from "@molcrafts/molvis-core/molrs";
+import { TYPE, TYPE_ID } from "@molcrafts/molvis-core/keys";
+import { type Frame, fillAtomicNumbers } from "@molcrafts/molvis-core/molrs";
+import { readAtomTypeKeys } from "../atom_type";
+import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext } from "../pipeline/types";
 import { DType } from "../utils/dtype";
 
+/** Set element and/or type for the current selection. */
 export class EditTypesModifier extends BaseModifier {
   /** Stable type id: what a saved project records. */
   static readonly TYPE: string = "edit-types";
@@ -43,14 +41,19 @@ export class EditTypesModifier extends BaseModifier {
         kind: "string",
         label: "Type",
         description:
-          "Type given to the selected atoms (an integer for an integer type column); null leaves it",
+          "Type given to the selected atoms (an integer where only type_id is present); null leaves it",
         default: null,
         nullable: true,
       },
     },
     io: {
-      reads: ["atoms.element", "atoms.type"],
-      writes: ["atoms.element", "atoms.type", "atoms.atomic_number"],
+      reads: ["atoms.element", "atoms.type", "atoms.type_id"],
+      writes: [
+        "atoms.element",
+        "atoms.type",
+        "atoms.type_id",
+        "atoms.atomic_number",
+      ],
       produces: [],
     },
   };
@@ -88,53 +91,53 @@ export class EditTypesModifier extends BaseModifier {
     const atoms = input.get("atoms");
     const n = atoms.nRows;
 
-    const result = new Frame();
-    result.set("atoms", atoms);
-    const out = result.get("atoms");
-
-    if (this._element) {
-      const els = new AtomSpecies(out).has()
-        ? [...new AtomSpecies(out).symbols()]
-        : Array.from({ length: n }, () => "*");
-      for (const i of indices) {
-        if (i >= 0 && i < n) els[i] = this._element;
+    // Match Select Type's precedence: an existing label wins over an ordinal.
+    const value = this._typeValue;
+    let typeId: bigint | undefined;
+    if (value && !atoms.has(TYPE) && atoms.has(TYPE_ID)) {
+      if (atoms.dtype(TYPE_ID) !== DType.Uint) {
+        throw new Error("Edit types needs a u64 type_id column");
       }
-      out.set("element", els);
-    }
-
-    if (this._typeValue) {
-      const dtype = out.has("type") ? out.dtype("type") : undefined;
-      if (dtype === DType.Int || (!dtype && /^-?\d+$/.test(this._typeValue))) {
-        const src =
-          dtype === DType.Int
-            ? (out.view("type") as Int32Array)
-            : new Int32Array(n);
-        const arr = src ? new Int32Array(src) : new Int32Array(n);
-        const tv = Number.parseInt(this._typeValue, 10);
-        for (const i of indices) {
-          if (i >= 0 && i < n) arr[i] = tv;
-        }
-        out.set("type", arr);
-      } else {
-        const src = out.has("type")
-          ? [...(out.copy("type") as string[])]
-          : Array.from({ length: n }, () => "");
-        for (const i of indices) {
-          if (i >= 0 && i < n) src[i] = this._typeValue;
-        }
-        out.set("type", src);
+      typeId = /^\+?\d+$/.test(value) ? BigInt(value) : undefined;
+      if (typeId === undefined || BigInt.asUintN(64, typeId) !== typeId) {
+        throw new Error(
+          `Edit types: type_id must be a non-negative 64-bit integer, got "${value}"`,
+        );
       }
     }
 
-    const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-    if (bonds) result.set("bonds", bonds);
-    for (const name of input.keys()) {
-      if (name === "atoms" || name === "bonds") continue;
-      const block = input.has(name) ? input.get(name) : undefined;
-      if (block) result.set(name, block);
+    const result = frameWithBox(input, input.box);
+    try {
+      const out = result.get("atoms");
+      if (typeId !== undefined) {
+        const ids = out.copy(TYPE_ID) as BigUint64Array;
+        for (const i of indices) {
+          if (i < n) ids[i] = typeId;
+        }
+        out.set(TYPE_ID, ids);
+      } else if (value) {
+        const labels = readAtomTypeKeys(out) ?? new Array<string>(n).fill("");
+        for (const i of indices) {
+          if (i < n) labels[i] = value;
+        }
+        out.set(TYPE, labels);
+      }
+
+      if (this._element) {
+        const species = new AtomSpecies(out);
+        const symbols = species.has()
+          ? species.symbols()
+          : new Array<string>(n).fill("*");
+        for (const i of indices) {
+          if (i < n) symbols[i] = this._element;
+        }
+        out.set("element", symbols);
+        fillAtomicNumbers(result);
+      }
+      return result;
+    } catch (error) {
+      result.free();
+      throw error;
     }
-    if (input.box) result.box = input.box;
-    if (this._element) fillAtomicNumbers(result);
-    return result;
   }
 }

@@ -75,7 +75,7 @@ export default defineConfig({
         autoExternal: false,
         target: "web",
         distPath: { root: "out" },
-        copy: [{ from: "../page/public/document.css", to: "document.css" }],
+        copy: [{ from: "../core/src/document.css", to: "document.css" }],
         filename: { js: "[name].js", css: "[name].css" },
         chunkFilename: {
           js: "chunks/[name].js",

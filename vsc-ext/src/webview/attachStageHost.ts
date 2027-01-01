@@ -23,15 +23,17 @@ import {
   sceneDropLoadMode,
 } from "@molcrafts/molvis-stage/io";
 import { isMrecZipPath, isStlPath } from "@molcrafts/molvis-stage/io/formats";
+import { DEFAULT_SETTING } from "@molcrafts/molvis-stage/settings";
 import {
   type HostToWebviewMessage,
   isQuickViewHostMessage,
   type WebviewToHostMessage,
 } from "../protocol";
-import { applyConfigAndSettings } from "./applySettings";
+import { WebviewSettings } from "./applySettings";
 import { type HostApi, reportError, runAsync } from "./errorBoundary";
 import { hostPayload } from "./hostPayload";
-import { asHostBytes, WebviewHostRangeSource } from "./hostRangeSource";
+import { asHostBytes, WebviewHostRanges } from "./hostRangeSource";
+import { replaceOutlineSelection } from "./stageOutlineSelection";
 
 function uint8ArrayToBase64(bytes: Uint8Array): string {
   const CHUNK_SIZE = 0x8000;
@@ -102,7 +104,8 @@ export function attachStageHost(
     onBusy,
   } = options;
 
-  let rangeSource: WebviewHostRangeSource | null = null;
+  const settings = new WebviewSettings(app, DEFAULT_SETTING);
+  const ranges = new WebviewHostRanges((message) => host.postMessage(message));
 
   /**
    * Run one host-driven load: hold the busy label (refreshed from the
@@ -157,19 +160,20 @@ export function attachStageHost(
         return true;
       }
       case "init":
-      case "applySettings":
-        try {
-          applyConfigAndSettings(app, message.config, message.settings);
-        } catch (error) {
+      case "applySettings": {
+        const issues = settings.applyConfigAndSettings(
+          message.config,
+          message.settings,
+        );
+        if (issues.length) {
           reportError(
             host,
-            message.type === "init"
-              ? "Failed to apply init options"
-              : "Failed to apply settings",
-            error,
+            "Some MolVis settings could not be applied",
+            issues.join("\n"),
           );
         }
         return true;
+      }
       case "openUri": {
         // Show `0/0…` immediately on replace — do not wait for the worker.
         // Augment (data + DCD) must not wipe the timeline already on screen.
@@ -184,17 +188,9 @@ export function attachStageHost(
           text: `Opening ${message.filename}…`,
           type: "info",
         });
-        const source = new WebviewHostRangeSource(
-          message.uri,
-          message.size,
-          (msg) => host.postMessage(msg),
-        );
-        rangeSource = source;
         const fingerprint = `${message.uri}:${message.size}:${message.mtime}`;
-        runLoad(
-          message.filename,
-          `Failed to load ${message.filename}`,
-          async () => {
+        runLoad(message.filename, `Failed to load ${message.filename}`, () =>
+          ranges.load(message.mode, async (open) => {
             if (message.index) {
               const copy = new Uint8Array(message.index.byteLength);
               copy.set(message.index);
@@ -203,7 +199,7 @@ export function attachStageHost(
             }
             return loadFileStream(
               app,
-              new HostRangeSource(source),
+              new HostRangeSource(open(message)),
               message.filename,
               message.format,
               {
@@ -215,24 +211,12 @@ export function attachStageHost(
               },
               message.mode,
             );
-          },
+          }),
         );
         return true;
       }
       case "bytes": {
-        if (message.error) {
-          rangeSource?.fail(message.fetchId, message.error);
-          return true;
-        }
-        const bytes = asHostBytes(message.data);
-        if (!bytes) {
-          rangeSource?.fail(
-            message.fetchId,
-            "byte-range payload was not binary",
-          );
-          return true;
-        }
-        rangeSource?.deliver(message.fetchId, bytes);
+        ranges.receive(message);
         return true;
       }
       case "loadFile": {
@@ -258,11 +242,13 @@ export function attachStageHost(
             if (!bytes) {
               throw new Error(`packed mrec store ${filename} was not binary`);
             }
-            await loadMrecSource(
-              app,
-              { kind: "zip", blob: new Blob([bytes as BlobPart]) },
-              filename,
-              mode,
+            await ranges.load(mode, () =>
+              loadMrecSource(
+                app,
+                { kind: "zip", blob: new Blob([bytes as BlobPart]) },
+                filename,
+                mode,
+              ),
             );
           });
           return true;
@@ -270,7 +256,16 @@ export function attachStageHost(
         if (stream && content instanceof Uint8Array && format) {
           const blob = new Blob([content as BlobPart]);
           runLoad(filename, `Failed to load ${filename}`, () =>
-            loadFileStream(app, blob, filename, format as FileFormat, {}, mode),
+            ranges.load(mode, () =>
+              loadFileStream(
+                app,
+                blob,
+                filename,
+                format as FileFormat,
+                {},
+                mode,
+              ),
+            ),
           );
         } else {
           const payload = hostPayload(
@@ -278,7 +273,9 @@ export function attachStageHost(
             format !== undefined && !isBinaryFormat(format),
           );
           runLoad(filename, `Failed to load ${filename}`, () =>
-            loadFileContent(app, payload, filename, format, mode),
+            ranges.load(mode, () =>
+              loadFileContent(app, payload, filename, format, mode),
+            ),
           );
         }
         return true;
@@ -291,21 +288,7 @@ export function attachStageHost(
         }
         return true;
       case "selectAtoms": {
-        // A range is expanded here, where the atoms already live, so a
-        // whole-frame select costs two numbers on the wire instead of one
-        // per atom.
-        const rows =
-          message.indices ??
-          (message.range
-            ? Array.from(
-                {
-                  length: Math.max(0, message.range.end - message.range.start),
-                },
-                (_, i) => (message.range as { start: number }).start + i,
-              )
-            : undefined);
-        if (!rows || rows.length === 0) return true;
-        app.primary.selection.replaceAtomsByIds(rows);
+        replaceOutlineSelection(app.primary, message);
         return true;
       }
       default:
@@ -427,6 +410,7 @@ export function attachStageHost(
   return {
     handleMessage,
     dispose() {
+      ranges.dispose();
       if (listenWindow) {
         window.removeEventListener("message", onWindowMessage);
       }

@@ -1,7 +1,8 @@
 import {
   Button,
-  Input,
   Label,
+  MessageBar,
+  MessageBarBody,
   makeStyles,
   Slider,
   Switch,
@@ -14,7 +15,9 @@ import type {
   Molvis,
 } from "@molcrafts/molvis-stage";
 import type React from "react";
+import { useEffect, useReducer, useState } from "react";
 import { useApplyPipelineOperation } from "@/hooks/useApplyPipelineOperation";
+import { NumericSetting } from "@/ui/layout/NumericSetting";
 import { modifierFieldGrid } from "./modifier-field-grid";
 
 const useStyles = makeStyles({
@@ -45,15 +48,6 @@ const useStyles = makeStyles({
   content2: {
     "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
   },
-  label2: {
-    fontSize: tokens.fontSizeBase300,
-    lineHeight: tokens.lineHeightBase300,
-    color: tokens.colorNeutralForeground2,
-  },
-  input: {
-    fontSize: tokens.fontSizeBase300,
-    lineHeight: tokens.lineHeightBase300,
-  },
   row2: { display: "flex", justifyContent: "space-between" },
 
   row3: {
@@ -62,22 +56,11 @@ const useStyles = makeStyles({
     alignItems: "center",
   },
   input2: { minWidth: 0, flex: 1 },
-  input3: {
+  offsetValue: {
     width: "6rem",
-
-    fontSize: tokens.fontSizeBase300,
-    lineHeight: tokens.lineHeightBase300,
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
   },
-  label3: {
-    fontSize: tokens.fontSizeBase300,
-    lineHeight: tokens.lineHeightBase300,
-  },
-  content3: {
-    "& > :not(:last-child)": { marginBottom: tokens.spacingVerticalXS },
-    paddingLeft: tokens.spacingHorizontalS,
-    marginLeft: tokens.spacingHorizontalXS,
-  },
-  row4: { display: "flex", gap: tokens.spacingHorizontalS },
 });
 
 interface SliceModifierProps {
@@ -105,64 +88,46 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
     PIPELINE_COPY,
   );
 
-  const triggerUpdate = () => {
+  // Refresh the projected slider range and any missing-cell warning on scrub.
+  const [, refresh] = useReducer((version: number) => version + 1, 0);
+  useEffect(() => app?.modifierPipeline.on("computed", refresh), [app]);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
+  const [minOffset, maxOffset] = modifier.offsetRange ?? [-100, 100];
+  const indices = modifier.millerIndices;
+  const direction = indices ?? modifier.normal;
+
+  const commit = (change: () => void) => {
+    try {
+      change();
+    } catch (reason) {
+      if (!(reason instanceof RangeError)) throw reason;
+      setError(reason.message);
+      return;
+    }
+    setError(null);
     applyPipeline();
   };
 
-  const updateOffset = (value: string) => {
-    const numeric = Number(value);
-    if (Number.isNaN(numeric)) {
-      throw new Error("Slice offset must be a number");
+  const setDirection = (next: [number, number, number]) => {
+    commit(() => {
+      if (indices) modifier.millerIndices = next;
+      else modifier.normal = next;
+    });
+  };
+
+  const updateOffset = (value: number) => {
+    setPreview(null);
+    if (value !== modifier.offset) {
+      commit(() => {
+        modifier.offset = value;
+      });
     }
-    modifier.offset = numeric;
-    triggerUpdate();
   };
 
-  const updateNormal = (idx: number, value: string) => {
-    const numeric = Number(value);
-    if (Number.isNaN(numeric)) {
-      throw new Error("Slice normal component must be a number");
-    }
-    const newNormal: [number, number, number] = [
-      modifier.normal[0],
-      modifier.normal[1],
-      modifier.normal[2],
-    ];
-    newNormal[idx] = numeric;
-    modifier.normal = newNormal;
-    triggerUpdate();
+  const commitPreview = () => {
+    if (preview !== null) updateOffset(preview);
   };
-
-  const handleResetNormal = () => {
-    modifier.normal = [1, 0, 0];
-    triggerUpdate();
-  };
-
-  let minOffset = -100;
-  let maxOffset = 100;
-
-  if (modifier.bounds) {
-    const { min, max } = modifier.bounds;
-    const cx = (min[0] + max[0]) / 2;
-    const cy = (min[1] + max[1]) / 2;
-    const cz = (min[2] + max[2]) / 2;
-
-    const dx = max[0] - min[0];
-    const dy = max[1] - min[1];
-    const dz = max[2] - min[2];
-    const radius = Math.sqrt(dx * dx + dy * dy + dz * dz) / 2;
-
-    const n = modifier.normal;
-    const len = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-    const nx = len > 1e-6 ? n[0] / len : 1;
-    const ny = len > 1e-6 ? n[1] / len : 0;
-    const nz = len > 1e-6 ? n[2] / len : 0;
-
-    const centerProj = cx * nx + cy * ny + cz * nz;
-    const padding = radius * 0.2;
-    minOffset = centerProj - radius - padding;
-    maxOffset = centerProj + radius + padding;
-  }
 
   return (
     <fieldset
@@ -172,33 +137,56 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
     >
       <div className={styles.content}>
         <div className={styles.row}>
-          <Label className={styles.label}>Normal vector</Label>
-          <Tooltip content="Reset normal vector" relationship="label">
+          <Label className={styles.label}>Use Miller indices</Label>
+          <Switch
+            aria-label="Use Miller indices"
+            checked={indices !== null}
+            onChange={(_, { checked }) =>
+              commit(() => {
+                modifier.millerIndices = checked ? [1, 0, 0] : null;
+              })
+            }
+          />
+        </div>
+        <div className={styles.row}>
+          <Label className={styles.label}>
+            {indices ? "Miller indices" : "Normal vector"}
+          </Label>
+          <Tooltip
+            content={indices ? "Reset Miller indices" : "Reset normal vector"}
+            relationship="label"
+          >
             <Button
               icon={<ArrowCounterclockwiseRegular />}
-              onClick={handleResetNormal}
+              onClick={() => setDirection([1, 0, 0])}
               appearance="subtle"
               size="small"
             />
           </Tooltip>
         </div>
         <div className={styles.grid}>
-          {(["X", "Y", "Z"] as const).map((axis, index) => (
-            <Input
-              appearance="underline"
+          {(indices ? ["h", "k", "l"] : ["X", "Y", "Z"]).map((axis, index) => (
+            <NumericSetting
+              inline
               key={axis}
-              contentBefore={axis}
-              aria-label={`Slice normal ${axis}`}
-              input={{ style: { textAlign: "end" } }}
-              type="number"
-              step="0.1"
-              value={String(modifier.normal[index])}
-              onChange={(_, data) => updateNormal(index, data.value)}
-              className={styles.input}
+              label={indices ? `Miller index ${axis}` : `Slice normal ${axis}`}
+              unit={axis}
+              value={direction[index]}
+              onCommit={(value) => {
+                const next: [number, number, number] = [...direction];
+                next[index] = value;
+                setDirection(next);
+              }}
             />
           ))}
         </div>
       </div>
+
+      {(error || modifier.skipReason) && (
+        <MessageBar intent={error ? "error" : "warning"}>
+          <MessageBarBody>{error ?? modifier.skipReason}</MessageBarBody>
+        </MessageBar>
+      )}
 
       <div className={styles.content2}>
         <div className={styles.row2}>
@@ -210,71 +198,62 @@ export const SliceModifier: React.FC<SliceModifierProps> = ({
             min={minOffset}
             max={maxOffset}
             input={{ step: 0.1 }}
-            value={modifier.offset}
-            onChange={(_, data) => updateOffset(String(data.value))}
+            value={preview ?? modifier.offset}
+            onChange={(_, data) => setPreview(data.value)}
+            onPointerUp={commitPreview}
+            onKeyUp={commitPreview}
+            onBlur={commitPreview}
+            onPointerCancel={() => setPreview(null)}
             className={styles.input2}
           />
-          <Input
-            appearance="underline"
-            contentAfter="Å"
-            aria-label="Slice offset value"
-            input={{ style: { textAlign: "end" } }}
-            type="number"
-            value={String(modifier.offset)}
-            onChange={(e) => updateOffset(e.target.value)}
-            className={styles.input3}
-          />
+          <div className={styles.offsetValue}>
+            <NumericSetting
+              inline
+              unit="Å"
+              label="Slice offset value"
+              value={preview ?? modifier.offset}
+              onCommit={updateOffset}
+            />
+          </div>
         </div>
       </div>
 
       <div className={styles.row}>
-        <Label className={styles.label3}>Slab mode</Label>
+        <Label className={styles.label}>Slab mode</Label>
         <Switch
           aria-label="Enable slab mode"
           checked={modifier.isSlab}
-          onChange={(_, { checked }) => {
-            modifier.isSlab = checked === true;
-            triggerUpdate();
-          }}
+          onChange={(_, { checked }) =>
+            commit(() => {
+              modifier.isSlab = checked;
+            })
+          }
         />
       </div>
 
       {modifier.isSlab && (
-        <div className={styles.content3}>
-          <Label className={styles.label2}>Thickness</Label>
-          <div className={styles.row4}>
-            <Input
-              appearance="underline"
-              contentAfter="Å"
-              aria-label="Slab thickness"
-              input={{ style: { textAlign: "end" } }}
-              type="number"
-              min="0.1"
-              step="0.5"
-              value={String(modifier.slabThickness)}
-              onChange={(e) => {
-                const numeric = Number(e.target.value);
-                if (Number.isNaN(numeric)) {
-                  throw new Error("Slice slab thickness must be a number");
-                }
-                modifier.slabThickness = numeric;
-                triggerUpdate();
-              }}
-              className={styles.input}
-            />
-          </div>
-        </div>
+        <NumericSetting
+          label="Slab thickness"
+          unit="Å"
+          value={modifier.slabThickness}
+          onCommit={(value) =>
+            commit(() => {
+              modifier.slabThickness = value;
+            })
+          }
+        />
       )}
 
       <div className={styles.row}>
-        <Label className={styles.label3}>Invert selection</Label>
+        <Label className={styles.label}>Invert selection</Label>
         <Switch
           aria-label="Invert slice selection"
           checked={modifier.invert}
-          onChange={(_, { checked }) => {
-            modifier.invert = checked === true;
-            triggerUpdate();
-          }}
+          onChange={(_, { checked }) =>
+            commit(() => {
+              modifier.invert = checked;
+            })
+          }
         />
       </div>
     </fieldset>

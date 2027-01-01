@@ -1,9 +1,10 @@
 import type { Dialog } from "@fluentui/web-components/dialog/class.js";
 import type { Dropdown } from "@fluentui/web-components/dropdown/class.js";
 import type { BondColumnMapping } from "../../pipeline/bond_column_remap";
+import { StageElement } from "../element_base";
 
 /** Collect the endpoint columns before resuming the pending structure load. */
-export class MolvisBondMappingDialog extends HTMLElement {
+export class MolvisBondMappingDialog extends StageElement {
   private settle?: (mapping: BondColumnMapping | null) => void;
   private dialog?: Dialog;
 

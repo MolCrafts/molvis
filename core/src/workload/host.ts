@@ -46,8 +46,8 @@ export interface WorkloadHostOptions<
    * Hard deadline for the ready handshake, in milliseconds. When set and the
    * worker has not posted `{ type: "ready" }` within the window,
    * {@link WorkloadHost.whenReady} rejects with a `[name]`-prefixed timeout
-   * error and every in-flight job fails through the usual crash path
-   * (`failAll`) — the host is dead afterwards. **Unset (the default) means no
+   * error. The host rejects every pending job and terminates the worker,
+   * just as on a worker error. **Unset (the default) means no
    * timer at all**: `whenReady` stays pending as long as the worker does. The
    * timer is cleared the moment the handshake settles either way.
    */
@@ -59,7 +59,8 @@ export interface WorkloadHostOptions<
    * `transfer` forwarded as the postMessage transfer list (zero-copy for
    * byte payloads). If the handler throws — or none is configured — the host
    * replies `ok: false` with a `[name]`-prefixed error string so the
-   * worker-side promise rejects instead of hanging.
+   * worker-side promise rejects instead of hanging. After failure or
+   * disposal, the host ignores new calls and drops outstanding replies.
    */
   onHostCall?: (
     call: THostCall,
@@ -110,15 +111,15 @@ export interface WorkloadRunOptions<TProgress = unknown, TResult = unknown> {
    * posted — do not read the backing arrays afterwards.
    */
   transfer?: Transferable[];
-  /** Called for each `progress` message the worker streams for this job. */
+  /** Called for each progress message. A thrown exception is logged and
+   * does not prevent early resolution or completion. */
   onProgress?: (progress: TProgress) => void;
   /**
-   * Polled from the moment the job is posted until it settles (see
-   * {@link WorkloadRunOptions.cancelPollMs}) — including while it waits its turn
-   * in the worker's queue, so a job can be cancelled before it ever starts.
+   * Polled from submission, including during startup and while the job
+   * waits in the worker's queue (see {@link WorkloadRunOptions.cancelPollMs}).
    *
-   * The first `true` posts exactly one `cancel` for this job and stops the
-   * poll. What the promises do next follows
+   * The first `true` calls {@link WorkloadHost.cancel} and stops the poll.
+   * What the promises do next follows
    * {@link WorkloadRunOptions.cancelMode}: under the default
    * `"resolve-partial"` the job still settles through its own `done` /
    * `error` message, so cancelling does not reject
@@ -149,8 +150,8 @@ export interface WorkloadRunOptions<TProgress = unknown, TResult = unknown> {
    *   with {@link WorkloadCancelledError} (a `result` already settled via
    *   `earlyResolve` stays settled) and the job leaves the pending
    *   map; a late `done` / `error` from the worker is dropped by the
-   *   unknown-id rule. The cancel message is still posted so the worker
-   *   stops wasting cycles.
+   *   unknown-id rule. Before dispatch, cancellation skips the job entirely
+   *   and leaves its transfer buffers attached.
    */
   cancelMode?: "resolve-partial" | "reject";
 }
@@ -164,6 +165,7 @@ type Pending<TResult, TProgress> = {
   resultSettled: boolean;
   earlyResolve?: (p: TProgress) => TResult | undefined;
   cancelMode: "resolve-partial" | "reject";
+  state: "waiting" | "posted" | "cancelled";
   onProgress?: (p: TProgress) => void;
   cancelTimer: ReturnType<typeof setInterval> | null;
 };
@@ -257,6 +259,12 @@ export class WorkloadHost<
         new Error(`[${this.name}] worker error: ${ev.message || "unknown"}`),
       );
     };
+    this.worker.onmessageerror = () => {
+      // Without a decoded message we cannot identify the affected job.
+      this.failAll(
+        new Error(`[${this.name}] could not deserialize worker message`),
+      );
+    };
 
     if (options.readyTimeoutMs != null) {
       const ms = options.readyTimeoutMs;
@@ -289,7 +297,7 @@ export class WorkloadHost<
   }
 
   private onMessage(raw: unknown): void {
-    if (!isWorkloadResponse(raw)) return;
+    if (this.dead || !isWorkloadResponse(raw)) return;
     const msg = raw as WorkloadResponse<TResult, TProgress, THostCall>;
 
     if (msg.type === "ready") {
@@ -307,7 +315,11 @@ export class WorkloadHost<
     if (!p) return;
 
     if (msg.type === "progress") {
-      p.onProgress?.(msg.progress);
+      try {
+        p.onProgress?.(msg.progress);
+      } catch (err) {
+        console.warn(`[${this.name}] onProgress failed for job ${msg.id}`, err);
+      }
       if (p.earlyResolve && !p.resultSettled) {
         const early = p.earlyResolve(msg.progress);
         if (early !== undefined) {
@@ -354,6 +366,7 @@ export class WorkloadHost<
     }
     try {
       const { result, transfer } = await handler(call);
+      if (this.dead) return;
       const reply: WorkloadRequest<TJob, THostReply> = {
         type: "host-reply",
         callId,
@@ -366,6 +379,7 @@ export class WorkloadHost<
         this.worker.postMessage(reply);
       }
     } catch (err) {
+      if (this.dead) return;
       const message = err instanceof Error ? err.message : String(err);
       const reply: WorkloadRequest<TJob, THostReply> = {
         type: "host-reply",
@@ -402,14 +416,18 @@ export class WorkloadHost<
   }
 
   private failAll(err: Error): void {
+    if (this.dead) return;
+    this.dead = true;
     this.settleReady(err);
     for (const [id, p] of this.pending) {
-      if (p.cancelTimer != null) clearInterval(p.cancelTimer);
+      this.clearPending(id);
       p.rejectResult(err);
       p.rejectCompletion(err);
-      this.pending.delete(id);
     }
-    this.dead = true;
+    this.worker.onmessage = null;
+    this.worker.onmessageerror = null;
+    this.worker.onerror = null;
+    this.worker.terminate();
   }
 
   /**
@@ -428,7 +446,7 @@ export class WorkloadHost<
    *
    * Cancellation is cooperative: when
    * {@link WorkloadRunOptions.shouldCancel} is given it is polled, and the
-   * first `true` posts one `cancel` and stops the poll. Under the default
+   * first `true` cancels the job and stops the poll. Under the default
    * {@link WorkloadRunOptions.cancelMode} `"resolve-partial"` the promise is
    * left to settle through the worker's own reply, so a cancelled job
    * normally *resolves* with whatever partial result the job chose to
@@ -517,6 +535,7 @@ export class WorkloadHost<
       resultSettled: false,
       earlyResolve: options.earlyResolve,
       cancelMode: options.cancelMode ?? "resolve-partial",
+      state: "waiting",
       onProgress: options.onProgress,
       cancelTimer: null,
     };
@@ -525,15 +544,7 @@ export class WorkloadHost<
     if (options.shouldCancel) {
       const ms = options.cancelPollMs ?? this.defaultCancelPollMs;
       pending.cancelTimer = setInterval(() => {
-        if (options.shouldCancel?.()) {
-          // One cancel per job — the worker exits at its next cooperative
-          // checkpoint; re-posting every tick is protocol noise.
-          if (pending.cancelTimer != null) {
-            clearInterval(pending.cancelTimer);
-            pending.cancelTimer = null;
-          }
-          this.cancel(id);
-        }
+        if (options.shouldCancel?.()) this.cancel(id);
       }, ms);
     }
 
@@ -556,53 +567,70 @@ export class WorkloadHost<
     } catch {
       return;
     }
-    if (this.dead) return;
+    const p = this.pending.get(id);
+    if (this.dead || !p) return;
     const req: WorkloadRequest<TJob, THostReply> = { type: "run", id, job };
     try {
+      if (p.state === "cancelled") {
+        // Only partial-result jobs survive cancellation. The worker remembers
+        // the flag by id, so send it before run for the very first checkpoint.
+        this.worker.postMessage({
+          type: "cancel",
+          id,
+        } satisfies WorkloadRequest);
+      } else {
+        p.state = "posted";
+      }
       if (transfer && transfer.length > 0) {
         this.worker.postMessage(req, transfer);
       } else {
         this.worker.postMessage(req);
       }
     } catch (err) {
-      const p = this.pending.get(id);
       this.clearPending(id);
-      if (p) {
-        const e = err instanceof Error ? err : new Error(String(err));
-        p.rejectResult(e);
-        p.rejectCompletion(e);
-      }
+      const e = err instanceof Error ? err : new Error(String(err));
+      p.rejectResult(e);
+      p.rejectCompletion(e);
     }
   }
 
   /**
    * Ask the worker to stop job `id` at its next cooperative checkpoint.
    *
-   * The cancel message is always posted so the worker stops wasting cycles;
-   * what happens to the job's promises follows the
-   * {@link WorkloadRunOptions.cancelMode} it was submitted with:
+   * A dead host ignores cancellation.
+   * Once posted, a job receives one cooperative cancel. Before dispatch,
+   * {@link WorkloadRunOptions.cancelMode} determines whether it still runs:
    *
    * - `"resolve-partial"` (default): fire-and-forget — the promises are left
-   *   alone and the job is expected to answer `done` with a partial result
+   *   alone and the job still runs to answer `done` with a partial result
    *   (the optimize job returns its last coordinates and `cancelled: true`).
    * - `"reject"`: both ticket promises reject immediately with
    *   {@link WorkloadCancelledError} (an already-settled `result` keeps its
-   *   value) and the job leaves the pending map; a late `done` / `error` is
-   *   dropped by the unknown-id rule.
+   *   value). An unposted job never reaches the worker. Late replies for
+   *   a posted job are ignored.
    *
    * Cancelling an unknown or already-finished id is harmless, and a cancel for
    * a job still queued in the worker survives until that job starts, which then
    * sees the flag on its first poll.
    */
   cancel(id: number): void {
-    const req: WorkloadRequest = { type: "cancel", id };
-    this.worker.postMessage(req);
+    if (this.dead) return;
     const p = this.pending.get(id);
-    if (p && p.cancelMode === "reject") {
+    if (!p || p.state === "cancelled") return;
+    const posted = p.state === "posted";
+    p.state = "cancelled";
+    if (p.cancelTimer != null) {
+      clearInterval(p.cancelTimer);
+      p.cancelTimer = null;
+    }
+    if (p.cancelMode === "reject") {
       this.clearPending(id);
       const err = new WorkloadCancelledError(this.name, id);
       p.rejectResult(err);
       p.rejectCompletion(err);
+    }
+    if (posted) {
+      this.worker.postMessage({ type: "cancel", id } satisfies WorkloadRequest);
     }
   }
 
@@ -613,9 +641,7 @@ export class WorkloadHost<
    * build a new host, or let {@link createWorkloadSingleton} respawn one.
    */
   dispose(): void {
-    // failAll already marks the host dead.
     this.failAll(new Error(`[${this.name}] host disposed`));
-    this.worker.terminate();
   }
 }
 
@@ -624,10 +650,11 @@ export class WorkloadHost<
  * Callers pass a factory so each domain owns its worker URL.
  *
  * @param factory builds a fresh host — called on the first `get()`, and again
- *   whenever the previous host died (worker error or `dispose()`)
+ *   after a worker error, message deserialization failure, ready timeout,
+ *   or `dispose()`. The previous host has already terminated its worker.
  * @returns `get()` for the live host (respawning a dead one), and
- *   `setForTests(host)` to install a fake; either form first disposes the host
- *   it replaces, and `setForTests(null)` drops back to lazy `factory()` spawn
+ *   `setForTests(host)` to dispose the current host and install a fake.
+ *   `setForTests(null)` drops back to lazy `factory()` spawn.
  */
 export function createWorkloadSingleton<TJob, TResult, TProgress = unknown>(
   factory: () => WorkloadHost<TJob, TResult, TProgress>,

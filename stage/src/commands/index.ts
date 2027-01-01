@@ -21,6 +21,7 @@ export {
   paletteCommands,
 } from "./shortcut";
 
+import { SetAtomLabelsCommand } from "./atom_labels";
 import { SetAttributeCommand } from "./attributes";
 import { CameraAnimateCommand } from "./camera";
 import { ClearSceneCommand } from "./clear";
@@ -59,6 +60,7 @@ export {
   NewFrameCommand,
   RemoveOverlayCommand,
   SelectAtomByIdCommand,
+  SetAtomLabelsCommand,
   SetAttributeCommand,
   SetVisualStyleCommand,
   TakeSnapshotCommand,

@@ -1,0 +1,55 @@
+{
+  "name": "@molcrafts/dsh-molvis",
+  "version": "0.1.0",
+  "description": "MolVis for DSH: open molecular structures and trajectories in the right sidebar's document preview",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./client": "./client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "client",
+    "viewer",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "molvis",
+    "molecular-visualization"
+  ],
+  "engines": {
+    "node": ">=22.12",
+    "dsh": "0.2.1-rc.2"
+  },
+  "scripts": {
+    "vendor": "node vendor.mjs",
+    "prepack": "node vendor.mjs --if-missing",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "molvis": {
+    "viewer": "@molcrafts/molvis-stage-viewer@0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MolCrafts/molvis.git",
+    "directory": "dsh-ext"
+  }
+}

@@ -5,10 +5,26 @@
  * file format, matching the same pattern used for volumetric grids.
  */
 
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import type { Block, Frame } from "@molcrafts/molvis-core/molrs";
 import type { ChainTrace, Residue, SecondaryStructureType } from "./backbone";
+import { baseChainId } from "./secondary_structure";
 
 export const RESIDUES_BLOCK = "residues";
+
+export interface RibbonPiece extends ChainTrace {
+  /** Unique spline ID. The inherited chainId is the original atom chain. */
+  pieceId: string;
+}
+
+/** Match ribbon picks to atom rows without merging unnamed chains with a real A. */
+export function readRibbonChainIds(atoms: Block): string[] {
+  const chains = atoms.copy("chain") as string[];
+  const unnamed = chains.some((id) => id.trim() === "A") ? "" : "A";
+  for (let i = 0; i < chains.length; i++) {
+    chains[i] = chains[i].trim() || unnamed;
+  }
+  return chains;
+}
 
 /**
  * Write a flat residues block from already-grouped backbone rows.
@@ -21,7 +37,8 @@ export function writeResidueRows(frame: Frame, rows: Residue[]): void {
   if (rows.length === 0) return;
 
   const n = rows.length;
-  const chainId: string[] = new Array(n);
+  const pieceId: string[] = new Array(n);
+  const sourceChainId: string[] = new Array(n);
   const resSeq = new Int32Array(n);
   const resName: string[] = new Array(n);
   const caX = new Float64Array(n);
@@ -34,11 +51,12 @@ export function writeResidueRows(frame: Frame, rows: Residue[]): void {
 
   for (let i = 0; i < n; i++) {
     const r = rows[i];
-    chainId[i] = r.chainId;
+    pieceId[i] = r.chainId;
     resSeq[i] = r.resSeq;
     resName[i] = r.resName;
     // biome-ignore lint/style/noNonNullAssertion: caller guarantees ca exists
     const ca = r.ca!;
+    sourceChainId[i] = ca.chainId;
     caX[i] = ca.x;
     caY[i] = ca.y;
     caZ[i] = ca.z;
@@ -55,7 +73,8 @@ export function writeResidueRows(frame: Frame, rows: Residue[]): void {
   }
 
   const block = frame.createBlock(RESIDUES_BLOCK);
-  block.set("chain_id", chainId);
+  block.set("chain_id", pieceId);
+  block.set("source_chain_id", sourceChainId);
   block.set("res_seq", resSeq);
   block.set("res_name", resName);
   block.set("ca_x", caX);
@@ -68,18 +87,21 @@ export function writeResidueRows(frame: Frame, rows: Residue[]): void {
 }
 
 /**
- * Reconstruct `ChainTrace[]` from a `residues` block. Returns an empty
+ * Reconstruct `RibbonPiece[]` from a `residues` block. Returns an empty
  * array when the block is missing or has no CA rows. Only the fields
  * the ribbon renderer consumes (`ca`, `o`, `ss`, `chainId`, `resSeq`)
  * are reconstructed — other `Residue` fields stay undefined.
  */
-export function readBackboneBlock(frame: Frame): ChainTrace[] {
+export function readBackboneBlock(frame: Frame): RibbonPiece[] {
   if (!frame.has(RESIDUES_BLOCK)) return [];
   const block = frame.get(RESIDUES_BLOCK);
   const n = block.nRows;
   if (n === 0) return [];
 
-  const chainIds = block.copy("chain_id") as string[];
+  const pieceIds = block.copy("chain_id") as string[];
+  const sourceChainIds = block.has("source_chain_id")
+    ? (block.copy("source_chain_id") as string[])
+    : undefined;
   const resSeqs = block.copy("res_seq") as Int32Array;
   const resNames = block.copy("res_name") as string[];
   const caX = block.copy("ca_x") as Float64Array;
@@ -90,9 +112,18 @@ export function readBackboneBlock(frame: Frame): ChainTrace[] {
   const oZ = block.copy("o_z") as Float64Array;
   const ssCol = block.copy("ss") as string[];
 
-  const byChain = new Map<string, Residue[]>();
+  const pieces = new Map<string, RibbonPiece>();
   for (let i = 0; i < n; i++) {
-    const chainId = chainIds[i];
+    const pieceId = pieceIds[i];
+    let piece = pieces.get(pieceId);
+    if (!piece) {
+      // Older blocks only encoded breaks in the spline ID. New blocks
+      // preserve literal mmCIF IDs even when they end in e.g. "__brk1".
+      const chainId = sourceChainIds?.[i] ?? baseChainId(pieceId);
+      piece = { chainId, pieceId, residues: [] };
+      pieces.set(pieceId, piece);
+    }
+    const { chainId } = piece;
     const resSeq = resSeqs[i];
     const resName = resNames[i];
     const residue: Residue = {
@@ -123,20 +154,12 @@ export function readBackboneBlock(frame: Frame): ChainTrace[] {
           },
       ss: ssCol[i] as SecondaryStructureType,
     };
-    let list = byChain.get(chainId);
-    if (!list) {
-      list = [];
-      byChain.set(chainId, list);
-    }
-    list.push(residue);
+    piece.residues.push(residue);
   }
 
-  const chains: ChainTrace[] = [];
-  for (const [chainId, residues] of byChain) {
+  // Singletons have no spline but still occupy a position in the spectrum.
+  for (const { residues } of pieces.values()) {
     residues.sort((a, b) => a.resSeq - b.resSeq);
-    if (residues.length >= 2) {
-      chains.push({ chainId, residues });
-    }
   }
-  return chains;
+  return Array.from(pieces.values());
 }

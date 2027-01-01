@@ -165,6 +165,11 @@ class FakeWorkloadWorker implements WorkerLike {
     for (const l of [...(this.listeners.get("error") ?? [])]) l(event);
   }
 
+  emitMessageError(): void {
+    const event = { type: "messageerror" } as MessageEvent;
+    for (const l of [...(this.listeners.get("messageerror") ?? [])]) l(event);
+  }
+
   /** All outbound envelopes of one `type`, in post order. */
   ofType<T extends HostToWorker["type"]>(
     type: T,
@@ -462,13 +467,12 @@ describe("TrajectoryRuntime (workload channel)", () => {
     expect(firstErr?.name).toBe("CancellationError");
     expect(firstErr?.name).not.toBe("WorkloadCancelledError");
 
-    await waitFor(
-      () => worker.ofType("run").length === 2,
-      "both load-frame {type:'run'} envelopes",
-    );
-    expect(worker.ofType("cancel").length).toBe(1);
-
     const frame = await second;
+    // The first request was superseded before the ready handshake.
+    expect(worker.ofType("run").map(({ job }) => job)).toEqual([
+      { kind: "load-frame", frameId: 1 },
+    ]);
+    expect(worker.ofType("cancel")).toHaveLength(0);
     expect(frame.get("atoms").nRows).toBe(3);
     await runtime.close();
   });
@@ -553,6 +557,16 @@ describe("TrajectoryRuntime (workload channel)", () => {
     expect(err).not.toBeNull();
     expect(String(err?.message)).toMatch(/trajectory/i);
     expect(String(err?.message)).toMatch(/boom/);
+  });
+
+  it("rejects open and terminates when a reply cannot be deserialized", async () => {
+    const worker = new FakeWorkloadWorker();
+    const runtime = new TrajectoryRuntime(worker, "xyz");
+    const opening = runtime.open(blobSource("1\nH\nH 0 0 0\n"));
+    await waitFor(() => worker.ofType("run").length === 1, "open job");
+    worker.emitMessageError();
+    expect(worker.terminated).toBe(true);
+    await expect(opening).rejects.toThrow(/\[trajectory-xyz\].*deserializ/i);
   });
 
   // Behavior-preservation (GREEN before the rebuild — the old constructor

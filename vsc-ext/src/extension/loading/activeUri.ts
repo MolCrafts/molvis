@@ -1,20 +1,10 @@
-import * as vscode from "vscode";
+import { isMolecularPath } from "./molecularMatch";
 
-/**
- * Resolve the "current" file URI for a command that may be invoked from the
- * editor title bar or the explorer context menu. Checks in order:
- *   1. An explicit URI argument (e.g. explorer context menu)
- *   2. The active text editor's document
- *   3. The active tab's input URI (handles custom editors like molvis.editor)
- */
-export function resolveActiveUri(uri?: vscode.Uri): vscode.Uri | undefined {
-  if (uri) return uri;
-  const activeEditor = vscode.window.activeTextEditor;
-  if (activeEditor) return activeEditor.document.uri;
-  const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
-  if (activeTab?.input instanceof vscode.TabInputCustom)
-    return activeTab.input.uri;
-  if (activeTab?.input instanceof vscode.TabInputText)
-    return activeTab.input.uri;
-  return undefined;
+/** Explicit choices can use the format picker. Only infer a recognized file. */
+export function resolveActiveUri<T extends { fsPath: string }>(
+  explicit?: T,
+  active?: T,
+): T | undefined {
+  if (explicit) return explicit;
+  return active && isMolecularPath(active.fsPath) ? active : undefined;
 }

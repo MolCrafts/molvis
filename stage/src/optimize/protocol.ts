@@ -4,6 +4,7 @@
  * Wire envelope lives in `@molcrafts/molvis-core/workload`.
  */
 
+import type { Pbc } from "@molcrafts/molvis-core/molrs";
 import type { OptimizePhase, OptimizerKind, PotentialKind } from "./assess";
 
 /**
@@ -35,6 +36,8 @@ export interface OptimizeJobPayload {
   boxLengths?: Float64Array;
   /** Cell origin `[ox, oy, oz]` (Å); `[0, 0, 0]` when omitted. */
   boxOrigin?: Float64Array;
+  /** Periodic axes [x, y, z]. A cell without flags defaults to fully periodic. */
+  boxPbc?: Pbc;
   potential: PotentialKind;
   optimizer: OptimizerKind;
   /** Hard cap on minimizer steps. */

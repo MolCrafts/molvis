@@ -139,15 +139,24 @@ export class RegionWireframeOverlay implements Overlay {
   readonly type: string;
 
   protected readonly _mesh: LinesMesh;
+  private readonly _spec: RegionWireframeSpec;
 
   constructor(id: string, spec: RegionWireframeSpec, scene: Scene) {
     this.id = id;
+    this._spec = spec;
     this.type = `${spec.kind}_wireframe`;
     const lines = buildRegionLines(spec);
     this._mesh = MeshBuilder.CreateLineSystem(`${id}-lines`, { lines }, scene);
     this._mesh.color = Color3.FromHexString(spec.color ?? "#9aa0a6");
     this._mesh.alpha = spec.opacity ?? 0.5;
     this._mesh.isPickable = false;
+  }
+
+  snapshotForRemoval(): () => RegionWireframeOverlay {
+    const { id } = this;
+    const spec = structuredClone(this._spec);
+    const scene = this._mesh.getScene();
+    return () => new RegionWireframeOverlay(id, spec, scene);
   }
 
   get visible(): boolean {

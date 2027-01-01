@@ -55,6 +55,7 @@ function makeHost(registeredAtomColor: Float32Array): {
     atomMesh: null as unknown as Mesh,
     bondMesh: { uniqueId: BOND_MESH_ID } as unknown as Mesh,
     labelRenderer: null as unknown as LabelRenderer,
+    selectedAtomIds: () => [],
     ensureShadersForVisibleGeometry: async () => {},
     collectVisibleTargets: () => [],
     resolveAtomColorForBonds: (atomsBlock) =>

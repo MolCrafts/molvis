@@ -22,6 +22,7 @@ export type { DrawAtomOptions, DrawBondOptions } from "../artist";
  */
 export class DrawAtomCommand extends Command<{ atomId: number }> {
   private atomId: number;
+  private wasClean = false;
   private executed = false;
   private meshId = 0;
 
@@ -36,6 +37,7 @@ export class DrawAtomCommand extends Command<{ atomId: number }> {
   }
 
   async do(): Promise<{ atomId: number }> {
+    this.wasClean = this.app.world.sceneIndex.hasUnsavedChanges === false;
     const result = await this.app.artist.drawAtom(this.position, {
       ...this.options,
       atomId: this.atomId,
@@ -52,9 +54,27 @@ export class DrawAtomCommand extends Command<{ atomId: number }> {
     }
     if (this.meshId) {
       this.app.artist.deleteAtom(this.meshId, this.atomId);
+      if (this.wasClean) this.restoreCleanState();
     }
     this.executed = false;
     return new NoOpCommand(this.app);
+  }
+
+  private restoreCleanState(): void {
+    const index = this.app.world.sceneIndex;
+    const { atoms, bonds } = index.metaRegistry;
+    for (const source of [atoms, bonds]) {
+      if (source.edits.size) return;
+      // Removing an edit-only ID leaves a tombstone too. Only deletions
+      // of saved rows (including an atom saved since drawing) are changes.
+      const rows = source.frameBlock?.nRows ?? 0;
+      if (rows) {
+        for (const id of source.deleted) {
+          if (id < rows) return;
+        }
+      }
+    }
+    index.markAllSaved();
   }
 }
 

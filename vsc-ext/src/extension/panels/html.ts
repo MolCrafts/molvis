@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
+import type { PageSurface } from "../../protocol";
 import { getPluginSources } from "../configuration";
+import type { Logger, WebviewPanelMeta } from "../types";
 import { type PageMountInject, renderMountInject } from "./mountInject";
 
 // --- Asset URIs ---
@@ -122,6 +125,38 @@ export function getSketchHtml(
 </html>`;
 }
 
+/** Mount the page once per tab. Its ready handler restores the file on remount. */
+export function mountPage(
+  webview: vscode.Webview,
+  extensionUri: vscode.Uri,
+  logger: Pick<Logger, "info">,
+  options: {
+    getSurface?: () => PageSurface;
+    reloadFile?: () => Promise<void>;
+  } = {},
+): WebviewPanelMeta {
+  let mountedPlugins: string[];
+  const getHtml = (plugins = getPluginSources(logger)) => {
+    mountedPlugins = plugins;
+    return getPageHtml(webview, extensionUri, {
+      surface: options.getSurface?.(),
+      plugins,
+    });
+  };
+  webview.html = getHtml();
+  return {
+    getHtml,
+    async reload() {
+      const plugins = getPluginSources(logger);
+      // File-only reloads keep the live scene, but plugins are read at mount.
+      if (options.reloadFile && isDeepStrictEqual(plugins, mountedPlugins)) {
+        return options.reloadFile();
+      }
+      webview.html = getHtml(plugins);
+    },
+  };
+}
+
 /** Full React product shell (`page/`). Separate from Stage / Sketch tabs. */
 export function getPageHtml(
   webview: vscode.Webview,
@@ -131,13 +166,7 @@ export function getPageHtml(
   const nonce = getNonce();
   const src = scriptUri(webview, extensionUri, "page", "index.js");
   const csp = buildCsp(webview, nonce);
-  // Every page panel loads the configured plugins, as the web page and the
-  // Jupyter widget load theirs.
-  const plugins = getPluginSources();
-  const inject = renderMountInject(
-    nonce,
-    plugins.length > 0 ? { ...mount, plugins } : mount,
-  );
+  const inject = renderMountInject(nonce, mount);
 
   return `<!doctype html>
 <html lang="en">

@@ -23,7 +23,6 @@ import {
   DEFAULT_BRACKET_LABEL,
   DEFAULT_TEXT_ANNOTATION,
   type SketchAnnotation,
-  type SketchDocument,
   withAnnotationLabel,
 } from "../annotations";
 import { DEFAULT_BOND_SCREEN_PX } from "../board/coords";
@@ -51,7 +50,10 @@ import {
 } from "./command_menu";
 import { BRACKET_CHOICES, renderFigureProperties } from "./figure_properties";
 import { showSketchExport } from "./image_export_dialog";
-import { sketchDialog } from "./sketch_dialog";
+import { openSketchFile } from "./open_sketch_file";
+import { SELECTION_COMMANDS } from "./selection_commands";
+import { showSmilesDialog, sketchDialog } from "./sketch_dialog";
+import { smilesCommands } from "./smiles_commands";
 import { composerStyles } from "./styles";
 import { toolIcon } from "./tool_icons";
 import {
@@ -474,6 +476,22 @@ export class SketchComposer {
       control.addEventListener(inline ? "click" : "change", action);
       this.commands.push([label, control]);
     };
+    addCommand(more.list, "Clean up structure", () =>
+      this.board.cleanUpStructure(),
+    );
+    const smiles = smilesCommands(
+      this.board,
+      (options) => {
+        if (this.container && !this.board.getState().disabled)
+          showSmilesDialog(this.root, options);
+      },
+      navigator.clipboard,
+    );
+    for (const [label, run] of Object.entries(smiles))
+      addCommand(more.list, label, run);
+    for (const [label, run] of Object.entries(SELECTION_COMMANDS)) {
+      addCommand(more.list, label, () => run(this.board, this.root));
+    }
     for (const [label, icon, shortcut, run] of [
       ["Undo", "undo", `${getModifierName()}+Z`, () => this.board.undo()],
       ["Redo", "redo", `${getModifierName()}+Shift+Z`, () => this.board.redo()],
@@ -950,11 +968,16 @@ export class SketchComposer {
       this.board.setTool("atom");
       return;
     }
-    const mod = isCtrlOrMeta(event);
-    if (mod && key === "d" && state.selectedAnnotationCount) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      this.board.duplicateSelectedAnnotations();
+    if (isCtrlOrMeta(event) && !event.shiftKey) {
+      const handled =
+        (key === "c" && this.board.copySelection()) ||
+        (key === "x" && this.board.cutSelection()) ||
+        (key === "v" && this.board.paste()) ||
+        (key === "d" && this.board.duplicateSelection());
+      if (handled) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
       return;
     }
     if (event.ctrlKey || event.metaKey) return;
@@ -1395,16 +1418,20 @@ export class SketchComposer {
           ? state.canUndo
           : name === "Redo"
             ? state.canRedo
-            : [
-                  "Clear",
-                  "Save Sketch document",
-                  "Export image…",
-                  "Zoom in",
-                  "Zoom out",
-                  "Fit",
-                ].includes(name)
-              ? this.board.hasContent()
-              : true;
+            : name === "Clean up structure" || name === "Copy SMILES"
+              ? state.atomCount > 0
+              : [
+                    "Clear",
+                    "Save Sketch document",
+                    "Export image…",
+                    "Zoom in",
+                    "Zoom out",
+                    "Fit",
+                  ].includes(name)
+                ? this.board.hasContent()
+                : Object.hasOwn(SELECTION_COMMANDS, name)
+                  ? state.selectedBondCount > 0 || state.selectedAtomCount > 1
+                  : true;
       item.toggleAttribute("disabled", state.disabled || !enabled);
     }
     const figure =
@@ -1451,30 +1478,38 @@ export class SketchComposer {
     await this.saveFile(blob, "drawing.molvis-sketch.json");
   }
 
-  private fileError?: HTMLElement;
+  private fileMessage?: HTMLElement;
 
   private openSketchDocument(): void {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".json,application/json";
+    input.accept = ".mol,.sdf,.json,application/json";
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      this.fileError?.remove();
+      this.fileMessage?.remove();
       try {
-        const data = JSON.parse(await file.text()) as SketchDocument;
+        const text = await file.text();
         if (!this.container || this.board.getState().disabled) return;
-        this.board.updateSketchDocument(data);
-        this.board.fitToView();
+        const notice = openSketchFile(this.board, file.name, text);
+        if (!notice) return;
+        this.fileMessage = document.createElement("fluent-message-bar");
+        const dismiss = document.createElement("fluent-button");
+        dismiss.slot = "dismiss";
+        dismiss.setAttribute("appearance", "subtle");
+        dismiss.setAttribute("size", "small");
+        dismiss.textContent = "Dismiss";
+        dismiss.addEventListener("click", () => this.fileMessage?.remove());
+        this.fileMessage.append(notice, dismiss);
       } catch (error) {
-        this.fileError = createNativeErrorBar({
+        this.fileMessage = createNativeErrorBar({
           sentence: `Could not open ${file.name}.`,
           detail: error instanceof Error ? error.message : String(error),
-          dismiss: () => this.fileError?.remove(),
+          dismiss: () => this.fileMessage?.remove(),
         });
-        this.fileError.className = "molvis-sketch-composer__file-error";
-        this.stage.append(this.fileError);
       }
+      this.fileMessage.className = "molvis-sketch-composer__file-message";
+      this.stage.append(this.fileMessage);
     };
     input.click();
   }

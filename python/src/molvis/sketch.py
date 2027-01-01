@@ -723,9 +723,14 @@ class Sketch:
         The board's ``MoleculeGraph`` is unchanged. The returned dict is
         not kept on this object. Shape, no ``x`` and no ``y``:
 
-        ``{"blocks": {"atoms": {"element": [str, ...]},
+        ``{"blocks": {"atoms": {"element": [str, ...],
+        "formal_charge": [int, ...], "h_count": [int, ...]},
         "bonds": {"atomi": [int, ...], "atomj": [...],
         "bond_type": [...], "bond_number": [...]}}}``
+
+        Every atom has a formal charge, defaulting to zero. The board
+        includes ``h_count`` only if at least one atom specifies a hydrogen
+        count (even zero), filling missing counts with zero.
 
         When there are no bonds, ``bonds`` is omitted, matching
         ``MoleculeGraph.toFrame``. Bond columns are the Kekulé order

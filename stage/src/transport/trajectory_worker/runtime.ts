@@ -116,12 +116,13 @@ export interface WorkerLike {
 /**
  * Bridge from the frozen addEventListener-style {@link WorkerLike} surface
  * to the property-style Worker face {@link WorkloadHost} consumes
- * (`onmessage` / `onerror` setters, `postMessage`, `terminate`).
+ * (`onmessage`, `onmessageerror`, `onerror`, `postMessage`, `terminate`).
  * Module-private: hosts and tests keep injecting `WorkerLike`; the adapter
  * never leaves this file.
  */
 class WorkerLikeAdapter {
   private messageListener: ((e: Event) => void) | null = null;
+  private messageErrorListener: ((e: Event) => void) | null = null;
   private errorListener: ((e: Event) => void) | null = null;
 
   constructor(private readonly inner: WorkerLike) {}
@@ -134,6 +135,17 @@ class WorkerLikeAdapter {
     if (handler) {
       this.messageListener = (e) => handler(e as MessageEvent);
       this.inner.addEventListener("message", this.messageListener);
+    }
+  }
+
+  set onmessageerror(handler: ((ev: MessageEvent) => void) | null) {
+    if (this.messageErrorListener) {
+      this.inner.removeEventListener("messageerror", this.messageErrorListener);
+      this.messageErrorListener = null;
+    }
+    if (handler) {
+      this.messageErrorListener = (e) => handler(e as MessageEvent);
+      this.inner.addEventListener("messageerror", this.messageErrorListener);
     }
   }
 
@@ -207,7 +219,7 @@ export class TrajectoryRuntime {
     >({
       name: `trajectory-${format}`,
       // The double assertion is confined to this seam: WorkloadHost only
-      // touches onmessage/onerror/postMessage/terminate, exactly the
+      // touches onmessage/onmessageerror/onerror/postMessage/terminate, the
       // surface the adapter implements.
       createWorker: () => new WorkerLikeAdapter(worker) as unknown as Worker,
       readyTimeoutMs: 30_000,

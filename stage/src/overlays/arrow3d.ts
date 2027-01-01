@@ -16,6 +16,7 @@ import {
   TransformNode,
   Vector3,
 } from "@babylonjs/core";
+import { arrowColor, arrowEndpoint, positiveSize } from "./arrow_props";
 import type { Arrow3DProps, Overlay, Vec3 } from "./types";
 
 const DEFAULT_COLOR = "#ff4444";
@@ -26,15 +27,6 @@ const DEFAULT_OPACITY = 1;
 let _counter = 0;
 function nextId(): string {
   return `arrow3d_${++_counter}`;
-}
-
-/** Parse a CSS hex color string into a BabylonJS Color3. */
-function hexToColor3(hex: string): Color3 {
-  const h = hex.replace(/^#/, "");
-  const r = Number.parseInt(h.substring(0, 2), 16) / 255;
-  const g = Number.parseInt(h.substring(2, 4), 16) / 255;
-  const b = Number.parseInt(h.substring(4, 6), 16) / 255;
-  return new Color3(r, g, b);
 }
 
 /**
@@ -83,6 +75,12 @@ export class Arrow3DOverlay implements Overlay {
     return this._props;
   }
 
+  snapshotForRemoval(): () => Arrow3DOverlay {
+    const { id, _scene } = this;
+    const props = structuredClone(this._props);
+    return () => new Arrow3DOverlay(id, props, _scene);
+  }
+
   get visible(): boolean {
     return this._root.isEnabled();
   }
@@ -96,8 +94,10 @@ export class Arrow3DOverlay implements Overlay {
    * Returns `this` for chaining; the OverlayManager reference remains valid.
    */
   update(patch: Partial<Arrow3DProps>): this {
+    const visible = this.visible;
     this._props = resolveDefaults({ ...this._props, ...patch });
     this._rebuildMeshes();
+    this.visible = visible;
     return this;
   }
 
@@ -111,7 +111,7 @@ export class Arrow3DOverlay implements Overlay {
 
   private _buildMaterial(): StandardMaterial {
     const mat = new StandardMaterial(`${this.id}_mat`, this._scene);
-    const color = hexToColor3(this._props.color);
+    const color = Color3.FromHexString(this._props.color);
     mat.diffuseColor = color;
     mat.emissiveColor = color.scale(0.6);
     mat.alpha = this._props.opacity;
@@ -128,8 +128,7 @@ export class Arrow3DOverlay implements Overlay {
   }
 
   private _buildMeshes(): TransformNode {
-    const { from, to, shaftRadius, headRatio, headRadius, opacity } =
-      this._props;
+    const { from, to, shaftRadius, headRatio, headRadius } = this._props;
 
     const fromVec = new Vector3(from[0], from[1], from[2]);
     const toVec = new Vector3(to[0], to[1], to[2]);
@@ -143,48 +142,47 @@ export class Arrow3DOverlay implements Overlay {
 
     const headLen = totalLen * headRatio;
     const shaftLen = totalLen - headLen;
-    const coneRadius = headRadius ?? shaftRadius * 3;
 
-    // Shaft cylinder: from origin upward along Y, length = shaftLen
-    const shaft = MeshBuilder.CreateCylinder(
-      `${this.id}_shaft`,
-      {
-        height: shaftLen,
-        diameter: shaftRadius * 2,
-        tessellation: 8,
-        cap: Mesh.NO_CAP,
-      },
-      this._scene,
-    );
-    shaft.position = new Vector3(0, shaftLen / 2, 0);
-    shaft.material = this._material;
-    shaft.isPickable = false;
-    shaft.parent = root;
-    // Parented to a TransformNode whose position changes after build —
-    // the cached child bounds can fall outside the frustum at certain
-    // angles. Same fix as mark_atom halo.
-    shaft.alwaysSelectAsActiveMesh = true;
+    // Babylon substitutes a default height for a zero-height cylinder.
+    if (shaftLen > 0) {
+      const shaft = MeshBuilder.CreateCylinder(
+        `${this.id}_shaft`,
+        {
+          height: shaftLen,
+          diameter: shaftRadius * 2,
+          tessellation: 8,
+          cap: Mesh.NO_CAP,
+        },
+        this._scene,
+      );
+      shaft.position = new Vector3(0, shaftLen / 2, 0);
+      shaft.material = this._material;
+      shaft.isPickable = false;
+      shaft.parent = root;
+      // Parented to a TransformNode whose position changes after build —
+      // the cached child bounds can fall outside the frustum at certain
+      // angles. Same fix as mark_atom halo.
+      shaft.alwaysSelectAsActiveMesh = true;
+    }
 
-    // Cone: sits on top of the shaft
-    const cone = MeshBuilder.CreateCylinder(
-      `${this.id}_cone`,
-      {
-        height: headLen,
-        diameterTop: 0,
-        diameterBottom: coneRadius * 2,
-        tessellation: 8,
-        cap: Mesh.CAP_ALL,
-      },
-      this._scene,
-    );
-    cone.position = new Vector3(0, shaftLen + headLen / 2, 0);
-    cone.material = this._material;
-    cone.isPickable = false;
-    cone.parent = root;
-    cone.alwaysSelectAsActiveMesh = true;
-
-    // Apply opacity directly on material
-    this._material.alpha = opacity;
+    if (headLen > 0) {
+      const cone = MeshBuilder.CreateCylinder(
+        `${this.id}_cone`,
+        {
+          height: headLen,
+          diameterTop: 0,
+          diameterBottom: headRadius * 2,
+          tessellation: 8,
+          cap: Mesh.CAP_ALL,
+        },
+        this._scene,
+      );
+      cone.position = new Vector3(0, shaftLen + headLen / 2, 0);
+      cone.material = this._material;
+      cone.isPickable = false;
+      cone.parent = root;
+      cone.alwaysSelectAsActiveMesh = true;
+    }
 
     // Orient root to point from → to
     root.rotationQuaternion = quaternionFromYToDir(dir);
@@ -205,15 +203,26 @@ export class Arrow3DOverlay implements Overlay {
 }
 
 function resolveDefaults(p: Arrow3DProps): Required<Arrow3DProps> {
-  const shaftRadius = p.shaftRadius ?? DEFAULT_SHAFT_RADIUS;
+  const shaftRadius = positiveSize(
+    "shaftRadius",
+    p.shaftRadius ?? DEFAULT_SHAFT_RADIUS,
+  );
+  const headRatio = p.headRatio ?? DEFAULT_HEAD_RATIO;
+  const opacity = p.opacity ?? DEFAULT_OPACITY;
+  if (!Number.isFinite(headRatio) || headRatio < 0 || headRatio > 1) {
+    throw new Error("headRatio must be between 0 and 1");
+  }
+  if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) {
+    throw new Error("opacity must be between 0 and 1");
+  }
   return {
-    from: p.from,
-    to: p.to,
-    color: p.color ?? DEFAULT_COLOR,
-    opacity: p.opacity ?? DEFAULT_OPACITY,
+    from: arrowEndpoint("from", p.from),
+    to: arrowEndpoint("to", p.to),
+    color: arrowColor(p.color ?? DEFAULT_COLOR),
+    opacity,
     shaftRadius,
-    headRatio: p.headRatio ?? DEFAULT_HEAD_RATIO,
-    headRadius: p.headRadius ?? shaftRadius * 3,
+    headRatio,
+    headRadius: positiveSize("headRadius", p.headRadius ?? shaftRadius * 3),
     name: p.name ?? "",
   };
 }

@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { reportStatus } from "./status-report";
 
 /**
  * Named surface presets for the page chrome layout.
@@ -63,8 +64,8 @@ export interface MountOpts {
    */
   chrome?: MolvisChromeFlags;
   /**
-   * Canvas clear colour as `#RRGGBB` or `#RRGGBBAA`. Omit to keep whatever
-   * Babylon renders by default. Applied once the engine reports ready.
+   * Canvas clear colour as `RRGGBB` or `RRGGBBAA`, optionally prefixed with
+   * `#`. Omit to keep the default. Applied once the engine reports ready.
    */
   background?: string;
   /** What the preview shows, e.g. a file name. The preview header title. */
@@ -137,12 +138,39 @@ export function resolveChrome(opts: MountOpts): Required<MolvisChromeFlags> {
   };
 }
 
-/**
- * Read mount options injected by the VSCode extension host via
- * `window.__MOLVIS_VSCODE_INIT__`. Returns an empty object when the
- * global is absent (e.g. standalone or notebook hosts) so the result
- * is always safe to spread.
- */
+function parseBackground(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  // Match Stage's setBackgroundColor before the React effect runs.
+  if (
+    typeof value === "string" &&
+    /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)
+  ) {
+    return value;
+  }
+  reportStatus(
+    `Ignoring background=${JSON.stringify(value)}. Use six or eight hex digits with an optional #.`,
+    "warning",
+  );
+  return undefined;
+}
+
+function parseSurface(value: unknown): MolvisSurface | undefined {
+  if (value === undefined) return undefined;
+  if (value === "full" || value === "preview" || value === "canvas")
+    return value;
+  reportStatus(
+    `Ignoring surface=${JSON.stringify(value)}. Use full, preview or canvas.`,
+    "warning",
+  );
+  return undefined;
+}
+
+function parseDemo(value: unknown): boolean | undefined {
+  if (value == null) return undefined;
+  // A bare ?demo (empty string) and other existing opt-ins stay enabled.
+  return value !== false && value !== 0 && value !== "0" && value !== "false";
+}
+
 function parsePluginsField(value: unknown): string[] | undefined {
   if (Array.isArray(value)) {
     const list = value
@@ -162,6 +190,10 @@ function parsePluginsField(value: unknown): string[] | undefined {
   return undefined;
 }
 
+/**
+ * Read mount options injected by the VSCode extension host via
+ * `window.__MOLVIS_VSCODE_INIT__`. Only supplied fields override URL options.
+ */
 export function readMountOptsFromHost(): Partial<MountOpts> {
   if (typeof window === "undefined") return {};
 
@@ -179,6 +211,10 @@ export function readMountOptsFromHost(): Partial<MountOpts> {
   if (!init) return {};
 
   const mount = init.mount ? { ...init.mount } : {};
+  if ("background" in mount)
+    mount.background = parseBackground(mount.background);
+  if ("surface" in mount) mount.surface = parseSurface(mount.surface);
+  if ("demo" in mount) mount.demo = parseDemo(mount.demo);
   const fromMount = parsePluginsField(mount.plugins);
   const fromRoot = parsePluginsField(init.plugins);
   if (fromMount || fromRoot) {
@@ -196,19 +232,14 @@ export function readMountOptsFromHost(): Partial<MountOpts> {
  */
 export function readMountOptsFromUrl(): MountOpts {
   const params = new URLSearchParams(window.location.search);
-  const surfaceRaw = params.get("surface");
-  const surface: MolvisSurface | undefined =
-    surfaceRaw === "full" || surfaceRaw === "preview" || surfaceRaw === "canvas"
-      ? surfaceRaw
-      : undefined;
   return {
     wsUrl: params.get("ws_url") ?? undefined,
     token: params.get("token") ?? undefined,
     session: params.get("session") ?? undefined,
-    surface,
-    background: params.get("background") ?? undefined,
+    surface: parseSurface(params.get("surface") ?? undefined),
+    background: parseBackground(params.get("background") ?? undefined),
     title: params.get("title") ?? undefined,
-    demo: params.has("demo") ? true : undefined,
+    demo: parseDemo(params.get("demo")),
     plugins: parsePluginsField(params.get("plugins") ?? undefined),
   };
 }

@@ -94,3 +94,8 @@ export function resolveBondTarget(
 export interface BondTarget extends Point {
   existingIndex: number | null;
 }
+
+export function cloneBondTarget(target: BondTarget): BondTarget {
+  const { x, y, existingIndex } = target;
+  return { x, y, existingIndex };
+}

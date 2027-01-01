@@ -1,5 +1,5 @@
 import { type Frame, MrecReader } from "@molcrafts/molvis-core/molrs";
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import { viewAtomCoords } from "../../src/io/atom_coords";
 import {
   collectMrecDirectory,
@@ -15,6 +15,7 @@ import {
   MrecFrameCache,
   type MrecStoreInput,
 } from "../../src/io/zarr";
+import { FRAME_RECORD } from "./fixtures/mrec_records";
 import { buildStoredZip } from "./fixtures/stored_zip";
 import { TINY_ZARR_FILES } from "./fixtures/tiny_zarr_files";
 import "../setup_wasm";
@@ -88,6 +89,96 @@ describe("collectMrecDirectory", () => {
 });
 
 describe("loadMrecStore", () => {
+  it("opens a standalone snapshot from a directory or archive", () => {
+    const files = new Map(Object.entries(FRAME_RECORD));
+    for (const open of [
+      () => loadMrecStore(files),
+      () => loadMrecZip(buildStoredZip(files)),
+    ]) {
+      const { trajectory, dispose } = open();
+      try {
+        expect(trajectory.length).toBe(1);
+        expect(trajectory.currentFrame.get("atoms").nRows).toBe(3);
+      } finally {
+        dispose();
+        dispose();
+      }
+    }
+  });
+
+  it("explains how to fix a metadata-only record", () => {
+    const files = new Map(Object.entries(FRAME_RECORD));
+    for (const key of files.keys()) {
+      if (key.startsWith("frame/")) files.delete(key);
+    }
+    expect(() => loadMrecStore(files)).toThrow(/mrec.*frame.*trajectory/i);
+    expect(() => loadMrecZip(buildStoredZip(files))).toThrow(
+      /mrec.*frame.*trajectory/i,
+    );
+  });
+
+  it("releases zero-step readers and only falls back to a real snapshot", () => {
+    const files = new Map(Object.entries(TINY_ZARR_FILES));
+    const count = rstest
+      .spyOn(MrecReader.prototype, "nFrames")
+      .mockReturnValue(0);
+    const free = rstest.spyOn(MrecReader.prototype, "free");
+    try {
+      expect(() => loadMrecStore(files)).toThrow(/mrec.*frame.*trajectory/i);
+      const mixed = new Map(
+        Object.entries({
+          ...FRAME_RECORD,
+          ...TINY_ZARR_FILES,
+        }),
+      );
+      const bundle = loadMrecZip(buildStoredZip(mixed));
+      try {
+        expect(bundle.trajectory.length).toBe(1);
+        expect(bundle.trajectory.currentFrame.get("atoms").nRows).toBe(3);
+      } finally {
+        bundle.dispose();
+      }
+      expect(free).toHaveBeenCalledTimes(2);
+    } finally {
+      count.mockRestore();
+      free.mockRestore();
+    }
+  });
+
+  it("releases the reader when provider setup fails", () => {
+    const files = new Map(Object.entries(TINY_ZARR_FILES));
+    const free = rstest.spyOn(MrecReader.prototype, "free");
+    try {
+      expect(() => loadMrecStore(files, { cacheSize: 0 })).toThrow(/capacity/);
+      expect(free).toHaveBeenCalledTimes(1);
+      expect(() =>
+        loadMrecZip(buildStoredZip(files), { cacheSize: 0 }),
+      ).toThrow(/capacity/);
+      expect(free).toHaveBeenCalledTimes(2);
+    } finally {
+      free.mockRestore();
+    }
+  });
+
+  it("reports a failed index even when the snapshot is readable", () => {
+    const files = new Map(
+      Object.entries({ ...FRAME_RECORD, ...TINY_ZARR_FILES }),
+    );
+    const index = rstest
+      .spyOn(MrecReader.prototype, "blockNames")
+      .mockImplementation(() => {
+        throw new Error("broken block index");
+      });
+    const free = rstest.spyOn(MrecReader.prototype, "free");
+    try {
+      expect(() => loadMrecStore(files)).toThrow(/broken block index/);
+      expect(free).toHaveBeenCalledTimes(1);
+    } finally {
+      index.mockRestore();
+      free.mockRestore();
+    }
+  });
+
   it("constructs MrecReader (not RecordReader)", () => {
     const files = new Map<string, Uint8Array>();
     for (const [path, content] of Object.entries(TINY_ZARR_FILES)) {
@@ -198,7 +289,7 @@ describe("mrec provider readahead", () => {
     }
   });
 
-  it("does not touch a disposed reader from a late idle callback", () => {
+  it("stops foreground and scheduled reads after disposal", async () => {
     const idle: Array<() => void> = [];
     const spy = spyReadFrame();
     const bundle = loadMrecStore(tinyStore(), {
@@ -207,6 +298,9 @@ describe("mrec provider readahead", () => {
     try {
       bundle.trajectory.get(0);
       bundle.dispose();
+      bundle.dispose();
+      expect(() => bundle.trajectory.get(0)).toThrow(/disposed/i);
+      await expect(bundle.trajectory.frame(1)).rejects.toThrow(/disposed/i);
       expect(() => idle.shift()?.()).not.toThrow();
       expect(spy.reads).toEqual([0]);
     } finally {

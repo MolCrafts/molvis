@@ -1,14 +1,65 @@
 import { Vector3 } from "@babylonjs/core";
-import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { Box, Cell, type Frame, NDArray } from "@molcrafts/molvis-core/molrs";
 import { viewAtomCoords } from "../io/atom_coords";
+import { hasPresentBox } from "../io/box_presence";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
-import type { PipelineContext } from "../pipeline/types";
-import { calculateBoundingBox } from "../utils/bbox";
+import type { PipelineContext, ValidationResult } from "../pipeline/types";
+import { type BoundingBox, calculateBoundingBox } from "../utils/bbox";
 import { logger } from "../utils/logger";
 
+type Triple = [number, number, number];
+
 export interface GuideLine {
-  points: [number, number, number][];
+  points: Triple[];
+}
+
+function checkedDirection(v: Triple, label: string): Triple {
+  if (
+    v.length !== 3 ||
+    !Number.isFinite(v[0]) ||
+    !Number.isFinite(v[1]) ||
+    !Number.isFinite(v[2]) ||
+    v.every((x) => x === 0)
+  ) {
+    throw new RangeError(
+      `Slice: ${label} must be three finite numbers, not all zero`,
+    );
+  }
+  return [...v];
+}
+
+/** H⁻ᵀ (h,k,l): project the fractional Cartesian basis onto the indices.
+ * Transform directions with a zero origin so translation cannot round the
+ * unit steps and move atoms across the plane. */
+function millerNormal(box: Box, indices: Triple): Vector3 {
+  const h = box.h();
+  let cell: Cell | undefined;
+  let linear: Box | undefined;
+  let axes: NDArray | undefined;
+  let fractional: NDArray | undefined;
+  try {
+    cell = Cell.matrix(h.toCopy());
+    linear = new Box(cell, new Float64Array(3), box.pbc());
+    axes = NDArray.from(
+      new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+      new Uint32Array([3, 3]),
+    );
+    fractional = linear.toFrac(axes);
+    const basis = fractional.toCopy();
+    const hkl = Vector3.FromArray(indices);
+    return new Vector3(
+      Vector3.Dot(hkl, Vector3.FromArray(basis, 0)),
+      Vector3.Dot(hkl, Vector3.FromArray(basis, 3)),
+      Vector3.Dot(hkl, Vector3.FromArray(basis, 6)),
+    );
+  } finally {
+    fractional?.free();
+    axes?.free();
+    linear?.free();
+    cell?.free();
+    h.free();
+  }
 }
 
 /**
@@ -21,19 +72,20 @@ export interface GuideLine {
 export class SliceModifier extends BaseModifier {
   /** Stable type id: what a saved project records. */
   static readonly TYPE: string = "slice";
-  // Defaults
-  private _offset = 0;
-  private _normal: [number, number, number] = [1, 0, 0];
+  // Missing dimensions are fitted independently to the first frame with atoms.
+  private _offset?: number;
+  private _normal: Triple = [1, 0, 0];
+  private _useMiller = false;
+  /** The last Miller indices, kept while the normal is Cartesian. */
+  private _lastMiller: Triple = [1, 0, 0];
   private _invert = false;
   private _isSlab = false;
-  private _slabThickness = 5.0;
-  private _initialized = false;
+  private _slabThickness?: number;
 
   // Public state for UI
-  public bounds: {
-    min: [number, number, number];
-    max: [number, number, number];
-  } | null = null;
+  public bounds: BoundingBox | null = null;
+  public offsetRange: [number, number] | null = null;
+  public skipReason: string | null = null;
 
   constructor(id = "slice-default") {
     super(id, "Slice", new Set([ModifierCapability.TransformsData]));
@@ -55,6 +107,19 @@ export class SliceModifier extends BaseModifier {
         description: "Normal of the slicing plane",
         default: [1, 0, 0],
       },
+      useMiller: {
+        kind: "boolean",
+        label: "Miller indices",
+        description:
+          "Take the normal from the Miller indices and the frame's cell",
+        default: false,
+      },
+      millerIndices: {
+        kind: "vector3",
+        label: "(h k l)",
+        description: "Miller indices of the slicing plane",
+        default: [1, 0, 0],
+      },
       invert: {
         kind: "boolean",
         label: "Invert",
@@ -72,7 +137,6 @@ export class SliceModifier extends BaseModifier {
         label: "Slab width",
         default: 5,
         min: 0,
-        minExclusive: true,
         unit: "Å",
       },
     },
@@ -83,27 +147,62 @@ export class SliceModifier extends BaseModifier {
     },
   };
 
+  override params(): ParamValues {
+    return {
+      offset: this.offset,
+      normal: this.normal,
+      useMiller: this._useMiller,
+      millerIndices: [...this._lastMiller],
+      invert: this._invert,
+      isSlab: this._isSlab,
+      slabThickness: this.slabThickness,
+    };
+  }
+
+  protected override checkParams(values: ParamValues): string[] {
+    return ["normal", "millerIndices"]
+      .filter((key) => (values[key] as Triple).every((v) => v === 0))
+      .map((key) => `${key}: must not be all zero`);
+  }
+
   /** Saved or patched values are the plane: no auto-placement after. */
   protected override assignParams(values: ParamValues): void {
-    super.assignParams(values);
-    this._initialized = true;
+    this.offset = values.offset as number;
+    this.normal = values.normal as Triple;
+    this.millerIndices = values.millerIndices as Triple;
+    this._useMiller = values.useMiller as boolean;
+    this.invert = values.invert as boolean;
+    this.isSlab = values.isSlab as boolean;
+    this.slabThickness = values.slabThickness as number;
   }
 
   /**
    * Setters for UI binding
    */
   set offset(v: number) {
+    if (!Number.isFinite(v))
+      throw new RangeError("Slice: offset must be finite");
     this._offset = v;
   }
   get offset() {
-    return this._offset;
+    return this._offset ?? 0;
   }
 
-  set normal(v: [number, number, number]) {
-    this._normal = v;
+  /** Cartesian direction used when millerIndices is null. */
+  set normal(v: Triple) {
+    this._normal = checkedDirection(v, "normal");
   }
-  get normal() {
-    return this._normal;
+  get normal(): Triple {
+    return [...this._normal];
+  }
+
+  /** Set (h,k,l) to follow the frame's reciprocal cell, or null for Cartesian. */
+  set millerIndices(v: Triple | null) {
+    if (v) this._lastMiller = checkedDirection(v, "Miller indices");
+    this._useMiller = v !== null;
+  }
+  get millerIndices(): Triple | null {
+    return this._useMiller ? [...this._lastMiller] : null;
   }
 
   set invert(v: boolean) {
@@ -121,75 +220,79 @@ export class SliceModifier extends BaseModifier {
   }
 
   set slabThickness(v: number) {
+    if (!Number.isFinite(v) || v < 0) {
+      throw new RangeError(
+        "Slice: slab thickness must be finite and non-negative",
+      );
+    }
     this._slabThickness = v;
   }
   get slabThickness() {
-    return this._slabThickness;
+    return this._slabThickness ?? 5;
   }
 
-  /**
-   * Main Compute Function (Synchronous)
-   */
-  apply(input: Frame, _context: PipelineContext): Frame {
-    logger.info(`SliceModifier.apply: start. offset=${this._offset}`);
-    // 1. Validation (Strict)
+  private clearSlice() {
+    this.visibilityMask = null;
+    this.guideLines = [];
+    this.bounds = null;
+    this.offsetRange = null;
+  }
+
+  private sliceCell(input: Frame): Box | undefined {
+    this.skipReason = null;
+    if (!this._useMiller) return undefined;
+    const box = input.box;
+    if (hasPresentBox(box)) return box;
+    box?.free();
+    // The pipeline skips apply on failure. Discard the previous frame's mask.
+    this.clearSlice();
+    this.skipReason =
+      "Slice by Miller indices requires a simulation cell on this frame.";
+    return undefined;
+  }
+
+  validate(input: Frame, context: PipelineContext): ValidationResult {
+    if (context.isReference) return { valid: true };
+    this.sliceCell(input)?.free();
+    return this.skipReason
+      ? { valid: false, errors: [this.skipReason] }
+      : { valid: true };
+  }
+
+  apply(input: Frame, context: PipelineContext): Frame {
+    // The mask, bounds and guides belong only to the displayed frame.
+    if (context.isReference) return input;
+    this.clearSlice();
+    const box = this.sliceCell(input);
+    let n: Vector3;
+    try {
+      if (this.skipReason) throw new Error(this.skipReason);
+      n =
+        box && this._useMiller
+          ? millerNormal(box, this._lastMiller)
+          : Vector3.FromArray(this._normal);
+    } finally {
+      box?.free();
+    }
+    // Preserve Cartesian rounding at strict half-space and inclusive slab
+    // boundaries. A reciprocal vector can be arbitrarily short in a large cell.
+    let length = this._useMiller ? Math.hypot(n.x, n.y, n.z) : n.length();
+    if (!this._useMiller && length < 1e-6) length = 1;
+    n.set(n.x / length, n.y / length, n.z / length);
+
     if (!input.has("atoms")) {
       logger.warn("SliceModifier: No atoms block found");
       return input;
     }
-    const atomsBlock = input.get("atoms");
-
-    const coords = viewAtomCoords(atomsBlock);
-    const xCol = coords?.x;
-    const yCol = coords?.y;
-    const zCol = coords?.z;
-
-    if (!xCol || !yCol || !zCol) {
-      logger.warn(
-        "SliceModifier: Missing x/y/z and xu/yu/zu coordinate columns",
-      );
-      return input;
-    }
-
-    // 2. Compute Bounding Box (Raw)
     const rawBox = calculateBoundingBox(input);
     if (!rawBox) {
+      logger.warn("SliceModifier: No atom coordinates to slice");
       return input;
     }
+    // Read borrowed columns after cell and bounds queries, which may grow WASM memory.
+    const coords = viewAtomCoords(input.get("atoms"));
+    if (!coords) return input;
     this.bounds = rawBox;
-
-    // --- Auto-Initialization Logic ---
-    if (!this._initialized) {
-      const { min, max } = rawBox;
-      // 1. Center Offset
-      const cx = (min[0] + max[0]) / 2;
-      const cy = (min[1] + max[1]) / 2;
-      const cz = (min[2] + max[2]) / 2;
-
-      // Normalize normal
-      let len = Math.sqrt(
-        this._normal[0] ** 2 + this._normal[1] ** 2 + this._normal[2] ** 2,
-      );
-      if (len < 1e-6) len = 1;
-      const nx = this._normal[0] / len;
-      const ny = this._normal[1] / len;
-      const nz = this._normal[2] / len;
-
-      this._offset = cx * nx + cy * ny + cz * nz;
-
-      // 2. Dynamic Thickness (10% of diagonal, rounded up)
-      const dx = max[0] - min[0];
-      const dy = max[1] - min[1];
-      const dz = max[2] - min[2];
-      const diag = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-      this._slabThickness = Math.ceil(diag * 0.1);
-
-      this._initialized = true;
-      logger.info(
-        `SliceModifier: Auto-initialized. Offset=${this._offset}, Thickness=${this._slabThickness}`,
-      );
-    }
 
     // Apply 110% Scale (from center) for Visualization
     const { min, max } = rawBox;
@@ -201,25 +304,23 @@ export class SliceModifier extends BaseModifier {
     const h = max[1] - min[1];
     const d = max[2] - min[2];
 
+    const center = cx * n.x + cy * n.y + cz * n.z;
+    const diagonal = Math.sqrt(w * w + h * h + d * d);
+    this._offset ??= center;
+    this._slabThickness ??= Math.ceil(diagonal * 0.1);
+    this.offsetRange = [center - diagonal * 0.6, center + diagonal * 0.6];
+
     // 1.1x Scaling
-    const scaledBox = {
-      min: [cx - w * 0.55, cy - h * 0.55, cz - d * 0.55] as [
-        number,
-        number,
-        number,
-      ],
-      max: [cx + w * 0.55, cy + h * 0.55, cz + d * 0.55] as [
-        number,
-        number,
-        number,
-      ],
+    const scaledBox: BoundingBox = {
+      min: [cx - w * 0.55, cy - h * 0.55, cz - d * 0.55],
+      max: [cx + w * 0.55, cy + h * 0.55, cz + d * 0.55],
     };
 
     // 3. Compute Visibility (stored on this.visibilityMask)
-    this.updateVisibility(xCol, yCol, zCol);
+    this.updateVisibility(coords.x, coords.y, coords.z, n);
 
     // 4. Compute visual guide lines (stored on this.guideLines)
-    this.computeGuideLines(scaledBox);
+    this.computeGuideLines(scaledBox, n);
 
     return input;
   }
@@ -230,25 +331,24 @@ export class SliceModifier extends BaseModifier {
   /**
    * Compute visibility logic.
    */
-  private updateVisibility(x: Float64Array, y: Float64Array, z: Float64Array) {
+  private updateVisibility(
+    x: Float64Array,
+    y: Float64Array,
+    z: Float64Array,
+    n: Vector3,
+  ) {
     const count = x.length;
     this.visibilityMask = new Array(count);
 
-    // Normalize plane parameters
-    let len = Math.sqrt(
-      this._normal[0] ** 2 + this._normal[1] ** 2 + this._normal[2] ** 2,
-    );
-    if (len < 1e-6) len = 1;
-    const nx = this._normal[0] / len;
-    const ny = this._normal[1] / len;
-    const nz = this._normal[2] / len;
-    const offset = this._offset;
+    const { x: nx, y: ny, z: nz } = n;
+    const offset = this.offset;
+    const halfThickness = this.slabThickness / 2;
 
     for (let i = 0; i < count; i++) {
       const dist = x[i] * nx + y[i] * ny + z[i] * nz - offset;
       let visible = true;
       if (this._isSlab) {
-        visible = Math.abs(dist) <= this._slabThickness / 2;
+        visible = Math.abs(dist) <= halfThickness;
       } else {
         visible = dist > 0;
       }
@@ -261,10 +361,7 @@ export class SliceModifier extends BaseModifier {
    * Compute visual guide wireframe lines and store on this.guideLines.
    * The Artist reads guideLines from the modifier instance.
    */
-  private computeGuideLines(box: {
-    min: [number, number, number];
-    max: [number, number, number];
-  }) {
+  private computeGuideLines(box: BoundingBox, n: Vector3) {
     const { min, max } = box;
 
     const MIN_DIM = 2.0;
@@ -322,17 +419,8 @@ export class SliceModifier extends BaseModifier {
       ),
     ];
 
-    let len = Math.sqrt(
-      this._normal[0] ** 2 + this._normal[1] ** 2 + this._normal[2] ** 2,
-    );
-    if (len < 1e-6) len = 1;
-    const nx = this._normal[0] / len;
-    const ny = this._normal[1] / len;
-    const nz = this._normal[2] / len;
-    const n = new Vector3(nx, ny, nz);
-
     let up = new Vector3(0, 1, 0);
-    if (Math.abs(ny) > 0.9) {
+    if (Math.abs(n.y) > 0.9) {
       up = new Vector3(0, 0, 1);
     }
 
@@ -378,10 +466,10 @@ export class SliceModifier extends BaseModifier {
     };
 
     if (this._isSlab) {
-      addRect(this._offset - this._slabThickness / 2);
-      addRect(this._offset + this._slabThickness / 2);
+      addRect(this.offset - this.slabThickness / 2);
+      addRect(this.offset + this.slabThickness / 2);
     } else {
-      addRect(this._offset);
+      addRect(this.offset);
     }
 
     this.guideLines = lines;

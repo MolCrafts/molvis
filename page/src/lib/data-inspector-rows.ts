@@ -1,3 +1,10 @@
+import { downloadBlob } from "@molcrafts/molvis-core/save-file";
+import type {
+  Block,
+  BondColumns,
+  ColumnDescriptor,
+} from "@molcrafts/molvis-stage";
+
 /** Fine pointer density (scientific table). */
 export const INSPECTOR_ROW_HEIGHT_FINE = 24;
 /** Coarse pointer minimum hit target (matches App resizeTargetMinimumSize.coarse). */
@@ -65,22 +72,29 @@ export function toggleSort(
 /**
  * Numeric-first cell comparator for table sorting: values that parse as
  * finite numbers order numerically (so "10" > "9" and "-26.2" < "-19.5"),
- * everything else falls back to locale string comparison. Missing cells
+ * everything else falls back to locale string comparison. Missing cells and NaNs
  * always sort last regardless of direction.
  */
 export function compareCellValues(
-  a: string | undefined,
-  b: string | undefined,
+  a: string | number | undefined,
+  b: string | number | undefined,
   dir: SortDirection,
 ): number {
-  if (a === undefined && b === undefined) return 0;
-  if (a === undefined) return 1;
-  if (b === undefined) return -1;
-  const na = Number.parseFloat(a);
-  const nb = Number.parseFloat(b);
-  const bothNumeric = Number.isFinite(na) && Number.isFinite(nb);
-  const cmp = bothNumeric ? na - nb : a.localeCompare(b);
-  return dir * (cmp < 0 ? -1 : cmp > 0 ? 1 : 0);
+  if (a === undefined || Number.isNaN(a)) {
+    return b === undefined || Number.isNaN(b) ? 0 : 1;
+  }
+  if (b === undefined || Number.isNaN(b)) return -1;
+  if (typeof a === "number" && typeof b === "number") {
+    return a === b ? 0 : dir * (a - b);
+  }
+  const na = Number.parseFloat(String(a));
+  const nb = Number.parseFloat(String(b));
+  return (
+    dir *
+    (Number.isFinite(na) && Number.isFinite(nb)
+      ? na - nb
+      : String(a).localeCompare(String(b)))
+  );
 }
 
 // ── Virtual-data index helpers (lazy tables) ──────────────────────
@@ -118,4 +132,54 @@ export function sortIndices(
   }
   out.sort(compare);
   return out;
+}
+
+function csvField(value: string): string {
+  return /[,"\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+/** Export the full display index, including rows outside the virtual window. */
+export function downloadInspectorTable(
+  table:
+    | {
+        atoms: Pick<Block, "nRows" | "copy">;
+        columns: readonly ColumnDescriptor[];
+      }
+    | { bonds: BondColumns },
+  indices: Uint32Array | null,
+  download = downloadBlob,
+): void {
+  const lines: string[] = [];
+  if ("atoms" in table) {
+    const { atoms, columns } = table;
+    lines.push(
+      ["index", ...columns.map(({ name }) => csvField(name))].join(","),
+    );
+    const count = indices?.length ?? atoms.nRows;
+    // Formatted cells round floats, and numeric sort keys coerce u64 IDs to doubles.
+    const data = count ? columns.map(({ name }) => atoms.copy(name)) : [];
+    for (let v = 0; v < count; v++) {
+      const row = indices?.[v] ?? v;
+      const cells = [String(row)];
+      for (const column of data) {
+        const value = "length" in column ? column[row] : "—";
+        cells.push(typeof value === "string" ? csvField(value) : String(value));
+      }
+      lines.push(cells.join(","));
+    }
+  } else {
+    const { bonds } = table;
+    lines.push("index,i,j,order");
+    const count = indices?.length ?? bonds.count;
+    for (let v = 0; v < count; v++) {
+      const row = indices?.[v] ?? v;
+      lines.push(
+        [row, bonds.i[row], bonds.j[row], bonds.order?.[row] ?? 1].join(","),
+      );
+    }
+  }
+  download(
+    new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" }),
+    "atoms" in table ? "atoms.csv" : "bonds.csv",
+  );
 }

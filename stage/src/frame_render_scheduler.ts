@@ -12,6 +12,7 @@
  */
 export class FrameRenderScheduler {
   private queue: Promise<void> = Promise.resolve();
+  private completion: Promise<void> = this.queue;
   private pending: { forceFull: boolean } | null = null;
 
   constructor(
@@ -30,7 +31,7 @@ export class FrameRenderScheduler {
     }
 
     this.pending = { forceFull };
-    this.queue = this.queue
+    this.completion = this.queue
       .catch(() => {
         // Previous render's failure was already routed to onError; keep the
         // chain alive so future requests still run.
@@ -39,12 +40,12 @@ export class FrameRenderScheduler {
         const pending = this.pending;
         this.pending = null;
         if (pending) await this.render(pending.forceFull);
-      })
-      .catch((error) => this.onError(error));
+      });
+    this.queue = this.completion.catch((error) => this.onError(error));
   }
 
-  /** Resolves once the currently queued render settles. Primarily a test aid. */
-  idle(): Promise<void> {
-    return this.queue;
+  /** Capture needs the draw's failure as well as its completion. */
+  idle(throwOnError = false): Promise<void> {
+    return throwOnError ? this.completion : this.queue;
   }
 }

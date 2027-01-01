@@ -1,7 +1,8 @@
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import {
   createWorkloadSingleton,
   isWorkloadResponse,
+  WorkloadCancelledError,
   WorkloadHost,
   type WorkloadRequest,
   type WorkloadResponse,
@@ -259,20 +260,21 @@ describe("WorkloadHost", () => {
  */
 class ManualFakeWorker {
   onmessage: ((ev: MessageEvent) => void) | null = null;
+  onmessageerror: ((ev: MessageEvent) => void) | null = null;
   onerror: ((ev: ErrorEvent) => void) | null = null;
   readonly posted: Array<{
     msg: unknown;
     transfer: Transferable[] | undefined;
   }> = [];
-  private terminated = false;
+  terminateCalls = 0;
 
   postMessage(msg: unknown, transfer?: Transferable[]): void {
-    if (this.terminated) return;
+    // Record even attempts to post to a terminated worker.
     this.posted.push({ msg, transfer });
   }
 
   terminate(): void {
-    this.terminated = true;
+    this.terminateCalls++;
   }
 
   emit(msg: unknown): void {
@@ -322,7 +324,107 @@ async function flush(turns = 16): Promise<void> {
   }
 }
 
+describe("WorkloadHost failure", () => {
+  for (const failure of ["error", "messageerror", "timeout"]) {
+    it(`terminates once on ${failure} before ready and replaces the host`, async () => {
+      let worker!: ManualFakeWorker;
+      const singleton = createWorkloadSingleton(() => {
+        worker = new ManualFakeWorker();
+        return new WorkloadHost({
+          name: "indexer",
+          createWorker: () => worker as unknown as Worker,
+          readyTimeoutMs: failure === "timeout" ? 0 : undefined,
+        });
+      });
+      const host = singleton.get();
+      const old = worker;
+      const first = host.submit({ n: 1 });
+      const second = host.submit({ n: 2 });
+      if (failure === "error") {
+        old.onerror?.({ message: "boot failed" } as ErrorEvent);
+      } else if (failure === "messageerror") {
+        expect(old.onmessageerror).toBeTypeOf("function");
+        old.onmessageerror?.({} as MessageEvent);
+      }
+
+      await expect(host.whenReady()).rejects.toThrow(/^\[indexer\]/);
+      for (const ticket of [first, second]) {
+        await expect(ticket.result).rejects.toThrow(/^\[indexer\]/);
+        await expect(ticket.completion).rejects.toThrow(/^\[indexer\]/);
+      }
+      expect(host.isDead).toBe(true);
+      expect(old.terminateCalls).toBe(1);
+      host.cancel(first.id);
+      expect(old.posted).toEqual([]);
+
+      const replacement = singleton.get();
+      expect(replacement).not.toBe(host);
+      worker.emit({ type: "ready" });
+      await replacement.whenReady();
+      host.dispose();
+      expect(old.terminateCalls).toBe(1);
+      expect(worker.terminateCalls).toBe(0);
+      replacement.dispose();
+    });
+  }
+
+  it("fails posted jobs and drops late host replies after a messageerror", async () => {
+    const fake = new ManualFakeWorker();
+    const calls: unknown[] = [];
+    const host = new WorkloadHost({
+      name: "reader",
+      createWorker: () => fake as unknown as Worker,
+      onHostCall: async (call) => {
+        calls.push(call);
+        if (call === "missing") throw new Error("missing bytes");
+        const bytes = new ArrayBuffer(4);
+        return { result: bytes, transfer: [bytes] };
+      },
+    });
+    fake.emit({ type: "ready" });
+    const first = host.run({ n: 1 });
+    const second = host.run({ n: 2 });
+    await flush();
+    expect(fake.postedOfType("run")).toHaveLength(2);
+    fake.emit({ type: "host-call", callId: 1, call: "read" });
+    fake.emit({ type: "host-call", callId: 2, call: "missing" });
+    // Crash before either await resumes.
+    expect(fake.onmessageerror).toBeTypeOf("function");
+    fake.onmessageerror?.({} as MessageEvent);
+    fake.emit({ type: "host-call", callId: 3, call: "late" });
+    await expect(first).rejects.toThrow(/^\[reader\].*deserializ/i);
+    await expect(second).rejects.toThrow(/^\[reader\].*deserializ/i);
+    expect(calls).toEqual(["read", "missing"]);
+    expect(fake.postedOfType("host-reply")).toEqual([]);
+    expect(fake.terminateCalls).toBe(1);
+  });
+});
+
 describe("WorkloadHost.submit", () => {
+  it("still settles early and at completion when onProgress throws", async () => {
+    const fake = new ManualFakeWorker();
+    const host = new WorkloadHost({
+      name: "progress",
+      createWorker: () => fake as unknown as Worker,
+    });
+    fake.emit({ type: "ready" });
+    const ticket = host.submit(
+      { n: 1 },
+      {
+        onProgress: () => {
+          throw new Error("progress display failed");
+        },
+        earlyResolve: (progress) => progress,
+      },
+    );
+    await flush();
+    fake.emit({ type: "progress", id: ticket.id, progress: 1 });
+    await expect(ticket.result).resolves.toBe(1);
+    fake.emit({ type: "done", id: ticket.id, result: 2 });
+    await expect(ticket.completion).resolves.toBe(2);
+    host.dispose();
+  });
+
   it("returns a ticket whose result and completion settle with the done value", async () => {
     const fake = new ManualFakeWorker();
     const host = new WorkloadHost<{ n: number }, { doubled: number }>({
@@ -420,6 +522,86 @@ describe("WorkloadHost.submit", () => {
 });
 
 describe("WorkloadHost cancelMode", () => {
+  it("keeps rejected jobs and their buffers local until and across ready", async () => {
+    class TransferringWorker extends ManualFakeWorker {
+      override postMessage(msg: unknown, transfer?: Transferable[]): void {
+        super.postMessage(structuredClone(msg, { transfer }));
+      }
+    }
+    const fake = new TransferringWorker();
+    const host = new WorkloadHost<Uint8Array, number>({
+      name: "reject-before-ready",
+      createWorker: () => fake as unknown as Worker,
+    });
+    const bytes = new Uint8Array([1, 2, 3]);
+    const first = host.submit(bytes, {
+      cancelMode: "reject",
+      transfer: [bytes.buffer],
+    });
+    host.cancel(first.id);
+    host.cancel(first.id);
+    await expect(first.result).rejects.toBeInstanceOf(WorkloadCancelledError);
+    await expect(first.completion).rejects.toBeInstanceOf(
+      WorkloadCancelledError,
+    );
+
+    // Ready can resolve before postJob resumes on the next microtask.
+    const second = host.submit(bytes, { cancelMode: "reject" });
+    fake.emit({ type: "ready" });
+    host.cancel(second.id);
+    await flush();
+    expect([...bytes]).toEqual([1, 2, 3]);
+    expect(fake.posted).toEqual([]);
+
+    const retry = host.submit(bytes, { transfer: [bytes.buffer] });
+    await flush();
+    expect(bytes.byteLength).toBe(0);
+    expect(fake.postedOfType("run")).toEqual([
+      { type: "run", id: retry.id, job: new Uint8Array([1, 2, 3]) },
+    ]);
+    fake.emit({ type: "done", id: retry.id, result: 3 });
+    await expect(retry.result).resolves.toBe(3);
+    host.dispose();
+  });
+
+  it("polls during startup and sends a partial cancellation once before run", async () => {
+    rstest.useFakeTimers();
+    const fake = new ManualFakeWorker();
+    const host = new WorkloadHost<number, number>({
+      name: "cancel-poll",
+      createWorker: () => fake as unknown as Worker,
+      cancelPollMs: 5,
+    });
+    try {
+      const shouldCancel = rstest.fn(() => true);
+      const rejected = host.submit(1, { shouldCancel, cancelMode: "reject" });
+      const partial = host.submit(2, { shouldCancel });
+      await rstest.advanceTimersByTimeAsync(5);
+      await expect(rejected.result).rejects.toBeInstanceOf(
+        WorkloadCancelledError,
+      );
+      host.cancel(partial.id);
+      expect(fake.posted).toEqual([]);
+
+      fake.emit({ type: "ready" });
+      await rstest.advanceTimersByTimeAsync(10);
+      host.cancel(partial.id);
+      expect(shouldCancel).toHaveBeenCalledTimes(2);
+      expect(fake.posted.map(({ msg }) => msg)).toEqual([
+        { type: "cancel", id: partial.id },
+        { type: "run", id: partial.id, job: 2 },
+      ]);
+      fake.emit({ type: "done", id: partial.id, result: 7 });
+      await expect(partial.result).resolves.toBe(7);
+      await expect(partial.completion).resolves.toBe(7);
+      host.cancel(partial.id);
+      expect(fake.postedOfType("cancel")).toHaveLength(1);
+    } finally {
+      host.dispose();
+      rstest.useRealTimers();
+    }
+  });
+
   it('"reject" rejects result and completion with WorkloadCancelledError', async () => {
     const fake = new ManualFakeWorker();
     const host = new WorkloadHost<{ n: number }, { doubled: number }>({
@@ -605,5 +787,82 @@ describe("WorkloadHost onHostCall", () => {
     expect(reply.ok).toBe(false);
     expect(String(reply.error)).toMatch(/^\[no-hostcall\]/);
     host.dispose();
+  });
+});
+
+describe("WorkloadHost terminal cleanup", () => {
+  for (const failure of ["timeout", "worker error"]) {
+    it(`releases the worker on ${failure} with a pending partial cancellation`, async () => {
+      rstest.useFakeTimers();
+      try {
+        const fake = new ManualFakeWorker();
+        const terminate = rstest.spyOn(fake, "terminate");
+        const host = new WorkloadHost({
+          name: "startup",
+          createWorker: () => fake as unknown as Worker,
+          readyTimeoutMs: 20,
+        });
+        const partial = host.submit(1);
+        const waiting = host.submit(2, { cancelMode: "reject" });
+        host.cancel(partial.id);
+        expect(terminate).not.toHaveBeenCalled();
+
+        if (failure === "timeout") {
+          await rstest.advanceTimersByTimeAsync(20);
+        } else {
+          fake.onerror?.({ message: "boot failed" } as ErrorEvent);
+        }
+        const reason = failure === "timeout" ? /20ms/ : /boot failed/;
+        await expect(host.whenReady()).rejects.toThrow(reason);
+        for (const ticket of [partial, waiting]) {
+          await expect(ticket.result).rejects.toThrow(reason);
+          await expect(ticket.completion).rejects.toThrow(reason);
+        }
+        const atFailure = terminate.mock.calls.length;
+        fake.emit({ type: "ready" });
+        host.cancel(partial.id);
+        host.dispose();
+        host.dispose();
+        await flush();
+        expect(fake.posted).toEqual([]);
+        expect({
+          atFailure,
+          afterDispose: terminate.mock.calls.length,
+        }).toEqual({
+          atFailure: 1,
+          afterDispose: 1,
+        });
+      } finally {
+        rstest.useRealTimers();
+      }
+    });
+  }
+
+  it("drops new host calls and pending success and error replies after disposal", async () => {
+    const fake = new ManualFakeWorker();
+    // Count attempts even though the fake silently drops posts after terminate.
+    const post = rstest.spyOn(fake, "postMessage");
+    const calls: unknown[] = [];
+    const host = new WorkloadHost({
+      name: "reader",
+      createWorker: () => fake as unknown as Worker,
+      onHostCall: async (call) => {
+        calls.push(call);
+        if (call === "missing") throw new Error("missing range");
+        const bytes = new ArrayBuffer(4);
+        return { result: bytes, transfer: [bytes] };
+      },
+    });
+    fake.emit({ type: "ready" });
+    fake.emit({ type: "host-call", callId: 1, call: "read" });
+    fake.emit({ type: "host-call", callId: 2, call: "missing" });
+    // Both handlers have run, but dispatchHostCall has yet to resume.
+    host.dispose();
+    fake.emit({ type: "host-call", callId: 3, call: "late" });
+    await flush();
+    expect({ calls, posts: post.mock.calls.length }).toEqual({
+      calls: ["read", "missing"],
+      posts: 0,
+    });
   });
 });

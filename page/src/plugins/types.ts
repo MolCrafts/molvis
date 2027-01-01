@@ -20,7 +20,7 @@ export interface ToolbarActionSpec {
   label: string;
   icon?: React.ReactNode;
   order?: number;
-  onClick: (app: Molvis) => void;
+  onClick: (app: Molvis, errorMode?: "propagate") => unknown;
   isVisible?: (app: Molvis) => boolean;
   /**
    * When set, the command palette must not also list this dialog —

@@ -75,6 +75,77 @@ composer.mount(host);
 composer.board.setTool("bond");
 ```
 
+## Editing a board
+
+`PlaceFragmentCommand` places a template in one undoable edit. Free placement
+puts the root at `(x, y)`. With `targetAtom`, a `merge` template keeps the
+existing atom and a `bond` template adds a single bond to the new root.
+Inserted atoms keep their labels, implicit hydrogen counts, ports and charges.
+Bonds keep their order and stereo. Set `color` to override template colors on
+all new atoms and bonds. Invalid templates leave the drawing and undo/redo
+history unchanged.
+
+Use `board.insertSmiles("CCO")` to append a structure as one undoable edit.
+Sketch lays it out beside the drawing and localizes aromatic bond orders.
+Empty or invalid input throws without changing the drawing or its history.
+Call `board.fitToView()` to frame the result. `board.toSmiles()` returns
+dot-separated SMILES for all components, or `""` when there are no atoms.
+Insertion throws for bond orders above three. Export throws for formal
+charges outside the range −9 to +9.
+The text carries connectivity, bond orders and formal charges. Save a Sketch
+document to retain the layout, wedge marks, labels and figures.
+
+Use `board.rotateSelection(degrees)` for a clockwise rotation (negative for
+counterclockwise) and `board.flipSelection("horizontal")` or
+`board.flipSelection("vertical")` to mirror left to right or top to bottom.
+The centre is the centroid of the selected atoms and both ends of selected
+bonds, counting each atom once. For example, to turn a three-atom group:
+
+```ts
+board.replaceSelectedAtoms([0, 1, 2]);
+board.rotateSelection(30);
+board.flipSelection("horizontal");
+board.undo(); // Keep the rotation and undo the flip.
+```
+
+A non-finite angle throws before editing. Full turns, fewer than two atoms,
+and disabled or read-only boards leave history unchanged.
+
+- With the editor canvas focused, Ctrl+A (Cmd+A on macOS) selects all atoms,
+  bonds and artwork. Holding Ctrl, Cmd, or Alt disables element and bond-order
+  shortcuts.
+- Ctrl/Cmd+C copies the selection to the
+  board's own clipboard. Ctrl/Cmd+X copies and deletes it. Ctrl/Cmd+V pastes
+  a selected copy down and to the right. Repeated pastes step farther along.
+  Ctrl/Cmd+D duplicates the selection without changing the clipboard.
+  Each cut, paste or duplicate takes one undo step.
+- Attach 3–8 membered rings to empty canvas, atoms, or bonds. Click a bond
+  with **Benzene** to share it with the new ring. Sketch keeps existing bond
+  orders and adds as many alternating double bonds as fit. On shared carbons,
+  new bonds replace implicit hydrogens as needed. If even single bonds would
+  take a carbon above valence four, the drawing and undo history stay unchanged.
+- Choose **More sketch commands → Clean up structure** or call
+  `board.cleanUpStructure()` to redraw the whole structure around its current
+  atom centroid. Chains and regular rings use the default bond length.
+  Labels, colors and wedges are preserved, and artwork stays in place.
+  Undo restores the original positions in one step.
+  The command does nothing on a disabled or read-only board or without atoms.
+
+`CompositeCommand` groups synchronous edits to the molecule and artwork into
+one history entry. Undo runs the children in reverse order. If an edit or
+redo fails, Sketch undoes the completed steps. If undo fails, Sketch reapplies
+the steps it already reversed. In either case the history stays in place.
+Each child must leave its own state unchanged if it throws. After successful
+recovery the original error reaches the caller. If recovery also fails,
+`AggregateError.errors` lists the original error first, followed by the
+recovery errors. The drawing may then be only partly restored.
+
+Host controls can call `board.copySelection()`, `board.cutSelection()`,
+`board.paste()` and `board.duplicateSelection()`. Each returns whether it
+handled the action. A copy includes selected atoms, both endpoints of
+selected bonds, all bonds between copied atoms and selected artwork. Cutting
+a bond alone leaves the original atoms in place, just like Delete.
+
 ## Capabilities
 
 - Molecular model
@@ -111,6 +182,14 @@ composer.board.setTool("bond");
   - `SketchComposer`: built-in toolbars, or the canvas alone with `gui: false`
   - `SketchApp`: the board under the application interface shared with the 3D
     engine
+- On a touch screen, pinch or spread two fingers to zoom around their midpoint.
+  Move both fingers together to pan. Adding a second finger cancels the current
+  drag or tap without adding an undo step. Lift both fingers before drawing again.
+  Two-finger navigation also works in read-only previews.
+- In **More sketch commands**, rotate the selection by 90° in either
+  direction, choose **Rotate selection…** for another angle, or flip it
+  horizontally or vertically. A flip swaps up and down wedges only where
+  both endpoints move with the group. Figure objects stay in place.
 
 ## Documentation
 

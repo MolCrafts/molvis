@@ -33,6 +33,7 @@ export const DEFAULT_VIEWPORT_CONFIG: ViewportConfig = {
 export class ViewportSettings {
   private config: ViewportConfig;
   private camera: ArcRotateCamera;
+  private orthographicScale?: number;
 
   constructor(
     _scene: Scene,
@@ -51,13 +52,9 @@ export class ViewportSettings {
     // Apply current configuration to scene and camera
     // Note: clearColor removed to use Babylon.js default background
 
-    // Camera mode (perspective/orthographic)
-    this.camera.mode = this.config.isPerspective
-      ? ArcRotateCamera.PERSPECTIVE_CAMERA
-      : ArcRotateCamera.ORTHOGRAPHIC_CAMERA;
-
     // Field of view
     this.camera.fov = this.config.fieldOfView;
+    this.setPerspective(this.config.isPerspective);
 
     // Clipping planes
     this.camera.minZ = this.config.nearClipPlane;
@@ -68,10 +65,7 @@ export class ViewportSettings {
    * Toggle between perspective and orthographic camera
    */
   togglePerspective(): void {
-    this.config.isPerspective = !this.config.isPerspective;
-    this.camera.mode = this.config.isPerspective
-      ? ArcRotateCamera.PERSPECTIVE_CAMERA
-      : ArcRotateCamera.ORTHOGRAPHIC_CAMERA;
+    this.setPerspective(!this.config.isPerspective);
   }
 
   /**
@@ -79,9 +73,47 @@ export class ViewportSettings {
    */
   setPerspective(isPerspective: boolean): void {
     this.config.isPerspective = isPerspective;
-    this.camera.mode = isPerspective
-      ? ArcRotateCamera.PERSPECTIVE_CAMERA
-      : ArcRotateCamera.ORTHOGRAPHIC_CAMERA;
+    const camera = this.camera;
+    if (isPerspective) {
+      camera.mode = ArcRotateCamera.PERSPECTIVE_CAMERA;
+      this.orthographicScale = undefined;
+      camera.orthoTop = null;
+      camera.orthoBottom = null;
+      camera.orthoLeft = null;
+      camera.orthoRight = null;
+    } else {
+      camera.mode = ArcRotateCamera.ORTHOGRAPHIC_CAMERA;
+      this.updateOrthographicBounds();
+    }
+  }
+
+  /** Resize and zoom from the same scale, even when both happen in one render. */
+  updateOrthographicBounds(): void {
+    const camera = this.camera;
+    if (camera.mode !== ArcRotateCamera.ORTHOGRAPHIC_CAMERA) return;
+    // Match perspective on entry. Later FOV changes only affect perspective.
+    this.orthographicScale ??= Math.tan(camera.fov / 2);
+
+    const engine = camera.getEngine();
+    const canvas = engine.getRenderingCanvas();
+    // Babylon reuses the previous buffer size for a collapsed CSS axis.
+    // Detached render surfaces have no layout, so use their buffer directly.
+    if (
+      canvas &&
+      canvas.isConnected !== false &&
+      (canvas.clientWidth === 0 || canvas.clientHeight === 0)
+    ) {
+      return;
+    }
+    const aspect = engine.getAspectRatio(camera, true);
+    if (!Number.isFinite(aspect) || aspect <= 0) return;
+
+    const halfHeight = camera.radius * this.orthographicScale;
+    const halfWidth = halfHeight * aspect;
+    camera.orthoTop = halfHeight;
+    camera.orthoBottom = -halfHeight;
+    camera.orthoLeft = -halfWidth;
+    camera.orthoRight = halfWidth;
   }
 
   /**

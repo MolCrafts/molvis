@@ -12,23 +12,55 @@ import {
   Tooltip,
   tokens,
 } from "@fluentui/react-components";
-import { DeleteRegular } from "@fluentui/react-icons";
+import {
+  ArrowDownloadRegular,
+  CopyRegular,
+  DeleteRegular,
+} from "@fluentui/react-icons";
+import { downloadBlob } from "@molcrafts/molvis-core/save-file";
 import {
   type MeasureFormat,
   MeasureMode,
+  type Measurements,
   type Molvis,
 } from "@molcrafts/molvis-stage";
 import { useEffect, useReducer } from "react";
+import { copyTextToClipboard } from "@/lib/open-structure";
+
+const distanceUnits: Record<string, string> = {
+  angstrom: "Å",
+  nanometer: "nm",
+  picometer: "pm",
+};
+const angleUnits: Record<string, string> = { degrees: "°", radians: "rad" };
+
+export function measurementCsv(
+  readings: Readonly<ReturnType<Measurements["readings"]>>,
+  { distanceUnit, angleUnit }: MeasureFormat,
+): string | null {
+  if (!readings.length) return null;
+  const lines = ["type,atoms,value,unit"];
+  for (const { type, atoms, value } of readings) {
+    const unit =
+      type === "distance" ? distanceUnits[distanceUnit] : angleUnits[angleUnit];
+    // Keep Stage's displayed precision, including any trailing zeros.
+    const number = value.replace(unit, "").trimEnd();
+    lines.push(`${type},"${atoms.join(", ")}",${number},${unit}`);
+  }
+  return lines.join("\r\n");
+}
 
 const useStyles = makeStyles({
   header: {
-    height: "36px",
+    minHeight: "36px",
     paddingInline: tokens.spacingHorizontalS,
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: tokens.spacingHorizontalXS,
   },
   title: { flex: 1, paddingLeft: tokens.spacingHorizontalS },
+  actions: { display: "flex", marginInlineStart: "auto" },
   number: {
     textAlign: "right",
     fontVariantNumeric: "tabular-nums",
@@ -51,6 +83,36 @@ export function MeasurePanel({ app }: { app: Molvis | null }) {
     return null;
   }
   const rows = measurements.readings();
+  const csv = measurementCsv(rows, measurements.format);
+
+  const copyCsv = async () => {
+    if (!csv) return;
+    const copied = await copyTextToClipboard(csv);
+    app.events.emit(
+      "status-message",
+      copied
+        ? { text: "Measurements copied", type: "success" }
+        : {
+            text: "Could not copy measurements. Try Download CSV.",
+            type: "error",
+          },
+    );
+  };
+
+  const downloadCsv = () => {
+    if (!csv) return;
+    try {
+      downloadBlob(
+        new Blob([csv], { type: "text/csv;charset=utf-8" }),
+        "measurements.csv",
+      );
+    } catch {
+      app.events.emit("status-message", {
+        text: "Could not download measurements.",
+        type: "error",
+      });
+    }
+  };
   return (
     <section aria-label="Measurements">
       <header className={styles.header}>
@@ -66,9 +128,11 @@ export function MeasurePanel({ app }: { app: Molvis | null }) {
             });
           }}
         >
-          <option value="angstrom">Å</option>
-          <option value="nanometer">nm</option>
-          <option value="picometer">pm</option>
+          {Object.entries(distanceUnits).map(([unit, symbol]) => (
+            <option key={unit} value={unit}>
+              {symbol}
+            </option>
+          ))}
         </Select>
         <Select
           appearance="underline"
@@ -81,22 +145,45 @@ export function MeasurePanel({ app }: { app: Molvis | null }) {
             });
           }}
         >
-          <option value="degrees">°</option>
-          <option value="radians">rad</option>
+          {Object.entries(angleUnits).map(([unit, symbol]) => (
+            <option key={unit} value={unit}>
+              {symbol}
+            </option>
+          ))}
         </Select>
-        <Tooltip content="Clear measurements" relationship="label">
-          <Button
-            appearance="subtle"
-            size="small"
-            icon={<DeleteRegular />}
-            disabled={!rows.length}
-            onClick={() =>
-              mode instanceof MeasureMode
-                ? mode.clearAllMeasurements()
-                : measurements.clear()
-            }
-          />
-        </Tooltip>
+        <div className={styles.actions}>
+          <Tooltip content="Copy CSV" relationship="label">
+            <Button
+              appearance="subtle"
+              size="small"
+              icon={<CopyRegular />}
+              disabled={!csv}
+              onClick={copyCsv}
+            />
+          </Tooltip>
+          <Tooltip content="Download CSV" relationship="label">
+            <Button
+              appearance="subtle"
+              size="small"
+              icon={<ArrowDownloadRegular />}
+              disabled={!csv}
+              onClick={downloadCsv}
+            />
+          </Tooltip>
+          <Tooltip content="Clear measurements" relationship="label">
+            <Button
+              appearance="subtle"
+              size="small"
+              icon={<DeleteRegular />}
+              disabled={!rows.length}
+              onClick={() =>
+                mode instanceof MeasureMode
+                  ? mode.clearAllMeasurements()
+                  : measurements.clear()
+              }
+            />
+          </Tooltip>
+        </div>
       </header>
       {rows.length ? (
         <Table size="small" aria-label="Measurements">

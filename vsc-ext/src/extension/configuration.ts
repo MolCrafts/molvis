@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
 import type { HostToWebviewMessage, PageSurface } from "../protocol";
+import { parsePluginSources } from "./pluginSources";
+import type { Logger } from "./types";
 
 /**
  * Stage config + runtime settings from VS Code settings.
@@ -26,26 +28,17 @@ export function getMolvisWebviewOptions(): MolvisWebviewOptions {
 }
 
 /** `molvis.plugins`: plugin sources every page panel loads. */
-export function getPluginSources(): string[] {
-  const value = vscode.workspace.getConfiguration("molvis").get("plugins");
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((v): v is string => typeof v === "string")
-    .map((v) => v.trim())
-    .filter(Boolean);
+export function getPluginSources(logger: Pick<Logger, "info">): string[] {
+  return parsePluginSources(
+    vscode.workspace.getConfiguration("molvis").get("plugins"),
+    logger,
+  );
 }
 
 /** Which surface a molecular file opens in (`molvis.defaultViewer`). */
 export type DefaultViewer = "quickLook" | "page";
 
-/**
- * Read `molvis.defaultViewer`.
- *
- * `page` exists because promoting a Quick look to the Page reloads the file:
- * the two tabs are separate webviews with their own engine and wasm, so the
- * parsed frame cannot be handed over and the payload crosses the host channel
- * a second time. Opening straight into the Page skips that first load.
- */
+/** Read the opening preference once per tab. Show controls changes only that tab. */
 export function getDefaultViewer(): DefaultViewer {
   const value = vscode.workspace
     .getConfiguration("molvis")

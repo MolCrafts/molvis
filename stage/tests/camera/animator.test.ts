@@ -46,6 +46,7 @@ function makeHarness(): Harness {
     viewport: VIEWPORT,
     renderOnce: () => {
       renderOnceCalls.n += 1;
+      scene.onBeforeRenderObservable.notifyObservers(scene);
     },
     getBounds: () => ({
       min: { x: -5, y: -5, z: -5 },
@@ -116,6 +117,91 @@ describe("seek does not mutate the main ArcRotateCamera (ac-006)", () => {
 });
 
 describe("play/stop observer lifecycle (ac-007, ac-008)", () => {
+  it.each([
+    { duration: 1.1, ticks: 43, loop: true, expected: 39 / 44 },
+    { duration: 1.1, ticks: 44, loop: true, expected: 0 },
+    { duration: 1.1, ticks: 45, loop: true, expected: 5 / 44 },
+    { duration: 1.1, ticks: 44, loop: false, expected: 1 },
+    // Just before the fifth lap ends, the phase must still approach one.
+    { duration: 0.10000000001, ticks: 4, loop: true, expected: 0.9999999995 },
+    { duration: 0.1, ticks: 4, loop: true, expected: 0 },
+    { duration: 1, ticks: 8, loop: true, expected: 0 },
+  ])(
+    "samples the correct preview phase after $ticks ticks of 125 ms (duration=$duration, loop=$loop)",
+    ({ duration, ticks, loop, expected }) => {
+      const h = makeHarness();
+      h.scene.getEngine().getDeltaTime = () => 125;
+      const track = makeTrack();
+      let phase = NaN;
+      h.animator.play({
+        duration,
+        loop,
+        sample(t) {
+          phase = t;
+          return track.sample(t);
+        },
+      });
+      // 44 ticks span exactly five 1100 ms laps. An open path must
+      // restart at its first pose on this tick, not show its last pose.
+      for (let i = 0; i < ticks; i++) {
+        h.scene.onBeforeRenderObservable.notifyObservers(h.scene);
+      }
+      h.dispose();
+      expect(Math.abs(phase - expected)).toBeLessThanOrEqual(1e-12);
+    },
+  );
+
+  it("keeps very short preview cycles normalized and a rejected replacement inactive", () => {
+    const h = makeHarness();
+    h.scene.getEngine().getDeltaTime = () => 500;
+    const track = makeTrack();
+    const times: number[] = [];
+    h.animator.play({
+      duration: Number.MIN_VALUE,
+      loop: true,
+      sample(t) {
+        times.push(t);
+        return track.sample(t);
+      },
+    });
+    expect(() =>
+      h.animator.play({
+        duration: 0,
+        loop: true,
+        sample: () => track.sample(0),
+      }),
+    ).toThrow(/duration/);
+    h.scene.onBeforeRenderObservable.notifyObservers(h.scene);
+    expect(times).toEqual([0, 0]);
+    h.dispose();
+  });
+
+  it("rejects invalid custom tracks before sampling or restarting a stopped preview", () => {
+    const h = makeHarness();
+    const track = makeTrack();
+    h.animator.play(track);
+    h.animator.stop();
+    const sampled: number[] = [];
+    for (const duration of [0, -1, NaN, Infinity, -Infinity]) {
+      expect(() =>
+        h.animator.play({
+          duration,
+          loop: true,
+          sample(t) {
+            sampled.push(t);
+            return track.sample(t);
+          },
+        }),
+      ).toThrow(/duration/);
+    }
+    h.scene.onBeforeRenderObservable.notifyObservers(h.scene);
+    expect(sampled).toEqual([]);
+    expect(h.animator.isPlaying).toBe(false);
+    expect(h.scene.activeCamera).toBe(h.mainCamera);
+    expect(h.scene.getLightByName("animDirLight")?.isEnabled()).toBe(false);
+    h.dispose();
+  });
+
   it("play twice registers exactly one observer; stop makes it inert", () => {
     const h = makeHarness();
     const obs = h.scene.onBeforeRenderObservable;
@@ -163,6 +249,83 @@ describe("play/stop observer lifecycle (ac-007, ac-008)", () => {
 });
 
 describe("renderFrames is counter-driven (ac-010, ac-012)", () => {
+  it("rejects invalid schedules before switching cameras, rendering or capturing", async () => {
+    const h = makeHarness();
+    let switches = 0;
+    h.scene.onActiveCameraChanged.add(() => {
+      switches++;
+    });
+    const light = h.scene.getLightByName("animDirLight");
+    light?.onEnabledStateChangedObservable.add(() => {
+      switches++;
+    });
+    let captures = 0;
+    const capture = async () => {
+      captures++;
+      throw new Error("unexpected capture");
+    };
+    for (const value of [0, -1, NaN, Infinity, -Infinity]) {
+      await expect(
+        h.animator.renderFrames({ duration: value, fps: 1 }, capture),
+      ).rejects.toThrow(/duration/);
+      await expect(
+        h.animator.renderFrames({ duration: 1, fps: value }, capture),
+      ).rejects.toThrow(/fps/);
+    }
+    for (const duration of [
+      2 ** 31,
+      Number.MAX_SAFE_INTEGER,
+      Number.MAX_VALUE,
+    ]) {
+      await expect(
+        h.animator.renderFrames({ duration, fps: 2 }, capture),
+      ).rejects.toThrow(/frame count/i);
+    }
+    await expect(
+      h.animator.renderFrames(
+        { duration: 1, fps: 2, revolutions: Infinity },
+        capture,
+      ),
+    ).rejects.toThrow(/revolutions/);
+    expect(() =>
+      h.animator.buildTurntable({ duration: 1, polarAngle: NaN }),
+    ).toThrow(/polarAngle/);
+    expect(switches).toBe(0);
+    expect(h.scene.getLightByName("animDirLight")?.isEnabled()).toBe(false);
+    expect(h.renderOnceCalls.n).toBe(0);
+    expect(captures).toBe(0);
+    h.dispose();
+  });
+
+  it("takes over from preview and rounds fractional counts with a one-frame minimum", async () => {
+    const h = makeHarness();
+    h.animator.play(makeTrack());
+    const times: number[] = [];
+    const seek = h.animator.seek.bind(h.animator);
+    h.animator.seek = (t) => {
+      times.push(t);
+      seek(t);
+    };
+    for (const [duration, fps, count] of [
+      [1, 2.5, 3],
+      [0.6, 4, 2],
+      [0.01, 10, 1],
+    ]) {
+      times.length = 0;
+      const frames = await h.animator.renderFrames(
+        { duration, fps, revolutions: -0.5 },
+        async () => "frame",
+      );
+      expect(frames).toHaveLength(count);
+      expect(times).toHaveLength(count);
+      for (let i = 0; i < count; i++) {
+        expect(Math.abs(times[i] - i / count)).toBeLessThanOrEqual(1e-12);
+      }
+    }
+    expect(h.animator.isPlaying).toBe(false);
+    h.dispose();
+  });
+
   it("seeks i/total per frame, renders once per frame, returns total dataURLs", async () => {
     const h = makeHarness();
     const seekCalls: number[] = [];
@@ -199,12 +362,17 @@ describe("renderFrames restores the main camera (ac-009)", () => {
 
   it("restores activeCamera even when a frame capture throws", async () => {
     const h = makeHarness();
+    const light = h.scene.getLightByName("animDirLight");
+    h.animator.play(makeTrack());
     await expect(
       h.animator.renderFrames({ duration: 0.5, fps: 4 }, async () => {
+        expect(light?.isEnabled()).toBe(true);
         throw new Error("capture boom");
       }),
     ).rejects.toThrow(/boom/);
     expect(h.scene.activeCamera).toBe(h.mainCamera);
+    expect(light?.isEnabled()).toBe(false);
+    expect(h.animator.isPlaying).toBe(false);
     h.dispose();
   });
 });

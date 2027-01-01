@@ -339,5 +339,5 @@ class PipelineCommandsMixin:
             wait_for_response=True,
             timeout=timeout,
         )
-        self._clear_mirror()
+        self._clear_mirror(pipeline_only=True)
         return self

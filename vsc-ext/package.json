@@ -161,7 +161,7 @@
         "command": "molvis.save",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
+        "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.quickViewSketch || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
       }
     ],
     "customEditors": [
@@ -192,6 +192,9 @@
           },
           {
             "filenamePattern": "*.mmcif"
+          },
+          {
+            "filenamePattern": "*.xsf"
           },
           {
             "filenamePattern": "*.data"
@@ -310,7 +313,7 @@
         },
         {
           "command": "molvis.reload",
-          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
+          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.quickViewSketch || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page"
         },
         {
           "command": "molvis.quickViewSketch",
@@ -405,7 +408,7 @@
         },
         {
           "command": "molvis.reload",
-          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page",
+          "when": "activeCustomEditorId == molvis.editor || activeCustomEditorId == molvis.binaryEditor || activeWebviewPanelId == molvis.quickView || activeWebviewPanelId == molvis.quickViewSketch || activeWebviewPanelId == molvis.stage || activeWebviewPanelId == molvis.sketch || activeWebviewPanelId == molvis.page",
           "group": "navigation"
         }
       ],
@@ -573,28 +576,95 @@
               "type": "object",
               "properties": {
                 "shadows": {
+                  "doNotSuggest": true,
+                  "not": {},
+                  "deprecationMessage": "Use effects.shadows instead.",
                   "type": "boolean"
                 },
                 "postProcessing": {
+                  "doNotSuggest": true,
+                  "not": {},
+                  "deprecationMessage": "Stage does not support graphics.postProcessing.",
                   "type": "boolean"
                 },
                 "ssao": {
+                  "doNotSuggest": true,
+                  "not": {},
+                  "deprecationMessage": "Use effects.ssao instead.",
                   "type": "boolean"
                 },
                 "bloom": {
+                  "doNotSuggest": true,
+                  "not": {},
+                  "deprecationMessage": "Stage does not support graphics.bloom.",
                   "type": "boolean"
                 },
                 "ssr": {
+                  "doNotSuggest": true,
+                  "not": {},
+                  "deprecationMessage": "Stage does not support graphics.ssr.",
                   "type": "boolean"
                 },
                 "dof": {
+                  "doNotSuggest": true,
+                  "not": {},
+                  "deprecationMessage": "Use effects.dof instead.",
                   "type": "boolean"
                 },
                 "fxaa": {
                   "type": "boolean"
                 },
                 "hardwareScaling": {
+                  "exclusiveMinimum": 0,
                   "type": "number"
+                }
+              },
+              "additionalProperties": false
+            },
+            "effects": {
+              "type": "object",
+              "properties": {
+                "outlineEnabled": {
+                  "type": "boolean"
+                },
+                "atomOutline": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "bondOutline": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "ssao": {
+                  "type": "boolean"
+                },
+                "shadows": {
+                  "type": "boolean"
+                },
+                "dof": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "lighting": {
+              "type": "object",
+              "properties": {
+                "ambient": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "diffuse": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "lightDir": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
                 }
               },
               "additionalProperties": true
@@ -654,6 +724,7 @@
     "mocha": "^12.0.3",
     "npm-run-all": "^4.1.5",
     "ovsx": "^1.5.0",
+    "page": "0.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "~7.1.2",

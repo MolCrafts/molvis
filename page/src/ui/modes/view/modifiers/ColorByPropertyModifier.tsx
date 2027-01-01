@@ -8,9 +8,10 @@ import {
   Switch,
   tokens,
 } from "@fluentui/react-components";
-import type {
-  ColorByPropertyModifier as CoreModifier,
-  Molvis,
+import {
+  type ColorByPropertyModifier as CoreModifier,
+  listContinuousColorMaps,
+  type Molvis,
 } from "@molcrafts/molvis-stage";
 import type React from "react";
 import { ColorScaleLegend } from "@/components/scientific/ColorScaleLegend";
@@ -160,11 +161,41 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
         </Select>
       </Field>
 
-      {modifier.columnName && isNumeric && (
+      {isNumeric && !modifier.categorical && (
         <>
-          {/* Range controls */}
           <Divider />
           <div className={styles.content3}>
+            <Field
+              className={styles.content}
+              label={{ children: "Color map", className: styles.label }}
+            >
+              <Select
+                appearance="underline"
+                aria-label="Color map"
+                className={styles.select}
+                value={modifier.colorMap}
+                onChange={(_, { value }) => {
+                  modifier.colorMap = value;
+                  triggerUpdate();
+                }}
+              >
+                {listContinuousColorMaps().map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Switch
+              label="Reverse color map"
+              aria-label="Reverse color map"
+              checked={modifier.reverse}
+              onChange={(_, { checked }) => {
+                modifier.reverse = checked;
+                triggerUpdate();
+              }}
+            />
+
             <div className={styles.row}>
               <Label className={styles.label}>Range</Label>
               <div className={styles.row2}>
@@ -191,7 +222,8 @@ export const ColorByPropertyModifier: React.FC<Props> = ({
             )}
 
             <ColorScaleLegend
-              colorMap="viridis"
+              colorMap={modifier.colorMap}
+              reverse={modifier.reverse}
               label={modifier.columnName}
               min={(modifier.range ?? detected)?.min}
               max={(modifier.range ?? detected)?.max}

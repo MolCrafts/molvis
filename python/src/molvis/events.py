@@ -18,6 +18,7 @@ instead of registering a callback.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 from collections.abc import Callable, Iterator
@@ -191,7 +192,7 @@ class EventBus:
         for callback in listeners:
             try:
                 callback(params)
-            except Exception:
+            except (Exception, asyncio.CancelledError):
                 logger.exception("Event listener for '%s' raised", name)
 
         for waiter in waiters_to_resolve:
@@ -273,7 +274,7 @@ class _Waiter:
             return True
         try:
             return bool(self.predicate(params))
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             logger.exception("wait_for predicate raised")
             return False
 

@@ -88,7 +88,42 @@ def test_stage_help_lists_output_and_omits_sketch_flags(
     assert "--trajectory" in text
     assert "--smiles" not in text
     assert "--no-gui" not in text
-    assert ".stl" not in text
+    assert ".stl" in text
+
+
+@pytest.mark.parametrize("command", ["stage", "open", "sketch", "render"])
+def test_help_lists_accepted_inputs(command: str) -> None:
+    text = _flat(_help([command, "--help"])[0])
+    expected = {
+        ".pdb",
+        ".ent",
+        ".xyz",
+        ".extxyz",
+        ".gro",
+        ".mol2",
+        ".xsf",
+        ".data",
+        ".lmp",
+        ".lammps",
+        ".lammpsdata",
+        ".cif",
+        ".mmcif",
+        ".sdf",
+        ".mol",
+        ".poscar",
+        ".contcar",
+        ".vasp",
+        ".cube",
+        ".cub",
+        ".chgcar",
+    }
+    if command in {"stage", "open"}:
+        expected.update(
+            {".lammpstrj", ".dump", ".dcd", ".trr", ".xtc", ".mrec", ".stl"}
+        )
+    extensions = {word for word in text.split() if word.startswith(".")}
+    assert extensions - {".png", ".svg"} == expected
+    assert "POSCAR CONTCAR CHGCAR" in text
 
 
 def test_output_rejects_a_non_png_suffix() -> None:

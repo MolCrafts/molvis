@@ -59,7 +59,10 @@ interface FakeFrame {
  * A frame with `atomCount` rows and, when `ids` is given, a molrs-canonical
  * `id` column (u64) for id-based atom tracking.
  */
-function fakeFrame(atomCount: number, ids?: readonly number[]): Frame {
+function fakeFrame(
+  atomCount: number,
+  ids?: readonly (number | bigint)[],
+): Frame {
   const hasId = (column: string) => column === "id" && ids !== undefined;
   const atoms: FakeAtomsBlock = {
     nRows: atomCount,
@@ -72,7 +75,7 @@ function fakeFrame(atomCount: number, ids?: readonly number[]): Frame {
       if (!hasId(column) || !ids) {
         throw new Error(`column '${column}' not found`);
       }
-      return BigUint64Array.from(ids, (v) => BigInt(v));
+      return toDomainUint(ids);
     },
   };
   const frame: FakeFrame = {
@@ -88,7 +91,7 @@ function fakeFrame(atomCount: number, ids?: readonly number[]): Frame {
 }
 
 /** A frame whose rows are identified by `ids`, in row order. */
-function fakeIdFrame(ids: readonly number[]): Frame {
+function fakeIdFrame(ids: readonly (number | bigint)[]): Frame {
   return fakeFrame(ids.length, ids);
 }
 
@@ -319,6 +322,112 @@ describe("TestRunTrajectoryFrames", () => {
 });
 
 describe("TestRunTrajectoryFramesMissingTrackedAtoms", () => {
+  it("rejects an ambiguous reference even outside the visited range", async () => {
+    const source = new FakeTrajectorySource([
+      fakeIdFrame([10, 20, 10]),
+      fakeIdFrame([10, 20, 30]),
+      fakeIdFrame([30, 20, 10]),
+    ]);
+    const result = await runTrajectoryFrames(
+      {
+        trajectory: source,
+        selection: { kind: "indices", indices: [2] },
+        run: { referenceFrameIndex: 0, frameRange: { start: 1 } },
+      },
+      ({ atomIndices }) => atomIndices,
+    );
+    expect(result.results).toEqual([]);
+    expect(result.failures.map((failure) => failure.frameIndex)).toEqual([
+      1, 2,
+    ]);
+    expect(result.failures[0].error.message).toMatch(
+      /ambiguous.*10.*reference frame 0/i,
+    );
+    expect(result.trackedSelection?.warnings[0]).toMatch(/ambiguous/i);
+  });
+
+  it("does not fall back to rows when both copies are selected", () => {
+    const tracked = resolveTrackedAtomSelection(fakeIdFrame([0, 0]), {
+      kind: "indices",
+      indices: [0, 1],
+    });
+    expect(tracked.mode).toBe("id-column");
+    expect(
+      resolveTrackedAtomIndices(fakeIdFrame([0, 1]), tracked),
+    ).toMatchObject({
+      ok: false,
+      indices: [],
+      ambiguousKey: 0n,
+    });
+  });
+
+  it("skips only ambiguous selected IDs and follows adjacent uint64 IDs exactly", async () => {
+    const a = 9007199254740995n;
+    const b = 9007199254740996n;
+    const source = new FakeTrajectorySource([
+      fakeIdFrame([a, 7, 7, b]),
+      fakeIdFrame([b, a, b, a]),
+      fakeIdFrame([7, b, a, 7]),
+    ]);
+    const failed: number[] = [];
+    const progress: number[] = [];
+    const result = await runTrajectoryFrames(
+      {
+        trajectory: source,
+        selection: { kind: "indices", indices: [3, 0] },
+        run: {
+          missingTrackedAtoms: "skip-frame",
+          onFrameError: ({ frameIndex }) => failed.push(frameIndex),
+          onProgress: ({ frameIndex }) => progress.push(frameIndex),
+        },
+      },
+      ({ atomIndices }) => atomIndices,
+    );
+    expect(result.trackedSelection?.keys).toEqual([b, a]);
+    expect(result.results).toEqual([
+      { frameIndex: 0, value: [3, 0] },
+      { frameIndex: 2, value: [1, 2] },
+    ]);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0].error.message).toMatch(/ambiguous.*frame 1/i);
+    expect(failed).toEqual([1]);
+    expect(progress).toEqual([0, 1, 2]);
+  });
+
+  it("distinguishes an ambiguous ID from a missing ID in the same frame", () => {
+    const tracked = resolveTrackedAtomSelection(fakeIdFrame([10, 20, 30]), {
+      kind: "indices",
+      indices: [0, 1, 2],
+    });
+    expect(
+      resolveTrackedAtomIndices(fakeIdFrame([20, 10, 20]), tracked),
+    ).toMatchObject({
+      ok: false,
+      indices: [],
+      ambiguousKey: 20n,
+      missing: [30n],
+    });
+  });
+
+  it("stops reading at the first ambiguous frame under throw", async () => {
+    const source = new FakeTrajectorySource([
+      fakeIdFrame([10, 20]),
+      fakeIdFrame([20, 20]),
+      fakeIdFrame([20, 10]),
+    ]);
+    await expect(
+      runTrajectoryFrames(
+        {
+          trajectory: source,
+          selection: { kind: "indices", indices: [1] },
+          run: { missingTrackedAtoms: "throw" },
+        },
+        ({ atomIndices }) => atomIndices,
+      ),
+    ).rejects.toThrow(/ambiguous.*20.*frame 1/i);
+    expect(source.requested).toEqual([0, 0, 1]);
+  });
+
   /**
    * Atom `30` is present in the reference frame, gone from frame 1, back in
    * frame 2 — so the tracked selection resolves for frames 0 and 2 and fails

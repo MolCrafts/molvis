@@ -2,7 +2,10 @@ import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { runAnalysisJob } from "../../src/analysis/job_runner";
+import { computeMsd } from "../../src/analysis/msd";
 import { computeRdf } from "../../src/analysis/rdf";
+import { getAnalysisDefinition } from "../../src/analysis/registry";
+import { runSingleFrame } from "../../src/analysis/shape_dispatch";
 import { AnalysisUnsupportedError } from "../../src/analysis/trajectory_runner";
 import type { AnalysisFrameSnapshot } from "../../src/analysis/worker_protocol";
 import { snapshotFrameForAnalysis } from "../../src/analysis/worker_protocol";
@@ -107,7 +110,7 @@ const TRI_SQUARED_BIN = 11;
 const TRI_NORM_SQUARED_BIN = 13;
 
 /** The four triclinic atoms as a real molrs frame (fresh Box per call). */
-function triclinicFrame(): Frame {
+function triclinicFrame(periodicZ = true): Frame {
   const frame = new Frame();
   const atoms = new Block();
   atoms.set("x", Float64Array.from(TRI_X));
@@ -122,7 +125,7 @@ function triclinicFrame(): Frame {
   frame.box = new Box(
     Cell.matrix(Float64Array.from([lx, xy, xz, 0, ly, yz, 0, 0, lz])),
     Float64Array.from(TRI_ORIGIN),
-    [true, true, true],
+    [true, true, periodicZ],
   );
   return frame;
 }
@@ -397,6 +400,126 @@ async function jobRejection(
 }
 
 describe("runAnalysisJob", () => {
+  it("matches main-thread inertia with unequal masses and with unit defaults", async () => {
+    const analysisId = "shape.inertia_tensor";
+    const definition = getAnalysisDefinition(analysisId);
+    if (!definition) throw new Error("missing inertia tensor definition");
+    const params = { cutoff: 3, min_cluster_size: 1 };
+    const frame = pairFrame(1.5);
+    const unweighted = snapshotFrameForAnalysis(frame, 4);
+    frame.get("atoms").set("mass", Float64Array.of(1, 1));
+    const unit = runSingleFrame(frame, definition, params, []);
+    frame.get("atoms").set("mass", Float64Array.of(1.008, 15.999));
+    const weighted = runSingleFrame(frame, definition, params, []);
+    expect(weighted).not.toEqual(unit);
+
+    const result = await runAnalysisJob({
+      analysisId,
+      params,
+      frames: [unweighted, snapshotFrameForAnalysis(frame, 9)],
+    });
+    expect(asShapeResult(result.payload).value).toEqual([
+      { frameIndex: 4, value: unit },
+      { frameIndex: 9, value: weighted },
+    ]);
+  });
+
+  it("excludes pairs across the open z faces of a slab", async () => {
+    const frame = pairFrame(0);
+    frame.get("atoms").set("z", Float64Array.of(0.5, 19.5));
+    frame.box = new Box(
+      Cell.lengths(Float64Array.from(BOX_LENGTHS)),
+      new Float64Array(3),
+      [true, true, false],
+    );
+    const reference = computeRdf(frame, RDF_PARAMS);
+    expect(reference?.counts).toEqual(new Float64Array(N_BINS));
+    const result = await runAnalysisJob({
+      analysisId: RDF_ID,
+      params: RDF_PARAMS,
+      frames: [snapshotFrameForAnalysis(frame, 7)],
+    });
+    expect(asRdfPayload(result.payload).average.counts).toEqual(
+      reference?.counts,
+    );
+  });
+
+  it("keeps the tilted y image but excludes the z image in a triclinic slab", async () => {
+    const frame = triclinicFrame(false);
+    frame.get("atoms").set("z", Float64Array.of(0.5, 0.5, 0.5, 7.5));
+    const reference = computeRdf(frame, TRI_RDF_PARAMS);
+    expect(reference?.counts[TRI_TILTED_BIN]).toBe(1);
+    // Atoms 2 and 3 would be sqrt(1.25) Å apart through the z face.
+    expect(reference?.counts[11]).toBe(0);
+    const result = await runAnalysisJob({
+      analysisId: RDF_ID,
+      params: TRI_RDF_PARAMS,
+      frames: [snapshotFrameForAnalysis(frame, 3)],
+    });
+    expect(asRdfPayload(result.payload).average.counts).toEqual(
+      reference?.counts,
+    );
+  });
+
+  const axes = ["x", "y", "z"];
+  for (const [column, axis] of axes.entries()) {
+    for (const [row, offset] of axes.entries()) {
+      if (row === column) continue;
+      it(`preserves triclinic shear of ${axis} along ${offset} and its periodic flag`, async () => {
+        // Crossing the sheared face cancels the 3 Å offset and leaves
+        // 1.05 Å. Without that image the pair is outside the 2 Å cutoff.
+        const h = Float64Array.of(10, 0, 0, 0, 10, 0, 0, 0, 10);
+        h[3 * row + column] = 3;
+        const frame = pairFrame(0);
+        const atoms = frame.get("atoms");
+        atoms.set(axis, Float64Array.of(0.5, 9.45));
+        atoms.set(offset, Float64Array.of(1, 4));
+        const params = { rMin: 0, rMax: 2, nBins: 20 };
+        try {
+          for (const periodic of [false, true]) {
+            const pbc: [boolean, boolean, boolean] = [true, true, false];
+            pbc[column] = periodic;
+            frame.box = new Box(Cell.matrix(h), new Float64Array(3), pbc);
+            const reference = computeRdf(frame, params);
+            const expected = new Float64Array(params.nBins);
+            if (periodic) expected[10] = 1;
+            expect(reference?.counts).toEqual(expected);
+
+            const job = await runAnalysisJob({
+              analysisId: RDF_ID,
+              params,
+              frames: [snapshotFrameForAnalysis(frame, 42)],
+            });
+            expect(asRdfPayload(job.payload).average.counts).toEqual(expected);
+          }
+        } finally {
+          frame.free();
+        }
+      });
+    }
+  }
+
+  it("names the source frame when masses or periodic flags are malformed", async () => {
+    for (const invalid of [
+      { masses: Float64Array.of(1) },
+      { boxPbc: [true, false] },
+      { boxPbc: [true, true, 0] },
+      { boxPbc: new Array(3) },
+    ]) {
+      const bad = {
+        ...pairSnapshot(37, 1),
+        ...invalid,
+      } as AnalysisFrameSnapshot;
+      await expect(
+        runAnalysisJob({
+          analysisId: RDF_ID,
+          params: RDF_PARAMS,
+          frames: [pairSnapshot(5, 1), bad],
+        }),
+      ).rejects.toThrow(/frame 37/);
+    }
+  });
+
   it("rdf on a single frame matches the main-thread computeRdf exactly", async () => {
     // Main-thread reference first: same two atoms, same cell, same params.
     const reference = computeRdf(pairFrame(1.0), { ...RDF_PARAMS });
@@ -556,6 +679,146 @@ describe("runAnalysisJob", () => {
     expect(series.means[2]).toBeCloseTo(4, 12);
   }, 30_000);
 
+  it("preserves periodicity when checking MSD across a cell boundary", async () => {
+    const frames = [pairFrame(19.5), pairFrame(0.5)];
+    const run = () =>
+      runAnalysisJob({
+        analysisId: MSD_ID,
+        params: {},
+        frames: frames.map(snapshotFrameForAnalysis),
+      });
+    try {
+      await expect(run()).rejects.toThrow(/wrapped.*Unwrap trajectories/);
+      for (const frame of frames) {
+        frame.box = new Box(
+          Cell.lengths(Float64Array.from(BOX_LENGTHS)),
+          Float64Array.from(BOX_ORIGIN),
+          [false, false, false],
+        );
+      }
+      // One atom stays still and one moves 19 Å.
+      expect(asMsdSeries((await run()).payload).means).toEqual([
+        0,
+        19 ** 2 / 2,
+      ]);
+    } finally {
+      for (const frame of frames) frame.free();
+    }
+  });
+
+  it.each([
+    { x: 0.5, y: 3.25, expected: null },
+    { x: 8.5, y: 9.25, expected: 20.25 },
+  ])("checks MSD in a rotated cube to ($x, $y)", async ({ x, y, expected }) => {
+    // a = (8, 6, 0), b = (-6, 8, 0). Moving 4.5 Å along x from 7a/8 + b/2
+    // crosses the a face. The wrapped endpoint differs by exactly -a.
+    const frames = [
+      [4, 9.25],
+      [x, y],
+    ].map(([px, py]) => {
+      const frame = new Frame();
+      const atoms = new Block();
+      atoms.set("x", Float64Array.of(px));
+      atoms.set("y", Float64Array.of(py));
+      atoms.set("z", Float64Array.of(1));
+      atoms.set("element", ["Ar"]);
+      frame.set("atoms", atoms);
+      frame.box = new Box(
+        Cell.matrix(Float64Array.of(8, -6, 0, 6, 8, 0, 0, 0, 10)),
+        new Float64Array(3),
+        [true, true, true],
+      );
+      return frame;
+    });
+    try {
+      const direct = () => computeMsd(frames)?.frames.map((row) => row.mean);
+      if (expected === null) {
+        expect(direct).toThrow(/wrapped.*Unwrap trajectories/);
+      } else {
+        expect(direct()).toEqual([0, expected]);
+      }
+      const job = runAnalysisJob({
+        analysisId: MSD_ID,
+        params: {},
+        frames: frames.map(snapshotFrameForAnalysis),
+      });
+      if (expected === null) {
+        await expect(job).rejects.toThrow(/wrapped.*Unwrap trajectories/);
+      } else {
+        expect(asMsdSeries((await job).payload).means).toEqual([0, expected]);
+      }
+    } finally {
+      for (const frame of frames) frame.free();
+    }
+  });
+
+  it("keeps source frame numbers when an ambiguous ID interrupts MSD", async () => {
+    const id = 18446744073709551615n;
+    const result = await runAnalysisJob({
+      analysisId: MSD_ID,
+      params: { selection: { kind: "indices", indices: [1] } },
+      frames: [
+        { ...pairSnapshot(3, 2), ids: BigUint64Array.of(id - 1n, id) },
+        { ...pairSnapshot(7, 8), ids: BigUint64Array.of(id, id) },
+        { ...pairSnapshot(11, 5), ids: BigUint64Array.of(id, id - 1n) },
+      ],
+    });
+    expect(result.framesVisited).toEqual([3, 7, 11]);
+    expect(asMsdSeries(result.payload).means).toEqual([0, 4]);
+    expect(result.payload).toMatchObject({
+      frameIndices: [3, 11],
+      trackedSelection: { referenceFrameIndex: 3, keys: [id] },
+      failures: [
+        {
+          frameIndex: 7,
+          error: expect.objectContaining({
+            message: expect.stringMatching(
+              /ambiguous.*18446744073709551615.*frame 7/i,
+            ),
+          }),
+        },
+      ],
+    });
+  });
+
+  it("explains an ambiguous reference when no MSD series can be produced", async () => {
+    const error = await jobRejection(
+      MSD_ID,
+      { selection: { kind: "indices", indices: [1] } },
+      [
+        { ...pairSnapshot(4, 2), ids: BigUint64Array.of(5n, 5n) },
+        { ...pairSnapshot(9, 3), ids: BigUint64Array.of(5n, 6n) },
+      ],
+    );
+    expect(String(error)).toMatch(/ambiguous.*5.*reference frame 4/i);
+  });
+
+  it("reports an ambiguous RDF group B in the source numbering", async () => {
+    const result = await runAnalysisJob({
+      analysisId: RDF_ID,
+      params: {
+        ...RDF_PARAMS,
+        groupBSelection: { kind: "indices", indices: [1] },
+      },
+      frames: [
+        { ...pairSnapshot(2, 2), ids: BigUint64Array.of(1n, 2n) },
+        { ...pairSnapshot(8, 3), ids: BigUint64Array.of(2n, 2n) },
+      ],
+    });
+    expect(result.payload).toMatchObject({
+      perFrame: [{ frameIndex: 2 }],
+      trackedGroupB: { referenceFrameIndex: 2 },
+      failures: [
+        {
+          frameIndex: 8,
+          error: expect.objectContaining({
+            message: expect.stringMatching(/group B.*ambiguous.*2.*frame 8/i),
+          }),
+        },
+      ],
+    });
+  });
+
   it("runs coordinate-only MSD for nonchemical species labels", async () => {
     const result = await runAnalysisJob({
       analysisId: MSD_ID,
@@ -705,11 +968,23 @@ describe("runAnalysisJob", () => {
       frameIndex: number;
     }> = [];
 
+    const ids = BigUint64Array.from({ length: LATTICE_ATOM_COUNT }, (_, i) =>
+      BigInt(i),
+    );
+    const duplicate = ids.slice();
+    duplicate[1] = duplicate[0];
     const result = await runAnalysisJob(
       {
         analysisId: CLUSTER_ID,
-        params: { cutoff: LATTICE_CUTOFF, min_cluster_size: 1 },
-        frames: [latticeSnapshot(2), latticeSnapshot(5)],
+        params: {
+          cutoff: LATTICE_CUTOFF,
+          min_cluster_size: 1,
+          selection: { kind: "indices", indices: [0] },
+        },
+        frames: [
+          { ...latticeSnapshot(2), ids },
+          { ...latticeSnapshot(5), ids: duplicate },
+        ],
       },
       (progress) => {
         if (progress.kind !== "frame") return;
@@ -726,5 +1001,16 @@ describe("runAnalysisJob", () => {
       { completed: 2, total: 2, frameIndex: 5 },
     ]);
     expect(result.framesVisited).toEqual([2, 5]);
+    const payload = asShapeResult(result.payload);
+    expect(payload.frameIndices).toEqual([2]);
+    expect(
+      asClusterFrames(payload.value).map((item) => item.frameIndex),
+    ).toEqual([2]);
+    expect(payload.failures).toEqual([
+      {
+        frameIndex: 5,
+        message: expect.stringMatching(/ambiguous.*0.*frame 5/i),
+      },
+    ]);
   }, 60_000);
 });

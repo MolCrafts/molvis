@@ -1,4 +1,5 @@
 import { type Frame, Hierarchy } from "@molcrafts/molvis-core/molrs";
+import { readRibbonChainIds } from "../artist/ribbon/backbone_block";
 import { baseChainId } from "../artist/ribbon/secondary_structure";
 
 /**
@@ -12,14 +13,18 @@ export function residueAtomRows(
   chainId: string,
   resSeq: number,
 ): number[] {
-  const chain = baseChainId(chainId);
+  const atoms = frame.has("atoms") ? frame.get("atoms") : undefined;
+  if (!atoms?.has("chain") || !atoms.has("res_id")) return [];
+  const chains = readRibbonChainIds(atoms);
+  // Literal mmCIF IDs can themselves end in a ribbon break suffix.
+  const chain = chains.includes(chainId) ? chainId : baseChainId(chainId);
   const hierarchy = new Hierarchy(frame);
   try {
     const rows: number[] = [];
     for (let r = 0; r < hierarchy.nResidues; r++) {
       if (hierarchy.residueId(r) !== resSeq) continue;
-      const id = hierarchy.chainId(hierarchy.residueChain(r)).trim() || "A";
-      if (id === chain) rows.push(...hierarchy.residueAtoms(r));
+      const members = hierarchy.residueAtoms(r);
+      if (chains[members[0]] === chain) rows.push(...members);
     }
     return rows;
   } finally {

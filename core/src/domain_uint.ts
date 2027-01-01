@@ -24,14 +24,21 @@ export function toRowIndex(value: bigint | number): number {
   return n;
 }
 
-/** Pack a number/bigint list into the molrs domain-uint column type. */
+/** Pack nonnegative safe numbers and unsigned 64-bit bigints without wrapping. */
 export function toDomainUint(
   values: ArrayLike<number | bigint>,
 ): DomainUintArray {
   const out = new BigUint64Array(values.length);
   for (let i = 0; i < values.length; i++) {
     const v = values[i];
-    out[i] = typeof v === "bigint" ? v : BigInt(v as number);
+    if (
+      typeof v === "bigint"
+        ? v < 0n || v > 0xffff_ffff_ffff_ffffn
+        : !Number.isSafeInteger(v) || v < 0
+    ) {
+      throw new RangeError(`domain uint out of range at index ${i}: ${v}`);
+    }
+    out[i] = typeof v === "bigint" ? v : BigInt(v);
   }
   return out;
 }

@@ -12,6 +12,7 @@ interface SharedView {
   readonly view: EngineView;
   readonly onViewChange: Observer<Camera> | null;
   readonly onPointer: Observer<PointerInfo> | null;
+  readonly unsubscribe: readonly (() => void)[];
   readonly onFocus: () => void;
   visible: boolean;
   /** Frames still to draw; a view with none left keeps its last image. */
@@ -31,9 +32,8 @@ const SETTLE_FRAMES = 2;
  *
  * Each viewer keeps its own scene and camera and draws through an engine view
  * onto its own 2D canvas; one hidden WebGL canvas owns the only context. A
- * view is drawn only while it is on screen and something changed (load,
- * resize, pointer input, camera motion), so idle viewers cost nothing per
- * frame. A camera turns only when its scene renders, so pointer input wakes
+ * view draws on screen after a scene change, resize, pointer input or camera
+ * motion. A camera turns only when its scene renders, so pointer input wakes
  * the view and camera motion (inertia included) keeps it drawing. Pointer
  * input follows the viewer under the pointer: only that scene and camera
  * listen, so dragging one structure never turns another.
@@ -43,12 +43,25 @@ export class SharedViewerEngine {
 
   /** The page's shared engine, created on first use. */
   static acquire(): SharedViewerEngine {
-    SharedViewerEngine.current ??= new SharedViewerEngine();
+    if (SharedViewerEngine.current) return SharedViewerEngine.current;
+    const masterCanvas = document.createElement("canvas");
+    masterCanvas.dataset.molvisSharedEngineCanvas = "";
+    masterCanvas.width = 1;
+    masterCanvas.height = 1;
+    masterCanvas.setAttribute("aria-hidden", "true");
+    masterCanvas.style.cssText =
+      "position:fixed;left:-2px;top:-2px;width:1px;height:1px;opacity:0;pointer-events:none;";
+    document.body.appendChild(masterCanvas);
+    const engine = new Engine(
+      masterCanvas,
+      true,
+      { alpha: false, preserveDrawingBuffer: false, stencil: true },
+      true,
+    );
+    SharedViewerEngine.current = new SharedViewerEngine(engine);
     return SharedViewerEngine.current;
   }
 
-  readonly engine: Engine;
-  private readonly masterCanvas: HTMLCanvasElement;
   private readonly views = new Map<HTMLCanvasElement, SharedView>();
   private focused: HTMLCanvasElement | null = null;
 
@@ -62,21 +75,7 @@ export class SharedViewerEngine {
     if (entry.pending === 0) entry.view.enabled = false;
   };
 
-  private constructor() {
-    this.masterCanvas = document.createElement("canvas");
-    this.masterCanvas.dataset.molvisSharedEngineCanvas = "";
-    this.masterCanvas.width = 1;
-    this.masterCanvas.height = 1;
-    this.masterCanvas.setAttribute("aria-hidden", "true");
-    this.masterCanvas.style.cssText =
-      "position:fixed;left:-2px;top:-2px;width:1px;height:1px;opacity:0;pointer-events:none;";
-    document.body.appendChild(this.masterCanvas);
-    this.engine = new Engine(
-      this.masterCanvas,
-      true,
-      { alpha: false, preserveDrawingBuffer: false, stencil: true },
-      true,
-    );
+  constructor(readonly engine: Engine) {
     this.engine.runRenderLoop(this.render);
   }
 
@@ -86,18 +85,21 @@ export class SharedViewerEngine {
       throw new Error("This canvas already has a shared-engine view.");
     }
     const view = this.engine.registerView(canvas, app.world.camera, true);
+    const invalidate = () => this.invalidate(canvas);
     const onFocus = () => this.focus(canvas);
     canvas.addEventListener("pointerenter", onFocus);
     canvas.addEventListener("pointerdown", onFocus);
     const entry: SharedView = {
       app,
       view,
-      onViewChange: app.world.camera.onViewMatrixChangedObservable.add(() =>
-        this.invalidate(canvas),
-      ),
-      onPointer: app.world.scene.onPointerObservable.add(() =>
-        this.invalidate(canvas),
-      ),
+      onViewChange:
+        app.world.camera.onViewMatrixChangedObservable.add(invalidate),
+      onPointer: app.world.scene.onPointerObservable.add(invalidate),
+      unsubscribe: [
+        app.events.on("background-change", invalidate),
+        app.events.on("representation-change", invalidate),
+        app.events.on("frame-rendered", invalidate),
+      ],
       onFocus,
       visible: false,
       pending: SETTLE_FRAMES,
@@ -133,6 +135,8 @@ export class SharedViewerEngine {
     canvas.removeEventListener("pointerdown", entry.onFocus);
     entry.onViewChange?.remove();
     entry.onPointer?.remove();
+    for (const unsubscribe of entry.unsubscribe) unsubscribe();
+    entry.view.enabled = false;
     this.engine.unRegisterView(canvas);
     this.views.delete(canvas);
     if (this.focused === canvas) {
@@ -157,8 +161,9 @@ export class SharedViewerEngine {
 
   private dispose(): void {
     this.engine.stopRenderLoop(this.render);
+    const masterCanvas = this.engine.getRenderingCanvas();
     this.engine.dispose();
-    this.masterCanvas.remove();
+    masterCanvas?.remove();
     if (SharedViewerEngine.current === this) SharedViewerEngine.current = null;
   }
 }

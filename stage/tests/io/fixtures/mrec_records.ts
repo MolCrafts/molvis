@@ -1,11 +1,4 @@
-/**
- * A `*.mrec` **frame** record: `meta` + `frame/`, no `trajectory/`.
- *
- * Written by `molrs.io.mrec.write_frame` — the same door molpack uses for
- * a packed configuration. Three atoms of water in a 10 A cube; the
- * record's shape is the point, not its chemistry.
- */
-export const FRAME_RECORD: Record<string, string> = {
+const ENCODED: Record<string, string> = {
   "frame/atoms/element/c/0":
     "H4sIAAAAAAAE/2NmYGBgZGBg8AcRHmACACp6u8wTAAAA4NiIvQ==",
   "frame/atoms/element/zarr.json":
@@ -33,3 +26,17 @@ export const FRAME_RECORD: Record<string, string> = {
   "zarr.json":
     "ewogICJ6YXJyX2Zvcm1hdCI6IDMsCiAgIm5vZGVfdHlwZSI6ICJncm91cCIKfQ==",
 };
+
+/**
+ * A `*.mrec` **frame** record: `meta` + `frame/`, no `trajectory/`.
+ *
+ * Written by `molrs.io.mrec.write_frame` — the same door molpack uses for
+ * a packed configuration. Three atoms of water in a 10 A cube; the
+ * record's shape is the point, not its chemistry.
+ */
+export const FRAME_RECORD: Record<string, Uint8Array> = Object.fromEntries(
+  Object.entries(ENCODED).map(([path, text]) => [
+    path,
+    Uint8Array.from(atob(text), (char) => char.charCodeAt(0)),
+  ]),
+);

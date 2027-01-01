@@ -42,13 +42,18 @@ All host logic lives in the transport and :mod:`molvis.runtime`;
 from __future__ import annotations
 
 import html
+import inspect
 import json
 import logging
 import secrets
 import threading
 import time
 import weakref
+from collections import defaultdict, deque
 from collections.abc import Iterable
+from copy import deepcopy
+from dataclasses import dataclass
+from itertools import count
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
 
 from .commands import (
@@ -86,6 +91,86 @@ if TYPE_CHECKING:
 logger = logging.getLogger("molvis")
 
 __all__ = ["Stage"]
+
+
+_REPLAY_METHODS = {
+    "view.set_style",
+    "view.set_representation",
+    "view.set_material",
+    "view.set_theme",
+    "view.set_element_palette",
+    "view.set_element_colors",
+    "view.set_background",
+    "view.color_atoms",
+    "scene.set_frame_labels",
+    "pipeline.set_params",
+    "scene.set_trajectory",
+    "scene.clear",
+    "scene.new_frame",
+}
+
+
+@dataclass(frozen=True)
+class _Replay:
+    order: int
+    method: str
+    params: dict[str, Any]
+    buffers: list[bytes] | None = None
+
+    def remap_modifier(self, ids: dict[str, str]) -> _Replay:
+        """Translate both ends of a Draw surface link in the same ID space."""
+        params = {**self.params, "id": ids[self.params["id"]]}
+        record = params["params"]
+        producer = record.get("producerId")
+        if isinstance(producer, str) and producer in ids:
+            params["params"] = {**record, "producerId": ids[producer]}
+        return _Replay(self.order, self.method, params, self.buffers)
+
+
+class _AtomColors:
+    """Confirmed assignments for one Atom Colors pipeline row."""
+
+    def __init__(self) -> None:
+        self.rows: dict[int, tuple[int, str | None]] = {}
+        self.reset_order = 0
+
+    def discard_through(self, order: int) -> None:
+        self.rows = {i: v for i, v in self.rows.items() if v[0] > order}
+
+    def record(
+        self, order: int, assignments: Iterable[tuple[int, str | None]], *, reset: bool
+    ) -> None:
+        if order <= self.reset_order:
+            return
+        if reset:
+            self.reset_order = order
+            self.discard_through(order)
+        for index, color in assignments:
+            if self.rows.get(index, (0, None))[0] <= order:
+                self.rows[index] = (order, color)
+
+    def commands(self, target: str | None) -> Iterable[_Replay]:
+        if not self.rows:
+            return
+        order = max(v[0] for v in self.rows.values())
+        if target is not None:
+            colors = [[i, c] for i, (_, c) in self.rows.items() if c is not None]
+            params = {"id": target, "params": {"colors": colors}}
+            yield _Replay(order, "pipeline.set_params", params)
+            return
+
+        # view.color_atoms always writes the first table in pipeline order.
+        groups: dict[str, list[int]] = {}
+        for index, (_, color) in self.rows.items():
+            if color is not None:
+                groups.setdefault(color, []).append(index)
+        for i, (color, indices) in enumerate(groups.items()):
+            params = {
+                "indices": indices,
+                "color": color,
+                "reset": i == 0 and self.reset_order > 0,
+            }
+            yield _Replay(order, "view.color_atoms", params)
 
 
 class _Unset:
@@ -288,8 +373,7 @@ class Stage(
             and self.headless is not True
         )
 
-        self._state = ViewerState()
-        self._events = EventBus(self._state)
+        self._events = EventBus()
         self._python_modifiers = {}
 
         # Lazy import: the module itself needs no ``websockets`` (Pyodide has
@@ -319,30 +403,43 @@ class Stage(
         else:
             attach = getattr(transport, "attach_event_bus", None)
             if callable(attach):
-                attach(self._events)
+                active_bus = attach(self._events)
+                if isinstance(active_bus, EventBus):
+                    self._events = active_bus
             # Align page/ws session query with Stage.name (molmcp session id).
             set_session = getattr(transport, "set_session_name", None)
             if callable(set_session):
                 set_session(self.name)
 
+        self._state = self._events.state
         self._transport: Transport = transport
 
         # Mirror of what this scene has pushed to the frontend. Every new
         # page gets it as a `scene.apply_state` request right after the
         # handshake, ahead of any queued command, so a reloaded page rebuilds
-        # the scene the old page had. Updated only from the pipeline +
-        # drawing mixins.
+        # the scene the old page had; the look follows once the page confirms
+        # it. Only confirmed commands enter this mirror.
         self._mirror_pipeline: list[ModifierInfo] = []
-        self._mirror_trajectory: list[Any] | None = None
-        self._mirror_lock = threading.Lock()
+        self._mirror_trajectory: list[dict[str, Any]] | None = None
+        self._mirror_buffers: list[bytes] = []
+        self._mirror_settings: dict[tuple[str, str], _Replay] = {}
+        self._mirror_colors: dict[str | None, _AtomColors] = {}
+        self._mirror_labels: dict[str, _Replay] = {}
+        self._command_order = count(1)
+        self._scene_reset = self._pipeline_reset = 0
+        self._mirror_lock = threading.RLock()
+        self._pending_look: tuple[list[_Replay], list[ModifierInfo]] = ([], [])
         # Session atom ids returned by scene.draw_atom / draw_frame (edit
         # working tree). draw_bond maps progressive 0-based indices through this.
         self._atom_ids: list[int] = []
+        self._has_unawaited_frame = False
 
         # Only a WebSocket page has a handshake to sync after; an in-process
         # page shares this process and needs no snapshot.
         if isinstance(transport, WebSocketTransport):
-            transport.set_connect_request(self._state_sync_request)
+            transport.set_connect_request(
+                self._state_sync_request, self._handle_state_applied
+            )
 
         Stage._scene_registry[self.name] = self
         Stage._instances.add(self)
@@ -771,15 +868,49 @@ class Stage(
         check_call(method, params)
         self._ensure_started()
         self._ensure_inline_mount()
+        pending = None
+        options: dict[str, Any] = {}
+        if method in _REPLAY_METHODS:
+            # Keep wire data, never thread-bound MolPy frames. Freeze the
+            # buffers before a nonwaiting caller can reuse its arrays.
+            pending = _Replay(
+                next(self._command_order),
+                method,
+                deepcopy(params),
+                [bytes(buf) for buf in buffers] if buffers else None,
+            )
+            # The optional hook belongs to the WebSocket transport. Existing
+            # custom transports may only implement the public protocol.
+            if (
+                not wait_for_response
+                and "_on_response"
+                in inspect.signature(self._transport.send_request).parameters
+            ):
+                options["_on_response"] = lambda reply: self._confirm(pending, reply)
+        # Keep indices if interrupted before dispatch. Once sent, a reset can
+        # reuse atom IDs even if its reply never arrives.
+        if method == "scene.clear" or (
+            method == "scene.new_frame"
+            and params.get("clear") is not False
+        ):
+            self._atom_ids = []
+            self._has_unawaited_frame = False
         response = self._transport.send_request(
             method,
             params,
             buffers=buffers,
             wait_for_response=wait_for_response,
             timeout=timeout,
+            **options,
         )
+        if pending is not None and response is not None:
+            self._confirm(pending, response)
         if not wait_for_response:
             return self
+        return self._rpc_result(method, response)
+
+    @staticmethod
+    def _rpc_result(method: str, response: Any) -> Any:
         if isinstance(response, dict) and "error" in response:
             error = response["error"] or {}
             logger.error(
@@ -886,36 +1017,180 @@ class Stage(
         """Replace the pipeline mirror with ``entries`` (frontend order)."""
         with self._mirror_lock:
             self._mirror_pipeline = list(entries)
+            live = {m.id for m in self._mirror_pipeline}
+            # Before the first pipeline.list the view command may have
+            # installed a table that has no row in the mirror yet.
+            implicit = self._mirror_colors.pop(None, None)
+            self._mirror_colors = {
+                m.id: self._mirror_colors[m.id]
+                for m in self._mirror_pipeline
+                if m.name == "Atom Colors" and m.id in self._mirror_colors
+            }
+            first = self._first_color_id()
+            if implicit and first is not None:
+                self._mirror_colors[first] = implicit
+            for method, target in list(self._mirror_settings):
+                if method == "pipeline.set_params" and target not in live:
+                    del self._mirror_settings[method, target]
 
-    def _record_trajectory(self, frames: Iterable[Any]) -> None:
-        """Cache what we just handed to :meth:`draw_frame` / :meth:`set_trajectory`.
-
-        Keeps the frames as live objects; ``_build_state_payload`` re-serializes
-        them for each newly connected page. Each frame carries its own
-        box, so there is no parallel box list to keep in step.
-        """
+    def _clear_mirror(
+        self, *, pipeline_only: bool = False, order: int | None = None
+    ) -> None:
+        """Drop content older than a confirmed reset, preserving global style."""
         with self._mirror_lock:
-            self._mirror_trajectory = list(frames)
+            if order is None:
+                order = next(self._command_order)
+            if order > self._pipeline_reset:
+                self._pipeline_reset = order
+                self._mirror_pipeline = []
+                self._mirror_settings = {
+                    key: cmd
+                    for key, cmd in self._mirror_settings.items()
+                    if cmd.method != "pipeline.set_params" or cmd.order > order
+                }
+                for target, table in list(self._mirror_colors.items()):
+                    table.discard_through(order)
+                    if not table.rows and table.reset_order <= order:
+                        del self._mirror_colors[target]
+            if not pipeline_only and order > self._scene_reset:
+                self._scene_reset = order
+                self._mirror_trajectory = None
+                self._mirror_buffers = []
+                self._mirror_labels = {
+                    key: cmd
+                    for key, cmd in self._mirror_labels.items()
+                    if cmd.order > order
+                }
 
-    def _clear_mirror(self) -> None:
-        """Drop everything — called from ``clear()`` / ``clear_pipeline()``."""
+    def _first_color_id(self) -> str | None:
+        return next(
+            (m.id for m in self._mirror_pipeline if m.name == "Atom Colors"), None
+        )
+
+    def _confirm(self, cmd: _Replay, reply: dict[str, Any]) -> None:
+        """Commit successful changes, ignoring replies superseded since send."""
+        if "error" in reply:
+            return
+        result = reply.get("result", reply)
+        if not isinstance(result, dict):
+            result = {}
+        if result.get("success") is False:
+            return
+
+        method, params, order = cmd.method, cmd.params, cmd.order
         with self._mirror_lock:
-            self._mirror_pipeline = []
-            self._mirror_trajectory = None
-        self._atom_ids = []
+            if method in (
+                "scene.clear",
+                "scene.new_frame",
+                "scene.set_trajectory",
+            ):
+                if order <= self._scene_reset or params.get("clear") is False:
+                    return
+                self._clear_mirror(order=order)
+                if method == "scene.set_trajectory":
+                    self._mirror_trajectory = params["frames"]
+                    self._mirror_buffers = cmd.buffers or []
+            elif method == "scene.set_frame_labels":
+                if order > self._scene_reset:
+                    self._record_labels(cmd)
+            elif method == "view.color_atoms":
+                if order <= self._pipeline_reset:
+                    return
+                target = result.get("id") or self._first_color_id()
+                self._mirror_colors.setdefault(target, _AtomColors()).record(
+                    order,
+                    ((i, params["color"]) for i in params["indices"]),
+                    reset=params.get("reset", False),
+                )
+            else:
+                self._record_setting(cmd, result)
 
-    def _build_state_payload(self) -> tuple[dict[str, Any], list[Any]]:
-        """Serialize mirror state for a ``scene.apply_state`` RPC.
+    def _record_labels(self, cmd: _Replay) -> None:
+        # The router writes metadata one column at a time. Keep only the
+        # referenced buffer, even when one of many keys changes.
+        for name, column in (cmd.params.get("labels") or {}).items():
+            previous = self._mirror_labels.get(name)
+            if previous and previous.order >= cmd.order:
+                continue
+            buffers = None
+            data = column["data"]
+            if cmd.buffers and isinstance(data, dict):
+                buffers = [cmd.buffers[data["index"]]]
+                column = {**column, "data": {**data, "index": 0}}
+            self._mirror_labels[name] = _Replay(cmd.order, cmd.method, column, buffers)
 
-        Frames go through the same encoder ``draw_frame`` uses. They used to be
-        passed as raw ``to_dict()`` blocks here, which skipped dtype
-        canonicalization — so the very same Frame reached the browser with
-        different column types depending on whether it arrived by draw or by
-        reconnect replay.
-        """
-        from .commands.frame import _rebase_buffer_refs
-        from .structure import frame_payload
+    def _record_setting(self, cmd: _Replay, result: dict[str, Any]) -> None:
+        method, params, order = cmd.method, cmd.params, cmd.order
+        key = (method, params.get("target", params.get("id", "")))
+        previous = self._mirror_settings.get(key)
+        if previous and previous.order >= order:
+            return
+        if method == "pipeline.set_params":
+            if order <= self._pipeline_reset:
+                return
+            # Use the complete accepted record, including nested defaults.
+            if "params" in result:
+                params["params"] = deepcopy(result["params"])
+            if "colors" in params["params"] and any(
+                m.id == params["id"] and m.name == "Atom Colors"
+                for m in self._mirror_pipeline
+            ):
+                table = self._mirror_colors.setdefault(params["id"], _AtomColors())
+                table.record(order, params["params"]["colors"], reset=True)
+                return
+        elif method == "view.set_element_colors":
+            if "colors" in result:
+                params.update(colors=dict(result["colors"]), replace=True)
+            elif previous and not params.get("replace"):
+                colors = {**previous.params["colors"], **params["colors"]}
+                params.update(
+                    colors={k: v for k, v in colors.items() if v}, replace=True
+                )
+        elif method == "view.set_style" and params.get("style") is None:
+            # Keep each tweak independently. A preset resets all three
+            # fields, while a geometry-only change resets just the radii.
+            for field in ("outline", "atoms", "bonds"):
+                value = params.get(field)
+                if field != "outline":
+                    value = (value or {}).get("radius")
+                if value is not None:
+                    old = self._mirror_settings.get((method, field))
+                    if old is None or old.order < order:
+                        self._mirror_settings[method, field] = cmd
+            return
+        self._mirror_settings[key] = cmd
 
+    def _style_commands(self) -> list[_Replay]:
+        """Fold tweaks into the preset unless a later geometry needs them."""
+        style = "view.set_style"
+        preset = self._mirror_settings.get((style, ""))
+        geometry = self._mirror_settings.get(("view.set_representation", ""))
+        base_order = preset.order if preset else 0
+        commands = []
+        if geometry and geometry.order > base_order:
+            commands.append(geometry)
+        else:
+            geometry = None
+
+        tweaks = {}
+        for field in ("outline", "atoms", "bonds"):
+            change = self._mirror_settings.get((style, field))
+            if change is None or change.order <= base_order:
+                continue
+            if field != "outline" and geometry and geometry.order > change.order:
+                continue
+            tweaks[field] = change.params[field]
+        if tweaks and geometry:
+            commands.append(_Replay(geometry.order, style, tweaks))
+        if preset:
+            params = preset.params if geometry else {**preset.params, **tweaks}
+            commands.append(_Replay(base_order, style, params))
+        elif tweaks and not geometry:
+            commands.append(_Replay(0, style, tweaks))
+        return commands
+
+    def _build_state_payload(self) -> tuple[dict[str, Any], list[bytes]]:
+        """Reuse the encoded trajectory sent by set_trajectory, including boxes."""
         with self._mirror_lock:
             pipeline = [
                 {
@@ -926,30 +1201,172 @@ class Stage(
                     "selection_scope_id": m.selection_scope_id,
                     "source_owner_id": m.source_owner_id,
                     **({"kind": m.kind} if m.kind else {}),
-                    # apply_state requires capabilities; mirror may lack them.
                     "capabilities": [],
                 }
                 for m in self._mirror_pipeline
             ]
-            mirrored = None if self._mirror_trajectory is None else list(self._mirror_trajectory)
+            return {
+                "pipeline": pipeline,
+                "frames": self._mirror_trajectory,
+            }, self._mirror_buffers
 
-        # Read once under the lock: this runs on the transport thread while
-        # commands may replace the mirror from the caller's thread.
-        frames: list[dict[str, Any]] | None = None
-        buffers: list[Any] = []
-        if mirrored is not None:
-            frames = []
-            for frame in mirrored:
-                payload, frame_buffers = frame_payload(frame)
-                frames.append(_rebase_buffer_refs(payload, len(buffers)))
-                buffers.extend(frame_buffers)
+    def _replay_commands(self) -> list[_Replay]:
+        from .commands.frame import _rebase_buffer_refs
 
-        return {"pipeline": pipeline, "frames": frames}, buffers
+        commands = self._style_commands()
+        commands.extend(
+            cmd
+            for cmd in self._mirror_settings.values()
+            if cmd.method not in ("view.set_style", "view.set_representation")
+        )
+        first = self._first_color_id()
+        for target, table in self._mirror_colors.items():
+            explicit = first is not None and target != first
+            commands.extend(table.commands(target if explicit else None))
+
+        if self._mirror_labels:
+            labels = {}
+            buffers: list[bytes] = []
+            for name, cmd in self._mirror_labels.items():
+                labels[name] = _rebase_buffer_refs(cmd.params, len(buffers))
+                buffers.extend(cmd.buffers or [])
+            order = max(label.order for label in self._mirror_labels.values())
+            commands.append(
+                _Replay(order, "scene.set_frame_labels", {"labels": labels}, buffers)
+            )
+        return sorted(commands, key=lambda cmd: cmd.order)
 
     def _state_sync_request(self) -> tuple[str, dict[str, Any], list[Any]]:
-        """The ``scene.apply_state`` request a freshly connected page receives."""
-        payload, buffers = self._build_state_payload()
+        """The ``scene.apply_state`` request a freshly connected page receives.
+
+        The look to restore is read with the snapshot it belongs to;
+        :meth:`_handle_state_applied` sends it once the page replies.
+        """
+        with self._mirror_lock:
+            payload, buffers = self._build_state_payload()
+            self._pending_look = (self._replay_commands(), self._mirror_pipeline)
         return "scene.apply_state", payload, buffers
+
+    def _handle_state_applied(self, reply: dict[str, Any]) -> None:
+        """Send the look from its own thread: this runs on the socket thread,
+        where waiting for a reply would deadlock."""
+        threading.Thread(
+            target=self._replay_look,
+            args=(reply,),
+            name=f"molvis-state-sync-{self.name}",
+            daemon=True,
+        ).start()
+
+    def _replay_look(self, reply: dict[str, Any]) -> None:
+        """Restore styles, colours, labels and modifier params on a new page.
+
+        A command the page refuses is logged and skipped. The replies never
+        go back through :meth:`send_cmd`: a transient failure on this
+        connection must not change the next snapshot.
+        """
+        with self._mirror_lock:
+            commands, pipeline = self._pending_look
+            first_color_id = next(
+                (m.id for m in pipeline if m.name == "Atom Colors"), None
+            )
+            owner = next(iter(self._mirror_colors), None)
+            implicit = (
+                self._mirror_colors.get(owner) if first_color_id is None else None
+            )
+        # A refused snapshot leaves the page's unrelated pipeline in place.
+        # Never adopt its IDs or send it our parameters.
+        applied = False
+        try:
+            result = self._rpc_result("scene.apply_state", reply)
+            if isinstance(result, dict) and result.get("success") is False:
+                raise RuntimeError("Page refused the scene snapshot")
+            applied = True
+        except Exception:
+            logger.exception("Failed to replay scene.apply_state on reconnect")
+
+        lookup_failed = False
+        ids = None
+        for cmd in commands:
+            try:
+                params = cmd.params
+                needs_id = cmd.method == "pipeline.set_params"
+                if needs_id or (
+                    cmd.method == "view.color_atoms" and first_color_id is not None
+                ):
+                    if not applied:
+                        continue
+                    # Retry a failed lookup for the next addressed modifier.
+                    # The first colour table can proceed without another wait.
+                    if pipeline and ids is None and (needs_id or not lookup_failed):
+                        try:
+                            ids = self._restored_modifier_ids(pipeline)
+                        except Exception:
+                            lookup_failed = True
+                            logger.exception("Modifier lookup failed on pipeline.list")
+                    if needs_id:
+                        if ids is None or params["id"] not in ids:
+                            continue
+                        params = cmd.remap_modifier(ids).params
+                    elif ids is not None and first_color_id not in ids:
+                        # Only a successful lookup can establish that the
+                        # row is gone. Otherwise color_atoms needs no ID.
+                        continue
+                result = self._rpc_result(
+                    cmd.method,
+                    self._transport.send_request(
+                        cmd.method, params, buffers=cmd.buffers, wait_for_response=True
+                    ),
+                )
+                if (
+                    cmd.method == "view.color_atoms"
+                    and applied
+                    and implicit
+                    and isinstance(result, dict)
+                    and result.get("id")
+                ):
+                    # A view command can create its own row before the first
+                    # pipeline.list. Its reply identifies the rebuilt owner.
+                    with self._mirror_lock:
+                        if self._mirror_colors.get(owner) is implicit:
+                            del self._mirror_colors[owner]
+                            self._mirror_colors[result["id"]] = implicit
+            except Exception:
+                logger.exception("Failed to replay %s on reconnect", cmd.method)
+
+    def _restored_modifier_ids(self, pipeline: list[ModifierInfo]) -> dict[str, str]:
+        """Stage rebuilds modifiers in order but assigns fresh IDs on insert."""
+        from .commands.pipeline import _to_modifier_info
+
+        method = "pipeline.list"
+        reply = self._transport.send_request(method, {}, wait_for_response=True)
+        result = self._rpc_result(method, reply)
+        if result.get("success") is False:
+            raise RuntimeError("Page refused pipeline.list")
+        restored = [_to_modifier_info(row) for row in result["modifiers"]]
+        by_name: dict[str, deque[str]] = defaultdict(deque)
+        for row in restored:
+            by_name[row.name].append(row.id)
+        ids = {m.id: by_name[m.name].popleft() for m in pipeline if by_name[m.name]}
+        with self._mirror_lock:
+            if self._mirror_pipeline is pipeline:
+                if self._first_color_id() is not None:
+                    self._mirror_colors = {
+                        ids[old]: table
+                        for old, table in self._mirror_colors.items()
+                        if old in ids
+                    }
+                self._mirror_pipeline = restored
+                method = "pipeline.set_params"
+                # Rebuild the keys together. A skipped modifier's old ID
+                # may already belong to a different row on the new page.
+                updates = {}
+                for (name, old), cmd in self._mirror_settings.items():
+                    if name != method:
+                        updates[name, old] = cmd
+                    elif old in ids:
+                        updates[method, ids[old]] = cmd.remap_modifier(ids)
+                self._mirror_settings = updates
+        return ids
 
     # ------------------------------------------------------------------
     # Jupyter rich display — inline mount via the page bundle's ESM

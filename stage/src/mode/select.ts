@@ -1,6 +1,7 @@
 import { Matrix, type PointerInfo, Vector3 } from "@babylonjs/core";
 import { isCtrlOrMeta } from "@molcrafts/molvis-core/platform";
 import type { MolvisApp as Molvis } from "../app";
+import { isModeEnabled } from "../config";
 import type { MolecularObject } from "../scene/molecular_object";
 import { type Point2D, simplifyPolyline } from "../selection/fence";
 import {
@@ -229,40 +230,36 @@ class SelectMode extends BaseMode {
       return;
     }
 
-    // Click = active region (replace); Ctrl+click = multi-toggle.
-    const isCtrl = isCtrlOrMeta(pointerInfo.event);
+    const type = isCtrlOrMeta(pointerInfo.event)
+      ? "toggle"
+      : pointerInfo.event.shiftKey
+        ? "add"
+        : "replace";
     const hit = await this.pickHit();
 
     if (
       !hit ||
       (hit.type !== "atom" && hit.type !== "bond" && hit.type !== "ribbon")
     ) {
-      if (!isCtrl) {
+      if (type === "replace") {
         clearAllObjects(this.app);
         this.commitLiveToActive();
       }
       return;
     }
 
-    const kind = isCtrl ? "toggle" : "replace";
     if (hit.type === "ribbon") {
       const atoms = atomIdsForResidue(hit.object, hit.chainId, hit.resSeq);
       if (atoms.length === 0) return;
-      selectInObject(this.app, hit.object, { type: kind, atoms });
+      selectInObject(this.app, hit.object, { type, atoms });
       return;
     }
 
     const meta = hit.metadata;
     if (meta.type === "atom") {
-      selectInObject(this.app, hit.object, {
-        type: kind,
-        atoms: [meta.atomId],
-      });
+      selectInObject(this.app, hit.object, { type, atoms: [meta.atomId] });
     } else {
-      selectInObject(this.app, hit.object, {
-        type: kind,
-        bonds: [meta.bondId],
-      });
+      selectInObject(this.app, hit.object, { type, bonds: [meta.bondId] });
     }
   }
 
@@ -285,6 +282,19 @@ class SelectMode extends BaseMode {
       return;
     }
     void this.app.escapeActiveSelection();
+  }
+
+  protected override async _on_press_delete(): Promise<void> {
+    if (!isModeEnabled(this.app.config, ModeType.Edit)) return;
+    try {
+      await this.app.deleteSelected();
+    } catch (error) {
+      this.app.events.emit("status-message", {
+        type: "error",
+        text: "Could not delete the selection.",
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   /** Cmd/Ctrl+A — select every atom currently on canvas into the active region. */

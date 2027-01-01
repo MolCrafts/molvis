@@ -46,10 +46,10 @@ describe("pipeline.set_params", () => {
     const slice = new SliceModifier("cut");
     const { app, applied } = appWith(slice);
     const reply = await new RPCRouter(app).execute(
-      request({ id: "cut", params: { offset: 3, slabThickness: 0, tilt: 1 } }),
+      request({ id: "cut", params: { offset: 3, slabThickness: -1, tilt: 1 } }),
     );
     const message = String(reply.content.error?.message);
-    expect(message).toContain("slabThickness: must be > 0");
+    expect(message).toContain("slabThickness: must be >= 0");
     expect(message).toContain("tilt: unknown parameter");
     expect(slice.offset).toBe(0);
     expect(applied()).toBe(0);

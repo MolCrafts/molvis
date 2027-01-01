@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import * as assert from "assert";
 import { renderMountInject } from "../../src/extension/panels/mountInject";
 
@@ -34,6 +35,27 @@ suite("renderMountInject", () => {
     assert.match(
       html,
       /"plugins":\["acme\/rings@v1","https:\/\/localhost:8000"\]/,
+    );
+  });
+});
+
+suite("plugin mount options", () => {
+  test("preserves plugin sources without allowing a script end tag", () => {
+    const plugins = ["a/b@v1", "</ScRiPt><script>alert(1)</script>"];
+    const html = renderMountInject("nonce", { plugins });
+    const script = html.match(/^<script nonce="nonce">([\s\S]+?)<\/script>/i);
+    assert.ok(script);
+    assert.strictEqual(script[0], html);
+    const init = runInNewContext(script[1], { window: {} });
+    assert.deepStrictEqual(Array.from(init.mount.plugins), plugins);
+  });
+
+  test("omits an empty plugin list without losing the surface", () => {
+    const plugins: string[] = [];
+    assert.strictEqual(renderMountInject("nonce", { plugins }), "");
+    assert.strictEqual(
+      renderMountInject("nonce", { surface: "canvas", plugins }),
+      renderMountInject("nonce", { surface: "canvas" }),
     );
   });
 });

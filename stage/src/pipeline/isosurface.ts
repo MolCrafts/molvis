@@ -47,6 +47,10 @@ export class IsosurfaceModifier
   private _isovalue: number | null = null;
   private _showNegative: boolean | null = null;
 
+  // The first frame supplies defaults for display, never project overrides.
+  private _autoChannel: string | null = null;
+  private _autoIsovalue: number | null = null;
+
   constructor(id = "isosurface") {
     super(
       id,
@@ -126,22 +130,25 @@ export class IsosurfaceModifier
 
   /** `null` until the first run picks one from the frame's channels. */
   get channel(): string | null {
-    return this._channel;
+    return this._channel ?? this._autoChannel;
   }
   get isovalue(): number | null {
-    return this._isovalue;
+    return this._isovalue ?? this._autoIsovalue;
   }
   get showNegative(): boolean {
-    return this._showNegative ?? false;
+    return this._showNegative ?? channelIsSigned(this._autoChannel ?? "");
   }
 
   setChannel(channel: string): void {
-    if (channel === this._channel) return;
+    const changed = channel !== this.channel;
     this._channel = channel;
+    if (!changed) return;
     // A new channel's data range has nothing to do with the old one's, so a
     // carried-over isovalue would usually mesh nothing at all.
     this._isovalue = null;
     this._showNegative = null;
+    this._autoIsovalue = null;
+    this._autoChannel = null;
   }
 
   setIsovalue(isovalue: number): void {
@@ -162,18 +169,17 @@ export class IsosurfaceModifier
   }
 
   apply(input: Frame, ctx: PipelineContext): Frame {
-    const channel = this._channel ?? pickChannel(input);
+    const channel = this.channel ?? pickChannel(input);
     if (!channel) return input;
-    this._channel = channel;
+    this._autoChannel = channel;
 
     const field = readGridField(input, channel);
     if (!field) return input;
 
-    if (this._isovalue === null) {
-      this._isovalue = defaultIsovalueFor(channel, field.data);
-    }
-    if (this._showNegative === null) {
-      this._showNegative = channelIsSigned(channel);
+    let isovalue = this.isovalue;
+    if (isovalue === null) {
+      isovalue = defaultIsovalueFor(channel, field.data);
+      this._autoIsovalue = isovalue;
     }
 
     const mesh = (isovalue: number): SurfaceMesh => {
@@ -192,12 +198,12 @@ export class IsosurfaceModifier
       }
     };
     const parts: SurfacePart[] = [];
-    const positive = mesh(this._isovalue);
+    const positive = mesh(isovalue);
     if (positive.indices.length > 0) {
       parts.push({ mesh: positive, role: "primary" });
     }
-    if (this._showNegative) {
-      const negative = mesh(-this._isovalue);
+    if (this.showNegative) {
+      const negative = mesh(-isovalue);
       if (negative.indices.length > 0) {
         parts.push({ mesh: negative, role: "complement" });
       }

@@ -6,7 +6,7 @@ import {
   readWireFrame,
   writeWireFrame,
 } from "@molcrafts/molvis-core/molrs";
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import {
   BUFFER_REF_MARKER,
   type BufferRef,
@@ -16,6 +16,10 @@ import {
   WireError,
   type WireFrame,
 } from "../../../src/transport/rpc/wire";
+import {
+  decodeBinaryFrame,
+  encodeBinaryFrame,
+} from "../../../src/transport/ws_bridge";
 
 /** Wrap typed arrays as the transport's DataView buffer list. */
 function asBuffers(...arrays: ArrayBufferView[]): DataView[] {
@@ -301,6 +305,49 @@ describe("decodeBox", () => {
     expect(Array.from(box.tilts().toCopy())).toEqual([1, 2, 3]);
   });
 
+  it("treats nine zeros as absent only for a frame's optional box", () => {
+    const box = {
+      h: ref(0),
+      origin: ref(1),
+      pbc: [false, false, false],
+    };
+    const h = new Float64Array(9);
+    const buffers = asBuffers(h, new Float64Array(3));
+    const frame = decodeFrame({ blocks: {}, box }, buffers);
+    expect(frame.box).toBeUndefined();
+    frame.free();
+    expect(() => decodeBox(box, buffers)).toThrow(/box\.h/);
+    h.fill(1);
+    expect(() => decodeFrame({ blocks: {}, box }, buffers)).toThrow(
+      /box\.h.*singular/,
+    );
+  });
+
+  it.each([0, 1, 2])(
+    "omits a frame box with a zero-length edge on axis %i",
+    (axis) => {
+      const h = new Float64Array([10, 0, 0, 0, 10, 0, 0, 0, 10]);
+      const box = { h, origin: new Float64Array(3), pbc: [true, true, true] };
+      h[4 * axis] = 0;
+      box.pbc[axis] = false;
+      expect(() => decodeBox(box)).toThrow(/box\.h/);
+      const frame = decodeFrame({ blocks: {}, box });
+      expect(frame.box).toBeUndefined();
+      frame.free();
+    },
+  );
+
+  it("keeps a rotated frame box with no zero-length edge", () => {
+    const box = {
+      h: new Float64Array([0, 0, 10, 10, 0, 0, 0, 10, 0]),
+      origin: new Float64Array(3),
+      pbc: [true, true, true],
+    };
+    const frame = decodeFrame({ blocks: {}, box });
+    expect(frame.box).toBeDefined();
+    frame.free();
+  });
+
   it("rejects a 3x3 sent as nested arrays instead of a flat Float64Array", () => {
     expect(() =>
       decodeBox({
@@ -323,6 +370,51 @@ describe("decodeBox", () => {
 });
 
 describe("encodeFrame", () => {
+  it("keeps special property names through the JSON and binary envelope", () => {
+    const source = new Frame();
+    const min = -(1n << 63n);
+    const max = (1n << 64n) - 1n;
+    const grid = source.createBlock("__proto__");
+    grid.set("constructor", new BigInt64Array([min, 1n, 2n, 3n]), [2, 2]);
+    grid.setShape([1, 2]);
+    const table = source.createBlock("constructor");
+    table.set("__proto__", new BigUint64Array([0n, max]));
+    table.set("toJSON", ["α", "β"]);
+    source.setMeta("__proto__", max);
+    source.setMeta("constructor", min);
+    source.setMeta("hasOwnProperty", "sample");
+
+    const { frame, buffers } = encodeFrame(source);
+    source.free();
+    const packet = encodeBinaryFrame(
+      { jsonrpc: "2.0", id: 1, result: { frame } },
+      buffers,
+    );
+    const received = decodeBinaryFrame(packet);
+    const result = received.json.result as { frame: WireFrame };
+    const restored = decodeFrame(result.frame, received.buffers);
+    try {
+      expect(restored.keys().sort()).toEqual(["__proto__", "constructor"]);
+      const restoredGrid = restored.get("__proto__");
+      expect(restoredGrid.structuralShape).toEqual([1, 2]);
+      expect(restoredGrid.shape("constructor")).toEqual([2, 2]);
+      expect(restoredGrid.dtype("constructor")).toBe("i64");
+      const signed = restoredGrid.copy("constructor") as BigInt64Array;
+      expect([...signed]).toEqual([min, 1n, 2n, 3n]);
+      const restoredTable = restored.get("constructor");
+      expect(restoredTable.dtype("__proto__")).toBe("u64");
+      const unsigned = restoredTable.copy("__proto__") as BigUint64Array;
+      expect([...unsigned]).toEqual([0n, max]);
+      const labels = restoredTable.copy("toJSON") as string[];
+      expect([...labels]).toEqual(["α", "β"]);
+      expect(restored.getMeta("__proto__")).toBe(max);
+      expect(restored.getMeta("constructor")).toBe(min);
+      expect(restored.getMeta("hasOwnProperty")).toBe("sample");
+    } finally {
+      restored.free();
+    }
+  });
+
   it("round-trips integer metadata through JSON without precision loss", () => {
     const source = new Frame();
     source.setMeta("timestep", 500n);
@@ -365,17 +457,37 @@ describe("encodeFrame", () => {
     }
   });
 
-  it("sends bool3 metadata as nothing, not as a JSON array", () => {
-    // setMeta stores [b, b, b] as bool3, a dtype the wire does not carry.
+  it("warns by name for each omitted metadata value and keeps valid JSON", () => {
     const source = new Frame();
+    source.setMeta("energy", Number.NaN);
+    source.setMeta("upper", Infinity);
+    source.setMeta("lower", -Infinity);
+    source.setMeta("enabled", false);
+    source.setMeta("vector", Float64Array.of(1, 2, 3));
     source.setMeta("pbc", [true, false, true]);
     source.setMeta("pair", [true, false]);
+    const warn = rstest.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const wire = encodeFrame(source).frame;
+      const wire = encodeFrame(source, "scene.export_frame").frame;
       expect(wire.meta).toEqual({
         pair: { dtype: "json", data: [true, false] },
       });
+      const messages = warn.mock.calls.map((args) => args.join(" "));
+      expect(messages).toHaveLength(6);
+      for (const key of [
+        "energy",
+        "upper",
+        "lower",
+        "enabled",
+        "vector",
+        "pbc",
+      ]) {
+        expect(messages).toContainEqual(
+          expect.stringContaining(`scene.export_frame: omitted meta.${key}`),
+        );
+      }
     } finally {
+      warn.mockRestore();
       source.free();
     }
   });

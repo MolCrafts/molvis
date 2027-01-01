@@ -9,7 +9,11 @@ import {
 } from "@babylonjs/core";
 import { aabbToObb, type Bounds, fitBoxToView } from "./fit";
 import { applyPose } from "./pose";
-import { type CameraTrack, TurntableTrack } from "./track";
+import {
+  type CameraTrack,
+  TurntableTrack,
+  validateCameraTiming,
+} from "./track";
 
 /** Key-light values mirrored from the main rig (`world.ts`) so export frames match the live view. */
 const ANIM_LIGHT_INTENSITY = 0.48;
@@ -37,7 +41,7 @@ export interface CameraAnimatorDeps {
 
 /** Shape of a turntable orbit, independent of how it is played back. */
 export interface TurntableSpec {
-  /** Total duration, in seconds. */
+  /** Total duration in seconds, finite and positive. */
   duration: number;
   /** Whole turns over the duration. Default 1. */
   revolutions?: number;
@@ -47,7 +51,7 @@ export interface TurntableSpec {
 
 /** Options for a deterministic turntable export. */
 export interface TurntableOptions extends TurntableSpec {
-  /** Frames per second (export only; preview is real-time). */
+  /** Finite positive frames per second (export only; preview is real-time). */
   fps: number;
 }
 
@@ -75,7 +79,8 @@ export class CameraAnimator {
 
   private track: CameraTrack | null = null;
   private observer: Observer<Scene> | null = null;
-  private elapsed = 0;
+  private elapsedMs = 0;
+  private previewDurationMs = 0;
   /** Cancels stale render-loop callbacks across re-issued play() calls. */
   private epoch = 0;
 
@@ -123,20 +128,27 @@ export class CameraAnimator {
 
   /** Start a real-time preview of `track`. Idempotent: a second call replaces the track without double-registering. */
   play(track: CameraTrack): void {
+    const duration = track.duration;
+    validateCameraTiming("duration", duration);
     this.track = track;
-    this.elapsed = 0;
-    this.activate();
+    this.previewDurationMs = duration * 1000;
+    this.elapsedMs = 0;
     this.seek(0);
+    this.activate();
 
     if (this.observer) return; // double-add guard
 
     const epoch = ++this.epoch;
     this.observer = this.scene.onBeforeRenderObservable.add(() => {
       if (epoch !== this.epoch || !this.track) return;
-      this.elapsed += this.scene.getEngine().getDeltaTime() / 1000;
-      const raw = this.elapsed / this.track.duration;
-      const t = this.track.loop ? raw - Math.floor(raw) : Math.min(raw, 1);
-      this.seek(t);
+      this.elapsedMs += this.scene.getEngine().getDeltaTime();
+      const cycles = this.elapsedMs / this.previewDurationMs;
+      if (!this.track.loop) {
+        this.seek(Math.min(cycles, 1));
+      } else {
+        // Extremely short durations can overflow the cycle count.
+        this.seek(Number.isFinite(cycles) ? cycles - Math.floor(cycles) : 0);
+      }
     });
   }
 
@@ -152,7 +164,7 @@ export class CameraAnimator {
 
   /**
    * Render a deterministic turntable sequence. Frame-rate-independent: the
-   * frame count is `round(duration * fps)` and time is driven by a counter,
+   * frame count is `max(1, round(duration * fps))` and time is driven by a counter,
    * not the wall clock. Restores the main camera on completion AND on error.
    *
    * @param capture Captures one frame to a data URL (injected as `app.screenshot`).
@@ -162,8 +174,20 @@ export class CameraAnimator {
     opts: TurntableOptions,
     capture: () => Promise<string>,
   ): Promise<string[]> {
-    const total = Math.max(1, Math.round(opts.duration * opts.fps));
-    this.track = this.buildTurntable(opts);
+    const track = this.buildTurntable(opts);
+    const fps = opts.fps;
+    validateCameraTiming("fps", fps);
+    const total = Math.max(1, Math.round(track.duration * fps));
+    // The returned array can hold at most 2^32 - 1 entries.
+    if (total > 0xffff_ffff) {
+      throw new RangeError(
+        "Turntable frame count exceeds the maximum array length",
+      );
+    }
+
+    // renderOnce also fires preview observers, which would overwrite seek(i / total).
+    if (this.isPlaying) this.stop();
+    this.track = track;
     const frames: string[] = [];
 
     this.activate();

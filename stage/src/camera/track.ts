@@ -8,7 +8,7 @@ import type { CameraPose, Vec3 } from "./pose";
  * so the animator needs no changes.
  */
 export interface CameraTrack {
-  /** Total play duration, in seconds. */
+  /** Total play duration in seconds, finite and positive. */
   readonly duration: number;
   /** Whether playback wraps (`t` modulo 1) or clamps at the end. */
   readonly loop: boolean;
@@ -23,6 +23,15 @@ export interface CameraKeyframe {
   readonly pose: CameraPose;
 }
 
+export function validateCameraTiming(
+  name: "duration" | "fps",
+  value: number,
+): void {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new RangeError(`Camera ${name} must be a finite number > 0`);
+  }
+}
+
 const DEFAULT_REVOLUTIONS = 1;
 /** Polar angle from +Z (the orbit axis), matching `fit`'s elevated view. */
 const DEFAULT_POLAR_ANGLE = Math.PI / 3;
@@ -34,7 +43,7 @@ export interface TurntableConfig {
   center: Vec3;
   /** Orbit radius, in Å. */
   radius: number;
-  /** Total play duration, in seconds. */
+  /** Total play duration in seconds, finite and positive. */
   duration: number;
   /** Whole turns completed over the duration. Default 1. */
   revolutions?: number;
@@ -71,14 +80,34 @@ export class TurntableTrack implements CameraTrack {
   private readonly fov?: number;
 
   constructor(config: TurntableConfig) {
+    this.duration = config.duration;
+    validateCameraTiming("duration", this.duration);
     this.center = config.center;
     this.radius = config.radius;
-    this.duration = config.duration;
     this.revolutions = config.revolutions ?? DEFAULT_REVOLUTIONS;
     this.polarAngle = config.polarAngle ?? DEFAULT_POLAR_ANGLE;
     this.up = config.up ?? DEFAULT_UP;
     this.fov = config.fov;
     this.loop = config.loop ?? true;
+
+    if (!this.center.every(Number.isFinite)) {
+      throw new RangeError("Turntable center coordinates must be finite");
+    }
+    if (!this.up.every(Number.isFinite)) {
+      throw new RangeError("Turntable up vector components must be finite");
+    }
+    if (!Number.isFinite(this.radius)) {
+      throw new RangeError("Turntable radius must be finite");
+    }
+    if (!Number.isFinite(this.revolutions)) {
+      throw new RangeError("Turntable revolutions must be finite");
+    }
+    if (!Number.isFinite(this.polarAngle)) {
+      throw new RangeError("Turntable polarAngle must be finite");
+    }
+    if (this.fov !== undefined && !Number.isFinite(this.fov)) {
+      throw new RangeError("Turntable fov must be finite");
+    }
   }
 
   sample(t: number): CameraPose {
@@ -98,7 +127,7 @@ export class TurntableTrack implements CameraTrack {
 export interface KeyframeTrackConfig {
   /** Ordered keyframes; at least two required. Times must be in [0,1] ascending. */
   keyframes: readonly CameraKeyframe[];
-  /** Total play duration, in seconds. */
+  /** Total play duration in seconds, finite and positive. */
   duration: number;
   /** Whether playback loops. Default false. */
   loop?: boolean;
@@ -117,13 +146,17 @@ export class KeyframeTrack implements CameraTrack {
   private readonly keys: readonly CameraKeyframe[];
 
   constructor(config: KeyframeTrackConfig) {
+    this.duration = config.duration;
+    validateCameraTiming("duration", this.duration);
     if (config.keyframes.length < 2) {
       throw new Error("KeyframeTrack requires at least two keyframes");
     }
     let prevT = -Infinity;
     for (const k of config.keyframes) {
-      if (!(k.t >= 0 && k.t <= 1)) {
-        throw new Error(`Keyframe t=${k.t} out of [0,1]`);
+      if (!Number.isFinite(k.t) || k.t < 0 || k.t > 1) {
+        throw new RangeError(
+          `Keyframe time must be finite and in [0,1], got ${k.t}`,
+        );
       }
       if (k.t <= prevT) {
         throw new Error("Keyframe times must be strictly increasing");
@@ -131,7 +164,6 @@ export class KeyframeTrack implements CameraTrack {
       prevT = k.t;
     }
     this.keys = config.keyframes;
-    this.duration = config.duration;
     this.loop = config.loop ?? false;
   }
 

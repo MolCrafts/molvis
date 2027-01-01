@@ -1,5 +1,7 @@
 import type { Slider } from "@fluentui/web-components/slider/class.js";
-export class MolvisTrajectoryPanel extends HTMLElement {
+import { StageElement } from "../element_base";
+
+export class MolvisTrajectoryPanel extends StageElement {
   static get observedAttributes() {
     return ["length", "current", "playing", "scanning"];
   }

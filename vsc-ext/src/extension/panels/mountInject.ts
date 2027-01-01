@@ -28,6 +28,12 @@ export function renderMountInject(
   nonce: string,
   mount: PageMountInject | undefined,
 ): string {
-  if (!mount || Object.keys(mount).length === 0) return "";
-  return `<script nonce="${nonce}">window.__MOLVIS_VSCODE_INIT__ = Object.assign(window.__MOLVIS_VSCODE_INIT__ || {}, { mount: ${JSON.stringify(mount)} });</script>`;
+  const { surface, plugins } = mount ?? {};
+  if (!surface && !plugins?.length) return "";
+  // HTML recognizes end tags even inside JavaScript string literals.
+  const json = JSON.stringify({
+    surface,
+    plugins: plugins?.length ? plugins : undefined,
+  }).replaceAll("<", "\\u003c");
+  return `<script nonce="${nonce}">window.__MOLVIS_VSCODE_INIT__ = Object.assign(window.__MOLVIS_VSCODE_INIT__ || {}, { mount: ${json} });</script>`;
 }

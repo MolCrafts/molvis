@@ -18,7 +18,13 @@
  * wrapper. `Trajectory.dispose()` likewise drops its owned references.
  */
 
-import { Box, Cell, Frame, type MetaValue } from "@molcrafts/molvis-core/molrs";
+import {
+  Box,
+  Cell,
+  Frame,
+  type MetaValue,
+  type NDArray,
+} from "@molcrafts/molvis-core/molrs";
 import type { BlockPayload, ColumnPayload, FrameMessage } from "./protocol";
 
 /** Build a real molrs `Frame` from a worker payload. */
@@ -207,19 +213,21 @@ export function encodeFrame(
  * Copy a Box into the wire shape. `frame.box` is a getter clone — free it
  * after copying `h`/`origin` out, or every streamed frame leaks a wasm Box.
  */
-function encodeBox(box: Box | undefined): FrameMessage["box"] {
+export function encodeBox(box: Box | undefined): FrameMessage["box"] {
   if (!box) return null;
-  const hArr = box.h();
-  const originArr = box.origin();
+  let hArr: NDArray | undefined;
+  let originArr: NDArray | undefined;
   try {
+    hArr = box.h();
+    originArr = box.origin();
     return {
       h: hArr.toCopy(),
       origin: originArr.toCopy(),
       pbc: box.pbc(),
     };
   } finally {
-    hArr.free();
-    originArr.free();
+    hArr?.free();
+    originArr?.free();
     box.free();
   }
 }

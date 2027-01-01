@@ -29,6 +29,7 @@ export class VolumeCloudModifier extends BaseModifier {
   static readonly NAME = "Volume cloud";
 
   private _channel: string | null = null;
+  private _autoChannel: string | null = null;
   private _style: VolumeCloudStyle = { ...DEFAULT_VOLUME_CLOUD_STYLE };
   private _object: MolecularObject | null = null;
 
@@ -101,7 +102,7 @@ export class VolumeCloudModifier extends BaseModifier {
   }
 
   get channel(): string | null {
-    return this._channel;
+    return this._channel ?? this._autoChannel;
   }
   get style(): VolumeCloudStyle {
     return this._style;
@@ -126,9 +127,9 @@ export class VolumeCloudModifier extends BaseModifier {
 
   apply(input: Frame, ctx: PipelineContext): Frame {
     this._object = ctx.object;
-    const channel = this._channel ?? gridChannels(input)[0];
+    const channel = this.channel ?? gridChannels(input)[0];
     if (!channel) return input;
-    this._channel = channel;
+    this._autoChannel = channel;
 
     const field = readGridField(input, channel);
     if (!field) {

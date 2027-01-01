@@ -8,8 +8,13 @@ normal editor tabs, dirty state, and Save behavior.
 
 Right-click a supported file in Explorer and choose **Open With… → Quick
 look**. Text structures include PDB, XYZ, CIF, LAMMPS data/dump, SDF/MOL, Cube,
-CHGCAR, GRO, MOL2, and POSCAR variants. DCD, TRR, and XTC open as Quick look
-panels (no editor-picker bar).
+CHGCAR, GRO, MOL2, XSF, and POSCAR variants. DCD, TRR, XTC, and STL files open in
+the binary Quick look editor by default.
+
+Both editors start with the canvas alone. Choose **Show controls** to reveal
+the full interface in that tab without reloading the file or changing other
+tabs. To start new tabs with controls visible, set `molvis.defaultViewer` to
+`page`. The default is `quickLook`.
 
 Choose **Configure default editor for…** if a format should normally open in
 MolVis instead of the text editor.
@@ -38,13 +43,29 @@ lightweight **2D** peek. For a longer 2D session, use **MolVis: Open Sketch**.
 | Stage               | 3D editor tab               | Longer 3D session                       |
 | Sketch              | 2D editor tab               | Longer 2D session                       |
 
-Sketch Quick look loads V2000 MOL/SDF connection tables when possible; other
-formats open an empty sketch board without failing the host handshake. For
-a longer 2D session, use **Open Sketch**.
+Large local MOL and SDF files use the same [16 MiB preview as Open Sketch](workspace.md#open-sketch).
+Choose **Quick look** (3D) to stream the collection from 16 MiB onward.
+
+Sketch Quick look reads the first V2000 MOL/SDF connection table. It keeps
+the drawing’s x and y coordinates, formal charges (including `M  CHG`),
+single, double and triple bonds, and up/down wedges on single bonds.
+
+A malformed bond, a self-bond, a duplicate or an unsupported bond type
+or stereo code leaves the board empty and reports the problem in VS Code.
+For example, aromatic bonds need explicit single and double orders. Other
+formats open an empty board. A failed replacement clears the previous
+drawing and its outline.
 
 ## Save semantics
 
-Ctrl/Cmd+S invokes `MolVis: Save` while a MolVis editor is active. The extension
+Ctrl/Cmd+S invokes `MolVis: Save` while a MolVis editor is active.
+
+In **Sketch** and **Quick look (Sketch)**, Save reports that it cannot update
+the source document. The drawing stays open and edits remain unsaved. Use
+**Save Sketch document** to export an editable `.molvis-sketch.json` copy or
+**Export image…** to create an image. Neither action marks the source as saved.
+
+For pipeline-based editors, the extension
 requests the current pipeline/staged frame, serializes it using the document
 extension, and writes through VS Code's file-system provider.
 

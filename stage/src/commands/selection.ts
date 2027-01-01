@@ -6,6 +6,7 @@ import { Frame as MolrsFrame } from "@molcrafts/molvis-core/molrs";
 import type { MolvisApp } from "../app";
 import type { SceneIndex } from "../scene_index";
 import { materializeFrameFromScene } from "../scene_sync";
+import type { SelectionState } from "../selection_manager";
 import { gatherRows } from "../system/block_rows";
 import { Command } from "./base";
 
@@ -172,29 +173,47 @@ export function getSelectedCommand(app: MolvisApp): { frame: Frame } {
  * Command to select atoms by their IDs.
  */
 export class SelectAtomByIdCommand extends Command<void> {
-  private atomIds: number[];
-  private prevSelection: number[];
+  private readonly atomIds: Set<number>;
+  private prevSelection?: SelectionState;
+  private wasExpression = false;
 
   constructor(app: MolvisApp, args: { ids: number[] | number }) {
     super(app);
-    this.atomIds = Array.isArray(args.ids) ? args.ids : [args.ids];
-    this.prevSelection = [];
+    this.atomIds = new Set(Array.isArray(args.ids) ? args.ids : [args.ids]);
+  }
+
+  static validate(sceneIndex: SceneIndex, ids: Iterable<number>): void {
+    for (const id of ids) {
+      if (!Number.isInteger(id) || id < 0) {
+        throw new RangeError(
+          `select_atoms: expected a non-negative integer atom ID, got ${id}`,
+        );
+      }
+      if (!sceneIndex.metaRegistry.atoms.getMeta(id)) {
+        throw new RangeError(`select_atoms: atom ${id} is not on the canvas`);
+      }
+    }
   }
 
   do(): void {
+    const { sceneIndex } = this.app.world;
     const sm = this.app.primary.selection;
-    // Backup current selection (only atoms supported for now in this command)
-    this.prevSelection = Array.from(sm.getSelectedAtomIds());
-
-    // Clear and select new
-    sm.clearSelection();
-    sm.selectAtomsByIds(this.atomIds);
+    SelectAtomByIdCommand.validate(sceneIndex, this.atomIds);
+    this.prevSelection = sm.getState();
+    this.wasExpression = sm.hasExpressionSelectionContext();
+    sm.setHighlightColor(null);
+    sm.replaceAtomsByIds(this.atomIds);
   }
 
   undo(): Command {
+    if (!this.prevSelection) return this;
     const sm = this.app.primary.selection;
-    sm.clearSelection();
-    sm.selectAtomsByIds(this.prevSelection);
+    const { atoms, bonds, highlightColor } = this.prevSelection;
+    sm.setHighlightColor(highlightColor ?? null);
+    sm.apply(
+      { type: "replace", atoms, bonds },
+      { source: this.wasExpression ? "expression" : "manual" },
+    );
     return this;
   }
 }

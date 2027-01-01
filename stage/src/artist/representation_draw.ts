@@ -15,25 +15,26 @@ import {
   COLOR_OVERRIDE_R,
 } from "../color_override_keys";
 import type { EventEmitter, MolvisEventMap } from "../events";
+import { requireAtomCoords } from "../io/atom_coords";
 import type { SceneServices } from "../scene/molecular_object";
 import type { SceneIndex } from "../scene_index";
 import { normalizeElement } from "../system/elements";
-import {
-  type AtomBufferOptions,
-  buildAtomColorOnly,
-  buildAtomInstances,
-} from "./atom_buffer";
-import { buildBondInstances } from "./bond_buffer";
+import { type AtomBufferOptions, buildAtomInstances } from "./atom_buffer";
+import type { AtomLabelResult, AtomLabels } from "./atom_labels";
+import { type BondBufferOptions, buildBondInstances } from "./bond_buffer";
 import { BondTopology } from "./bond_topology";
 import { type LabelRenderer, skeletalLabelFontSize } from "./label_renderer";
 import type { ImpostorTarget } from "./material_spec";
 import type { RepresentationStyle } from "./representation";
+import type { StyleManager } from "./style_manager";
 
 export interface RepresentationDrawHost {
   services: SceneServices;
   sceneIndex: SceneIndex;
   /** The representation this draw paints. */
   representation: RepresentationStyle;
+  /** The owner's selected atoms; empty for an owner without a selection. */
+  selectedAtomIds: () => Iterable<number>;
   atomMesh: Mesh;
   bondMesh: Mesh;
   labelRenderer: LabelRenderer;
@@ -135,7 +136,37 @@ export async function drawAtomsRepresentation(
     buffers: built.buffers,
     instanceMap: built.instanceMap,
   });
-  syncRepresentationLabels(host, frame, atomsBlock);
+}
+
+/** Bond appearance shared by the live draw and triangle mesh export. */
+export function bondBufferOptions(
+  styleManager: StyleManager,
+  atomsBlock: Block,
+  bondsBlock: Block,
+  options?: { radii?: number; visible?: boolean[] },
+  representation = styleManager.getRepresentation(),
+): BondBufferOptions {
+  const hiddenHydrogens = representation.hideCarbonHydrogens
+    ? carbonBoundHydrogens(atomsBlock, bondsBlock)
+    : new Set<number>();
+  const bondStyle = styleManager.getBondStyle(1, representation);
+  const bondColor = Color3.FromHexString(bondStyle.color).toLinearSpace();
+
+  // Property / cluster colors on the frame take precedence over theme coloring.
+  const hasAtomColorOverride =
+    atomsBlock.has(COLOR_OVERRIDE_R) &&
+    atomsBlock.has(COLOR_OVERRIDE_G) &&
+    atomsBlock.has(COLOR_OVERRIDE_B);
+  const visible = options?.visible;
+  return {
+    radius: options?.radii ?? bondStyle.radius,
+    visible: visible ? (i) => visible[i] : undefined,
+    visibleBond: (_bondIndex, i, j) =>
+      !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
+    orderMode: representation.bondOrderMode,
+    colorMode: hasAtomColorOverride ? "split" : styleManager.getBondColorMode(),
+    bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
+  };
 }
 
 /**
@@ -159,45 +190,18 @@ export async function drawBondsRepresentation(
   );
 
   const sceneIndex = host.sceneIndex;
-  const representation = host.representation;
-  const hiddenHydrogens = representation.hideCarbonHydrogens
-    ? carbonBoundHydrogens(atomsBlock, bondsBlock)
-    : new Set<number>();
-  const bondStyle = host.services.styleManager.getBondStyle(
-    1,
-    host.representation,
-  );
-  const bondColor = Color3.FromHexString(bondStyle.color).toLinearSpace();
-
-  // When atoms carry property / cluster color overrides, force split bond
-  // coloring and sample colors from the *frame* block — not a possibly-stale
-  // registered GPU buffer — so sticks stay in lockstep with atom recolor.
-  const hasAtomColorOverride =
-    atomsBlock.has(COLOR_OVERRIDE_R) &&
-    atomsBlock.has(COLOR_OVERRIDE_G) &&
-    atomsBlock.has(COLOR_OVERRIDE_B);
-  const atomColor = hasAtomColorOverride
-    ? buildAtomColorOnly(atomsBlock, host.services.styleManager)
-    : host.resolveAtomColorForBonds(atomsBlock);
-  const bondColorMode = hasAtomColorOverride
-    ? "split"
-    : host.services.styleManager.getBondColorMode();
-
-  const visible = options?.visible;
   const bondResult = await buildBondInstances(
     bondsBlock,
     atomsBlock,
-    atomColor,
+    host.resolveAtomColorForBonds(atomsBlock),
     {
-      radius:
-        options?.radii ??
-        host.services.styleManager.getBondStyle(1, host.representation).radius,
-      visible: visible ? (i: number) => visible[i] : undefined,
-      visibleBond: (_bondIndex, i, j) =>
-        !hiddenHydrogens.has(i) && !hiddenHydrogens.has(j),
-      orderMode: representation.bondOrderMode,
-      colorMode: bondColorMode,
-      bondColor: [bondColor.r, bondColor.g, bondColor.b, bondStyle.alpha ?? 1],
+      ...bondBufferOptions(
+        host.services.styleManager,
+        atomsBlock,
+        bondsBlock,
+        options,
+        host.representation,
+      ),
       miDisplacements: host.computeBondMIDisplacements(
         frame,
         atomsBlock,
@@ -218,7 +222,36 @@ export async function drawBondsRepresentation(
   return BondTopology.of(bondsBlock);
 }
 
-function syncRepresentationLabels(
+export function syncRepresentationLabels(
+  host: RepresentationDrawHost,
+  frame: Frame | null,
+  labels: AtomLabels,
+  validate = false,
+): AtomLabelResult {
+  const atoms = frame?.has("atoms") ? frame.get("atoms") : undefined;
+  const missing =
+    validate || labels.config.mode !== "none"
+      ? labels.missingColumn(atoms)
+      : undefined;
+  if (missing) {
+    const text = `Missing atom label column: ${missing}`;
+    if (validate) throw new Error(text);
+    // A later trajectory frame can lack a property. Keep the template for
+    // subsequent frames without showing old values or stopping playback.
+    host.services.events.emit("status-message", { type: "warning", text });
+    host.labelRenderer.clearLabels();
+  } else if (!frame || !atoms?.nRows) {
+    host.labelRenderer.clearLabels();
+  } else if (labels.config.mode !== "none") {
+    return labels.build(host, host.labelRenderer, atoms);
+  } else {
+    host.labelRenderer.setConfig(labels.config);
+    syncSkeletalLabels(host, frame, atoms);
+  }
+  return { shown: 0, omitted: 0 };
+}
+
+function syncSkeletalLabels(
   host: RepresentationDrawHost,
   frame: Frame,
   atomsBlock: Block,
@@ -230,10 +263,8 @@ function syncRepresentationLabels(
   }
 
   const elements = readElements(atomsBlock);
-  const x = atomsBlock.view("x") as Float64Array;
-  const y = atomsBlock.view("y") as Float64Array;
-  const z = atomsBlock.view("z") as Float64Array;
-  if (!elements || !x || !y || !z) {
+  const coords = requireAtomCoords(atomsBlock);
+  if (!elements) {
     host.labelRenderer.clearLabels();
     return;
   }
@@ -243,8 +274,10 @@ function syncRepresentationLabels(
     frame.has("bonds") ? frame.get("bonds") : undefined,
   );
   const indices: number[] = [];
+  const state = host.sceneIndex.meshRegistry.getAtomState();
   const colors = new Array<string>(atomsBlock.nRows);
   for (let i = 0; i < atomsBlock.nRows; i++) {
+    if (state?.getIndex(i) === undefined) continue;
     const element = normalizeElement(elements[i] ?? "");
     colors[i] = host.services.styleManager.getAtomStyle(element).color;
     if (element !== "C" && !hiddenHydrogens.has(i)) indices.push(i);
@@ -263,9 +296,9 @@ function syncRepresentationLabels(
   });
   host.labelRenderer.build({
     count: atomsBlock.nRows,
-    x,
-    y,
-    z,
+    x: coords.x,
+    y: coords.y,
+    z: coords.z,
     elements,
     indices,
     colors,

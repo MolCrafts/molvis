@@ -1,4 +1,10 @@
-import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
+import {
+  Block,
+  Box,
+  Cell,
+  Frame,
+  type Pbc,
+} from "@molcrafts/molvis-core/molrs";
 import { afterEach, describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import { toDomainUint } from "@molcrafts/molvis-core";
@@ -541,11 +547,11 @@ function makeInputFrame(
   return frame;
 }
 
-function orthoCell(): Box {
+function orthoCell(pbc: Pbc = [true, true, true]): Box {
   return new Box(
     Cell.lengths(Float64Array.from(BOX_LENGTHS)),
     Float64Array.from(BOX_ORIGIN),
-    [true, true, true],
+    pbc,
   );
 }
 
@@ -606,6 +612,40 @@ describe("runOptimize", () => {
   });
 
   describe("job payload", () => {
+    it("preserves the periodic axes of a bulk cell, slab, wire and open box", async () => {
+      const jobs = installComputeHost();
+      const flags: Pbc[] = [
+        [true, true, true],
+        [true, true, false],
+        [false, true, false],
+        [false, false, false],
+      ];
+      for (const pbc of flags) {
+        const { kit } = makeScene(orthoCell(pbc));
+        await runOptimize(kit.app);
+      }
+      expect(jobs.map((job) => job.boxPbc)).toEqual(flags);
+    });
+
+    it("omits the cell for missing and placeholder boxes", async () => {
+      const jobs = installComputeHost();
+      const placeholder = new Box(
+        Cell.lengths(Float64Array.of(1, 1, 1)),
+        new Float64Array(3),
+        [true, true, true],
+      );
+      for (const box of [undefined, placeholder]) {
+        const { kit } = makeScene(box);
+        await runOptimize(kit.app);
+      }
+      expect(jobs).toHaveLength(2);
+      for (const job of jobs) {
+        expect(job.boxLengths).toBeUndefined();
+        expect(job.boxOrigin).toBeUndefined();
+        expect(job.boxPbc).toBeUndefined();
+      }
+    });
+
     it("carries the source bond orders to the worker", async () => {
       // Regression: `workingToJob` used to omit `bondType` entirely, so the
       // worker's job runner fell back to BOND_TYPE_SINGLE and relaxed every
@@ -820,9 +860,9 @@ describe("runOptimize", () => {
       installComputeHost();
       const { kit } = makeScene(triclinicCell());
 
-      await expect(
-        runOptimize(kit.app, { potential: "uff" }),
-      ).rejects.toThrow();
+      await expect(runOptimize(kit.app, { potential: "uff" })).rejects.toThrow(
+        /triclinic/,
+      );
     }, 30_000);
   });
 });

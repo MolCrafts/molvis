@@ -1,3 +1,4 @@
+import type { MolvisApp } from "../../app";
 import { ParamError } from "../../pipeline/param_schema";
 import { encodeFrame } from "../../transport/rpc/serialization";
 import { BinaryResult, type CommandSpec } from "../registry";
@@ -5,6 +6,17 @@ import { getSelectedCommand, SelectAtomByIdCommand } from "../selection";
 
 const SELECT_OPS = ["replace", "add", "remove", "toggle"] as const;
 type SelectOp = (typeof SELECT_OPS)[number];
+
+/**
+ * Write the canvas selection into the active region and report it. The reply
+ * is what Python unblocks on, and saving pending edits can renumber atoms:
+ * finish the region first, then read the live sets it uses.
+ */
+async function liveSelection(app: MolvisApp) {
+  await app.writeLiveSelectionToActive({ preserveLiveSelection: true });
+  const { atoms, bonds } = app.primary.selection.getState();
+  return { success: true, atom_ids: [...atoms], bond_ids: [...bonds] };
+}
 
 export const SELECTION_COMMANDS: readonly CommandSpec[] = [
   {
@@ -44,16 +56,13 @@ export const SELECTION_COMMANDS: readonly CommandSpec[] = [
       },
     },
     run: async (app, p) => {
-      new SelectAtomByIdCommand(app, { ids: p.ids as number[] }).do();
-      // The reply is what Python unblocks on. Finish the manual region first,
-      // then report the live set so `stage.selection` is not still empty.
-      await app.writeLiveSelectionToActive();
-      const meta = app.primary.selection.getSelectedMeta();
-      return {
-        success: true,
-        atom_ids: meta.atoms.atomId,
-        bond_ids: meta.bonds.bondId,
-      };
+      try {
+        new SelectAtomByIdCommand(app, { ids: p.ids as number[] }).do();
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        throw new ParamError([`ids: ${error.message}`]);
+      }
+      return liveSelection(app);
     },
   },
   {
@@ -89,14 +98,18 @@ export const SELECTION_COMMANDS: readonly CommandSpec[] = [
         default: "replace",
       },
     },
-    run: (app, p) => {
+    run: async (app, p) => {
       const expression = p.expression as string;
       if (expression.trim() === "") {
         throw new ParamError(["expression: must not be empty"]);
       }
-      app.primary.selection.selectByExpression(expression, p.op as SelectOp);
-      void app.writeLiveSelectionToActive();
-      return { success: true };
+      try {
+        app.primary.selection.selectByExpression(expression, p.op as SelectOp);
+      } catch (error) {
+        // Does not parse, or names a column this scene lacks.
+        throw new ParamError([`expression: ${(error as Error).message}`]);
+      }
+      return liveSelection(app);
     },
   },
 ];

@@ -5,10 +5,12 @@ import { fillAtomicNumbers } from "@molcrafts/molvis-core/molrs";
  */
 
 import {
+  type Box,
   type Frame,
   type Lbfgs,
   Mmff94sTypifier,
   Mmff94Typifier,
+  NDArray,
   type OptimizationReport,
   PotentialCompiler,
   UffTypifier,
@@ -35,6 +37,8 @@ import {
 export interface DampedOptimizeInput {
   /** Flat xyz, length 3n. Mutated in place. */
   coords: Float64Array;
+  /** Borrowed cell for minimum-image forces. Coordinates stay unwrapped. */
+  box?: Box;
   elements: readonly string[];
   /** Bond endpoints as dense atom indices. */
   bonds: ReadonlyArray<readonly [number, number]>;
@@ -170,6 +174,40 @@ function is1_2or1_3(
   return false;
 }
 
+/** Packed pair vectors. Let MolWASM choose the image for each displacement. */
+function softDisplacements(
+  coords: Float64Array,
+  box: Box | undefined,
+  count: number,
+  from: (pair: number) => number,
+  to: (pair: number) => number,
+): Float64Array {
+  const vectors = new Float64Array(3 * count);
+  for (let p = 0; p < count; p++) {
+    const i = 3 * from(p);
+    const j = 3 * to(p);
+    vectors[3 * p] = coords[j] - coords[i];
+    vectors[3 * p + 1] = coords[j + 1] - coords[i + 1];
+    vectors[3 * p + 2] = coords[j + 2] - coords[i + 2];
+  }
+  if (!box || !count) return vectors;
+  const shape = Uint32Array.of(count, 3);
+  const zero = new NDArray(shape);
+  const raw = NDArray.from(vectors, shape);
+  try {
+    const delta = box.delta(zero, raw, true);
+    try {
+      vectors.set(delta.toTypedArray());
+    } finally {
+      delta.free();
+    }
+  } finally {
+    raw.free();
+    zero.free();
+  }
+  return vectors;
+}
+
 function forceEnergy(
   coords: Float64Array,
   n: number,
@@ -184,6 +222,7 @@ function forceEnergy(
   fx: Float64Array,
   fy: Float64Array,
   fz: Float64Array,
+  box?: Box,
 ): { energy: number; maxForce: number } {
   fx.fill(0);
   fy.fill(0);
@@ -191,15 +230,20 @@ function forceEnergy(
   let energy = 0;
 
   // Bonds
+  const bondVectors = softDisplacements(
+    coords,
+    box,
+    bonds.length,
+    (b) => bonds[b][0],
+    (b) => bonds[b][1],
+  );
   for (let b = 0; b < bonds.length; b++) {
     const i = bonds[b][0];
     const j = bonds[b][1];
     if (i < 0 || j < 0 || i >= n || j >= n || i === j) continue;
-    const ix = i * 3;
-    const jx = j * 3;
-    const dx = coords[jx] - coords[ix];
-    const dy = coords[jx + 1] - coords[ix + 1];
-    const dz = coords[jx + 2] - coords[ix + 2];
+    const dx = bondVectors[3 * b];
+    const dy = bondVectors[3 * b + 1];
+    const dz = bondVectors[3 * b + 2];
     const r = Math.hypot(dx, dy, dz);
     if (r < 1e-8) continue;
     const r0 = idealBondLength(elements[i], elements[j], orders?.[b] ?? 1);
@@ -222,16 +266,29 @@ function forceEnergy(
   }
 
   // Angles (target 109.5° for tetrahedral-ish, 120° for 3-coord, 180° for 2-linear)
-  for (const [i, j, k] of angles) {
-    const jx = j * 3;
-    const ix = i * 3;
-    const kx = k * 3;
-    const vix = coords[ix] - coords[jx];
-    const viy = coords[ix + 1] - coords[jx + 1];
-    const viz = coords[ix + 2] - coords[jx + 2];
-    const vkx = coords[kx] - coords[jx];
-    const vky = coords[kx + 1] - coords[jx + 1];
-    const vkz = coords[kx + 2] - coords[jx + 2];
+  const center = (a: number) => angles[a][1];
+  const ji = softDisplacements(
+    coords,
+    box,
+    angles.length,
+    center,
+    (a) => angles[a][0],
+  );
+  const jk = softDisplacements(
+    coords,
+    box,
+    angles.length,
+    center,
+    (a) => angles[a][2],
+  );
+  for (let a = 0; a < angles.length; a++) {
+    const [i, j, k] = angles[a];
+    const vix = ji[3 * a];
+    const viy = ji[3 * a + 1];
+    const viz = ji[3 * a + 2];
+    const vkx = jk[3 * a];
+    const vky = jk[3 * a + 1];
+    const vkz = jk[3 * a + 2];
     const ri = Math.hypot(vix, viy, viz);
     const rk = Math.hypot(vkx, vky, vkz);
     if (ri < 1e-8 || rk < 1e-8) continue;
@@ -276,14 +333,25 @@ function forceEnergy(
   }
 
   // Soft nonbonded repulsion (exclude 1-2 / 1-3)
-  for (let i = 0; i < n; i++) {
+  // Batch one row at a time to avoid storing all N(N-1)/2 displacements.
+  for (let i = 0; i < n - 1; i++) {
+    const row = box
+      ? softDisplacements(
+          coords,
+          box,
+          n - i - 1,
+          () => i,
+          (p) => i + 1 + p,
+        )
+      : undefined;
     for (let j = i + 1; j < n; j++) {
       if (is1_2or1_3(i, j, bonded, adj)) continue;
       const ix = i * 3;
       const jx = j * 3;
-      const dx = coords[jx] - coords[ix];
-      const dy = coords[jx + 1] - coords[ix + 1];
-      const dz = coords[jx + 2] - coords[ix + 2];
+      const offset = 3 * (j - i - 1);
+      const dx = row ? row[offset] : coords[jx] - coords[ix];
+      const dy = row ? row[offset + 1] : coords[jx + 1] - coords[ix + 1];
+      const dz = row ? row[offset + 2] : coords[jx + 2] - coords[ix + 2];
       const r2 = dx * dx + dy * dy + dz * dz;
       const sigma = 0.9 * (radiusOf(elements[i]) + radiusOf(elements[j]));
       const cut = sigma * 1.6;
@@ -356,6 +424,10 @@ export async function runDampedOptimize(
     throw new Error(sizeRisk.message);
   }
   const preset = PRESETS.soft;
+  const box =
+    shouldDrawBox(input.box) && input.box.pbc().some(Boolean)
+      ? input.box
+      : undefined;
   const maxSteps = Math.max(1, Math.floor(input.maxSteps ?? 200));
   const forceTol = Math.max(1e-6, input.forceTol ?? 0.05);
   const reportEvery = Math.max(
@@ -419,6 +491,7 @@ export async function runDampedOptimize(
       fx,
       fy,
       fz,
+      box,
     );
     energy = fe.energy;
     maxForce = fe.maxForce;
@@ -492,6 +565,7 @@ export async function runDampedOptimize(
       fx,
       fy,
       fz,
+      box,
     );
     energy = fe.energy;
     maxForce = fe.maxForce;
@@ -692,6 +766,9 @@ export async function runLbfgsOptimize(
     if (!working.get("atoms").has("atomic_number")) fillAtomicNumbers(working);
     setupTypifier = newTypifier(input.potential);
     setupTyped = setupTypifier.typify(working);
+    // Typification rebuilds the molecule without its cell. Neighbor search
+    // and potential compilation both read the typed frame's boundaries.
+    if (hasPeriodicBox) setupTyped.box = working.box;
     await yieldUi();
     input.onStatus?.({
       phase: "prepare",

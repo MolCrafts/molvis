@@ -15,8 +15,10 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import math
 import sys
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import AsyncIterator, Callable, Mapping, MutableMapping
+from contextlib import asynccontextmanager
 from typing import Any
 
 from .interrupt import check as check_interrupt
@@ -33,34 +35,29 @@ _STEP_HELPER = "__mv_demo_iteration_step__"
 
 
 class _LoopPacer(ast.NodeTransformer):
-    """Add an awaitable beat to every loop iteration in a demo cell."""
+    """Pace statement loops in the cell and in async functions."""
 
-    @staticmethod
-    def _beat(template: ast.stmt) -> ast.Expr:
-        beat = ast.Expr(
-            value=ast.Await(
-                value=ast.Call(
-                    func=ast.Name(id=_STEP_HELPER, ctx=ast.Load()),
-                    args=[],
-                    keywords=[],
-                )
+    def __init__(self, *, can_await: bool = True) -> None:
+        self.can_await = can_await
+
+    def visit(self, node: ast.AST) -> ast.AST:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            # A synchronous scope can itself contain async helpers or methods.
+            scope = _LoopPacer(can_await=isinstance(node, ast.AsyncFunctionDef))
+            return scope.generic_visit(node)
+
+        self.generic_visit(node)
+        if self.can_await and isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+            step = ast.Call(
+                func=ast.Name(id=_STEP_HELPER, ctx=ast.Load()),
+                args=[],
+                keywords=[],
             )
-        )
-        return ast.copy_location(beat, template)
-
-    def visit_For(self, node: ast.For) -> ast.For:
-        self.generic_visit(node)
-        node.body.append(self._beat(node.body[-1] if node.body else node))
-        return node
-
-    def visit_AsyncFor(self, node: ast.AsyncFor) -> ast.AsyncFor:
-        self.generic_visit(node)
-        node.body.append(self._beat(node.body[-1] if node.body else node))
-        return node
-
-    def visit_While(self, node: ast.While) -> ast.While:
-        self.generic_visit(node)
-        node.body.append(self._beat(node.body[-1] if node.body else node))
+            iteration = ast.AsyncWith(
+                items=[ast.withitem(context_expr=step)],
+                body=node.body,
+            )
+            node.body = [ast.copy_location(iteration, node)]
         return node
 
 
@@ -76,6 +73,19 @@ async def _maybe_await(value: Any) -> Any:
     if is_awaitable(value):
         return await value
     return value
+
+
+def _delay_seconds(value: str | float, *, magic: str | None = None) -> float:
+    message = "delay must be a finite, non-negative number of seconds"
+    if magic is not None:
+        message = f"{magic!r}: {message}"
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(message) from None
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError(message)
+    return seconds
 
 
 def strip_demo_magic(source: str) -> tuple[str, float | None]:
@@ -103,11 +113,11 @@ def strip_demo_magic(source: str) -> tuple[str, float | None]:
     rest = magic[len("%%mv.demo") :].strip()
     if rest:
         if rest.startswith("delay="):
-            delay = float(rest[len("delay=") :].split()[0])
+            values = rest.removeprefix("delay=").split()
+            delay = _delay_seconds(values[0] if values else "", magic=magic)
         else:
             raise ValueError(
-                "%%mv.demo expects delay=<seconds>, for example "
-                "%%mv.demo delay=0.2"
+                "%%mv.demo expects delay=<seconds>, for example %%mv.demo delay=0.2"
             )
     body = "\n".join(lines[first_idx + 1 :])
     return body, delay
@@ -130,16 +140,15 @@ async def run_demo(
     namespace
         Execution globals (defaults to a fresh dict with ``__name__``).
     delay
-        Seconds to wait between statements and loop iterations.
+        Finite, non-negative seconds between statements and after each loop
+        iteration at cell level or inside an async function.
     filename
         Synthesized filename for compile/tracebacks.
     on_step
         Optional ``(index, total, status, message)`` callback after each
         statement (``status`` is ``\"ok\"`` or ``\"error\"``).
     """
-    if delay is None or float(delay) < 0:
-        raise ValueError("delay must be zero or greater")
-    interval = float(delay)
+    interval = _delay_seconds(delay)
     tree = ast.parse(source, filename=filename, mode="exec")
     body = list(tree.body)
     total = len(body)
@@ -169,8 +178,13 @@ async def run_demo(
             remaining -= step
         check_interrupt()
 
-    async def iteration_step() -> None:
-        # Cooperative cancel at every loop-iteration beat.
+    @asynccontextmanager
+    async def iteration_step() -> AsyncIterator[None]:
+        # Continue exits normally. Cancellation and other exceptions skip the pause.
+        yield
+        # Let a pending interrupt run even in a tight loop with no delay.
+        if interval == 0:
+            await asyncio.sleep(0)
         await _interruptible_sleep(interval)
 
     ns[_STEP_HELPER] = iteration_step
@@ -190,9 +204,7 @@ async def run_demo(
                 paced = _LoopPacer().visit(statement)
                 module = ast.Module(body=[paced], type_ignores=[])
                 ast.fix_missing_locations(module)
-                code = compile(
-                    module, filename=filename, mode="exec", flags=flags
-                )
+                code = compile(module, filename=filename, mode="exec", flags=flags)
                 result = eval(code, ns, ns)
                 await _maybe_await(result)
             if on_step is not None:
@@ -218,8 +230,6 @@ def default_namespace(
     extras: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Namespace with ``math`` and optional extras (e.g. ``mv``, ``stage``)."""
-    import math
-
     ns: dict[str, Any] = {
         "__name__": "__mv_demo__",
         "math": math,
@@ -248,4 +258,6 @@ def demo_cell_transform(lines: list[str]) -> list[str]:
     if not lines or not lines[0].lstrip().startswith("%%mv.demo"):
         return lines
     body, delay = strip_demo_magic("".join(lines))
-    return [f"await __import__('molvis').run_demo({body!r}, globals(), delay={delay!r})\n"]
+    return [
+        f"await __import__('molvis').run_demo({body!r}, globals(), delay={delay!r})\n"
+    ]

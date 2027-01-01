@@ -16,26 +16,42 @@ import type {
   TopologyAtom,
 } from "./types";
 
-function cloneAtom(a: Atom2D): Atom2D {
+/** Only atoms with a supplied count participate, including at zero. */
+export function withHydrogenDelta(atom: Atom2D, delta: number): Atom2D {
+  if (atom.hydrogens === undefined) return atom;
+  return { ...atom, hydrogens: Math.max(0, atom.hydrogens + delta) };
+}
+
+/** Read each field once, including values supplied by class getters. */
+export function cloneAtom(atom: Atom2D): Atom2D {
+  const { element, label, x, y, charge, color, hydrogens, port } = atom;
   return {
-    element: a.element,
-    ...(a.label !== undefined ? { label: a.label } : {}),
-    x: a.x,
-    y: a.y,
-    ...(a.charge !== undefined ? { charge: a.charge } : {}),
-    ...(a.color !== undefined ? { color: a.color } : {}),
-    ...(a.hydrogens !== undefined ? { hydrogens: a.hydrogens } : {}),
-    ...(a.port !== undefined ? { port: a.port } : {}),
+    element,
+    ...(label !== undefined ? { label } : {}),
+    x,
+    y,
+    ...(charge !== undefined ? { charge } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(hydrogens !== undefined ? { hydrogens } : {}),
+    ...(port !== undefined ? { port } : {}),
   };
 }
 
-function cloneBond(b: Bond2D): Bond2D {
+export function cloneBond(bond: Bond2D): Bond2D {
+  const { i, j, order, stereo, color } = bond;
   return {
-    i: b.i,
-    j: b.j,
-    order: b.order,
-    ...(b.stereo !== undefined ? { stereo: b.stereo } : {}),
-    ...(b.color !== undefined ? { color: b.color } : {}),
+    i,
+    j,
+    order,
+    ...(stereo !== undefined ? { stereo } : {}),
+    ...(color !== undefined ? { color } : {}),
+  };
+}
+
+export function cloneMoleculeData(data: MoleculeData): MoleculeData {
+  return {
+    atoms: data.atoms.map(cloneAtom),
+    bonds: data.bonds.map(cloneBond),
   };
 }
 
@@ -150,6 +166,10 @@ function readBondOrders(block: BondBlock): number[] {
   return [];
 }
 
+function hasCoordinates(atom: TopologyAtom): atom is Atom2D {
+  return Number.isFinite(atom.x) && Number.isFinite(atom.y);
+}
+
 /**
  * 2D molecular graph: topology + document-Å coordinates.
  *
@@ -162,8 +182,7 @@ export class MoleculeGraph {
   private bonds: Bond2D[] = [];
 
   loadMoleculeData(data: MoleculeData): void {
-    const atoms = data.atoms.map(cloneAtom);
-    const bonds = data.bonds.map(cloneBond);
+    const { atoms, bonds } = cloneMoleculeData(data);
     this.validateData(atoms, bonds);
     // Commit only after the whole candidate validates. A rejected import must
     // never leave a half-loaded graph behind.
@@ -307,6 +326,12 @@ export class MoleculeGraph {
     topology.bonds.forEach((bond, k) => {
       rules.validateBond(bond, n, topology.bonds.slice(0, k));
     });
+    if (topology.atoms.every(hasCoordinates)) {
+      return {
+        atoms: topology.atoms.map(cloneAtom),
+        bonds: topology.bonds.map(cloneBond),
+      };
+    }
     const [x, y] = MoleculeGraph.depict(topology, bondLength);
     return {
       atoms: topology.atoms.map((atom, k) => ({ ...atom, x: x[k], y: y[k] })),
@@ -372,17 +397,22 @@ export class MoleculeGraph {
     if (index < 0 || index >= this.atoms.length) {
       throw new Error(`removeAtom: index ${index} out of range`);
     }
-    const [removed] = this.atoms.splice(index, 1);
     this.bonds = this.bonds
-      .filter((b) => b.i !== index && b.j !== index)
+      .filter((b) => {
+        if (b.i !== index && b.j !== index) return true;
+        const neighbor = b.i === index ? b.j : b.i;
+        this.atoms[neighbor] = withHydrogenDelta(this.atoms[neighbor], b.order);
+        return false;
+      })
       .map((b) => ({
         ...b,
         i: b.i > index ? b.i - 1 : b.i,
         j: b.j > index ? b.j - 1 : b.j,
       }));
-    return removed;
+    return this.atoms.splice(index, 1)[0];
   }
 
+  /** Insert existing connectivity as-is. Use AddBondCommand for a new bond. */
   addBondInternal(bond: Bond2D): number {
     this.validateBond(bond, this.atoms.length, this.bonds);
     this.bonds.push(cloneBond(bond));

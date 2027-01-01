@@ -37,6 +37,29 @@ the scene, configure the modifier pipeline, export structures, and capture
 screenshots. Query commands wait for a typed RPC result; frontend failures are
 reported as `MolvisRPCError`.
 
+## Keep a kernel between commands
+
+Start `molvis serve` in the directory containing `water.xyz`. In another
+terminal, send cells to the same IPython namespace and list the open viewers.
+
+```bash
+molvis exec 'from pathlib import Path; import molpy as mp'
+molvis exec --timeout 0 'frame = mp.io.read_xyz(Path("water.xyz"))'
+molvis exec 'print(frame["atoms"].n_rows)'
+molvis sessions
+```
+
+`exec` waits 300 seconds by default. Set `--timeout` to a positive number of
+seconds (fractions work) or `0` to wait indefinitely. Connecting has a separate
+two-second limit. If the kernel is busy, a reply timeout exits 1 and leaves the
+cell running or queued. Check its effects before repeating it. `sessions` waits
+two seconds for a reply. Keep each JSON reply, including printed output, within
+8 MiB.
+
+A missing kernel or refused connection exits 2. `serve` replaces a stale
+address in `~/.molvis/kernel.json` but exits 1 if a kernel is already listening
+there. Set `MOLVIS_KERNEL_FILE` in both terminals to use a separate kernel.
+
 ## Without a display
 
 An agent in a terminal with no screen (CI, a cluster login node) gets images

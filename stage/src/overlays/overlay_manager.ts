@@ -43,10 +43,22 @@ export class OverlayManager extends EventEmitter<OverlayEventMap> {
 
   /**
    * Add `overlay`. `derived`: drawn by something that rebuilds it (a
-   * modifier from its pipeline), so a saved project leaves it out.
+   * modifier from its pipeline), so a saved project leaves it out. `index`:
+   * its place in {@link list}, last by default.
    */
-  add<T extends Overlay>(overlay: T, options?: { derived?: boolean }): T {
-    this._overlays.set(overlay.id, overlay);
+  add<T extends Overlay>(
+    overlay: T,
+    options?: { derived?: boolean; index?: number },
+  ): T {
+    const index = options?.index ?? this.size;
+    if (index >= 0 && index < this.size) {
+      // Undo must preserve list() order without replaying other overlays' events.
+      const entries = Array.from(this._overlays);
+      entries.splice(index, 0, [overlay.id, overlay]);
+      this._overlays = new Map(entries);
+    } else {
+      this._overlays.set(overlay.id, overlay);
+    }
     if (options?.derived) this._derived.add(overlay.id);
     this.emit("overlay-added", { overlay });
     return overlay;

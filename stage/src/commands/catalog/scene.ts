@@ -18,8 +18,9 @@ import { Trajectory } from "../../system/trajectory";
 import {
   decodeBox,
   decodeFrame,
+  decodeNormalizedFrame,
+  decodeNormalizedFrames,
   encodeFrame,
-  normalizedFrame,
 } from "../../transport/rpc/serialization";
 import { SetAttributeCommand } from "../attributes";
 import { DrawAtomCommand, DrawBondCommand } from "../draw";
@@ -260,7 +261,9 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
     },
     run: async (app, p) => {
       const element = p.element as string;
-      if (element === "") throw new ParamError(["element: must not be empty"]);
+      if (element.trim() === "") {
+        throw new ParamError(["element: must not be empty"]);
+      }
       const result = await app.commandManager.execute(
         new DrawAtomCommand(
           app,
@@ -279,7 +282,14 @@ const SCENE_EDIT_COMMANDS: readonly CommandSpec[] = [
     params: {
       atomi: sceneAtomId("First atom"),
       atomj: sceneAtomId("Second atom"),
-      order: { kind: "number", label: "Order", default: 1 },
+      order: {
+        kind: "number",
+        label: "Order",
+        default: 1,
+        integer: true,
+        min: 1,
+        max: 3,
+      },
     },
     run: async (app, p) => {
       const atomi = p.atomi as number;
@@ -443,10 +453,10 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
       if (raw.length === 0) {
         throw new ParamError(["frames: must hold at least one frame"]);
       }
-      const frames = raw.map((frame, i) =>
-        normalizedFrame(
-          decodeFrame(frame, buffers, `scene.set_trajectory frames[${i}]`),
-        ),
+      const frames = decodeNormalizedFrames(
+        raw,
+        buffers,
+        "scene.set_trajectory",
       );
       const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
       await app.setTrajectory(new Trajectory(frames, boxes), {
@@ -480,8 +490,10 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
       ),
     },
     run: async (app, p, buffers) => {
-      const frame = normalizedFrame(
-        decodeFrame(p.frame, buffers, "scene.append_frame frame"),
+      const frame = decodeNormalizedFrame(
+        p.frame,
+        buffers,
+        "scene.append_frame frame",
       );
       if (p.source !== null) {
         const added = app.appendToSource(p.source as string, frame, frame.box);
@@ -605,9 +617,7 @@ const SCENE_TRAJECTORY_COMMANDS: readonly CommandSpec[] = [
       if (!Array.isArray(raw)) {
         throw new ParamError(["frames: must be a list of frames or null"]);
       }
-      const frames = raw.map((frame, i) =>
-        decodeFrame(frame, buffers, `scene.apply_state frames[${i}]`),
-      );
+      const frames = decodeNormalizedFrames(raw, buffers, "scene.apply_state");
       const boxes: (Box | undefined)[] = frames.map((frame) => frame.box);
       app.events.emit("backend-state-sync", { pipeline, frames, boxes });
       return { success: true };

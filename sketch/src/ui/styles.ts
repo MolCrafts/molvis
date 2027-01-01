@@ -161,7 +161,7 @@ ${exportPaperStyles}
   border-inline-end: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
   align-items: center;
 }
-.molvis-sketch-composer__file-error { position:absolute; inset-inline:var(--spacingHorizontalS); top:var(--spacingVerticalS); width:auto; z-index:1; }
+.molvis-sketch-composer__file-message { overflow-wrap:anywhere; position:absolute; inset-inline:var(--spacingHorizontalS); top:var(--spacingVerticalS); width:auto; z-index:1; }
 .molvis-sketch-composer__stage {
   position: relative;
   min-width: 0;

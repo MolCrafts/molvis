@@ -102,7 +102,7 @@ export default defineConfig({
         distPath: { root: "python-dist" },
         copy: [
           { from: "./python/index.html", to: "index.html" },
-          { from: "../page/public/document.css", to: "document.css" },
+          { from: "../core/src/document.css", to: "document.css" },
         ],
       },
       tools: {

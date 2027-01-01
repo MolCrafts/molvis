@@ -27,6 +27,24 @@ Command methods return the scene for chaining. After the first rich display,
 their automatic representation is a compact status line so the notebook does
 not clone the full viewer repeatedly.
 
+## Step through a demo
+
+After importing `molvis`, start a new cell with `%%mv.demo` to pause between
+statements. For example, cycle through styles on the displayed scene.
+
+```python
+%%mv.demo delay=0.5
+def styles():
+    for name in ("spacefill", "ball-and-stick", "skeletal"):
+        yield name
+
+for style in styles():
+    scene.set_style(style=style)
+```
+
+The outer loop pauses after each iteration, including `continue`. The generator
+runs at normal Python speed. Loops in an `async def` that you await also pause.
+
 ## Display the same scene again
 
 ```python

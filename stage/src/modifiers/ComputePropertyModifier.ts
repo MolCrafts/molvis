@@ -4,10 +4,13 @@
  * write a float column.
  */
 
-import { Formula, Frame } from "@molcrafts/molvis-core/molrs";
+import { Formula, type Frame } from "@molcrafts/molvis-core/molrs";
+import { resolveAtomCoordColumns } from "../io/atom_coords";
+import { frameWithBox } from "../pipeline/draw_box";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { ModifierSchema, ParamValues } from "../pipeline/param_schema";
 import type { PipelineContext, ValidationResult } from "../pipeline/types";
+import { logger } from "../utils/logger";
 
 export class ComputePropertyModifier extends BaseModifier {
   /** Stable type id: what a saved project records. */
@@ -93,6 +96,17 @@ export class ComputePropertyModifier extends BaseModifier {
     if (!this._expression?.trim() || !input.has("atoms")) {
       return { valid: true };
     }
+    const reserved = ["x", "y", "z", "id", "element"];
+    const coords = resolveAtomCoordColumns(input.get("atoms"));
+    if (coords) reserved.push(...Object.values(coords));
+    if (reserved.includes(this._outputColumn)) {
+      return {
+        valid: false,
+        errors: [
+          `Compute property cannot overwrite reserved column "${this._outputColumn}"`,
+        ],
+      };
+    }
     // Evaluate on the frame apply() will receive: a formula that cannot be
     // computed on this data is reported, never written as zeros.
     try {
@@ -123,27 +137,23 @@ export class ComputePropertyModifier extends BaseModifier {
 
   apply(input: Frame, _context: PipelineContext): Frame {
     if (!input.has("atoms") || !this._expression?.trim()) return input;
-    const atoms = input.get("atoms");
     const out =
       this.evaluated?.frame === input
         ? this.evaluated.values
         : this.formulaValues(input);
     this.evaluated = null;
 
-    const result = new Frame();
-    result.set("atoms", atoms);
-    if (!result.has("atoms")) return input;
-    const outAtoms = result.get("atoms");
-    outAtoms.set(this._outputColumn, out);
-
-    const bonds = input.has("bonds") ? input.get("bonds") : undefined;
-    if (bonds) result.set("bonds", bonds);
-    for (const name of input.keys()) {
-      if (name === "atoms" || name === "bonds") continue;
-      const block = input.has(name) ? input.get(name) : undefined;
-      if (block) result.set(name, block);
+    const result = frameWithBox(input, input.box);
+    result.get("atoms").set(this._outputColumn, out);
+    const nonFinite = out.reduce(
+      (count, value) => (Number.isFinite(value) ? count : count + 1),
+      0,
+    );
+    if (nonFinite) {
+      logger.warn(
+        `Compute property "${this._outputColumn}": ${nonFinite} non-finite values written`,
+      );
     }
-    if (input.box) result.box = input.box;
     return result;
   }
 }

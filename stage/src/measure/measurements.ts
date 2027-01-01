@@ -64,6 +64,18 @@ export interface Reading {
 /** Where atom `atomId` is drawn, or null when it is not on the canvas. */
 export type AtomLocator = (atomId: number) => Vector3 | null;
 
+/** The drawn rows' atom identities (see `pipeline/atom_identity.ts`). */
+export type AtomIdentities = () => readonly number[];
+
+/**
+ * One measured atom. A frame may list the same atoms in another order, so
+ * the atom is followed by its identity, not by its row.
+ */
+export interface AtomAnchor {
+  readonly atom: number;
+  readonly identity: number;
+}
+
 const UNIT_SYMBOL = { angstrom: "Å", nanometer: "nm", picometer: "pm" };
 const PER_ANGSTROM = { angstrom: 1, nanometer: 0.1, picometer: 100 };
 
@@ -71,11 +83,30 @@ export class Measurements {
   private _items: readonly Reading[] = [];
   private _format: MeasureFormat = DEFAULT_MEASURE_FORMAT;
   private _nextId = 1;
+  private readonly anchors = new Map<string, readonly AtomAnchor[]>();
 
   constructor(
     private readonly events: EventEmitter<MolvisEventMap>,
     private readonly locate: AtomLocator,
+    private readonly identities: AtomIdentities = () => [],
   ) {}
+
+  /** Remember `atom` so {@link resolve} finds it again after a reorder. */
+  anchor(atom: number, identities = this.identities()): AtomAnchor {
+    return { atom, identity: identities[atom] ?? atom };
+  }
+
+  /** The atom `anchor` names now, or null when it is gone. */
+  resolve(
+    { atom, identity }: AtomAnchor,
+    identities = this.identities(),
+  ): number | null {
+    const row =
+      (identities[atom] ?? atom) === identity
+        ? atom
+        : identities.indexOf(identity);
+    return row >= 0 && this.locate(row) ? row : null;
+  }
 
   get items(): readonly Reading[] {
     return this._items;
@@ -106,9 +137,17 @@ export class Measurements {
   /** Measure every item again, after the atoms moved. */
   refresh(box: Box | undefined): void {
     if (this._items.length === 0) return;
-    this._items = this._items.map((r) =>
-      this.measure(r.id, r.kind, r.atoms, box),
-    );
+    const identities = this.identities();
+    const next = this._items.map((r) => {
+      const atoms =
+        this.anchors.get(r.id)?.map((a) => this.resolve(a, identities)) ?? [];
+      // A reading whose atom is gone keeps naming it, and shows no value.
+      return atoms.every((atom) => atom !== null)
+        ? this.measure(r.id, r.kind, atoms, box)
+        : { ...r, value: null, segment: null };
+    });
+    if (next.every((r, i) => sameReading(r, this._items[i]))) return;
+    this._items = next;
     this.changed();
   }
 
@@ -120,6 +159,7 @@ export class Measurements {
   clear(): void {
     if (this._items.length === 0) return;
     this._items = [];
+    this.anchors.clear();
     this.changed();
   }
 
@@ -167,6 +207,7 @@ export class Measurements {
   /** Replace every measurement with `saved`, checked by {@link check}. */
   restore(saved: SavedMeasurements, box: Box | undefined): void {
     this._format = saved.format;
+    this.anchors.clear();
     this._items = saved.items.map(({ kind, atoms }) =>
       this.measure(`measure-${this._nextId++}`, kind, atoms, box),
     );
@@ -193,6 +234,13 @@ export class Measurements {
     atoms: readonly number[],
     box: Box | undefined,
   ): Reading {
+    if (!this.anchors.has(id)) {
+      const identities = this.identities();
+      this.anchors.set(
+        id,
+        atoms.map((atom) => this.anchor(atom, identities)),
+      );
+    }
     const points = atoms.map(this.locate);
     const located = points.every((p) => p !== null)
       ? (points as Vector3[])
@@ -219,6 +267,19 @@ export class Measurements {
   private changed(): void {
     this.events.emit("measurements-change", undefined);
   }
+}
+
+/** Whether `a` reads and draws like `b`: nothing to redraw. */
+function sameReading(a: Reading, b: Reading): boolean {
+  return (
+    Object.is(a.value, b.value) &&
+    a.atoms.every((atom, i) => atom === b.atoms[i]) &&
+    (a.segment === b.segment ||
+      (!!a.segment &&
+        !!b.segment &&
+        a.segment.from.equals(b.segment.from) &&
+        a.segment.to.equals(b.segment.to)))
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

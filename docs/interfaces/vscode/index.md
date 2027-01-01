@@ -16,6 +16,12 @@ VS Code–specific host protocol for files and settings.
 | Stage outline  | Hierarchy of the open Stage tab (hidden until loaded)        |
 | Sketch outline | Atoms and bonds of the open Sketch tab (hidden until loaded) |
 
+The Stage outline starts once per viewer and appears when a structure loads.
+It refreshes when the structure changes and stays in place during position-only
+trajectory playback. Reloading or closing a view stops its outline updates,
+even if the outline is still starting. After a reload, only the new viewer
+can populate the outline.
+
 ## Read this section
 
 1. [Install and verify the extension](install.md)

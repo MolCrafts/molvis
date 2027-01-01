@@ -153,8 +153,7 @@ export const PreviewHeader: React.FC<{ app: Molvis | null }> = ({ app }) => {
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
 
-  const ready =
-    app !== null && status !== "error" && !!(counts?.atoms || counts?.bonds);
+  const ready = app !== null && !!(counts?.atoms || counts?.bonds);
   const actions = useMemo<PreviewAction[]>(
     () => [
       ...(status === "error" && wsUrl

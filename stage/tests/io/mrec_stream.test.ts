@@ -1,9 +1,10 @@
 import type { TrajectoryRuntime } from "@molcrafts/molvis-stage/trajectory-runtime";
-import { describe, expect, it } from "@rstest/core";
+import { describe, expect, it, rstest } from "@rstest/core";
 import {
   mrecSourceHandleFor,
   openMrecTrajectory,
 } from "../../src/io/mrec_stream";
+import { Trajectory } from "../../src/system/trajectory";
 
 const bytes = (...v: number[]) => new Uint8Array(v);
 
@@ -87,7 +88,36 @@ describe("openMrecTrajectory", () => {
     await trajectory.frame(2);
     expect(log).toEqual(["open:mrec-files", "load:2"]);
     dispose();
-    expect(log.at(-1)).toBe("close");
+    dispose();
+    trajectory.prefetch([1]);
+    await expect(trajectory.frame(1)).rejects.toThrow();
+    expect(trajectory.sectionUpdates(1)).toBeUndefined();
+    expect(log).toEqual(["open:mrec-files", "load:2", "close"]);
+  });
+
+  it("rejects an empty sequence and closes the runtime", async () => {
+    const { runtime, log } = fakeRuntime(0);
+    await expect(
+      openMrecTrajectory(runtime, { kind: "files", files: new Map() }),
+    ).rejects.toThrow(/mrec.*frame.*trajectory/i);
+    expect(log).toEqual(["open:mrec-files", "close"]);
+  });
+
+  it("closes the runtime if trajectory construction fails", async () => {
+    const { runtime, log } = fakeRuntime(2);
+    const construct = rstest
+      .spyOn(Trajectory, "fromAsyncProvider")
+      .mockImplementation(() => {
+        throw new Error("failed to construct trajectory");
+      });
+    try {
+      await expect(
+        openMrecTrajectory(runtime, { kind: "files", files: new Map() }),
+      ).rejects.toThrow("failed to construct trajectory");
+      expect(log).toEqual(["open:mrec-files", "close"]);
+    } finally {
+      construct.mockRestore();
+    }
   });
 
   it("closes the runtime and rethrows when the open fails", async () => {

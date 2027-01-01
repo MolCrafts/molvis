@@ -20,6 +20,16 @@ import molvis as mv
 Requires Python 3.12+. The page bundle ships inside the wheel; no
 separate frontend installation is needed.
 
+## `run_demo`
+
+`await mv.run_demo(source, globals(), delay=0.2)` runs Python source one
+top-level statement at a time. Pass the cell body without the
+[`%%mv.demo` line](../interfaces/python/notebooks.md#step-through-a-demo).
+Both forms accept a finite, non-negative delay in seconds (default `0.2`).
+Use zero to keep loop interrupt checks without waiting between steps.
+An invalid delay raises `ValueError` and the notebook message quotes the
+magic line.
+
 ## `Molvis`
 
 ### Constructor
@@ -73,6 +83,44 @@ Drawing another frame preserves these choices. See
 
 `frame` is a `molpy.Frame`. Dense numeric arrays are shipped as binary
 buffers, so million-atom frames don't balloon the JSON message.
+
+### Render figure panels
+
+`molvis render spec.json` calls `molvis.render.load_spec(Path("spec.json"))`
+before starting the browser. Each panel needs a `structure` file and a distinct
+`.png` `output`. Relative paths start at the spec's directory. Unknown `style`
+or material `preset` names at either level, missing files and duplicate outputs
+raise `RenderSpecError` with the field path, such as `panels[1].materials.atom.preset`.
+If a structure reader fails, the error identifies the panel and no PNGs are written.
+
+For example, the second panel keeps the glossy atom preset and changes only
+its specular strength. A panel can also replace a target's material by specifying
+a preset or all three custom fields (`shading`, `specular`, `specularPower`).
+
+```json
+{
+  "materials": { "atom": { "preset": "glossy" } },
+  "panels": [
+    { "structure": "water.xyz", "output": "a.png" },
+    {
+      "structure": "water.xyz",
+      "output": "b.png",
+      "materials": { "atom": { "specular": 0.1 } }
+    }
+  ]
+}
+```
+
+`scene.draw_bond(i, j)` uses zero-based indices in drawing order. After
+`scene.draw_frame(frame, wait=True)` places the first `n` atoms, the next
+`scene.draw_atom(...)` has index `n`. Negative or out-of-range indices raise
+`IndexError`.
+
+By default, `draw_frame` returns without waiting for atom IDs. If any frame
+was drawn this way, `draw_bond` raises `RuntimeError` before sending a bond.
+Use `scene.clear()` or `scene.new_frame()` to reset the indices, then redraw
+each frame with `wait=True`. `scene.new_frame(clear=False)` keeps the current
+indices and leaves the error in place if a frame was drawn without waiting.
 
 ### Trajectories & streaming
 

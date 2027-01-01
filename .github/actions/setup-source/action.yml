@@ -18,4 +18,4 @@ runs:
         key: js-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
         restore-keys: js-${{ runner.os }}-${{ runner.arch }}-
     - shell: bash
-      run: .github/scripts/setup-molpy.sh wasm
+      run: .github/scripts/prepare.sh wasm

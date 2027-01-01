@@ -113,8 +113,9 @@ export class CommandManager<TApp extends CommandHost> {
   private readonly app: TApp;
   private readonly log: CommandLog;
   private readonly limit: number;
-  private undoStack: Reversible[] = [];
-  private redoStack: Reversible[] = [];
+  private historyEpoch = 0;
+  private readonly undoStack: Reversible[] = [];
+  private readonly redoStack: Reversible[] = [];
   /** The top undo step was the last one executed: the next may merge. */
   private mergeOpen = false;
 
@@ -133,107 +134,90 @@ export class CommandManager<TApp extends CommandHost> {
    * document. Callers with async commands simply `await` as before.
    */
   public execute<T>(command: Reversible<T>): T | Promise<T> {
+    const epoch = this.historyEpoch;
     this.log(`Executing command: ${command.constructor.name}`);
     const result = command.do();
     if (isPromise(result)) {
       return result.then((value) => {
-        this.commit(command);
+        this.commit(command, epoch);
         return value;
       });
     }
-    this.commit(command);
+    this.commit(command, epoch);
     return result;
   }
 
   public undo(): boolean | Promise<boolean> {
-    const command = this.undoStack.pop();
-    if (!command) {
-      this.log("Undo stack empty");
-      return false;
-    }
-    this.log(`Undoing command: ${command.constructor.name}`);
-    let reversed: ReturnType<Reversible["undo"]>;
-    try {
-      reversed = command.undo();
-    } catch (error) {
-      this.undoStack.push(command);
-      throw error;
-    }
-    if (isPromise(reversed)) {
-      return reversed.then(
-        () => {
-          this.settle(command, this.redoStack);
-          return true;
-        },
-        (error) => {
-          this.undoStack.push(command);
-          throw error;
-        },
-      );
-    }
-    this.settle(command, this.redoStack);
-    return true;
+    return this.replay("undo");
   }
 
   public redo(): boolean | Promise<boolean> {
-    const command = this.redoStack.pop();
-    if (!command) {
-      this.log("Redo stack empty");
-      return false;
-    }
-    this.log(`Redoing command: ${command.constructor.name}`);
-    let result: unknown;
-    try {
-      result = command.do();
-    } catch (error) {
-      this.redoStack.push(command);
-      throw error;
-    }
-    if (isPromise(result)) {
-      return result.then(
-        () => {
-          this.settle(command, this.undoStack);
-          return true;
-        },
-        (error) => {
-          this.redoStack.push(command);
-          throw error;
-        },
-      );
-    }
-    this.settle(command, this.undoStack);
-    return true;
+    return this.replay("redo");
   }
 
-  private commit(command: Reversible<unknown>): void {
-    if (command.isEmpty?.()) {
+  private replay(action: "undo" | "redo"): boolean | Promise<boolean> {
+    const epoch = this.historyEpoch;
+    const undo = action === "undo";
+    const source = undo ? this.undoStack : this.redoStack;
+    const command = source.pop();
+    if (!command) {
+      this.log(undo ? "Undo stack empty" : "Redo stack empty");
+      return false;
+    }
+    this.log(
+      `${undo ? "Undoing" : "Redoing"} command: ${command.constructor.name}`,
+    );
+    const restore = (error: unknown): never => {
+      if (epoch === this.historyEpoch) source.push(command);
+      throw error;
+    };
+    const settle = () => {
+      this.commit(command, epoch, action);
+      return true;
+    };
+    let result: unknown;
+    try {
+      result = undo ? command.undo() : command.do();
+    } catch (error) {
+      return restore(error);
+    }
+    return isPromise(result) ? result.then(settle, restore) : settle();
+  }
+
+  private commit(
+    command: Reversible,
+    epoch: number,
+    action: "execute" | "undo" | "redo" = "execute",
+  ): void {
+    const unrecorded = action === "execute" && command.isEmpty?.();
+    if (epoch !== this.historyEpoch || unrecorded) {
       command.discard?.();
       return;
     }
-    discardAll(this.redoStack);
-    this.redoStack = [];
-    const top = this.undoStack[this.undoStack.length - 1];
-    if (!(this.mergeOpen && top?.mergeWith?.(command))) {
-      this.undoStack.push(command);
-      while (this.undoStack.length > this.limit) {
-        this.undoStack.shift()?.discard?.();
+    if (action === "execute") {
+      discardAll(this.redoStack);
+      this.redoStack.length = 0;
+      const top = this.undoStack[this.undoStack.length - 1];
+      if (!(this.mergeOpen && top?.mergeWith?.(command))) {
+        this.undoStack.push(command);
+        while (this.undoStack.length > this.limit) {
+          this.undoStack.shift()?.discard?.();
+        }
       }
+    } else {
+      (action === "undo" ? this.redoStack : this.undoStack).push(command);
     }
-    this.mergeOpen = true;
+    this.mergeOpen = action === "execute";
     this.emitHistoryChange();
   }
 
-  private settle(command: Reversible<unknown>, target: Reversible[]): void {
-    target.push(command);
-    this.mergeOpen = false;
-    this.emitHistoryChange();
-  }
-
+  /** Detach pending operations from history without cancelling their work. */
   public clearHistory(): void {
+    this.historyEpoch++;
     discardAll(this.undoStack);
     discardAll(this.redoStack);
-    this.undoStack = [];
-    this.redoStack = [];
+    this.undoStack.length = 0;
+    this.redoStack.length = 0;
     this.mergeOpen = false;
     this.emitHistoryChange();
     this.log("History cleared");

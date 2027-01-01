@@ -8,12 +8,20 @@ the registry already holds. The socket only carries source to ``run_cell``.
 from __future__ import annotations
 
 import json
+import socket
+import socketserver
 import threading
 
 import pytest
 from IPython.core.interactiveshell import InteractiveShell
 from molvis.cli import main
-from molvis.kernel_pipe import KernelClient, KernelPipe, kernel_file
+from molvis.kernel_pipe import (
+    KernelBusy,
+    KernelClient,
+    KernelError,
+    KernelPipe,
+    kernel_file,
+)
 from molvis.scene import Stage
 from molvis.sketch import Sketch
 
@@ -74,33 +82,244 @@ def test_exec_without_a_kernel_exits_2(monkeypatch, tmp_path) -> None:
     assert main(["exec", "1 + 1"]) == 2
 
 
-def test_client_delivers_source_to_run_cell(shell, monkeypatch, tmp_path) -> None:
+@pytest.fixture
+def running_kernel(shell, monkeypatch, tmp_path):
     path = tmp_path / "kernel.json"
     monkeypatch.setenv("MOLVIS_KERNEL_FILE", str(path))
     pipe = KernelPipe(shell)
-    thread = threading.Thread(target=pipe.serve, args=(path,), daemon=True)
+    ready = threading.Event()
+    thread = threading.Thread(
+        target=pipe.serve, args=(path,), kwargs={"on_ready": ready.set}, daemon=True
+    )
     thread.start()
     try:
-        for _ in range(50):
-            if path.is_file():
-                break
-            thread.join(0.05)
-        assert path.is_file()
+        assert ready.wait(5)
         assert kernel_file() == path
-
-        client = KernelClient(path)
-        bound = client.call({"op": "exec", "code": "answer = 6 * 7"})
-        assert bound["success"] is True
-        shown = client.call({"op": "exec", "code": "answer"})
-        assert shown["success"] is True
-        assert shown["result"] == "42"
-
-        listed = client.call({"op": "sessions"})
-        assert listed["success"] is True
-        assert listed["result"] == {"stage": [], "sketch": []}
+        yield pipe
     finally:
         pipe.stop()
         thread.join(2)
+        assert not thread.is_alive()
+
+
+def test_client_delivers_source_to_run_cell(running_kernel) -> None:
+    client = KernelClient()
+    bound = client.call({"op": "exec", "code": "answer = 6 * 7"})
+    assert bound["success"] is True
+    shown = client.call({"op": "exec", "code": "answer"})
+    assert shown["success"] is True
+    assert shown["result"] == "42"
+
+    listed = client.call({"op": "sessions"})
+    assert listed["success"] is True
+    assert listed["result"] == {"stage": [], "sketch": []}
+
+
+def test_busy_kernel_keeps_cell_and_address(
+    running_kernel, monkeypatch, capsys
+) -> None:
+    path = kernel_file()
+    original = path.read_bytes()
+    port = json.loads(original)["port"]
+    release = threading.Event()
+    execute = running_kernel.execute
+
+    def wait_then_execute(code):
+        # Wait before IPython captures the process-wide CLI stderr.
+        assert release.wait(10)
+        return execute(code)
+
+    monkeypatch.setattr(running_kernel, "execute", wait_then_execute)
+    try:
+        assert main(["exec", "--timeout", "0.05", "answer = 42"]) == 1
+        error = capsys.readouterr().err
+        assert "busy" in error and "cell is still running" in error
+        assert "run molvis serve" not in error
+        assert main(["sessions"]) == 1
+        error = capsys.readouterr().err
+        assert "busy" in error and "run molvis serve" not in error
+
+        # Bound the test even if a regression lets the second server start.
+        second = KernelPipe(running_kernel.shell)
+        second.stop()
+        monkeypatch.setattr("molvis.kernel_pipe.KernelPipe", lambda: second)
+        assert main(["serve"]) == 1
+        error = capsys.readouterr().err
+        assert f"127.0.0.1:{port}" in error and str(path) in error
+        assert path.read_bytes() == original
+    finally:
+        release.set()
+
+    assert main(["exec", "--timeout", "0", "answer"]) == 0
+    assert "42" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value", ["-1", "nan", "inf"])
+def test_invalid_exec_timeout_is_a_usage_error(value, capsys) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["exec", "--timeout", value, "answer = 42"])
+    assert caught.value.code == 2
+    assert "--timeout" in capsys.readouterr().err
+
+
+def test_refused_connection_and_stale_address(
+    shell, tmp_path, monkeypatch, capsys
+) -> None:
+    path = tmp_path / "kernel.json"
+    monkeypatch.setenv("MOLVIS_KERNEL_FILE", str(path))
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        host, port = unused.getsockname()
+        path.write_text(json.dumps({"host": host, "port": port, "token": "old"}))
+        connect = socket.create_connection
+        timeouts = []
+
+        def record_timeout(address, timeout):
+            timeouts.append(timeout)
+            return connect(address, timeout=timeout)
+
+        monkeypatch.setattr(socket, "create_connection", record_timeout)
+        assert main(["exec", "--timeout", "0", "1"]) == 2
+        assert "run molvis serve" in capsys.readouterr().err
+        assert 0 < timeouts[0] <= 5
+
+        pipe = KernelPipe(shell)
+
+        def check_replaced():
+            pipe.stop()
+            address = json.loads(path.read_text())
+            assert address["port"] != port
+            assert address["token"] != "old"
+
+        pipe.serve(path, on_ready=check_replaced)
+        assert not path.exists()
+
+
+def test_serve_replaces_stale_address_when_another_service_reuses_port(
+    shell, tmp_path
+) -> None:
+    class OtherService(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.sendall(b"220 Local mail service ready\r\n")
+
+    path = tmp_path / "kernel.json"
+    pipe = KernelPipe(shell)
+    with socketserver.TCPServer(("127.0.0.1", 0), OtherService) as service:
+        host, port = service.server_address
+        path.write_text(json.dumps({"host": host, "port": port, "token": "old"}))
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+        published = []
+
+        def ready():
+            pipe.stop()
+            published.append(json.loads(path.read_text()))
+
+        try:
+            pipe.serve(path, on_ready=ready)
+        finally:
+            service.shutdown()
+            thread.join()
+        assert published[0]["port"] != port
+        assert published[0]["token"] != "old"
+
+
+def test_serve_replaces_legacy_address_when_reused_port_sends_a_prompt(
+    shell, tmp_path
+) -> None:
+    class OtherService(socketserver.BaseRequestHandler):
+        def handle(self):
+            # A prompt identifies a different protocol without a line terminator.
+            self.request.sendall(b"Login: ")
+            self.request.settimeout(5)
+            while self.request.recv(1024):
+                pass
+
+    path = tmp_path / "kernel.json"
+    pipe = KernelPipe(shell)
+    with socketserver.TCPServer(("127.0.0.1", 0), OtherService) as service:
+        host, port = service.server_address
+        path.write_text(json.dumps({"host": host, "port": port, "token": "old"}))
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+
+        def ready():
+            pipe.stop()
+            published = json.loads(path.read_text())
+            assert published["port"] != port
+            assert published["token"] != "old"
+
+        try:
+            pipe.serve(path, on_ready=ready)
+        finally:
+            service.shutdown()
+            thread.join()
+
+
+def test_serve_preserves_restored_live_address(
+    running_kernel, tmp_path, monkeypatch, capsys
+) -> None:
+    original = kernel_file().read_bytes()
+    restored = tmp_path / "restored.json"
+    restored.write_bytes(original)
+    monkeypatch.setenv("MOLVIS_KERNEL_FILE", str(restored))
+    assert KernelClient().call({"op": "sessions"})["success"]
+
+    second = KernelPipe(running_kernel.shell)
+    second.stop()  # Bound the test if a second serve succeeds.
+    monkeypatch.setattr("molvis.kernel_pipe.KernelPipe", lambda: second)
+    assert main(["serve"]) == 1
+    error = capsys.readouterr().err
+    assert f"127.0.0.1:{json.loads(original)['port']}" in error
+    assert restored.read_bytes() == original
+
+
+def test_serve_preserves_restored_busy_address(running_kernel, tmp_path) -> None:
+    original = kernel_file().read_bytes()
+    restored = tmp_path / "restored.json"
+    restored.write_bytes(original)
+    release = threading.Event()
+    running_kernel.shell.user_ns["release"] = release
+    second = KernelPipe(running_kernel.shell)
+    second.stop()
+    client = KernelClient()
+    try:
+        with pytest.raises(KernelBusy):
+            client.call({"op": "exec", "code": "release.wait(10)"}, timeout=0.05)
+        with pytest.raises(KernelError, match="already running"):
+            second.serve(restored)
+        assert restored.read_bytes() == original
+    finally:
+        release.set()
+        client.call({"op": "sessions"})
+
+
+def test_unowned_address_is_replaced_even_when_reused_port_is_silent(
+    running_kernel, tmp_path
+) -> None:
+    path = tmp_path / "stale.json"
+    stale = json.loads(kernel_file().read_text())
+    with socket.socket() as silent:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        stale["port"] = silent.getsockname()[1]
+        path.write_text(json.dumps(stale))
+        replacement = KernelPipe(running_kernel.shell)
+
+        def ready():
+            replacement.stop()
+            assert json.loads(path.read_text())["token"] != stale["token"]
+
+        replacement.serve(path, on_ready=ready)
+        assert not path.exists()
+
+
+def test_oversized_reply_reports_limit_and_keeps_kernel(running_kernel, capsys) -> None:
+    assert main(["exec", "print('x' * (8 * 1024 * 1024))"]) == 1
+    captured = capsys.readouterr()
+    assert "8 MiB" in captured.err
+    assert captured.out == ""
+    assert main(["sessions"]) == 0
 
 
 def test_sessions_stamps_stage_and_reads_sketch(shell) -> None:
@@ -285,7 +504,9 @@ def test_sessions_cli_prints_the_object(
         def __init__(self, path: object = None) -> None:
             self.path = path
 
-        def call(self, payload: dict[str, object]) -> dict[str, object]:
+        def call(
+            self, payload: dict[str, object], *, timeout: float = 300.0
+        ) -> dict[str, object]:
             assert payload["op"] == "sessions"
             return {"success": True, "result": {"stage": [], "sketch": []}}
 

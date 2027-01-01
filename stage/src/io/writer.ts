@@ -1,7 +1,10 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
+import { frameWithBox } from "../pipeline/draw_box";
 import type { SceneIndex } from "../scene_index";
 import { buildFrameFromScene } from "../scene_sync";
+import type { Trajectory } from "../system/trajectory";
 import { logger } from "../utils/logger";
+import { yieldToUi } from "../utils/yield_ui";
 import "./builtin_formats";
 import { formatWriter, type WriteFrameOptions } from "./format_writers";
 import {
@@ -10,12 +13,25 @@ import {
   inferFormatFromFilename,
   listFileFormats,
 } from "./formats";
+import { toIoError } from "./load_error";
 
 export {
   type FormatWriter,
   registerFormatWriter,
   type WriteFrameOptions,
 } from "./format_writers";
+
+export interface WriteTrajectoryOptions {
+  /** XYZ (default) or LAMMPS dump. Inferred from filename when omitted. */
+  format?: string;
+  filename?: string;
+  /** Zero-based inclusive bounds. Defaults to the whole trajectory. */
+  first?: number;
+  last?: number;
+  /** Visit every nth frame starting at first (default 1). */
+  stride?: number;
+  signal?: AbortSignal;
+}
 
 export interface ExportPayload {
   /** String for text formats, raw bytes for binary formats (DCD/TRR/XTC). */
@@ -88,6 +104,24 @@ export function writeFrame(
   }
   if (!format) format = "pdb";
 
+  const content = serializeFrame(frame, format, options);
+  const ext = defaultExtensionForFormat(format);
+  if (!filename.toLowerCase().endsWith(`.${ext}`)) {
+    filename = `${filename}.${ext}`;
+  }
+
+  const size =
+    typeof content === "string" ? content.length : content.byteLength;
+  logger.info(`[writer] Wrote ${format} frame (${size} bytes)`);
+
+  return { content, mime: mimeForFormat(format), suggestedName: filename };
+}
+
+function serializeFrame(
+  frame: Frame,
+  format: FileFormat,
+  options: WriteFrameOptions,
+): string | Uint8Array {
   const writer = isWritableFormat(format) ? formatWriter(format) : undefined;
   if (!writer) {
     throw new Error(
@@ -108,15 +142,74 @@ export function writeFrame(
       `${format} writer returned ${typeof content === "string" ? "text" : "bytes"} for a ${payload} format.`,
     );
   }
+  return content;
+}
 
-  const ext = defaultExtensionForFormat(format);
-  if (!filename.toLowerCase().endsWith(`.${ext}`)) {
-    filename = `${filename}.${ext}`;
+/**
+ * Serialize a complete trajectory or an inclusive range without moving the
+ * playhead. Fetch one frame at a time and return the text only on success.
+ */
+export async function writeTrajectory(
+  trajectory: Trajectory,
+  options: WriteTrajectoryOptions = {},
+): Promise<ExportPayload & { content: string }> {
+  const { signal, filename = "trajectory" } = options;
+  signal?.throwIfAborted();
+  const length = trajectory.requireCompleteLength("trajectory export");
+  if (length === 0) throw new Error("Cannot export an empty trajectory");
+  const { first = 0, last = length - 1, stride = 1 } = options;
+  if (
+    !Number.isInteger(first) ||
+    !Number.isInteger(last) ||
+    first < 0 ||
+    last < first ||
+    last >= length
+  ) {
+    throw new RangeError(
+      `Invalid frame range [${first}, ${last}]: expected integer indices 0 <= first <= last < ${length}`,
+    );
+  }
+  if (!Number.isInteger(stride) || stride < 1) {
+    throw new RangeError(`Frame stride must be an integer >= 1, got ${stride}`);
   }
 
-  const size =
-    typeof content === "string" ? content.length : content.byteLength;
-  logger.info(`[writer] Wrote ${format} frame (${size} bytes)`);
+  const inferred = inferFormatFromFilename(filename);
+  const format = options.format ?? inferred ?? "xyz";
+  if (format !== "xyz" && format !== "lammps-dump") {
+    throw new Error(
+      `Cannot export a trajectory as "${format}". Use "xyz" or "lammps-dump".`,
+    );
+  }
 
-  return { content, mime: mimeForFormat(format), suggestedName: filename };
+  const chunks: string[] = [];
+  for (let i = first; i <= last; i += stride) {
+    // Eager and cached reads resolve in microtasks. Let cancellation events run.
+    if (i !== first) await yieldToUi();
+    signal?.throwIfAborted();
+    try {
+      const frame = await trajectory.frame(i);
+      signal?.throwIfAborted();
+      const box = trajectory.boxOverride(i);
+      const framed = box && frameWithBox(frame, box.clone());
+      let text: string | Uint8Array;
+      try {
+        text = serializeFrame(framed ?? frame, format, { format, filename });
+      } finally {
+        framed?.free();
+      }
+      if (typeof text !== "string") throw new Error("Expected text output");
+      chunks.push(text);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw toIoError(error, `Cannot export ${format} frame ${i}`);
+    }
+  }
+  return {
+    content: chunks.join(""),
+    mime: mimeForFormat(format),
+    suggestedName:
+      inferred === format
+        ? filename
+        : `${filename}.${defaultExtensionForFormat(format)}`,
+  };
 }

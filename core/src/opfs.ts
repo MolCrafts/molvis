@@ -77,10 +77,44 @@ export async function getOpfsBucket(
   }
 }
 
+// OPFS creates an empty file before the first writable stream opens. Only
+// a committed empty blob needs a marker. "!" cannot occur in a safeKey.
+function emptyBlobMarker(filename: string): string {
+  return `!${filename}`;
+}
+
+// The data file and its empty marker are one cache entry. Keep each mutation
+// exclusive from the initial lookup through close and marker publication.
+const pendingBlobMutations = new Map<string, Promise<void>>();
+
+async function withBlobLock(
+  filename: string,
+  mutate: () => Promise<void>,
+): Promise<void> {
+  const locks = globalThis.navigator?.locks;
+  if (locks) {
+    await locks.request(`${ROOT_DIR}/${VERSION_DIR}/blob/${filename}`, mutate);
+    return;
+  }
+
+  // Without Web Locks, serialize callers in this realm. A failed write
+  // must not prevent the next queued write or eviction from running.
+  const previous = pendingBlobMutations.get(filename) ?? Promise.resolve();
+  const current = previous.then(mutate, mutate);
+  pendingBlobMutations.set(filename, current);
+  try {
+    await current;
+  } finally {
+    if (pendingBlobMutations.get(filename) === current) {
+      pendingBlobMutations.delete(filename);
+    }
+  }
+}
+
 /**
- * Best-effort `getFileHandle` returning `null` for both a missing bucket
- * and a missing file. Unexpected errors surface via the console so the
- * caller can stay terse.
+ * Best-effort `getFileHandle` returning `null` for a missing bucket, a
+ * missing file or an uncommitted blob. Unexpected errors surface via the
+ * console so the caller can stay terse.
  */
 export async function getFileIfExists(
   bucket: OpfsBucket,
@@ -89,7 +123,11 @@ export async function getFileIfExists(
   const dir = await getOpfsBucket(bucket);
   if (!dir) return null;
   try {
-    return await dir.getFileHandle(filename);
+    const handle = await dir.getFileHandle(filename);
+    if (bucket === "blob" && (await handle.getFile()).size === 0) {
+      await dir.getFileHandle(emptyBlobMarker(filename));
+    }
+    return handle;
   } catch (err) {
     if (!isNotFound(err)) {
       console.warn(
@@ -108,10 +146,20 @@ export async function removeEntryIfExists(
   bucket: OpfsBucket,
   filename: string,
 ): Promise<void> {
-  const dir = await getOpfsBucket(bucket);
-  if (!dir) return;
-  try {
+  async function remove() {
+    const dir = await getOpfsBucket(bucket);
+    if (!dir) return;
+    if (bucket === "blob") {
+      // Never leave a marker that could validate a later failed first write.
+      await dir.removeEntry(emptyBlobMarker(filename)).catch((err) => {
+        if (!isNotFound(err)) throw err;
+      });
+    }
     await dir.removeEntry(filename);
+  }
+  try {
+    if (bucket === "blob") await withBlobLock(filename, remove);
+    else await remove();
   } catch (err) {
     if (!isNotFound(err)) {
       console.warn(
@@ -195,9 +243,8 @@ export function isNotFound(err: unknown): boolean {
 
 /**
  * Filesystem-safe key — strips characters that may not round-trip on
- * every platform. Defense in depth: production fingerprints already pass
- * through `encodeURIComponent`, but maintenance UIs and tests can supply
- * arbitrary keys.
+ * every platform. File fingerprints already use safe characters, but
+ * callers can also supply arbitrary keys.
  */
 export function safeKey(fingerprint: string): string {
   return fingerprint.replace(/[^A-Za-z0-9._%-]/g, "_");
@@ -207,23 +254,22 @@ export type Fingerprint = string;
 
 /**
  * Fingerprint a source file so the cache can recognise it across page
- * reloads. Real `File` objects (drag-drop, `<input type=file>`) carry
- * name + size + lastModified, which together are a good-enough key.
- *
- * `kind` distinguishes otherwise-identical files cached by different
- * readers (a trajectory format, a sketch document type, …) so engines
- * cannot collide on one key.
- *
- * On a false positive — the user edits a file in place without bumping
- * mtime — the cached entry is stale and the consumer surfaces a parse
- * error. Degraded, not corrupted.
+ * reloads. This uses metadata only: changing the contents without
+ * changing the name, size or mtime can still leave a stale entry.
  *
  * Anonymous `Blob`s (no name, no mtime) cannot be fingerprinted
  * reliably; callers branch on `file instanceof File` and skip caching.
  */
 export function fingerprintFile(file: File, kind: string): Fingerprint {
-  const safeName = encodeURIComponent(file.name).slice(0, 64);
-  return `${safeName}-${file.size}-${file.lastModified}-${kind}`;
+  // FNV-1a (64-bit) keeps even long Unicode names within the OPFS filename
+  // limit, including Stage's .molidx suffix. Frame the two strings before
+  // hashing so delimiters and filesystem sanitization can't merge them.
+  const identity = JSON.stringify([file.name, kind]);
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(identity)) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  }
+  return `file.${hash.toString(16)}.${file.size}.${file.lastModified}`;
 }
 
 /**
@@ -246,27 +292,38 @@ export const OpfsBlobCache = {
   },
 
   async set(fingerprint: string, blob: Blob): Promise<void> {
-    const dir = await getOpfsBucket("blob");
-    if (!dir) {
-      throw new Error("OpfsBlobCache: OPFS unavailable");
-    }
-    const handle = await dir.getFileHandle(safeKey(fingerprint), {
-      create: true,
-    });
-    const writable = await handle.createWritable();
-    try {
-      // `FileSystemWritableFileStream` supports `pipeTo`, which overlaps
-      // reads from the Blob with writes to OPFS for ~2× throughput on
-      // multi-GB blobs versus a serial loop.
-      await blob.stream().pipeTo(writable);
-    } catch (err) {
-      try {
-        await writable.abort();
-      } catch {
-        // best-effort
+    const filename = safeKey(fingerprint);
+    return withBlobLock(filename, async () => {
+      const dir = await getOpfsBucket("blob");
+      if (!dir) {
+        throw new Error("OpfsBlobCache: OPFS unavailable");
       }
-      throw err;
-    }
+      const handle = await dir.getFileHandle(filename, { create: true });
+      // For an empty replacement, reserve the marker while the old bytes
+      // are still intact. For a new empty blob, publish only after close.
+      const replacingBytes =
+        blob.size === 0 && (await handle.getFile()).size > 0;
+      if (replacingBytes) {
+        await dir.getFileHandle(emptyBlobMarker(filename), { create: true });
+      }
+      const writable = await handle.createWritable();
+      try {
+        // `FileSystemWritableFileStream` supports `pipeTo`, which overlaps
+        // reads from the Blob with writes to OPFS for ~2× throughput on
+        // multi-GB blobs versus a serial loop.
+        await blob.stream().pipeTo(writable);
+      } catch (err) {
+        try {
+          await writable.abort();
+        } catch {
+          // best-effort
+        }
+        throw err;
+      }
+      if (blob.size === 0 && !replacingBytes) {
+        await dir.getFileHandle(emptyBlobMarker(filename), { create: true });
+      }
+    });
   },
 
   evict(fingerprint: string): Promise<void> {

@@ -20,6 +20,11 @@ export interface Overlay {
    * it so undoing its removal can build it again through the type's `create`.
    */
   readonly props?: object;
+  /**
+   * Capture a factory for undoing the overlay's removal. It must build fresh
+   * resources under the same id; without it undo goes through `props`.
+   */
+  snapshotForRemoval?(): () => Overlay;
   /** Release BabylonJS resources held by this overlay. */
   dispose(): void;
   /**
@@ -54,19 +59,19 @@ export interface OverlayEventMap {
 // ── Arrow3D ──────────────────────────────────────────────────────────────────
 
 export interface Arrow3DProps {
-  /** World-space start position. */
+  /** World-space start position as three finite numbers. */
   from: Vec3;
-  /** World-space end position. */
+  /** World-space end position as three finite numbers. */
   to: Vec3;
-  /** CSS hex color string. Default: "#ff4444". */
+  /** Hex color (#RGB, #RRGGBB or #RRGGBBAA, alpha ignored). Default: "#ff4444". */
   color?: string;
   /** Opacity 0–1. Default: 1. */
   opacity?: number;
-  /** Shaft radius in world units. Default: 0.05. */
+  /** Positive shaft radius in world units. Default: 0.1. */
   shaftRadius?: number;
-  /** Fraction of total length used for the arrowhead. Default: 0.25. */
+  /** Fraction of total length used for the arrowhead (0–1). Default: 0.25. */
   headRatio?: number;
-  /** Cone base radius. Default: shaftRadius × 3. */
+  /** Positive cone base radius. Default: shaftRadius × 3. */
   headRadius?: number;
   /** Optional display name. */
   name?: string;
@@ -75,15 +80,15 @@ export interface Arrow3DProps {
 // ── Arrow2D ───────────────────────────────────────────────────────────────────
 
 export interface Arrow2DProps {
-  /** World-space start position. */
+  /** World-space start position as three finite numbers. */
   from: Vec3;
-  /** World-space end position. */
+  /** World-space end position as three finite numbers. */
   to: Vec3;
-  /** CSS hex color string. Default: "#44aaff". */
+  /** Hex color (#RGB, #RRGGBB or #RRGGBBAA, alpha ignored). Default: "#44aaff". */
   color?: string;
-  /** Line width in world units. Default: 0.03. */
+  /** Positive line width in world units. Default: 0.03. */
   strokeWidth?: number;
-  /** Arrowhead size factor relative to strokeWidth. Default: 4. */
+  /** Non-negative arrowhead size factor relative to strokeWidth. Default: 4. */
   headSize?: number;
   /** Render as dashed line. Default: false. */
   dashed?: boolean;
@@ -223,7 +228,7 @@ export interface VectorFieldProps {
   colorMode?: "uniform" | "magnitude" | "direction";
   /** CSS hex color used in "uniform" mode. Default: "#4488ff". */
   color?: string;
-  /** Maximum arrows rendered (excess culled). Default: 5000. */
+  /** Non-negative integer limit for evenly sampled arrows. Default: 5000. */
   maxArrows?: number;
   /** Shaft radius. Default: 0.03. */
   shaftRadius?: number;

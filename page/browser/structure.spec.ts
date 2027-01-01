@@ -4,6 +4,69 @@ import { accessibilityViolations } from "./axe";
 
 import { loadWater } from "./structure";
 
+for (const loaded of [true, false]) {
+  test(`C7.4 controller loss keeps local preview actions ${loaded ? "enabled for a loaded structure" : "disabled without a structure"}`, async ({
+    page,
+    baseURL,
+  }) => {
+    const controller = new URL("/controller", baseURL);
+    controller.protocol = "ws:";
+    let onReady!: (route: WebSocketRoute) => void;
+    const connected = new Promise<WebSocketRoute>((resolve) => {
+      onReady = resolve;
+    });
+    await page.routeWebSocket(controller.href, (socket) => {
+      socket.onMessage((raw) => {
+        if (typeof raw !== "string") return;
+        const message = JSON.parse(raw);
+        // Like the Python server: ready, then the scene to restore (none here).
+        // The page's reply shows that it runs the controller's requests.
+        if (message.type === "hello") {
+          socket.send(JSON.stringify({ type: "ready" }));
+          socket.send(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "scene.apply_state",
+              params: { pipeline: [], frames: null },
+            }),
+          );
+        }
+        if (message.id === 1 && message.result?.success) onReady(socket);
+      });
+    });
+    const query = new URLSearchParams({
+      surface: "preview",
+      ws_url: controller.href,
+    });
+    if (loaded) query.set("demo", "1");
+    await page.goto(`/?${query}`);
+    const socket = await connected;
+    const toolbar = page.getByRole("toolbar");
+    const checkActions = async () => {
+      for (const name of [
+        /^Reset view/,
+        /^Zoom in/,
+        /^Zoom out/,
+        "Orthographic projection",
+        "Spin",
+        "Style",
+        "Export",
+      ]) {
+        await expect(toolbar.getByRole("button", { name })).toBeEnabled({
+          enabled: loaded,
+        });
+      }
+    };
+    await checkActions();
+    await socket.close({ code: 1001, reason: "kernel stopped" });
+    await expect(
+      toolbar.getByRole("button", { name: "Reconnect" }),
+    ).toBeEnabled();
+    await checkActions();
+  });
+}
+
 test("C5.1 load a structure and inspect a selection from its atom data", async ({
   page,
   baseURL,

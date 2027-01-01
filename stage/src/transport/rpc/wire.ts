@@ -31,6 +31,8 @@ import {
   type MetaValue,
   type NumericColumn,
 } from "@molcrafts/molvis-core/molrs";
+import { BOX_ZERO_EPS } from "../../io/box_presence";
+import { logger } from "../../utils/logger";
 
 // ---------------------------------------------------------------------------
 //  Types
@@ -129,6 +131,8 @@ export interface WireFrame {
   blocks: Record<string, WireBlock>;
   box?: WireBox | null;
   meta?: Record<string, WireMetaValue>;
+  /** Original key order when JS object enumeration moves integer keys first. */
+  metaOrder?: string[];
 }
 
 /** A frame plus the binary buffers its {@link BufferRef}s point into. */
@@ -377,12 +381,25 @@ export function decodeFrame(
     }
 
     if (wire.box != null) {
-      frame.box = decodeBox(wire.box, buffers);
+      frame.box = decodeFrameBox(wire.box, buffers);
     }
 
     if (wire.meta !== undefined) {
       const meta = asRecord(wire.meta, "", "frame 'meta'");
-      for (const [name, value] of Object.entries(meta)) {
+      const keys = Object.keys(meta);
+      const order = wire.metaOrder;
+      // Only use a complete permutation so a stale hint cannot hide metadata.
+      const names =
+        Array.isArray(order) &&
+        order.length === keys.length &&
+        new Set(order).size === keys.length &&
+        order.every(
+          (key) => typeof key === "string" && Object.hasOwn(meta, key),
+        )
+          ? order
+          : keys;
+      for (const name of names) {
+        const value = meta[name];
         if (typeof value === "object" && value !== null) {
           const tagged = asRecord(value, `meta.${name}`, "tagged metadata");
           if (tagged.dtype === "string") {
@@ -403,7 +420,22 @@ export function decodeFrame(
                 "json metadata must be an array or an object (not three booleans)",
               );
             }
-            frame.setMeta(name, tagged.data as MetaValue);
+            // This payload has already been parsed. Check on stringify too,
+            // before it silently replaces overflowed numbers with null.
+            const finite = (_key: string, item: unknown) => {
+              if (typeof item === "number" && !Number.isFinite(item)) {
+                throw new WireError(
+                  `meta.${name}`,
+                  "expected finite JSON numbers",
+                );
+              }
+              return item;
+            };
+            const document = JSON.parse(
+              JSON.stringify(tagged.data, finite),
+              finite,
+            );
+            frame.setMeta(name, document as MetaValue);
             continue;
           }
           const integer = tagged;
@@ -477,6 +509,15 @@ export function decodeBox(
   payload: unknown,
   buffers: readonly DataView[] = [],
 ): Box {
+  const box = decodeFrameBox(payload, buffers);
+  if (!box) throw new WireError("box.h", "cell has a zero-length edge");
+  return box;
+}
+
+function decodeFrameBox(
+  payload: unknown,
+  buffers: readonly DataView[],
+): Box | undefined {
   const wire = asRecord(payload, "box", "box payload");
   const h = resolveCarrier("box.h", "f64", wire.h, buffers) as Float64Array;
   const origin = resolveCarrier(
@@ -510,7 +551,16 @@ export function decodeBox(
     );
   }
 
-  return new Box(Cell.matrix(h), origin, pbc as [boolean, boolean, boolean]);
+  // Lattice vectors are columns of row-major h. Check before constructing
+  // the box because MolRS rejects a matrix with a zero-length edge.
+  for (let i = 0; i < 3; i++) {
+    if (Math.hypot(h[i], h[i + 3], h[i + 6]) <= BOX_ZERO_EPS) return undefined;
+  }
+  try {
+    return new Box(Cell.matrix(h), origin, pbc as [boolean, boolean, boolean]);
+  } catch (error) {
+    throw new WireError("box.h", messageOf(error));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -541,11 +591,13 @@ function isJsonDocument(value: unknown): boolean {
  * Every block and every column is emitted — there is no field whitelist, so a
  * frame carrying `charge`, `mol_id`, forces, or a volumetric `grid` block
  * survives the round trip. Numeric columns become {@link BufferRef}s into the
- * returned `buffers`; string columns go inline.
+ * returned `buffers`; string and boolean columns go inline. Unsupported
+ * metadata is omitted with a warning naming the operation and field.
  */
-export function encodeFrame(frame: Frame): EncodedFrame {
+export function encodeFrame(frame: Frame, context = ""): EncodedFrame {
   const buffers: ArrayBuffer[] = [];
-  const blocks: Record<string, WireBlock> = {};
+  // All three name maps must treat "__proto__" as an ordinary JSON key.
+  const blocks: Record<string, WireBlock> = Object.create(null);
 
   const push = (data: ArrayBufferView): BufferRef => {
     const bytes = data.buffer.slice(
@@ -559,7 +611,7 @@ export function encodeFrame(frame: Frame): EncodedFrame {
   for (const blockName of frame.keys()) {
     const block = frame.get(blockName);
 
-    const columns: Record<string, WireColumn> = {};
+    const columns: Record<string, WireColumn> = Object.create(null);
     for (const rawName of block.keys()) {
       const name = String(rawName);
       const path = `${blockName}.${name}`;
@@ -622,7 +674,7 @@ export function encodeFrame(frame: Frame): EncodedFrame {
 
   const metaNames = frame.metaKeys();
   if (metaNames.length > 0) {
-    const meta: NonNullable<WireFrame["meta"]> = {};
+    const meta: NonNullable<WireFrame["meta"]> = Object.create(null);
     for (const name of metaNames) {
       // JSON numbers cannot carry native i64/u64 exactly.
       const value = frame.getMeta(name);
@@ -637,9 +689,24 @@ export function encodeFrame(frame: Frame): EncodedFrame {
         meta[name] = { dtype: "string", data: value };
       } else if (isJsonDocument(value)) {
         meta[name] = { dtype: "json", data: value };
+      } else {
+        const reason =
+          typeof value === "number"
+            ? `non-finite number (${value})`
+            : Array.isArray(value) || ArrayBuffer.isView(value)
+              ? "unsupported fixed-length vector"
+              : `unsupported ${typeof value}`;
+        logger.warn(
+          `${context || "encodeFrame"}: omitted meta.${name}: ${reason}`,
+        );
       }
     }
-    if (Object.keys(meta).length > 0) wire.meta = meta;
+    const keys = Object.keys(meta);
+    if (keys.length > 0) {
+      wire.meta = meta;
+      const order = metaNames.filter((name) => Object.hasOwn(meta, name));
+      if (keys.some((key, i) => key !== order[i])) wire.metaOrder = order;
+    }
   }
 
   return { frame: wire, buffers };

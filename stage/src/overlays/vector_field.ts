@@ -23,6 +23,13 @@ const DEFAULT_HEAD_RATIO = 0.25;
 const DEFAULT_SCALE = 1;
 const DEFAULT_MAX_ARROWS = 5000;
 
+export function resolveMaxArrows(maxArrows = DEFAULT_MAX_ARROWS): number {
+  if (!Number.isInteger(maxArrows) || maxArrows < 0) {
+    throw new RangeError("maxArrows must be a non-negative integer");
+  }
+  return maxArrows;
+}
+
 let _counter = 0;
 function nextId(): string {
   return `vfield_${++_counter}`;
@@ -38,7 +45,7 @@ function hexToColor3(hex: string): Color3 {
 
 function quaternionFromYToDir(dir: Vector3): Quaternion {
   const len = dir.length();
-  if (len < 1e-10) return Quaternion.Identity();
+  if (len === 0) return Quaternion.Identity();
   const n = dir.scale(1 / len);
   const dot = Vector3.Dot(Vector3.Up(), n);
   if (dot > 0.9999) return Quaternion.Identity();
@@ -54,7 +61,7 @@ function quaternionFromYToDir(dir: Vector3): Quaternion {
  * Map a magnitude in [0, maxMag] to a color via a simple blue→green→red ramp.
  */
 function magnitudeColor(mag: number, maxMag: number): Color3 {
-  if (maxMag < 1e-10) return new Color3(0.27, 0.53, 1);
+  if (maxMag === 0) return new Color3(0.27, 0.53, 1);
   const t = Math.min(1, mag / maxMag);
   // blue (0,0,1) → green (0,1,0) → red (1,0,0)
   if (t < 0.5) {
@@ -65,11 +72,87 @@ function magnitudeColor(mag: number, maxMag: number): Color3 {
   return new Color3(s, 1 - s, 0);
 }
 
+type FieldProps = VectorFieldProps & {
+  sourceCount?: number;
+  sourceMax?: number;
+};
+
+type ResolvedFieldProps = Required<VectorFieldProps> &
+  Pick<FieldProps, "sourceCount" | "sourceMax">;
+
+/** Sample after Float32 conversion, keeping the full field's color scale. */
+export function sampleVectorField(
+  positions: Float32Array,
+  vectors: Float32Array,
+  maxArrows: number,
+) {
+  const total = Math.floor(Math.min(positions.length, vectors.length) / 3);
+  function isFiniteRow(offset: number): boolean {
+    return (
+      Number.isFinite(positions[offset]) &&
+      Number.isFinite(positions[offset + 1]) &&
+      Number.isFinite(positions[offset + 2]) &&
+      Number.isFinite(vectors[offset]) &&
+      Number.isFinite(vectors[offset + 1]) &&
+      Number.isFinite(vectors[offset + 2])
+    );
+  }
+
+  // Filter before sampling so bad rows neither use slots nor skew the ramp.
+  let validCount = 0;
+  let maxMag = 0;
+  for (let offset = 0; offset < total * 3; offset += 3) {
+    if (!isFiniteRow(offset)) continue;
+    validCount++;
+    const vx = vectors[offset];
+    const vy = vectors[offset + 1];
+    const vz = vectors[offset + 2];
+    const mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    if (mag > maxMag) maxMag = mag;
+  }
+
+  const n = Math.min(validCount, maxArrows);
+  const source = { sourceCount: total, sourceMax: maxMag };
+  if (n === total) {
+    return {
+      positions: positions.subarray(0, n * 3),
+      vectors: vectors.subarray(0, n * 3),
+      ...source,
+    };
+  }
+
+  const origins = new Float32Array(n * 3);
+  const directions = new Float32Array(n * 3);
+  // Include both endpoints, or the middle row for a single arrow. When
+  // rows are missing, walk finite ranks without allocating a full index.
+  let offset = -3;
+  let rank = -1;
+  for (let i = 0; i < n; i++) {
+    const target =
+      n === 1
+        ? Math.floor((validCount - 1) / 2)
+        : Math.round((i * (validCount - 1)) / (n - 1));
+    if (validCount === total) {
+      offset = target * 3;
+    } else {
+      while (rank < target) {
+        offset += 3;
+        if (isFiniteRow(offset)) rank++;
+      }
+    }
+    for (let j = 0; j < 3; j++) {
+      origins[i * 3 + j] = positions[offset + j];
+      directions[i * 3 + j] = vectors[offset + j];
+    }
+  }
+  return { positions: origins, vectors: directions, ...source };
+}
+
 export class VectorFieldOverlay implements Overlay {
   readonly id: string;
   readonly type = "vector_field" as const;
 
-  private _props: Required<VectorFieldProps>;
+  private _props: ResolvedFieldProps;
   private _scene: Scene;
   private _shaftMesh: Mesh | null = null;
   private _coneMesh: Mesh | null = null;
@@ -77,16 +160,12 @@ export class VectorFieldOverlay implements Overlay {
   private _coneMat: StandardMaterial;
   private _visible = true;
 
-  private constructor(
-    id: string,
-    props: Required<VectorFieldProps>,
-    scene: Scene,
-  ) {
+  private constructor(id: string, props: ResolvedFieldProps, scene: Scene) {
     this.id = id;
     this._props = props;
     this._scene = scene;
-    this._shaftMat = this._buildMaterial(`${id}_shaft_mat`);
-    this._coneMat = this._buildMaterial(`${id}_cone_mat`);
+    this._shaftMat = new StandardMaterial(`${id}_shaft_mat`, scene);
+    this._coneMat = new StandardMaterial(`${id}_cone_mat`, scene);
     this._build();
   }
 
@@ -94,8 +173,26 @@ export class VectorFieldOverlay implements Overlay {
     return new VectorFieldOverlay(nextId(), resolveDefaults(props), scene);
   }
 
-  get props(): Readonly<Required<VectorFieldProps>> {
+  get props(): Readonly<ResolvedFieldProps> {
     return this._props;
+  }
+
+  snapshotForRemoval(): () => VectorFieldOverlay {
+    const { id, _scene } = this;
+    const props = structuredClone(this._props);
+    return () => new VectorFieldOverlay(id, props, _scene);
+  }
+
+  /** Complete position/vector pairs, including rows with non-finite values. */
+  get totalCount(): number {
+    if (this._props.sourceCount !== undefined) return this._props.sourceCount;
+    const { positions, vectors } = this._props;
+    return Math.floor(Math.min(positions.length, vectors.length) / 3);
+  }
+
+  /** Arrow instances in the current build, after filtering and sampling. */
+  get drawnCount(): number {
+    return this._shaftMesh?.thinInstanceCount ?? 0;
   }
 
   get visible(): boolean {
@@ -108,8 +205,13 @@ export class VectorFieldOverlay implements Overlay {
     if (this._coneMesh) this._coneMesh.setEnabled(v);
   }
 
-  update(patch: Partial<VectorFieldProps>): this {
-    this._props = resolveDefaults({ ...this._props, ...patch });
+  update(patch: Partial<FieldProps>): this {
+    const next = { ...this._props, ...patch };
+    if (patch.positions || patch.vectors) {
+      next.sourceCount = patch.sourceCount;
+      next.sourceMax = patch.sourceMax;
+    }
+    this._props = resolveDefaults(next);
     this._disposeMeshes();
     this._build();
     return this;
@@ -123,14 +225,6 @@ export class VectorFieldOverlay implements Overlay {
 
   // ── Private ──────────────────────────────────────────────────────────────
 
-  private _buildMaterial(name: string): StandardMaterial {
-    const mat = new StandardMaterial(name, this._scene);
-    const c = hexToColor3(this._props.color);
-    mat.diffuseColor = c;
-    mat.emissiveColor = c.scale(0.4);
-    return mat;
-  }
-
   private _disposeMeshes(): void {
     if (this._shaftMesh) {
       this._shaftMesh.dispose();
@@ -143,33 +237,33 @@ export class VectorFieldOverlay implements Overlay {
   }
 
   private _build(): void {
-    const {
-      positions,
-      vectors,
-      scale,
+    const { scale, maxArrows, shaftRadius, headRatio, colorMode, color } =
+      this._props;
+    if (!maxArrows) return;
+    const sample = sampleVectorField(
+      this._props.positions,
+      this._props.vectors,
       maxArrows,
-      shaftRadius,
-      headRatio,
-      colorMode,
-      color,
-    } = this._props;
-
-    const n = Math.min(positions.length / 3, vectors.length / 3, maxArrows);
-    if (n === 0) return;
-
-    // Pre-compute max magnitude for color mapping
-    let maxMag = 0;
-    if (colorMode === "magnitude") {
-      for (let i = 0; i < n; i++) {
-        const vx = vectors[i * 3];
-        const vy = vectors[i * 3 + 1];
-        const vz = vectors[i * 3 + 2];
-        const mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
-        if (mag > maxMag) maxMag = mag;
-      }
-    }
-
+    );
+    const { positions, vectors } = sample;
+    const n = positions.length / 3;
+    if (!n) return;
+    const maxMag = this._props.sourceMax ?? sample.sourceMax;
     const uniformColor = hexToColor3(color);
+    // Instance colors supply the tint. Only mask absent channels so a
+    // non-primary uniform color isn't multiplied by itself.
+    const diffuse =
+      colorMode === "uniform"
+        ? new Color3(
+            uniformColor.r ? 1 : 0,
+            uniformColor.g ? 1 : 0,
+            uniformColor.b ? 1 : 0,
+          )
+        : Color3.White();
+    for (const material of [this._shaftMat, this._coneMat]) {
+      material.diffuseColor.copyFrom(diffuse);
+      diffuse.scaleToRef(0.4, material.emissiveColor);
+    }
 
     // Base meshes (1 instance to start, will be replaced by thin instances)
     const shaftBase = MeshBuilder.CreateCylinder(
@@ -207,16 +301,16 @@ export class VectorFieldOverlay implements Overlay {
 
     const pos = new Vector3();
     const vecV = new Vector3();
-    const _translation = new Vector3();
     const matBuf = new Matrix();
 
     for (let i = 0; i < n; i++) {
-      pos.set(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
-      vecV.set(vectors[i * 3], vectors[i * 3 + 1], vectors[i * 3 + 2]);
+      const offset = i * 3;
+      Vector3.FromArrayToRef(positions, offset, pos);
+      Vector3.FromArrayToRef(vectors, offset, vecV);
 
       const mag = vecV.length();
       const totalLen = mag * scale;
-      if (totalLen < 1e-10) {
+      if (totalLen <= 0) {
         // Zero-length arrow: place off-screen, skip
         Matrix.IdentityToRef(matBuf);
         const mat = matBuf.asArray();
@@ -297,15 +391,17 @@ export class VectorFieldOverlay implements Overlay {
   }
 }
 
-function resolveDefaults(p: VectorFieldProps): Required<VectorFieldProps> {
+function resolveDefaults(p: FieldProps): ResolvedFieldProps {
   const shaftRadius = p.shaftRadius ?? DEFAULT_SHAFT_RADIUS;
   return {
+    sourceCount: p.sourceCount,
+    sourceMax: p.sourceMax,
     positions: p.positions,
     vectors: p.vectors,
     scale: p.scale ?? DEFAULT_SCALE,
     colorMode: p.colorMode ?? "magnitude",
     color: p.color ?? DEFAULT_COLOR,
-    maxArrows: p.maxArrows ?? DEFAULT_MAX_ARROWS,
+    maxArrows: resolveMaxArrows(p.maxArrows),
     shaftRadius,
     headRatio: p.headRatio ?? DEFAULT_HEAD_RATIO,
     name: p.name ?? "",

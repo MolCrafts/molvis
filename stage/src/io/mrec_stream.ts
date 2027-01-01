@@ -16,11 +16,28 @@
 // `spawnTrajectoryWorker` hands back is typed from the dist-backed
 // `./trajectory-runtime` subpath, and `TrajectoryRuntime` is nominal (private
 // members), so this module must name the same declaration.
-import { type Frame, MrecFile } from "@molcrafts/molvis-core/molrs";
+import {
+  type Frame,
+  MrecFile,
+  type MrecSource,
+} from "@molcrafts/molvis-core/molrs";
 import type { TrajectoryRuntime } from "@molcrafts/molvis-stage/trajectory-runtime";
-import { type AsyncFrameProvider, Trajectory } from "../system/trajectory";
+import {
+  type AsyncFrameProvider,
+  frameToTrajectory,
+  Trajectory,
+} from "../system/trajectory";
 import type { MrecSourceHandle } from "../transport/trajectory_worker";
+import { toIoError } from "./load_error";
 import type { MrecLoadResult, MrecStoreInput } from "./zarr";
+
+export class EmptyMrecTrajectoryError extends Error {
+  constructor() {
+    super(
+      "mrec has no frames to show. Include a frame snapshot or a nonempty trajectory.",
+    );
+  }
+}
 
 /** Packed `ArrayBuffer` of a `Uint8Array`, copying only when it is a view. */
 function packedBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -67,23 +84,23 @@ export async function openMrecTrajectory(
   runtime: TrajectoryRuntime,
   input: MrecStoreInput,
 ): Promise<MrecLoadResult> {
-  let opened: Awaited<ReturnType<TrajectoryRuntime["openStore"]>>;
   try {
-    opened = await runtime.openStore(await mrecSourceHandleFor(input));
+    const opened = await runtime.openStore(await mrecSourceHandleFor(input));
+    if (opened.frameCount === 0) throw new EmptyMrecTrajectoryError();
+    const provider: AsyncFrameProvider = {
+      length: opened.frameCount,
+      get: (index) => runtime.loadFrameLatest(index),
+      sectionUpdates: (index) => runtime.sectionUpdates(index),
+      dispose: () => {
+        void runtime.close();
+      },
+    };
+    const trajectory = Trajectory.fromAsyncProvider(provider);
+    return { trajectory, dispose: () => trajectory.dispose() };
   } catch (error) {
-    void runtime.close();
+    await runtime.close();
     throw error;
   }
-  const provider: AsyncFrameProvider = {
-    length: opened.frameCount,
-    get: (index) => runtime.loadFrameLatest(index),
-    sectionUpdates: (index) => runtime.sectionUpdates(index),
-    dispose: () => {
-      void runtime.close();
-    },
-  };
-  const trajectory = Trajectory.fromAsyncProvider(provider);
-  return { trajectory, dispose: () => trajectory.dispose() };
 }
 
 /**
@@ -101,15 +118,29 @@ export async function openMrecTrajectory(
 export async function readMrecFrameSection(
   input: MrecStoreInput,
 ): Promise<Frame | undefined> {
-  const record = new MrecFile(
+  return readMrecSnapshot(
     input.kind === "zip"
       ? new Uint8Array(await input.blob.arrayBuffer())
       : await storeBytes(input, isFrameSectionKey),
-  );
+  ).frame;
+}
+
+/** Inspect the section names and snapshot in a single native open. */
+export function readMrecSnapshot(source: MrecSource): {
+  sections: string[];
+  frame: Frame | undefined;
+} {
+  let record: MrecFile | undefined;
   try {
-    return record.frame();
+    record = new MrecFile(source);
+    return { sections: record.sections(), frame: record.frame() };
+  } catch (error) {
+    throw toIoError(
+      error,
+      "Cannot read mrec record. Check the record root and its frame or trajectory sections",
+    );
   } finally {
-    record.free();
+    record?.free();
   }
 }
 
@@ -119,17 +150,16 @@ export async function readMrecFrameSection(
  *
  * A `*.mrec` record is a package: `meta` plus any of a snapshot (`frame`), a
  * topology (`system`) or a sequence (`trajectory`). `MrecReader` reads
- * the sequence, so a record written by `write_frame` — what molpack emits for
- * a packed configuration — opens as a sequence of length zero, which is a
- * scene with nothing in it and no error to explain why. This reads what such
- * a record does carry, so it can be shown.
+ * only the sequence. A record written by `write_frame` (for example a
+ * packed configuration from molpack) can fail to open as a sequence or
+ * report zero steps despite carrying a usable snapshot.
  */
 export async function openMrecFrameRecord(
   input: MrecStoreInput,
 ): Promise<MrecLoadResult | undefined> {
   const frame = await readMrecFrameSection(input);
   if (!frame) return undefined;
-  const trajectory = new Trajectory([frame]);
+  const trajectory = frameToTrajectory(frame);
   return { trajectory, dispose: () => trajectory.dispose() };
 }
 

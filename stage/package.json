@@ -8,6 +8,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./settings": {
+      "types": "./dist/settings.d.ts",
+      "import": "./dist/settings.js",
+      "default": "./dist/settings.js"
+    },
     "./export-gltf": {
       "types": "./dist/export/gltf.d.ts",
       "import": "./dist/export/gltf.js",
@@ -47,6 +52,11 @@
       "types": "./dist/worker_spawner.d.ts",
       "import": "./dist/worker_spawner.js",
       "default": "./dist/worker_spawner.js"
+    },
+    "./plugin-id": {
+      "types": "./dist/plugin_id.d.ts",
+      "import": "./dist/plugin_id.js",
+      "default": "./dist/plugin_id.js"
     },
     "./plugin": {
       "types": "./dist/plugin.d.ts",

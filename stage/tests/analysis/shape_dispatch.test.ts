@@ -1,5 +1,5 @@
 import { toDomainUint } from "@molcrafts/molvis-core";
-import { Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
+import { Axis, Block, Box, Cell, Frame } from "@molcrafts/molvis-core/molrs";
 import { describe, expect, it } from "@rstest/core";
 import "../setup_wasm";
 import type { AnalysisDefinition } from "../../src/analysis/registry";
@@ -10,6 +10,7 @@ import {
 import { analysisAvailability } from "../../src/analysis/requirements";
 import {
   CatalogAccumulator,
+  resolveParams,
   runSingleFrame,
 } from "../../src/analysis/shape_dispatch";
 import { AnalysisUnsupportedError } from "../../src/analysis/trajectory_runner";
@@ -117,6 +118,92 @@ function f64(value: unknown): Float64Array {
   return value;
 }
 
+describe("resolveParams", () => {
+  it("accepts every catalog default when parameters are omitted", () => {
+    for (const entry of getAnalysisCatalog().analyses) {
+      const resolved = resolveParams(entry, {});
+      for (const value of Object.values(resolved)) {
+        if (value instanceof Axis) value.free();
+      }
+      expect(Object.keys(resolved)).toEqual(entry.params.map((p) => p.key));
+    }
+  });
+
+  it("rejects blank numeric fields and names the parameter", () => {
+    const rdf = definition("density.radial_distribution");
+    for (const blank of ["", " \t "]) {
+      expect(() => resolveParams(rdf, { n_bins: blank })).toThrow(/n_bins/);
+      expect(() => resolveParams(rdf, { r_min: blank })).toThrow(/r_min/);
+    }
+  });
+
+  it.each([false, true])("rejects boolean %s for an integer order", (flag) => {
+    const solid = definition("order.solid_liquid");
+    const order = flag ? 1 : 0;
+    for (const l of [order, String(order)]) {
+      const params = resolveParams(solid, { l, normalize_q: flag });
+      expect(params.l).toBe(order);
+      expect(params.normalize_q).toBe(flag);
+    }
+    expect(() => resolveParams(solid, { l: flag })).toThrow(/^l:/);
+  });
+
+  it("enforces inclusive catalog limits for constructor and call parameters", () => {
+    const grid = definition("diffraction.diffraction_pattern");
+    expect(() => resolveParams(grid, { n_grid: 7 })).toThrow(/n_grid.*8/);
+    expect(() => resolveParams(grid, { n_grid: "7.5" })).toThrow(/n_grid.*8/);
+    expect(() => resolveParams(grid, { n_grid: 4097 })).toThrow(/n_grid.*4096/);
+    const solid = definition("order.solid_liquid");
+    expect(() => resolveParams(solid, { l: -1 })).toThrow(/l.*0/);
+    expect(() => resolveParams(solid, { l: 33 })).toThrow(/l.*32/);
+    expect(resolveParams(solid, { l: "0" }).l).toBe(0);
+    expect(resolveParams(solid, { l: "32" }).l).toBe(32);
+  });
+
+  it("rejects invalid Steinhardt orders before unsigned conversion", () => {
+    const order = definition("order.steinhardt");
+    for (const l of ["4,-1", "4,2.7", "4294967296", " , ", "6,abc"]) {
+      expect(() => resolveParams(order, { l })).toThrow(/^l:/);
+    }
+    expect(resolveParams(order, { l: "0, 6" }).l).toEqual(
+      new Uint32Array([0, 6]),
+    );
+  });
+
+  it("distinguishes required and optional lists", () => {
+    const entry = definition("diffraction.static_structure_factor");
+    expect(() => resolveParams(entry, { k_values: " , " })).toThrow(/k_values/);
+    const optional = {
+      ...entry,
+      params: entry.params.map((p) => ({ ...p, optional: true })),
+    };
+    expect(resolveParams(optional, { k_values: "" }).k_values).toEqual(
+      new Float64Array(),
+    );
+  });
+
+  it("lists the allowed choices for an invalid select value", () => {
+    const domain = definition("locality.voronoi_domain_analysis");
+    expect(() => resolveParams(domain, { label_by: "mass" })).toThrow(
+      /label_by.*element.*mol_id.*type/,
+    );
+  });
+
+  it("requires an increasing axis range and a positive bin count", () => {
+    const distribution = definition("distribution.bond_distribution");
+    for (const axis of [
+      "0,10,0",
+      "0,10,-1",
+      "0,10,1.5",
+      "5,5,1",
+      "5,4,1",
+      "0,10",
+    ]) {
+      expect(() => resolveParams(distribution, { axis })).toThrow(/axis/);
+    }
+  });
+});
+
 describe("runSingleFrame", () => {
   it("answers plain data, not a WASM handle", () => {
     const payload = record(
@@ -158,12 +245,27 @@ describe("runSingleFrame", () => {
       runSingleFrame(
         pairFrame(1.05),
         definition("density.radial_distribution"),
-        { n_bins: "50.9", r_max: "5", r_min: "0" },
+        { n_bins: "50", r_max: "5", r_min: "0" },
         NO_SUBSET,
       ),
     );
-    // An `int` truncates rather than rounds.
     expect(f64(payload.bin_centers).length).toBe(50);
+  });
+
+  it("rejects fractional counts before reading the frame or building a compute", () => {
+    const frame = new Frame();
+    try {
+      expect(() =>
+        runSingleFrame(
+          frame,
+          definition("density.radial_distribution"),
+          { n_bins: "50.9" },
+          NO_SUBSET,
+        ),
+      ).toThrow(/n_bins.*integer/);
+    } finally {
+      frame.free();
+    }
   });
 
   it("falls back to the row default for an omitted param", () => {
@@ -256,6 +358,13 @@ describe("runSingleFrame", () => {
 });
 
 describe("CatalogAccumulator", () => {
+  it("checks trajectory parameters before accepting frames", () => {
+    expect(
+      () =>
+        new CatalogAccumulator(definition("transport.vacf"), { max_lag: 2.7 }),
+    ).toThrow(/max_lag.*integer/);
+  });
+
   it("stacks velocities across fed frames into a VACF", () => {
     const accumulator = new CatalogAccumulator(definition("transport.vacf"), {
       max_lag: 3,
@@ -290,6 +399,27 @@ describe("CatalogAccumulator", () => {
     expect(values).toHaveLength(4);
     expect(values[0]).toBeCloseTo(0, 12);
     expect(values[1]).toBeCloseTo((1 + 0.25) / 3, 12);
+  });
+
+  it("checks the selected MSD positions against the periodic cell", () => {
+    const msd = definition("msd.mean_squared_displacement");
+    const wrapped = new CatalogAccumulator(msd, {});
+    const unwrapped = new CatalogAccumulator(msd, {});
+    const frames = [pairFrame(19.5), pairFrame(0.5), pairFrame(20.5)];
+    try {
+      wrapped.feed(frames[0], [1]);
+      wrapped.feed(frames[1], [1]);
+      expect(() => wrapped.result()).toThrow(/wrapped.*Unwrap trajectories/);
+      unwrapped.feed(frames[0], [1]);
+      unwrapped.feed(frames[2], [1]);
+      expect(Array.from(f64(record(unwrapped.result()).values))).toEqual([
+        0, 1,
+      ]);
+    } finally {
+      wrapped.dispose();
+      unwrapped.dispose();
+      for (const frame of frames) frame.free();
+    }
   });
 
   it("follows only the atoms it is fed", () => {

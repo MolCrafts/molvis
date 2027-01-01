@@ -251,7 +251,13 @@ export class SketchBoardRpc {
    */
   private toFrame(): Record<string, unknown> {
     const data = this.board.getMoleculeData();
-    const atoms = { element: data.atoms.map((a) => a.element) };
+    const atoms = {
+      element: data.atoms.map((a) => a.element),
+      formal_charge: data.atoms.map((a) => a.charge ?? 0),
+      ...(data.atoms.some((a) => a.hydrogens !== undefined)
+        ? { h_count: data.atoms.map((a) => a.hydrogens ?? 0) }
+        : {}),
+    };
     if (data.bonds.length === 0) return { blocks: { atoms } };
     const orders = data.bonds.map((b) => b.order);
     return {

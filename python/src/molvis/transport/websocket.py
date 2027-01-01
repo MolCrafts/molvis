@@ -343,10 +343,11 @@ class WebSocketTransport:
         """Align open/page URLs with the Stage name (e.g. molmcp session id)."""
         self._session_label = session or "default"
 
-    def attach_event_bus(self, event_bus: EventBus) -> None:
-        """Wire a late-constructed event bus. No-op if already set."""
+    def attach_event_bus(self, event_bus: EventBus) -> EventBus:
+        """Return the active bus, keeping any listeners registered before attachment."""
         if self._event_bus is None:
             self._event_bus = event_bus
+        return self._event_bus
 
     # ------------------------------------------------------------------
     # URL helpers

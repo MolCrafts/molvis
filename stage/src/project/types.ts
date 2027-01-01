@@ -37,6 +37,7 @@ export interface PortableFrame {
   blocks: Record<string, unknown>;
   box?: unknown;
   meta?: WireFrame["meta"];
+  metaOrder?: WireFrame["metaOrder"];
   buffers: PortableBuffer[];
 }
 

@@ -366,8 +366,7 @@ class Molvis(
             and self.headless is not True
         )
 
-        self._state = ViewerState()
-        self._events = EventBus(self._state)
+        self._events = EventBus()
 
         if transport is None:
             # Browser pop-up is only appropriate when we (a) are serving
@@ -395,12 +394,15 @@ class Molvis(
         else:
             attach = getattr(transport, "attach_event_bus", None)
             if callable(attach):
-                attach(self._events)
+                active_bus = attach(self._events)
+                if isinstance(active_bus, EventBus):
+                    self._events = active_bus
             # Align page/ws session query with Stage.name (molmcp session id).
             set_session = getattr(transport, "set_session_name", None)
             if callable(set_session):
                 set_session(self.name)
 
+        self._state = self._events.state
         self._transport: Transport = transport
 
         # Mirror of what this scene has pushed to the frontend. On a new

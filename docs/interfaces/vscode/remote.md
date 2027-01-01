@@ -30,11 +30,14 @@ Explorer drag-and-drop of a workspace uri still goes through the extension
 host. A file dropped _onto the webview_ from the local machine uses the
 browser `File` handle and can stream without a full host copy.
 
-## Save flow
+## Export flow
 
-Save reverses the route: the webview exports the current frame, the extension
-serializes/receives the payload, and VS Code's provider writes it remotely.
-Normal workspace permissions still apply.
+Export reverses the route: the webview serializes the current frame, the
+extension asks for a name in the VS Code save dialog, and VS Code's provider
+writes the file remotely. Normal workspace permissions still apply.
+
+Save stays in the webview and writes nothing. See
+[Save semantics](quick-view.md#save-semantics).
 
 ## Performance considerations
 

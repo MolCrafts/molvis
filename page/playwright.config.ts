@@ -1,6 +1,22 @@
+import { createServer } from "node:net";
 import { defineConfig } from "@playwright/test";
 
-const port = Number(process.env.MOLVIS_BROWSER_PORT ?? 4173);
+/** A port that is free now, so that worktrees can run the suite side by side. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer().once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() =>
+        resolve(typeof address === "object" && address ? address.port : 0),
+      );
+    });
+  });
+}
+
+// Every worker reads this file again and inherits the port of the first reading.
+process.env.MOLVIS_BROWSER_PORT ??= String(await freePort());
+const port = Number(process.env.MOLVIS_BROWSER_PORT);
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error("Invalid MOLVIS_BROWSER_PORT");
 const baseURL = `http://127.0.0.1:${port}`;

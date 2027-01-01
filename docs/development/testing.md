@@ -38,8 +38,8 @@ those concerns.
 ## React page and notebook hosts
 
 Run `npm run test:browser` from the repository root after building the engine
-packages. Playwright builds the page and serves its production output on port 4173. Set `MOLVIS_BROWSER_PORT`
-to use a different port. Use the Chromium revision for the pinned Playwright
+packages. Playwright builds the page and serves its production output on a free
+port, or on `MOLVIS_BROWSER_PORT` if that is set. Use the Chromium revision for the pinned Playwright
 release. The cases in `page/browser` exercise the page entry and the notebook's
 `window.MolvisApp.mount` integration. Use role and accessible name to drive
 interactions. Name the applicable UI constitution clause in the test.

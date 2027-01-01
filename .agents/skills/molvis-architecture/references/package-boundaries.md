@@ -10,13 +10,17 @@
 | `plugin`        | Public plugin authoring contracts and UI                                            | Public engine APIs            |
 | Root `src`      | Thin umbrella exports                                                               | Published engine/SDK packages |
 | `page`          | React application, chrome, plugin loading, charts                                   | Public packages               |
-| `vsc-ext`       | Extension activation, files, webview transport                                      | Public packages               |
+| `vsc-ext`       | Extension activation, files, webview transport                                      | Public packages; page         |
 | `python`        | Controller, WebSocket transport, bundled page                                       | Public wire protocol          |
 
 ## Import and export contracts
 
 - Only `core/` imports `@molcrafts/molrs` or `@molcrafts/molwasm` directly.
   Other packages use `@molcrafts/molvis-core/molrs` or other core exports.
+- A package names every workspace package that it uses in its `package.json`, for
+  imports and for files taken by a relative path, and packages never use each other
+  in a circle. `npm run check:packages` refuses both; the push checks rely on this
+  graph to find the packages that a change can break.
 - Stage and Sketch engines do not import each other. A host may compose both.
 - Custom-element implementations live in the viewer packages. Engine packages
   do not acquire `./element` or `./viewer` entrypoints.

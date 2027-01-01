@@ -16,6 +16,6 @@
     "src/ui/layout/scene-backgrounds.ts": "Scientific colors for the scene background, screenshot, unit cell and selection highlight."
   },
   "plainCss": {
-    "public/document.css": "Shared document theme, semantic element reset, viewport sizing and mobile text scaling."
+    "../core/src/document.css": "Shared document theme, semantic element reset, viewport sizing and mobile text scaling."
   }
 }

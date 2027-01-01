@@ -15,7 +15,9 @@ node = ".nvmrc"
 [partners]
 molpy = "MolCrafts/molpy@0.20.1-dev.3"
 
-# Needs @molcrafts/molwasm built in ../molpy: docs/development/testing.md.
+# Every check prepares what it needs itself, so a new worktree can run it at once:
+# docs/development/testing.md. Of the typechecks and unit suites, a push runs those
+# of the packages it can break, GitHub all.
 [check.js]
 paths = [
   "core/*", "stage/*", "stage-viewer/*", "sketch/*", "sketch-viewer/*", "plugin/*", "page/*",
@@ -23,25 +25,27 @@ paths = [
   "*.json", "*.ts", ".npmrc", ".nvmrc", ".browserslistrc",
 ]
 wasm = true
-setup = ".github/scripts/setup-molpy.sh wasm"
 cache = [".ci-cache"]
 run = [
+  ".github/scripts/prepare.sh wasm",
+  "npm run check:packages",
   "npm run check:molrs-gateway",
   "npm run check:versions",
   "npm run check:ui",
   "npm run build:packages",
-  "npm run typecheck",
-  "npm run test:js",
+  "node .github/scripts/packages.mjs test",
 ]
 
 [check.python]
 paths = ["python/*", "core/src/keys.ts", "stage/src/transport/rpc/wire.ts"]
 os = ["linux", "macos"]
-setup = ".github/scripts/setup-molpy.sh wheel"
 cache = [".ci-cache"]
-run = "uv run --project python --extra dev python -m pytest python/tests"
+run = [
+  ".github/scripts/prepare.sh wheel",
+  "uv run --no-sync --project python python -m pytest python/tests",
+]
 
-# Every artifact as it ships, the extension's tests, then the page in a browser.
+# Every artifact as it ships, then the page in a browser.
 [check.page]
 paths = [
   "core/*", "stage/*", "stage-viewer/*", "sketch/*", "sketch-viewer/*", "plugin/*", "page/*",
@@ -49,22 +53,25 @@ paths = [
   "*.json", "*.ts", ".npmrc", ".nvmrc", ".browserslistrc",
 ]
 wasm = true
-setup = ".github/scripts/setup-molpy.sh wasm && npx playwright install --with-deps --only-shell chromium"
 cache = [".ci-cache"]
 run = [
+  ".github/scripts/prepare.sh wasm",
   "npm run build",
   "npm run check:pack",
   "npm run check:page-public-path",
-  "npm run test:vsc-ext",
+  # On GitHub also the system libraries, which need root.
+  "npx playwright install ${CI:+--with-deps} --only-shell chromium",
   "npm run test:browser",
 ]
 
 # The site as Cloudflare Pages builds and deploys it.
 [check.docs]
 paths = ["docs/*", "python/*", "zensical.toml", "*.md"]
-setup = ".github/scripts/setup-molpy.sh wheel"
 cache = [".ci-cache"]
-run = "uv run --project python --extra docs zensical build --strict"
+run = [
+  ".github/scripts/prepare.sh wheel",
+  "uv run --no-sync --project python zensical build --strict",
+]
 
 [check.lint]
 run = "uvx pre-commit run --all-files --show-diff-on-failure"

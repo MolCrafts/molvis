@@ -71,6 +71,8 @@ export default defineConfig({
     // loading — no legacy importScripts anywhere. The Python notebook
     // loader injects these scripts with `type="module"` (scene.py).
     module: true,
+    // The theme that every host document shares.
+    copy: [{ from: "../core/src/document.css", to: "document.css" }],
     distPath: {
       root: distRoot,
       js: "js",

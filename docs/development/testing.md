@@ -89,13 +89,19 @@ uvx pre-commit install
 ```
 
 - A commit runs Biome and Ruff on its own files.
-- A push runs what it affects. `js`: MolRS gateway, synchronized versions, UI
-  conformance, `build:packages`, all typechecks and the unit suites. `python`:
-  the Python suite.
-  `page`: the full build, package budgets, the page public-path guard, the
-  extension's tests and the browser tests. `docs`: the strict build of the manual.
+- A push runs what it affects. `js`: package graph, MolRS gateway, synchronized
+  versions, UI conformance, `build:packages`, then the typechecks and unit suites
+  of the packages that the branch changes and of every package that uses one of
+  them. `python`: the Python suite. `page`: the full build, package budgets, the
+  page public-path guard and the browser tests. `docs`: the strict build of the
+  manual.
 - GitHub repeats all of them on Linux for a pull request into `master` or from a
   fork, and `python` also on macOS after the merge into `master`.
+
+A new worktree needs no setup. Each check starts with `.github/scripts/prepare.sh`,
+which builds MolWASM or the molpy wheel from `../molpy` and installs the workspace
+when something is missing or out of date, and otherwise only compares. Worktrees in
+one folder share `../molpy` and its MolWASM build.
 
 `molci check js` runs one check by hand. The scheme is described in
 [molcrafts-ci](https://github.com/MolCrafts/molcrafts-ci/blob/dev/docs/ci.md).
@@ -117,15 +123,13 @@ Python and `../molpy/molwasm/pkg` for TypeScript. `[partners]` in
 `.github/ci.toml` names the version, a tag, for the tests and the releases. `python/uv.lock` is
 not tracked: it would record the local sibling checkout's metadata, not the pin.
 
-After changing sibling Rust source, install its pinned Rust toolchain,
-`wasm32-unknown-unknown` target, wasm-pack, and Binaryen, then rebuild:
+Building MolWASM needs rustup, wasm-pack and Binaryen's `wasm-opt`; rustup installs
+the toolchain and target that molpy pins. CI uses the versions in
+[setup-wasm](https://github.com/MolCrafts/molcrafts-ci/blob/v1/actions/setup-wasm/action.yml).
+After changing sibling Rust source:
 
 ```bash
-npm run build:molwasm
-npm install
-npm run build:packages
-npm run typecheck
-npm test
+molci check js
 ```
 
 Only core imports MolRS/MolWASM directly; other packages use

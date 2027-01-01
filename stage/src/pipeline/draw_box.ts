@@ -149,7 +149,7 @@ export class DrawBoxModifier
     return `${super.getCacheKey()}:t=${this._thicknessScale}:c=${this._color}:box=${JSON.stringify(this._manualBox)}`;
   }
 
-  apply(input: Frame, ctx: PipelineContext): Frame {
+  applyFrameBox(input: Frame): Frame {
     // Manual box is frame data first, wireframe second. Always write
     // `frame.box` when the user defined a cell — even if the box mesh is
     // hidden — so Wrap PBC / analysis / bond MI keep working.
@@ -158,7 +158,11 @@ export class DrawBoxModifier
     // frame-owned getter handle — free() corrupts the frame's shared box
     // data for later reads (see memory: project_molrs_handle_ownership).
     const owned = this.createManualBox();
-    const frame = owned ? frameWithBox(input, owned) : input;
+    return owned ? frameWithBox(input, owned) : input;
+  }
+
+  apply(input: Frame, ctx: PipelineContext): Frame {
+    const frame = this.applyFrameBox(input);
 
     // Visibility of this step is solely `this.enabled` + applyVisibility
     // (pipeline skips apply when disabled). No parallel "shouldDraw" gate.

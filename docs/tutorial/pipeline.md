@@ -88,7 +88,8 @@ items.
 
 **Coordinates** — Simulation cell → Wrap folds atoms into the cell after
 source composition. To follow motion across a periodic boundary, add
-**Unwrap trajectories** before other coordinate edits. MolVis adds the
+**Unwrap trajectories** after any manual cell, coordinate edits or filters
+that should apply to the entire path. MolVis adds the
 shortest periodic displacement between each pair of consecutive frames, even
 when you jump ahead. A backward seek can take longer because it replays from
 frame zero. Use closely spaced snapshots so the nearest image represents the

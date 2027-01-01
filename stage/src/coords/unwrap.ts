@@ -16,6 +16,7 @@ import { micDisplacements } from "./mic";
 export interface UnwrapState {
   lastFrameIndex: number;
   atomIds?: BigUint64Array;
+  sourceIds?: Int32Array;
   prevWrappedX: Float64Array;
   prevWrappedY: Float64Array;
   prevWrappedZ: Float64Array;
@@ -27,26 +28,41 @@ export interface UnwrapState {
 /** Only allocate a permutation when a reader actually shuffled the rows. */
 function previousRows(
   ids: BigUint64Array | undefined,
+  sources: Int32Array | undefined,
   state: UnwrapState | null,
 ): Uint32Array | undefined {
+  // Extend keeps each file's full-width IDs in its own source namespace.
+  const key = (id: bigint, source?: number) =>
+    source === undefined ? id : `${source}:${id}`;
   if (!state) {
-    if (ids && new Set(ids).size !== ids.length)
+    const keys =
+      sources && ids ? Array.from(ids, (id, i) => key(id, sources[i])) : ids;
+    if (keys && new Set<bigint | string>(keys).size !== keys.length)
       throw new Error("duplicate atom IDs");
     return;
   }
   const previous = state.atomIds;
   if (!ids && !previous) return;
-  if (!ids || !previous) throw new Error("atom ID column changed");
-  if (ids.every((id, row) => previous[row] === id)) return;
-  const byId = new Map<bigint, number>();
-  for (let i = 0; i < previous.length; i++) byId.set(previous[i], i);
+  if (!ids || !previous || !!sources !== !!state.sourceIds)
+    throw new Error("atom ID column changed");
+  if (
+    ids.every(
+      (id, row) =>
+        previous[row] === id && sources?.[row] === state.sourceIds?.[row],
+    )
+  )
+    return;
+  const byId = new Map<bigint | string, number>();
+  for (let i = 0; i < previous.length; i++)
+    byId.set(key(previous[i], state.sourceIds?.[i]), i);
   const rows = new Uint32Array(ids.length);
   for (let i = 0; i < ids.length; i++) {
-    const row = byId.get(ids[i]);
+    const id = key(ids[i], sources?.[i]);
+    const row = byId.get(id);
     if (row === undefined)
-      throw new Error(`unknown or duplicate atom ID ${ids[i]}`);
+      throw new Error(`unknown or duplicate atom ID ${id}`);
     rows[i] = row;
-    byId.delete(ids[i]);
+    byId.delete(id);
   }
   return rows;
 }
@@ -119,7 +135,11 @@ export function stepUnwrap(
     const ids = atoms.has("id")
       ? (atoms.copy("id") as BigUint64Array)
       : undefined;
-    const rows = previousRows(ids, state);
+    const sourceIds =
+      ids && atoms.has("source_id")
+        ? (atoms.copy("source_id") as Int32Array)
+        : undefined;
+    const rows = previousRows(ids, sourceIds, state);
     // Reuse the displacement buffers for the new checkpoint.
     const d = state
       ? micDisplacements(
@@ -137,6 +157,7 @@ export function stepUnwrap(
     const next: UnwrapState = {
       lastFrameIndex: frameIndex,
       atomIds: ids,
+      sourceIds,
       prevWrappedX: wx,
       prevWrappedY: wy,
       prevWrappedZ: wz,

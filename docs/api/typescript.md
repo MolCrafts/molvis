@@ -457,6 +457,12 @@ invalid coordinates or change in atom count or identity rejects the call
 with the frame index. Use `setMoleculeAware(false)` to follow individual
 atoms without joining bonded components.
 
+Replay applies upstream data transformations, including manual cells and
+atom filters, without drawing the skipped frames. Extend trajectories use
+the pair `(source_id, id)` to distinguish atoms across files. A broadcast
+topology can provide the cell, but missing samples in a coordinate source
+stop unwrapping even if the topology also contains positions.
+
 ### `ModifierRegistry`
 
 ```typescript

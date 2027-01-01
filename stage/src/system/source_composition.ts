@@ -46,10 +46,17 @@ export function compatibleAugmentLengths(
 export async function composeSources(
   sources: readonly CompositionSource[],
   frameIndex: number,
+  inspectSource?: (source: CompositionSource, frame: Frame) => void,
 ): Promise<Frame> {
   if (sources.length === 0) return new Frame();
 
   const frames = await resolveFrames(sources, frameIndex);
+  // A time-series consumer may need to check the original samples before
+  // the topology fills in missing columns.
+  if (inspectSource) {
+    for (let i = 0; i < frames.length; i++)
+      inspectSource(sources[i], frames[i]);
+  }
   if (sources.length === 1) return projectSource(sources[0], frames[0]);
 
   const composedBlocks = new Map<string, Block>();

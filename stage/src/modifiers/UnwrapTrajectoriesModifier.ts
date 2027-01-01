@@ -1,5 +1,10 @@
 import type { Frame } from "@molcrafts/molvis-core/molrs";
-import { frameWithCoords, stepUnwrap, type UnwrapState } from "../coords";
+import {
+  frameWithCoords,
+  readAtomCoords,
+  stepUnwrap,
+  type UnwrapState,
+} from "../coords";
 import { toIoError } from "../io/load_error";
 import { BaseModifier, ModifierCapability } from "../pipeline/modifier";
 import type { PipelineContext } from "../pipeline/types";
@@ -14,6 +19,8 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
     state: UnwrapState;
     history: symbol[];
     wrapEnabled: boolean;
+    upstreamKey?: string;
+    coordinateCounts: Map<string, number>;
   } | null = null;
 
   constructor(id = "unwrap-trajectories-default") {
@@ -49,6 +56,9 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
     const target = context.frameIndex ?? trajectory?.currentIndex ?? 0;
     const pipeline = context.app?.modifierPipeline;
     const sources = pipeline?.sources().filter((s) => s.enabled) ?? [];
+    const replay = sources.length
+      ? pipeline.inputsBefore(this, context.app)
+      : undefined;
     const wrapEnabled = pipeline?.wrapEnabled ?? false;
     const moleculeAware = this._moleculeAware;
     // A broadcast topology can supply IDs, bonds and the cell. Replay the
@@ -64,22 +74,47 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
       checkpoint &&
       checkpoint.state.lastFrameIndex < target &&
       checkpoint.wrapEnabled === wrapEnabled &&
+      checkpoint.upstreamKey === replay?.key &&
       checkpoint.history.length === history.length &&
       history.every((key, i) => key === checkpoint.history[i])
         ? checkpoint.state
         : null;
 
+    // The topology may supply a cell but must never replace a missing
+    // coordinate sample. Bond-only and property-only overlays stay valid.
+    const dynamic = sources.filter(
+      (s) =>
+        sources.length > 1 &&
+        s.frameCount > 1 &&
+        (!s.contributedBlocks.length || s.contributedBlocks.includes("atoms")),
+    );
+    const coordinateCounts = new Map(
+      state ? checkpoint?.coordinateCounts : undefined,
+    );
+    const inspect = (source: { id: string }, frame: Frame) => {
+      if (!dynamic.some((s) => s.id === source.id)) return;
+      const count = readAtomCoords(frame)?.n ?? 0;
+      const expected = coordinateCounts.get(source.id);
+      if (expected !== undefined && count !== expected) {
+        throw new Error(
+          `source ${source.id} changed from ${expected} to ${count} atoms with coordinates`,
+        );
+      }
+      coordinateCounts.set(source.id, count);
+    };
     let index = (state?.lastFrameIndex ?? -1) + 1;
     try {
       for (; index < target; index++) {
-        if (!sources.length && !trajectory)
+        if (!replay && !trajectory)
           throw new Error("trajectory required to read skipped frames");
-        const frame = sources.length
-          ? await pipeline.composeHead(index)
+        const frame = replay
+          ? await replay.frame(index, dynamic.length ? inspect : undefined)
           : await trajectory.frame(index);
         state = stepUnwrap(frame, index, state, moleculeAware);
         if ((index + 1) % 32 === 0) await yieldToUi();
       }
+      for (const source of dynamic)
+        inspect(source, await source.trajectory.frame(target));
       if (tracks.some((t, i) => t.historyKey !== history[i])) {
         throw new Error("trajectory changed during replay");
       }
@@ -90,11 +125,14 @@ export class UnwrapTrajectoriesModifier extends BaseModifier {
         current.unwrappedY,
         current.unwrappedZ,
       );
-      // The displayed input can include upstream edits. Only the composed
-      // prefix can be reused when the next call reads history via composeHead.
-      if (!sources.length) state = current;
       if (moleculeAware === this._moleculeAware) {
-        this._checkpoint = state ? { state, history, wrapEnabled } : null;
+        this._checkpoint = {
+          state: current,
+          history,
+          wrapEnabled,
+          upstreamKey: replay?.key,
+          coordinateCounts,
+        };
       }
       return output;
     } catch (error) {

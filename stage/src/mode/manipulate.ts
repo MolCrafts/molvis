@@ -5,6 +5,7 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import type { MolvisApp as Molvis } from "../app";
+import { ManipulateCommand } from "../commands/manipulate";
 import { EditPoolPositions, ScenePaintTick } from "../edit_pool_positions";
 import { TransformGizmo } from "../gizmo/transform_gizmo";
 import { ContextMenuController } from "../ui/menus/controller";
@@ -15,6 +16,7 @@ import {
   quaternionToEulerDegrees,
   rotateAroundPivot,
   selectionCentroid,
+  translatePoint,
   type Vec3,
 } from "./selection_transform";
 import type { MenuItem, SceneHit } from "./types";
@@ -110,26 +112,26 @@ class ManipulateModeContextMenu extends ContextMenuController {
  * - Panel Euler XYZ (degrees) sets absolute rotation from the last rest pose
  */
 class ManipulateMode extends BaseMode {
-  // Free drag on screen plane (whole selection when multi-selected)
-  private isDragging = false;
-  private dragPlaneAnchor: Vector3 | null = null;
-  private freeDragAtomIds: number[] = [];
-  private freeDragRest = new Map<number, Vec3>();
-  /** Selection centroid at free-drag start — the gizmo follows it + delta. */
-  private freeDragCentroid: Vec3 | null = null;
+  private pendingPick: { released: boolean } | null = null;
+
+  /** A null anchor denotes a gizmo drag. Both tools preview from one snapshot. */
+  private drag: {
+    before: ReadonlyMap<number, Vec3>;
+    pivot: Vec3;
+    anchor: Vector3 | null;
+    previewed: boolean;
+  } | null = null;
 
   private tool: ManipulateTool = "rotate";
   private gizmo: TransformGizmo | null = null;
   private unsubSelection: (() => void) | null = null;
 
-  /** Snapshot of atom positions at gizmo drag start (or Euler rest). */
-  private restPositions = new Map<number, Vec3>();
+  /** Replaced, never mutated: history can retain the absolute Euler baseline. */
+  private restPositions: ReadonlyMap<number, Vec3> = new Map();
   /** Pivot world position at rest (centroid). */
   private restPivot: Vec3 | null = null;
   /** Accumulated orientation applied on top of rest positions. */
   private restQuaternion = Quaternion.Identity();
-  private applyingGizmo = false;
-  private gizmoDragActive = false;
 
   /**
    * Position writer and upload tick, bound once on attach (same lesson as the
@@ -160,18 +162,13 @@ class ManipulateMode extends BaseMode {
 
     this.ensureGizmo();
     this.captureRestFromSelection();
-    this.syncGizmoToSelection();
 
     this.unsubSelection = this.app.world.selectionManager.on(
       "selection-change",
       () => {
-        if (this.gizmoDragActive || this.applyingGizmo) return;
-        this.captureRestFromSelection();
-        this.syncGizmoToSelection();
-        this.emitStatus();
+        if (!this.drag) this.captureRestFromSelection();
       },
     );
-    this.emitStatus();
   }
 
   protected createContextMenuController(): ContextMenuController {
@@ -201,6 +198,9 @@ class ManipulateMode extends BaseMode {
    * rest pose captured when the selection last changed.
    */
   public getEulerDegrees(): Vec3 {
+    if (this.drag?.anchor === null && this.gizmo) {
+      return quaternionToEulerDegrees(this.gizmo.pivotRotation);
+    }
     return quaternionToEulerDegrees(this.restQuaternion);
   }
 
@@ -210,11 +210,13 @@ class ManipulateMode extends BaseMode {
    */
   public setEulerDegrees(x: number, y: number, z: number): void {
     if (!this.restPivot || this.restPositions.size === 0) return;
+    const before = this.capturePositions(this.restPositions.keys());
     const q = eulerDegreesToQuaternion(x, y, z);
+    const pivot = this.restPivot;
+    this.previewRotation(this.restPositions, pivot, q);
+    this.recordGesture(before, q);
     this.restQuaternion = q;
-    this.applyRestTransform(q, this.restPivot);
-    // applyRestTransform already flushes GPU; mirror the pose on the gizmo.
-    this.gizmo?.setPose(this.restPivot, q);
+    this.gizmo?.setPose(pivot, q);
     this.emitStatus();
   }
 
@@ -238,19 +240,88 @@ class ManipulateMode extends BaseMode {
     return [...ids];
   }
 
-  private captureRestFromSelection(): void {
-    this.restPositions.clear();
-    this.restQuaternion = Quaternion.Identity();
-    const atoms = this.selectedAtomIds();
-    const positions: Vec3[] = [];
-    for (const atomId of atoms) {
-      // Prefer live GPU buffer (canvas WYSIWYG); fall back to meta.
-      const p = this.readAtomPosition(atomId);
-      if (!p) continue;
-      this.restPositions.set(atomId, p);
-      positions.push(p);
+  private capturePositions(ids: Iterable<number>): ReadonlyMap<number, Vec3> {
+    const positions = new Map<number, Vec3>();
+    for (const id of ids) {
+      const p = this.readAtomPosition(id);
+      if (p) positions.set(id, p);
     }
-    this.restPivot = selectionCentroid(positions);
+    return positions;
+  }
+
+  private captureRestFromSelection(): void {
+    this.setRest(this.capturePositions(this.selectedAtomIds()));
+  }
+
+  private setRest(
+    positions: ReadonlyMap<number, Vec3>,
+    rotation = IDENTITY_QUATERNION,
+  ): void {
+    this.restPositions = positions;
+    this.restPivot = selectionCentroid([...positions.values()]);
+    this.restQuaternion = rotation;
+    if (this.restPivot) {
+      this.gizmo?.show(this.restPivot, this.gizmoDiameter());
+      this.gizmo?.setPose(this.restPivot, rotation);
+    } else {
+      this.gizmo?.hide();
+    }
+    this.emitStatus();
+  }
+
+  /** Keep the current selection, even when history addresses a different group. */
+  private restorePose(
+    rest: ReadonlyMap<number, Vec3>,
+    rotation: Quaternion,
+  ): void {
+    const ids = this.selectedAtomIds();
+    if (ids.length === rest.size && ids.every((id) => rest.has(id))) {
+      this.setRest(rest, rotation);
+    } else {
+      this.setRest(this.capturePositions(ids));
+    }
+  }
+
+  private recordGesture(
+    before: ReadonlyMap<number, Vec3>,
+    euler?: Quaternion,
+  ): ReadonlyMap<number, Vec3> | null {
+    const after = this.capturePositions(before.keys());
+    let changed = false;
+    for (const [id, p] of after) {
+      const prev = before.get(id);
+      if (prev && (p.x !== prev.x || p.y !== prev.y || p.z !== prev.z)) {
+        changed = true;
+        break;
+      }
+    }
+    // A lone atom or atoms on the rotation axis can stay fixed while the
+    // panel's absolute orientation changes. Undo must still restore that pose.
+    if (!changed && (!euler || euler.equals(this.restQuaternion))) return null;
+
+    // Euler edits share their absolute baseline. A finished drag bakes a new one.
+    const { app, restPositions, restQuaternion } = this;
+    app.commandManager.execute(
+      new ManipulateCommand(
+        app,
+        before,
+        after,
+        (undo) => {
+          const mode = app.mode;
+          if (!(mode instanceof ManipulateMode)) return;
+          if (undo) mode.restorePose(restPositions, restQuaternion);
+          else if (euler) mode.restorePose(restPositions, euler);
+          else mode.restorePose(after, IDENTITY_QUATERNION);
+        },
+        () => {
+          // Revert any live preview before history writes its own atoms, even
+          // if the two selections only partly overlap.
+          const mode = app.mode;
+          if (mode instanceof ManipulateMode) mode.endDrag(true);
+        },
+      ),
+    );
+    return after;
   }
 
   /**
@@ -258,30 +329,25 @@ class ManipulateMode extends BaseMode {
    * Buffer is what is on canvas — avoids gizmo parking at a stale/zero meta.
    */
   private readAtomPosition(atomId: number): Vec3 | null {
-    const atomState = this.world.sceneIndex.meshRegistry.getAtomState();
-    if (atomState) {
-      const indices = atomState.renderIndicesForLogicalId(atomId);
-      const idx = indices[0];
-      if (idx !== undefined) {
-        const buf = atomState.buffers.get("instanceData");
-        if (buf) {
-          const base = idx * buf.stride;
-          const x = buf.data[base];
-          const y = buf.data[base + 1];
-          const z = buf.data[base + 2];
-          if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
-            return { x, y, z };
-          }
-        }
+    const { metaRegistry, meshRegistry } = this.world.sceneIndex;
+    const meta = metaRegistry.atoms.getMeta(atomId)?.position;
+    const data = meshRegistry.getAtomState()?.read(atomId, "instanceData");
+    if (data) {
+      const [x, y, z] = data;
+      // Preserve full precision for undo when the canvas agrees with meta.
+      if (
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        Number.isFinite(z) &&
+        (!meta ||
+          Math.fround(meta.x) !== x ||
+          Math.fround(meta.y) !== y ||
+          Math.fround(meta.z) !== z)
+      ) {
+        return { x, y, z };
       }
     }
-    const meta = this.findAtomMeta(atomId);
-    if (!meta) return null;
-    return {
-      x: meta.position.x,
-      y: meta.position.y,
-      z: meta.position.z,
-    };
+    return meta ? { x: meta.x, y: meta.y, z: meta.z } : null;
   }
 
   private emitStatus(): void {
@@ -314,18 +380,6 @@ class ManipulateMode extends BaseMode {
     this.gizmo.setTool(this.tool);
   }
 
-  private syncGizmoToSelection(): void {
-    if (!this.gizmo) return;
-    if (!this.restPivot || this.restPositions.size === 0) {
-      this.gizmo.hide();
-      return;
-    }
-    // show() parks the pivot at the centroid with identity rotation, so the
-    // Euler panel restarts from the rest pose.
-    this.restQuaternion = Quaternion.Identity();
-    this.gizmo.show(this.restPivot, this.gizmoDiameter());
-  }
-
   /**
    * World-space gizmo diameter: about half the selection span (never
    * wrapping it), floored so a single atom still gets a graspable handle.
@@ -345,77 +399,85 @@ class ManipulateMode extends BaseMode {
     return Math.max(maxR, GIZMO_MIN_DIAMETER);
   }
 
-  private onGizmoDragStart(): void {
-    this.gizmoDragActive = true;
-    // Snapshot atom positions at drag start; zero the pivot orientation so
-    // the rotation gizmo reports a pure delta from this gesture.
-    this.captureRestFromSelection();
-    if (this.restPivot) {
-      this.gizmo?.setPose(this.restPivot, Quaternion.Identity());
-    }
+  private beginDrag(anchor: Vector3 | null): void {
+    const before = this.capturePositions(this.selectedAtomIds());
+    const pivot = selectionCentroid([...before.values()]);
+    if (!pivot) return;
+    this.drag = { before, pivot, anchor, previewed: false };
     this.world.camera.detachControl();
   }
 
-  private onGizmoDrag(): void {
-    const gizmo = this.gizmo;
-    if (!this.gizmoDragActive || !gizmo || !this.restPivot) return;
-    if (this.restPositions.size === 0) return;
-    this.applyingGizmo = true;
+  private onGizmoDragStart(): void {
+    this.pendingPick = null;
+    this.beginDrag(null);
+    if (this.drag) this.gizmo?.setPose(this.drag.pivot, IDENTITY_QUATERNION);
+  }
 
+  private onGizmoDrag(): void {
+    const { gizmo, drag } = this;
+    if (!drag || drag.anchor || !gizmo) return;
+    const { before, pivot } = drag;
     if (this.tool === "move") {
       const pos = gizmo.pivotPosition;
       const delta = {
-        x: pos.x - this.restPivot.x,
-        y: pos.y - this.restPivot.y,
-        z: pos.z - this.restPivot.z,
+        x: pos.x - pivot.x,
+        y: pos.y - pivot.y,
+        z: pos.z - pivot.z,
       };
-      for (const [atomId, rest] of this.restPositions) {
-        this.positions.writeAtom(
-          atomId,
-          rest.x + delta.x,
-          rest.y + delta.y,
-          rest.z + delta.z,
-        );
-      }
+      this.preview(before, (p) => translatePoint(p, delta));
     } else {
-      const q = gizmo.pivotRotation.clone();
-      this.restQuaternion = q;
-      for (const [atomId, rest] of this.restPositions) {
-        const next = rotateAroundPivot(rest, this.restPivot, q);
-        this.positions.writeAtom(atomId, next.x, next.y, next.z);
-      }
+      this.previewRotation(before, pivot, gizmo.pivotRotation);
     }
-
-    this.positions.refreshBondsAround(this.restPositions.keys());
-    // CPU buffers are dirty — must upload or the canvas never moves.
-    this.paintTick.flush();
-    this.applyingGizmo = false;
+    drag.previewed = true;
   }
 
   private onGizmoDragEnd(): void {
-    this.gizmoDragActive = false;
-    // Bake current world positions as the new rest so Euler panel restarts at 0.
-    this.captureRestFromSelection();
-    this.restQuaternion = Quaternion.Identity();
-    if (this.restPivot) {
-      this.gizmo?.setPose(this.restPivot, Quaternion.Identity());
-    } else {
-      this.gizmo?.hide();
+    if (this.drag?.anchor === null) this.endDrag(false);
+  }
+
+  private previewRotation(
+    rest: ReadonlyMap<number, Vec3>,
+    pivot: Vec3,
+    rotation: Quaternion,
+  ): void {
+    // A drag event can carry zero rotation. Subtracting and re-adding the
+    // pivot would introduce rounding changes and create a spurious undo.
+    const identity = rotation.equals(IDENTITY_QUATERNION);
+    this.preview(rest, (p) =>
+      identity ? p : rotateAroundPivot(p, pivot, rotation),
+    );
+  }
+
+  private preview(
+    rest: ReadonlyMap<number, Vec3>,
+    transform: (p: Vec3) => Vec3,
+  ): void {
+    for (const [atomId, p] of rest) {
+      const next = transform(p);
+      this.positions.writeAtom(atomId, next.x, next.y, next.z);
+    }
+    this.positions.refreshBondsAround(rest.keys());
+    this.paintTick.flush();
+  }
+
+  private endDrag(cancel: boolean): void {
+    const drag = this.drag;
+    if (!drag) return;
+    // Babylon can dispatch drag-end synchronously from releaseDrag().
+    this.drag = null;
+    if (cancel && !drag.anchor) {
+      this.gizmo?.positionGizmo.releaseDrag();
+      this.gizmo?.rotationGizmo.releaseDrag();
     }
     this.world.camera.attachControl(
       this.world.scene.getEngine().getRenderingCanvas(),
       true,
     );
-    this.emitStatus();
-  }
-
-  private applyRestTransform(q: Quaternion, pivot: Vec3): void {
-    for (const [atomId, rest] of this.restPositions) {
-      const next = rotateAroundPivot(rest, pivot, q);
-      this.positions.writeAtom(atomId, next.x, next.y, next.z);
-    }
-    this.positions.refreshBondsAround(this.restPositions.keys());
-    this.paintTick.flush();
+    if (drag.previewed && cancel) this.preview(drag.before, (p) => p);
+    const after =
+      drag.previewed && !cancel ? this.recordGesture(drag.before) : null;
+    if (after) this.restorePose(after, IDENTITY_QUATERNION);
+    else this.restorePose(this.restPositions, this.restQuaternion);
   }
 
   private disposeGizmo(): void {
@@ -443,10 +505,6 @@ class ManipulateMode extends BaseMode {
     });
   }
 
-  private findAtomMeta(atomId: number) {
-    return this.world.sceneIndex.metaRegistry.atoms.getMeta(atomId);
-  }
-
   // ── Pointer / keyboard ──────────────────────────────────────────
 
   override async _on_pointer_down(pointerInfo: PointerInfo): Promise<void> {
@@ -459,7 +517,11 @@ class ManipulateMode extends BaseMode {
       return;
     }
 
+    const pick = { released: false };
+    this.pendingPick = pick;
     const hit = await this.pickHit();
+    if (this.pendingPick !== pick) return;
+    this.pendingPick = null;
     if (hit && hit.type === "atom" && hit.mesh) {
       const thinIndex = hit.thinInstanceIndex ?? -1;
       const meta = this.world.sceneIndex.getMeta(hit.mesh.uniqueId, thinIndex);
@@ -473,24 +535,12 @@ class ManipulateMode extends BaseMode {
         this.selectAtom(hit.mesh, thinIndex);
       }
 
+      // A late pick can still select the atom, but cannot start a drag.
+      if (pick.released) return;
+
       // Free drag: whole current selection as a rigid body on the screen plane.
-      this.freeDragAtomIds = this.selectedAtomIds();
-      this.freeDragRest.clear();
-      for (const atomId of this.freeDragAtomIds) {
-        const p = this.readAtomPosition(atomId);
-        if (!p) continue;
-        this.freeDragRest.set(atomId, p);
-      }
-      this.freeDragCentroid = selectionCentroid([
-        ...this.freeDragRest.values(),
-      ]);
-      const anchor = this.readAtomPosition(meta.atomId) ?? {
-        x: meta.position.x,
-        y: meta.position.y,
-        z: meta.position.z,
-      };
-      this.dragPlaneAnchor = new Vector3(anchor.x, anchor.y, anchor.z);
-      this.world.camera.detachControl();
+      const anchor = this.readAtomPosition(meta.atomId) ?? meta.position;
+      this.beginDrag(new Vector3(anchor.x, anchor.y, anchor.z));
       return;
     }
 
@@ -505,49 +555,23 @@ class ManipulateMode extends BaseMode {
   }
 
   override async _on_pointer_move(pointerInfo: PointerInfo): Promise<void> {
-    if (this.gizmoDragActive) return;
-
-    if (!this.dragPlaneAnchor || this.freeDragRest.size === 0) {
+    const drag = this.drag;
+    if (!drag) {
       await super._on_pointer_move(pointerInfo);
       return;
     }
+    if (!drag.anchor) return;
 
-    this.isDragging = true;
-
-    const pointer = this.projectPointerOnScreenPlane(this.dragPlaneAnchor);
+    const pointer = this.projectPointerOnScreenPlane(drag.anchor);
     if (!pointer) return;
+    const delta = pointer.subtract(drag.anchor);
+    this.preview(drag.before, (p) => translatePoint(p, delta));
+    drag.previewed = true;
 
-    const delta = {
-      x: pointer.x - this.dragPlaneAnchor.x,
-      y: pointer.y - this.dragPlaneAnchor.y,
-      z: pointer.z - this.dragPlaneAnchor.z,
-    };
+    // Keep the gizmo riding on the selection during a free drag.
+    this.gizmo?.setPose(translatePoint(drag.pivot, delta), IDENTITY_QUATERNION);
 
-    for (const [atomId, rest] of this.freeDragRest) {
-      this.positions.writeAtom(
-        atomId,
-        rest.x + delta.x,
-        rest.y + delta.y,
-        rest.z + delta.z,
-      );
-    }
-    this.positions.refreshBondsAround(this.freeDragRest.keys());
-    this.paintTick.flush();
-
-    // Keep the gizmo riding on the selection instead of parking at the
-    // drag-start centroid and snapping over on release.
-    if (this.freeDragCentroid) {
-      this.gizmo?.setPose(
-        {
-          x: this.freeDragCentroid.x + delta.x,
-          y: this.freeDragCentroid.y + delta.y,
-          z: this.freeDragCentroid.z + delta.z,
-        },
-        IDENTITY_QUATERNION,
-      );
-    }
-
-    const n = this.freeDragRest.size;
+    const n = drag.before.size;
     this.app.events.emit(
       "info-text-change",
       `Moving ${n} atom${n === 1 ? "" : "s"} · Δ (${delta.x.toFixed(2)}, ${delta.y.toFixed(2)}, ${delta.z.toFixed(2)})`,
@@ -555,26 +579,13 @@ class ManipulateMode extends BaseMode {
   }
 
   override async _on_pointer_up(pointerInfo: PointerInfo): Promise<void> {
+    if (pointerInfo.event.button === 0 && this.pendingPick) {
+      this.pendingPick.released = true;
+    }
     await super._on_pointer_up(pointerInfo);
 
-    if (pointerInfo.event.button !== 0) return;
-
-    if (this.isDragging && this.freeDragRest.size > 0) {
-      // Keep selection after free-drag so the gizmo stays on the group.
-      this.captureRestFromSelection();
-      this.syncGizmoToSelection();
-      this.emitStatus();
-    }
-
-    this.world.camera.attachControl(
-      this.world.scene.getEngine().getRenderingCanvas(),
-      true,
-    );
-    this.isDragging = false;
-    this.dragPlaneAnchor = null;
-    this.freeDragAtomIds = [];
-    this.freeDragRest.clear();
-    this.freeDragCentroid = null;
+    if (pointerInfo.event.button === 0 && this.drag?.anchor)
+      this.endDrag(false);
   }
 
   public hasUnsavedChanges(): boolean {
@@ -582,28 +593,21 @@ class ManipulateMode extends BaseMode {
   }
 
   protected override _on_press_escape(): void {
-    if (this.isDragging || this.freeDragRest.size > 0) {
-      for (const [atomId, rest] of this.freeDragRest) {
-        this.positions.writeAtom(atomId, rest.x, rest.y, rest.z);
-      }
-      if (this.freeDragRest.size > 0) {
-        this.positions.refreshBondsAround(this.freeDragRest.keys());
-        this.paintTick.flush();
-      }
-      this.world.camera.attachControl(
-        this.world.scene.getEngine().getRenderingCanvas(),
-        true,
-      );
-      this.isDragging = false;
-      this.dragPlaneAnchor = null;
-      this.freeDragAtomIds = [];
-      this.freeDragRest.clear();
-      this.freeDragCentroid = null;
-      this.syncGizmoToSelection();
+    if (this.pendingPick || this.drag) {
+      this.pendingPick = null;
+      this.endDrag(true);
       return;
     }
     this.app.setMode("select");
     this.app.syncHighlightFromActive();
+  }
+
+  protected override _on_press_ctrl_z(): void {
+    void this.app.commandManager.undo();
+  }
+
+  protected override _on_press_ctrl_y(): void {
+    void this.app.commandManager.redo();
   }
 
   /** Blender grab — enable translate gizmo. */
@@ -617,10 +621,12 @@ class ManipulateMode extends BaseMode {
   }
 
   public override finish(): void {
+    this.pendingPick = null;
     this.unsubSelection?.();
     this.unsubSelection = null;
+    this.endDrag(true);
     this.disposeGizmo();
-    this.restPositions.clear();
+    this.restPositions = new Map();
     this.restPivot = null;
     // Preserve live selection across mode switches — do not clear.
     super.finish();

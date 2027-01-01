@@ -168,6 +168,16 @@ The active selection clears. **Ctrl/Cmd+Z** restores the whole edit and
 **Ctrl/Cmd+Y** repeats it. The shortcut requires a viewer with **Edit**
 enabled.
 
+## Move and rotate a selection
+
+Press `4` to enter Manipulate. Drag a selected atom to move the group in
+the screen plane, or use `G` for translation arrows and `R` for rotation
+rings. Press Escape during a drag to cancel it.
+
+Each completed drag or change to an Euler angle in the panel takes one
+Undo step. Undo and Redo move the original atoms and update their bonds,
+even if you have since selected other atoms.
+
 ## Checkpoint
 
 Be able to distinguish “which atoms are selected?” from “what will the next

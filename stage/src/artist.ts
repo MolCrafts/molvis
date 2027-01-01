@@ -9,8 +9,6 @@ import {
 } from "@babylonjs/core";
 import { toRowIndex } from "@molcrafts/molvis-core";
 import type { Block, Box, Frame } from "@molcrafts/molvis-core/molrs";
-import { NDArray } from "@molcrafts/molvis-core/molrs";
-import { latticeVectors, readBondImages } from "./algo/periodic_images";
 import type { GridField } from "./algo/surface/grid_field";
 import type { SurfacePart } from "./algo/surface_mesh";
 import type { MolvisApp } from "./app";
@@ -20,6 +18,7 @@ import {
 } from "./artist/atom_buffer";
 import { type AtomLabelResult, AtomLabels } from "./artist/atom_labels";
 import {
+  bondDisplacements,
   buildSubBondInstanceBuffers,
   refreshBondPositions,
   reservedPlacementCount,
@@ -181,40 +180,13 @@ export function computeBondMIDisplacements(
     bBuf[o + 2] = z[j];
   }
 
-  // Bonds perceived in a cell too thin for the minimum image name the image
-  // each reaches; draw that one, not the nearest.
-  const images = readBondImages(bondsBlock);
-  if (images) {
-    const lattice = latticeVectors(box);
-    for (let b = 0; b < nbonds; b++) {
-      for (let d = 0; d < 3; d++) {
-        const o = 3 * b + d;
-        MI_OUT_SCRATCH[o] =
-          bBuf[o] -
-          aBuf[o] +
-          images[0][b] * lattice[0][d] +
-          images[1][b] * lattice[1][d] +
-          images[2][b] * lattice[2][d];
-      }
-    }
-    return MI_OUT_SCRATCH.subarray(0, flatLen);
-  }
-
-  const shape = new Uint32Array([nbonds, 3]);
-  const aArr = NDArray.from(aBuf.subarray(0, flatLen), shape);
-  const bArr = NDArray.from(bBuf.subarray(0, flatLen), shape);
-  try {
-    const delta = box.delta(aArr, bArr, true);
-    try {
-      MI_OUT_SCRATCH.set(delta.toTypedArray());
-      return MI_OUT_SCRATCH.subarray(0, flatLen);
-    } finally {
-      delta.free();
-    }
-  } finally {
-    aArr.free();
-    bArr.free();
-  }
+  return bondDisplacements(
+    box,
+    bondsBlock,
+    aBuf.subarray(0, flatLen),
+    bBuf.subarray(0, flatLen),
+    MI_OUT_SCRATCH.subarray(0, flatLen),
+  );
 }
 
 function copyAndFree(wa: {

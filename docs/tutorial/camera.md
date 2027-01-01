@@ -72,6 +72,23 @@ In orthographic projection, resizing the viewer keeps the same vertical
 span and camera target. Opening a sidebar shows less of the scene on either
 side while atoms keep their proportions.
 
+## Preview and capture a turntable
+
+In Stage, `animator.play(animator.buildTurntable({ duration: 4 }))` previews
+one turn every four seconds. Use `app.world.cameraAnimator` for `animator`
+and call `animator.stop()` to return to the interactive camera.
+
+For deterministic capture, `await app.exportTurntable({ duration: 4, fps: 24 })`
+stops any preview and returns 96 image data URLs. Stage rounds
+`duration × fps` to the nearest integer with a minimum of one frame. Frame
+`i` samples normalized time `i / frameCount`, starting at zero and excluding
+the repeated endpoint. The main camera and lighting return even if capture fails.
+
+Duration in seconds and capture fps must be finite and positive. Orbit
+parameters must be finite. A keyframe track needs at least two strictly
+increasing times in `[0, 1]`. Stage rejects invalid schedules and counts above
+4,294,967,295 (the JavaScript array limit) before switching cameras.
+
 ## Checkpoint
 
 If an atom appears in a different screen position after orbiting, ask whether

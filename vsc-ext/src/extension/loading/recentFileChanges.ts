@@ -7,6 +7,13 @@ export interface RecentFileChange {
   readonly newUri?: Uri;
 }
 
+// Use the same host and drive-letter normalization as the stored URI strings.
+function resourceKey(uri: Uri): string {
+  const resource =
+    uri.query || uri.fragment ? uri.with({ query: "", fragment: "" }) : uri;
+  return resource.toString().replace(/\/$/, "");
+}
+
 /** Match each original URI once. The first occurrence is the most recent. */
 export function recentFilesAfterChanges(
   recent: readonly Uri[],
@@ -15,12 +22,10 @@ export function recentFilesAfterChanges(
   const next = new Set<string>();
   let changed = false;
   for (const uri of recent) {
+    const resource = resourceKey(uri);
     const change = changes.find(({ oldUri }) => {
-      if (oldUri.scheme !== uri.scheme || oldUri.authority !== uri.authority) {
-        return false;
-      }
-      const root = oldUri.path.replace(/\/$/, "");
-      return uri.path === root || uri.path.startsWith(`${root}/`);
+      const root = resourceKey(oldUri);
+      return resource === root || resource.startsWith(`${root}/`);
     });
     const key = uri.toString();
     if (!change) {
